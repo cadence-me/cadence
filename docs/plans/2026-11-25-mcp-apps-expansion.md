@@ -222,7 +222,9 @@ write from a real host.
 | F | Consent fix | Ticket for the consent 500 before hydration. | 0.5–1 day |
 | G | Listing preparation, nothing published | Unpublished drafts in `docs/qa/mcp-directory-submission.md`, following that file's precedent: screenshot prompts, CSP statement, reviewer test cases, and corrections to stale Ticket 231 text (it still says Google-only sign-in). A script that captures listing screenshots from acceptance runs. The unpublished skill update. A checklist of deferred owner steps. No credentials or reviewer accounts in the repository. | 1–2 days |
 | H | Host sign-in compatibility | Only if the spike shows a gap: an OAuth change for consumer Gemini (the `resource` parameter) and for VS Code's redirect, each with a security review and its own ticket. | Unknown until the spike |
-| I | Later views | Needs decision view; weekly adherence review; Behavior preview and confirm; day-note edit, opportunity add and remove, move controls, tracked time. One ticket each. | Later |
+| I | Later views | Needs decision view; weekly adherence review; Behavior preview and confirm; day-note edit, opportunity add and remove, move controls, tracked time. One ticket each. D38 (2026-11-28) moves the views that package J marks "before submission" ahead of the final acceptance run. | After J |
+| J | View discovery (Ticket 388, added by D38) | Rank package I's list and other candidates from the contract, mark each "before submission", "after submission" or "not planned", mock the first group on the bench, and split one ticket per view. Builds nothing. | 2–3 days (estimate) |
+| K | Day view polish (Ticket 389, added by D38) | Saved confirmation and edit affordance for notes; the read-only notice in VS Code. | 1–2 days (estimate) |
 
 Deferred until the marketing overhaul, each needing the owner's instruction: Claude
 directory screenshots and resubmission; Verified listing and the Artifacts entry point;
@@ -235,6 +237,12 @@ does not gate the flag.
 
 Order: A, then B. C and D run in parallel after B freezes the schema. F runs any time.
 E follows C and D. G runs beside E.
+
+Order from November 28, 2026 (D38), with A to D, F and H done and E's first host runs
+recorded: J and K run in parallel. The package I views marked "before submission"
+follow J. E's final run covers every required host and every built view, and ends on a
+preview deployment. G's screenshots follow E. The production flag and the submissions
+stay the owner's steps, in that order.
 
 ## 6. Production rollout
 
@@ -262,7 +270,8 @@ gate it.
 1. **Rollout:** the production flag waits for the marketing overhaul. Build and accept
    on preview now.
 2. **Hosts that must pass before release:** Claude web, ChatGPT web, Claude Desktop and
-   mobile, VS Code Copilot, and Gemini Developer Mode.
+   mobile, VS Code Copilot, and Gemini Developer Mode. D38 (2026-11-28) adds ChatGPT
+   desktop.
 3. **Density:** today only. Needs decision is a count line, not a list.
 4. **Gemini:** if consumer Gemini cannot connect as-is, adapt Cadence's OAuth server
    for it, with a security review. Gemini Enterprise stays out. This changes the D31
