@@ -103,6 +103,25 @@ Check the cited entry before acting on a row.
 
 ## Recent entries
 
+## Account sync fix: Occurrences generated for a removed schedule slot — November 28, 2026
+
+- **Found** during Ticket 374's installed check. The owner's Mac last synchronized on
+  November 22. At launch it generated Occurrences for a schedule slot the account had
+  since removed, and every sync failed with "references missing schedule_slot".
+- **Fix:** the merge drops such an Occurrence when it is new since the baseline,
+  scheduled, Unresolved, without a Note, and no row points to it
+  (`packages/core/src/resolvers/account-sync.resolver.ts`; `docs/DESKTOP_BUILD.md`,
+  "Generated Occurrences of a removed schedule slot"). Tests in
+  `tests/account-sync.resolver.test.ts`.
+- **Verified installed:** dev-signed `0.1.19-dev.3` from this fix synchronized on the
+  owner's Mac at 23:06Z with 0 writes pending; `0.1.19-dev.2` from `main` failed each try.
+- **Not fixed:** published Cadence for Mac `0.1.19` and earlier keep the defect until the
+  next Mac release. The mirror case (the Mac removed the slot, the web generated) still
+  stops, because hosted Occurrences carry reminder rows.
+
+Platform impact: desktop implemented, next Mac release; web, marketing and future mobile
+not applicable (the web does not run this merge). Messaging impact: none.
+
 ## MCP Apps: more views before submission; Tickets 388 and 389 filed (D38) — November 28, 2026
 
 - **Decision D38:** views after "Cadence day" move ahead of the directory submissions,

@@ -653,6 +653,20 @@ use the existing `foreground_location` command; a completion read passes
 keeps the rows in SQLite until an account is linked; first link treats them as
 private data like Home and Where.
 
+## Generated Occurrences of a removed schedule slot
+
+A Mac that has not synchronized for a while generates Occurrences at launch from the
+schedule it holds. When the account has removed that schedule slot since the saved
+baseline, the three-way merge drops the slot and would leave those Occurrences without a
+parent. The merge drops such an Occurrence when it is new since the baseline, scheduled,
+Unresolved, has no Note and no row in any copy points to it
+(`withoutGeneratedOccurrencesOfRemovedSchedules` in
+`packages/core/src/resolvers/account-sync.resolver.ts`). The Mac deletes its copy and
+generation makes the current schedule's rows. Any other row that lost a parent still
+stops synchronization with the "references missing" error. Before this rule, the first
+sync after such a gap failed with that error on every attempt (found on the owner's Mac,
+November 28, 2026).
+
 ## Note shortcuts (Tickets 126–128)
 
 The local deterministic fallback uses current owned SQLite Occurrence Notes and
