@@ -1598,3 +1598,34 @@ describe("Period synchronization (Ticket 374, contract 12)", () => {
     expect(() => plan(empty, empty, snapshot([period({}, "not-a-uuid")]))).toThrow("Update Cadence before synchronizing periods.");
   });
 });
+
+describe("generated Occurrences of a removed schedule slot", () => {
+  const schedule: AccountSyncEntity = { kind: "schedule", id: "sched", value: { id: "sched", behavior_id: "b" } };
+  const slot = (id: string): AccountSyncEntity => ({ kind: "schedule_slot", id, value: { id, behavior_id: "b", behavior_schedule_id: "sched" } });
+  const generated = (id: string, slotId: string, extra: Record<string, Json> = {}): AccountSyncEntity => ({
+    kind: "occurrence", id, value: { id, behavior_id: "b", behavior_schedule_slot_id: slotId, origin: "scheduled", status: "unresolved", note: null, local_date: "2026-12-25", ...extra },
+  });
+  const baseline = rawSnapshot(completeRows([schedule, slot("old")]));
+  const hosted = rawSnapshot(completeRows([schedule, slot("new")]));
+
+  it("drops an Unresolved Occurrence the Mac generated for a slot the account removed", () => {
+    const local = rawSnapshot(completeRows([schedule, slot("old"), generated("late", "old")]));
+    const result = plan(baseline, local, hosted);
+    expect(result.conflicts).toEqual([]);
+    expect(result.mergedEntities.some(({ kind, id }) => kind === "occurrence" && id === "late")).toBe(false);
+    expect(result.localWrites).toEqual(expect.arrayContaining([expect.objectContaining({ kind: "occurrence", id: "late", operation: "delete" })]));
+    expect(result.hostedWrites).toEqual([]);
+  });
+
+  it("still refuses when that Occurrence holds a status, a Note or history", () => {
+    for (const local of [
+      rawSnapshot(completeRows([schedule, slot("old"), generated("late", "old", { status: "completed" })])),
+      rawSnapshot(completeRows([schedule, slot("old"), generated("late", "old", { note: "kept" })])),
+      rawSnapshot(completeRows([schedule, slot("old"), generated("late", "old"), { kind: "status_event", id: "e", value: { id: "e", behavior_id: "b", occurrence_id: "late", revises_event_id: null, status: "completed" } }])),
+    ]) expect(() => plan(baseline, local, hosted)).toThrow(/references missing schedule_slot old/u);
+  });
+
+  it("still fails for a slot the baseline never held", () => {
+    expect(() => plan(baseline, rawSnapshot(completeRows([schedule, slot("old"), generated("late", "never")])), hosted)).toThrow(/references missing schedule_slot never/u);
+  });
+});

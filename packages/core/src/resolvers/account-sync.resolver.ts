@@ -195,6 +195,21 @@ function coalesceGeneratedOccurrences(rows: readonly AccountSyncEntity[], baseli
     const identity = occurrenceScheduleIdentity(entity);
     return identity && retained.has(entityKey(entity)) ? [[identity, entity.id] as const] : [];
   }));
+  const protectedIds = referencedOrProtectedOccurrenceIds(baseline, local, hosted);
+  const coalesced = rows.filter(entity => {
+    const identity = occurrenceScheduleIdentity(entity);
+    const hostedId = identity ? hostedByIdentity.get(identity) : undefined;
+    if (!hostedId || hostedId === entity.id) return true;
+    if (baseline.has(entityKey(entity)) || hosted.has(entityKey(entity)) || !local.has(entityKey(entity)) || protectedIds.has(entity.id)) {
+      throw new Error("Duplicate scheduled Occurrences contain existing data; review is required before synchronization.");
+    }
+    return false;
+  });
+  return withoutGeneratedOccurrencesOfRemovedSchedules(coalesced, baseline, protectedIds);
+}
+
+/** Occurrences that hold data, or that another row in any copy points to. */
+function referencedOrProtectedOccurrenceIds(baseline: Map<string, AccountSyncEntity>, local: Map<string, AccountSyncEntity>, hosted: Map<string, AccountSyncEntity>): Set<string> {
   const protectedIds = protectedOccurrenceIds(baseline, local, hosted);
   for (const graph of [baseline, local, hosted]) for (const entity of graph.values()) {
     for (const [name, kind] of dependencies(entity)) {
@@ -207,14 +222,22 @@ function coalesceGeneratedOccurrences(rows: readonly AccountSyncEntity[], baseli
     }
     if (entity.kind === "note_shortcut_state") for (const id of noteShortcutState(entity).excluded) protectedIds.add(id);
   }
+  return protectedIds;
+}
+
+/**
+ * One copy removed a schedule slot while the other, not yet synchronized, generated an
+ * Occurrence for it. That Occurrence is new since the baseline, Unresolved, scheduled and
+ * holds no data and no row points to it, so the merge drops it; generation makes the current schedule's rows again.
+ * Anything else that lost a parent stays and fails graph validation.
+ */
+function withoutGeneratedOccurrencesOfRemovedSchedules(rows: readonly AccountSyncEntity[], baseline: Map<string, AccountSyncEntity>, protectedIds: ReadonlySet<string>): AccountSyncEntity[] {
+  const present = new Set(rows.map(entityKey));
   return rows.filter(entity => {
-    const identity = occurrenceScheduleIdentity(entity);
-    const hostedId = identity ? hostedByIdentity.get(identity) : undefined;
-    if (!hostedId || hostedId === entity.id) return true;
-    if (baseline.has(entityKey(entity)) || hosted.has(entityKey(entity)) || !local.has(entityKey(entity)) || protectedIds.has(entity.id)) {
-      throw new Error("Duplicate scheduled Occurrences contain existing data; review is required before synchronization.");
-    }
-    return false;
+    if (entity.kind !== "occurrence" || baseline.has(entityKey(entity)) || protectedIds.has(entity.id)) return true;
+    if (field(entity.value, "origin") !== "scheduled") return true;
+    const slotId = field(entity.value, "behavior_schedule_slot_id");
+    return !slotId || present.has(`schedule_slot:${slotId}`) || !baseline.has(`schedule_slot:${slotId}`);
   });
 }
 
