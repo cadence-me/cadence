@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
 import type { CalendarConnectionView, CalendarListEntry, CalendarPreferences } from "@/lib/types/google-calendar";
 import type { GoogleCalendarAiConnectionView } from "@/lib/ui/google-calendar";
@@ -229,7 +230,7 @@ describe("Desktop Keychain ALLOWED_KEYS parity", () => {
       OUTLOOK_ATTEMPT_KEY,
     ]);
 
-    const desktopSrcDir = new URL("../apps/desktop/src", import.meta.url).pathname;
+    const desktopSrcDir = fileURLToPath(new URL("../apps/desktop/src", import.meta.url));
     for (const file of walkTsFiles(desktopSrcDir)) {
       const source = readFileSync(file, "utf8");
       for (const match of source.matchAll(/auth_secret_(?:get|set|remove)["']\s*,\s*\{\s*name:\s*["']([^"']+)["']/gu)) {
