@@ -60,3 +60,55 @@ harness work is still open.
 Claude showed the connector as connected while Cadence had no active grant for it. The
 agent disconnected it, connected it again and allowed consent as test account A. The
 `mcp-clients` and `mcp-web` preflight then reported no owner steps.
+
+## Later the same day: Claude Desktop, VS Code and Gemini
+
+Same local stack and tunnel, a new test-login user with the same three Behaviors.
+
+| Host | Result |
+|---|---|
+| Claude Desktop 7.37095.0 (macOS), chat mode | The tunnel connector added on the web appeared in the app. Two new chats each called `show_day` (`success`, no approval prompt). **Neither rendered the view**: the app showed a collapsed "Used Cadence QA tunnel: Show day" tool block and Cadence recorded no `read_view_resource`. Claude web rendered the view for the same account earlier that day. Driven with macOS UI scripting; the app refused a debugging port. |
+| VS Code 1.148.0 | Installed for this run, isolated profile, server set in `.vscode/mcp.json`. The server stays at "Starting": VS Code's agent host reports "Not authenticated" until GitHub Copilot is signed in. Cadence saw one unauthenticated `POST /mcp` (401) and no discovery or registration. Blocked on the owner's GitHub sign-in. |
+| Gemini against production | Pass for sign-in: with PR #442 deployed, Gemini reached consent (as "Google", unverified client), exchanged the token and listed 30 tools. Chat checks did not run: the free test account hit Gemini's usage limit ("Resets 5:37 AM") and answered every prompt as blank. |
+| Claude mobile | Not run. No tool in this session drives a physical phone. |
+
+By mistake the first Claude Desktop prompt went to a Code-mode session, which read test
+account A's production data through the "Cadence QA" connector. It wrote nothing.
+
+## November 28, morning: VS Code Copilot and Gemini chat checks
+
+The tunnel and the local app had stopped overnight, so the stack was started again with a
+new tunnel address and a new test-login user with the same three Behaviors. The owner had
+signed VS Code in to GitHub Copilot.
+
+| Check | VS Code 1.148.0, Copilot agent chat | Gemini web (consumer) |
+|---|---|---|
+| Connects and signs in | Yes. VS Code identifies itself with a client metadata document (`https://vscode.dev/oauth/client-metadata.json`), sends `resource`, redirects to `http://127.0.0.1:33418/` and also asks for `offline_access`. Consent names it "Visual Studio Code", unverified client | Yes (consent as "Google", 31 tools on the flag-on stack) |
+| Calls `show_day` | Yes, no approval prompt seen | Yes, only when the app is picked with `@Cadence`; a plain prompt answered "tool is not available in this session" |
+| Renders the day view | **Yes.** Cadence recorded `read_view_resource` | No. Text table only; no view resource read |
+| Status change from the view | Passed: `set_occurrence_status` `success`, then the view called `show_day` again. No approval prompt | Not applicable |
+| Model context from the view | VS Code attached "Stretch: Completed (set by the person in the Cadence day view)" to the chat input as a chip for the next message | Not applicable |
+| Status change asked in chat | Not run | Gemini showed "Let Gemini use Set Occurrence status?" with "Don't allow", "Allow once" and "Always allow". After "Allow once", Cadence recorded `set_occurrence_status` `success` |
+| Write the grant no longer allows | Cadence recorded `denied`, `insufficient_scope`. Every button in the view became disabled. The view showed no "Reconnect to allow changes" notice and VS Code opened no sign-in prompt within a minute. Not verified: whether the call was still pending or the view had turned read-only | Not run |
+
+Notes on VS Code:
+
+- VS Code starts an MCP server only after the first chat message of a session ("Cannot
+  start an MCP server before the session runtime has been created").
+- The sign-in listener on port 33418 runs only when "Open" is chosen in VS Code's
+  "open the external website" dialog. "Copy" closes it, and the redirect is then refused.
+  "Open" also opened the authorize page in the Mac's default browser.
+
+Notes on Gemini:
+
+- The free test account (A) answered every prompt with "your message came through blank",
+  also after its usage limit had reset and with three ways of entering the text. The cause
+  is not known. The chat checks ran on the owner's main Gemini account, which the owner had
+  signed in to the QA Chrome profile for this, connected to the Cadence test-login user.
+- Privacy slip: one page read on that account used a selector that also matched the chat
+  list, so chat titles reached the agent's tool output. Nothing from it was saved or
+  written here. Later reads took only the test chat's own turns.
+- The temporary "Cadence" custom app in that account is disconnected, not deleted.
+
+Still not run: Claude mobile (the owner's first try hit the stopped tunnel and got a 502),
+and a second look at Claude Desktop.

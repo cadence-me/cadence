@@ -160,10 +160,11 @@ applicable; future mobile deferred. Messaging impact: `P-096`, `P-104`.
 - **Write without the scope:** Claude returns the 403 to the view, which turns read-only
   with "Reconnect to allow changes". ChatGPT opens its own sign-in dialog; the view shows
   no notice there.
-- **Ticket 375 complete; Ticket 378 `in_progress`.** Not run: Claude Desktop, Claude mobile,
-  VS Code Copilot, and the acceptance harness with a run ledger.
+- **Ticket 375 complete; Ticket 378 `in_progress`.** VS Code Copilot renders the
+  view and writes from it; Claude Desktop calls `show_day` without rendering; Gemini web
+  stays text only. Not run: Claude mobile and the acceptance harness with a run ledger.
 - **Ticket 381:** the `state` limit fix is merged (PR #442) and its migration is on the
-  hosted database. Gemini against production is not verified.
+  hosted database. Gemini signs in against production (30 tools listed).
 - **claude.ai "Cadence QA" connector:** reconnected as test account A. The MCP preflight
   reports no owner steps.
 - **Record:** `docs/qa/2026-11-28-mcp-apps-claude-chatgpt.md`.
