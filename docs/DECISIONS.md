@@ -3479,3 +3479,40 @@ The owner answered in chat on November 25, 2026, after an independent audit of T
 
 Platform impact: web Tickets 383–386; desktop inside Tickets 383 and 384; marketing not
 applicable; future mobile inherits the resolvers. Messaging impact: P-103.
+
+## 2026-11-28: MCP Apps: more views before submission, and ChatGPT desktop as a required host (D38)
+
+The owner decided in chat on November 28, 2026, after the first host runs of Ticket 378
+(`docs/qa/2026-11-28-mcp-apps-claude-chatgpt.md`). This changes two points of D36.
+
+- **Later views move ahead of submission.** D36 deferred every view after "Cadence day"
+  until the first view was released. The owner now wants more views, or at least some of
+  them, built before Cadence is submitted to the host directories. Ticket 382 no longer
+  waits for the first view's release.
+- **Discovery first (Ticket 388).** Ticket 382 holds a list of four candidate views, but
+  no order, no check against what each host can render and no cut line. Ticket 388
+  produces the ranked list, marks which views come before submission, and splits one
+  ticket per chosen view. It builds nothing.
+- **Polish runs beside discovery (Ticket 389).** The day view gets the fixes the host
+  runs found: a saved confirmation for notes, a clear way to edit a saved note, and the
+  read-only notice in VS Code.
+- **ChatGPT desktop joins the required hosts.** The hosts that must pass acceptance
+  before release are now Claude web, ChatGPT web, ChatGPT desktop, Claude Desktop, Claude
+  mobile, VS Code Copilot and Gemini Apps Developer Mode (Ticket 378).
+- **New order.** (1) Tickets 388 and 389, in parallel. (2) The view tickets split from
+  Ticket 388 that are marked "before submission". (3) Ticket 378 acceptance on every
+  required host, covering the day view and each new view, ending on a preview deployment.
+  (4) Ticket 380 screenshots, taken from the final views. (5) The production flag, on the
+  owner's instruction. (6) Directory submissions, on the owner's instruction. Views marked
+  "after submission" follow as their own tickets.
+- **Unchanged from D36.** The flag stays off in production until the marketing site
+  overhaul. Every outward step still needs the owner's instruction. The view rules, the
+  data exclusions and "a click is the confirmation" apply to every new view. No new scope
+  and no new MCP resource kind is approved here; a view that needs one says so in its
+  own ticket.
+
+Platform impact: web in Tickets 388, 389 and the tickets split from 388; desktop not
+applicable, because Cadence for Mac renders no MCP view; marketing waits for the
+overhaul (Ticket 246), and each new view logs its own listing entry; future mobile has
+no Cadence code, and host mobile apps render each view. Messaging impact: none from this
+decision; each view ticket logs its own entries.
