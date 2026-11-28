@@ -113,6 +113,8 @@ Check the cited entry before acting on a row.
   (`packages/core/src/resolvers/account-sync.resolver.ts`; `docs/DESKTOP_BUILD.md`,
   "Generated Occurrences of a removed schedule slot"). Tests in
   `tests/account-sync.resolver.test.ts`.
+- **Verified installed:** dev-signed `0.1.19-dev.3` from this fix synchronized on the
+  owner's Mac at 23:06Z with 0 writes pending; `0.1.19-dev.2` from `main` failed each try.
 - **Not fixed:** published Cadence for Mac `0.1.19` and earlier keep the defect until the
   next Mac release. The mirror case (the Mac removed the slot, the web generated) still
   stops, because hosted Occurrences carry reminder rows.
