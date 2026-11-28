@@ -137,7 +137,9 @@ applicable; future mobile deferred. Messaging impact: `P-096`, `P-104`.
   no notice there.
 - **Ticket 375 complete; Ticket 378 `in_progress`.** VS Code Copilot renders the
   view and writes from it; Claude Desktop calls `show_day` without rendering; Gemini web
-  stays text only. Not run: Claude mobile and the acceptance harness with a run ledger.
+  stays text only. Claude on iPhone renders the view and saves a status and a note from
+  it; the note flow shows no saved confirmation (owner finding). Not run: the acceptance
+  harness with a run ledger.
 - **Ticket 381:** the `state` limit fix is merged (PR #442) and its migration is on the
   hosted database. Gemini signs in against production (30 tools listed).
 - **claude.ai "Cadence QA" connector:** reconnected as test account A. The MCP preflight

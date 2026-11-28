@@ -70,7 +70,7 @@ Same local stack and tunnel, a new test-login user with the same three Behaviors
 | Claude Desktop 7.37095.0 (macOS), chat mode | The tunnel connector added on the web appeared in the app. Two new chats each called `show_day` (`success`, no approval prompt). **Neither rendered the view**: the app showed a collapsed "Used Cadence QA tunnel: Show day" tool block and Cadence recorded no `read_view_resource`. Claude web rendered the view for the same account earlier that day. Driven with macOS UI scripting; the app refused a debugging port. |
 | VS Code 1.148.0 | Installed for this run, isolated profile, server set in `.vscode/mcp.json`. The server stays at "Starting": VS Code's agent host reports "Not authenticated" until GitHub Copilot is signed in. Cadence saw one unauthenticated `POST /mcp` (401) and no discovery or registration. Blocked on the owner's GitHub sign-in. |
 | Gemini against production | Pass for sign-in: with PR #442 deployed, Gemini reached consent (as "Google", unverified client), exchanged the token and listed 30 tools. Chat checks did not run: the free test account hit Gemini's usage limit ("Resets 5:37 AM") and answered every prompt as blank. |
-| Claude mobile | Not run. No tool in this session drives a physical phone. |
+| Claude mobile | Not run that night. Pass on the owner's iPhone the next afternoon; see "November 28, afternoon: Claude on iPhone". |
 
 By mistake the first Claude Desktop prompt went to a Code-mode session, which read test
 account A's production data through the "Cadence QA" connector. It wrote nothing.
@@ -110,5 +110,21 @@ Notes on Gemini:
   written here. Later reads took only the test chat's own turns.
 - The temporary "Cadence" custom app in that account is disconnected, not deleted.
 
-Still not run: Claude mobile (the owner's first try hit the stopped tunnel and got a 502),
-and a second look at Claude Desktop.
+Still not run: a second look at Claude Desktop.
+
+## November 28, afternoon: Claude on iPhone
+
+The owner ran this on their own phone, in the Claude app, against the tunnel connector and
+the local stack with the flag on. Cadence's activity records confirm each step. The owner's
+first try that morning got a 502 because the quick tunnel had stopped.
+
+| Check | Result |
+|---|---|
+| "Show my Cadence day for today" | Pass. Claude rendered the day view in the chat. Cadence recorded `show_day` `success` and `read_view_resource` `success` |
+| Status change from the view | Pass. Tapping Completed showed the active state with no approval prompt. Cadence recorded `set_occurrence_status` `success`, then `show_day` |
+| Note saved from the view | Pass. Cadence recorded `update_occurrence_note` `success`, then `show_day` |
+
+Finding from the owner, on the note flow: after "Save note" the editor closes and the note
+shows as plain text under the row. Nothing says the note was saved, and nothing says that
+the Note button opens it again for editing. Not fixed here; it needs a design change in
+`packages/mcp-views/src/DayView.tsx`.
