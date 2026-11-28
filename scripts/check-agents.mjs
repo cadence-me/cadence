@@ -26,6 +26,16 @@ function read(relativePath) {
   return fs.readFileSync(absolutePath, "utf8");
 }
 
+/** The monthly STATUS archive files, which the same merges touch. */
+function statusArchiveFiles() {
+  const dir = "docs/status/archive";
+  if (!exists(dir)) return [];
+  return fs
+    .readdirSync(filePath(dir))
+    .filter((file) => file.endsWith(".md"))
+    .map((file) => `${dir}/${file}`);
+}
+
 function readJson(relativePath) {
   return JSON.parse(read(relativePath));
 }
@@ -311,6 +321,7 @@ function runAgentsCheck() {
     "docs/DECISIONS.md",
     "docs/MESSAGING_CHANGES.md",
     "docs/LEGAL.md",
+    ...statusArchiveFiles(),
   ]) {
     if (!exists(file)) continue;
     read(file)
