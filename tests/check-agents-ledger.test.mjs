@@ -16,7 +16,9 @@ const temporaryDirectories = [];
 // config, so the result does not depend on this checkout's .git (the Dagger
 // `test` check mounts another commit's) or on the owner's settings.
 const gitEnv = {
-  ...process.env,
+  // Without Git's own variables: under a hook, GIT_DIR would point every
+  // call at this checkout's repository instead of the temporary one.
+  ...Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith("GIT_"))),
   GIT_CONFIG_GLOBAL: "/dev/null",
   GIT_CONFIG_NOSYSTEM: "1",
   GIT_AUTHOR_NAME: "Test",
