@@ -114,7 +114,8 @@
     "cloudflare": "node scripts/cloudflare-api.mjs",
     "cloudflare:verify": "node scripts/cloudflare-api.mjs verify",
     "search-console": "node scripts/search-console.mjs",
-    "git:fresh": "node scripts/git-freshness.mjs"
+    "git:fresh": "node scripts/git-freshness.mjs",
+    "git:prune": "node scripts/git-prune.mjs"
   },
   "dependencies": {
     "@ai-sdk/anthropic": "4.0.105",
