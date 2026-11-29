@@ -169,21 +169,22 @@ jobs:
           RESULTS: ${{ toJSON(needs) }}
           RUN_FULL: ${{ needs.changes.outputs.run_full }}
         run: |
-          echo "run_full: ${RUN_FULL:-<empty>}"
-          echo "$RESULTS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
-          echo "$RESULTS" | jq -e --arg run_full "$RUN_FULL" '
-            .changes.result == "success"
-            and .checks.result == "success"
-            and (
-              if $run_full == "true" then
-                all(.[]; .result == "success")
-              elif $run_full == "false" then
-                all(
-                  to_entries[] | select(.key != "changes" and .key != "checks");
-                  .value.result == "success" or .value.result == "skipped"
-                )
-              else
-                false
-              end
-            )
-          ' > /dev/null
+          node -e '
+            const results = JSON.parse(process.env.RESULTS);
+            const runFull = process.env.RUN_FULL;
+            console.log(`run_full: ${runFull || "<empty>"}`);
+            for (const [job, info] of Object.entries(results)) {
+              console.log(`${job}: ${info.result}`);
+            }
+            const ok =
+              results.changes?.result === "success" &&
+              results.checks?.result === "success" &&
+              (runFull === "true"
+                ? Object.values(results).every((info) => info.result === "success")
+                : runFull === "false"
+                  ? Object.entries(results)
+                      .filter(([job]) => job !== "changes" && job !== "checks")
+                      .every(([, info]) => info.result === "success" || info.result === "skipped")
+                  : false);
+            process.exit(ok ? 0 : 1);
+          '

@@ -351,17 +351,17 @@ describe("ci.yml workflow contract", () => {
     expect(checksBlock).not.toContain("run_full");
   });
 
-  it("enforces verify jq semantics for both fast-path and full runs", () => {
-    const jqMatch = workflow.match(/echo "\$RESULTS" \| jq -e --arg run_full "\$RUN_FULL" '([\s\S]*?)' > \/dev\/null/);
-    expect(jqMatch).not.toBeNull();
-    const filter = jqMatch![1];
+  it("enforces verify semantics for both fast-path and full runs without external binaries", () => {
+    const scriptMatch = workflow.match(/node -e '([\s\S]*?)'\n?$/);
+    expect(scriptMatch).not.toBeNull();
+    const verifyScript = scriptMatch![1];
 
     const checkVerify = (runFull: string, results: Record<string, string>) => {
       const payload = JSON.stringify(
         Object.fromEntries(Object.entries(results).map(([job, result]) => [job, { result }])),
       );
-      const run = spawnSync("jq", ["-e", "--arg", "run_full", runFull, filter], {
-        input: payload,
+      const run = spawnSync(process.execPath, ["-e", verifyScript], {
+        env: { ...cleanGitEnv(), RESULTS: payload, RUN_FULL: runFull },
         encoding: "utf8",
       });
       if (run.error) throw run.error;
