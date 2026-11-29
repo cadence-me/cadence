@@ -4,7 +4,7 @@
 .titleLine { position: relative; }
 .indicator { position: absolute; left: -0.75rem; top: 50%; margin: 0; transform: translateY(-50%); transition: transform 180ms ease; }
 .indicator[data-open="true"] { transform: translateY(-50%) rotate(90deg); }
-.indicator[data-tone="completed"], .indicator[data-tone="not_completed"] { border-left-color: var(--primary-foreground); }
+.indicator[data-tone="completed"], .indicator[data-tone="not_completed"] { border-left-color: var(--foreground); }
 .indicator[data-tone="needs_decision"] { border-left-color: var(--foreground); }
 .children { padding-left: 1rem; animation: reveal 180ms ease-out; }
 @keyframes reveal { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }

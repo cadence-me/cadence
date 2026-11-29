@@ -26,7 +26,7 @@ import windowStyles from "./advisor-window.module.css";
  * grey, errors one red line.
  */
 
-const LINK = "underline underline-offset-2 disabled:no-underline disabled:opacity-60";
+const LINK = "text-left underline underline-offset-2 disabled:no-underline disabled:opacity-60";
 /** Global anchor styles win over utility classes, so links set their underline inline. */
 const ANCHOR_STYLE = { textDecoration: "underline", textUnderlineOffset: 2 } as const;
 
@@ -58,7 +58,7 @@ export function AdvisorWindow() {
   const toggle = panelOpen ? closePanel : openPanel;
 
   return (
-    <div className="relative z-10 flex justify-center px-4 pb-2 pt-2 lg:pt-3">
+    <div className={[windowStyles.window, "relative z-10 flex justify-center px-4 pb-2 pt-2 lg:pt-3"].join(" ")}>
       {/* Phones and narrow windows: 60px horse centered, speech pill stacked below. */}
       <button
         type="button"
@@ -79,7 +79,7 @@ export function AdvisorWindow() {
         )}
       </button>
 
-      {/* Desktop and the Mac: 72px horse, speech pill side-by-side to the right when waiting. */}
+      {/* Desktop and the Mac: 72px horse, always centered; the speech pill hangs off its right side when waiting. */}
       <button
         type="button"
         onClick={toggle}
@@ -87,7 +87,7 @@ export function AdvisorWindow() {
         aria-label={ariaLabel}
         className={[
           windowStyles.trigger,
-          teaser ? "hidden items-center gap-3 lg:flex" : "hidden flex-col items-center gap-1 lg:flex",
+          teaser ? "relative hidden items-center lg:flex" : "hidden flex-col items-center gap-1 lg:flex",
         ].join(" ")}
         data-advisor-window
       >
@@ -105,8 +105,24 @@ export function AdvisorWindow() {
   );
 }
 
-function Dot() {
-  return <span aria-hidden="true"> · </span>;
+type ActionLinkItem = Readonly<{
+  key: string;
+  node: ReactNode;
+}>;
+
+/** Inline action links separated by middots; wraps cleanly at item boundaries without overflowing the sidebar. */
+function ActionLinks({ items, className }: Readonly<{ items: readonly ActionLinkItem[]; className?: string }>) {
+  if (items.length === 0) return null;
+  return (
+    <p className={["flex flex-wrap items-baseline gap-x-1.5", className].filter(Boolean).join(" ")} data-advisor-actions>
+      {items.map((item, index) => (
+        <span key={item.key} className="inline-flex max-w-full items-baseline gap-x-1.5">
+          {item.node}
+          {index < items.length - 1 ? <span aria-hidden="true">·</span> : null}
+        </span>
+      ))}
+    </p>
+  );
 }
 
 function Outcome({ children }: Readonly<{ children: ReactNode }>) {
@@ -128,13 +144,13 @@ export function ResearchCard({ research, full }: Readonly<{ research: AdvisorTip
   const audience = audienceLabel(research.audience);
   return (
     <div className="mt-2 border-l border-line pl-3" data-advisor-card>
-      <p className="text-foreground">{research.claim}</p>
+      <p className="break-words text-foreground [overflow-wrap:anywhere]">{research.claim}</p>
       {research.source.url
         ? <p><a href={research.source.url} target="_blank" rel="noreferrer" style={ANCHOR_STYLE} className="break-words [overflow-wrap:anywhere]">{research.source.citation || research.source.url}</a></p>
-        : research.source.citation ? <p>{research.source.citation}</p> : null}
+        : research.source.citation ? <p className="break-words [overflow-wrap:anywhere]">{research.source.citation}</p> : null}
       <p className="text-xs leading-5 text-muted-readable">{evidenceKindLabel(research.source.kind)} · {evidenceStrengthLabel(research.strength)}</p>
-      {full && audience ? <p className="text-xs leading-5 text-muted-readable">Applies to: {audience}</p> : null}
-      {full && research.limitation ? <p className="text-xs leading-5 text-muted-readable">Limitation: {research.limitation}</p> : null}
+      {full && audience ? <p className="break-words text-xs leading-5 text-muted-readable [overflow-wrap:anywhere]">Applies to: {audience}</p> : null}
+      {full && research.limitation ? <p className="break-words text-xs leading-5 text-muted-readable [overflow-wrap:anywhere]">Limitation: {research.limitation}</p> : null}
     </div>
   );
 }
@@ -149,36 +165,42 @@ function TipBlock({ full }: Readonly<{ full: boolean }>) {
     ? [["helpful", "Helpful"], ["not_now", "Not now"], ["dont_suggest", "Don’t suggest this again"]]
     : [["helpful", "Helpful"], ["not_now", "Not now"]];
   const answered = tip.reaction !== null;
+  const helpfulLinks: ActionLinkItem[] = [
+    ...(tip.link ? [{ key: "link", node: <TipLinkButton tip={tip} /> }] : []),
+    ...(!advisor.researchOpen
+      ? [{ key: "why", node: <button type="button" className={LINK} onClick={advisor.toggleResearch}>Why this?</button> }]
+      : []),
+  ];
+  const actionItems: ActionLinkItem[] = [
+    ...(tip.link ? [{ key: "link", node: <TipLinkButton tip={tip} /> }] : []),
+    {
+      key: "why",
+      node: (
+        <button type="button" className={LINK} onClick={advisor.toggleResearch} aria-expanded={advisor.researchOpen}>
+          {advisor.researchOpen ? "Hide research" : "Why this?"}
+        </button>
+      ),
+    },
+    ...reactions.map(([reaction, label]) => ({
+      key: reaction,
+      node: (
+        <button type="button" className={LINK} disabled={pending !== null} onClick={() => advisor.react(reaction)}>
+          {label}
+        </button>
+      ),
+    })),
+  ];
   return (
-    <div className="text-sm leading-6" data-advisor-tip={tip.id}>
+    <div className="min-w-0 text-sm leading-6" data-advisor-tip={tip.id}>
       <p className="break-words text-foreground [overflow-wrap:anywhere]">{tip.text}</p>
       {advisor.researchOpen ? <ResearchCard research={tip.research} full={full} /> : null}
       {answered && (answeredHere || tip.reaction === "helpful") ? (
         <>
           <Outcome>{TIP_REACTION_OUTCOME[tip.reaction!]}</Outcome>
-          {tip.reaction === "helpful" && (tip.link || !advisor.researchOpen) ? (
-            <p>
-              {tip.link ? <TipLinkButton tip={tip} /> : null}
-              {tip.link && !advisor.researchOpen ? <Dot /> : null}
-              {!advisor.researchOpen ? <button type="button" className={LINK} onClick={advisor.toggleResearch}>Why this?</button> : null}
-            </p>
-          ) : null}
+          {tip.reaction === "helpful" ? <ActionLinks items={helpfulLinks} /> : null}
         </>
       ) : (
-        <p>
-          {tip.link ? <span className="whitespace-nowrap"><TipLinkButton tip={tip} /><Dot /></span> : null}
-          <span className="whitespace-nowrap">
-            <button type="button" className={LINK} onClick={advisor.toggleResearch} aria-expanded={advisor.researchOpen}>
-              {advisor.researchOpen ? "Hide research" : "Why this?"}
-            </button>
-          </span>
-          {reactions.map(([reaction, label]) => (
-            <span key={reaction} className="whitespace-nowrap">
-              <Dot />
-              <button type="button" className={LINK} disabled={pending !== null} onClick={() => advisor.react(reaction)}>{label}</button>
-            </span>
-          ))}
-        </p>
+        <ActionLinks items={actionItems} />
       )}
       <ErrorLine text={error} />
     </div>
@@ -197,17 +219,18 @@ function ProposalAnswers({ answers, trailing }: Readonly<{ answers: readonly (re
   const advisor = useAdvisor();
   const state = advisor?.proposal;
   if (!advisor || !state) return null;
-  return (
-    <p>
-      {answers.map(([answer, label], index) => (
-        <span key={answer} className="whitespace-nowrap">
-          {index > 0 ? <Dot /> : null}
-          <button type="button" className={LINK} disabled={state.pending !== null} onClick={() => advisor.answer(answer)}>{label}</button>
-        </span>
-      ))}
-      {trailing ? <span className="whitespace-nowrap"><Dot />{trailing}</span> : null}
-    </p>
-  );
+  const items: ActionLinkItem[] = [
+    ...answers.map(([answer, label]) => ({
+      key: answer,
+      node: (
+        <button type="button" className={LINK} disabled={state.pending !== null} onClick={() => advisor.answer(answer)}>
+          {label}
+        </button>
+      ),
+    })),
+    ...(trailing ? [{ key: "trailing", node: trailing }] : []),
+  ];
+  return <ActionLinks items={items} />;
 }
 
 /** The italic outcome of an answer; after Change for good it offers Undo (regular text). */
@@ -241,9 +264,9 @@ function TipQuestion({ view }: Readonly<{ view: Extract<ScheduleProposalView, { 
     </button>
   ) : null;
   return (
-    <div data-advisor-tip-question={view.proposalId}>
+    <div className="min-w-0" data-advisor-tip-question={view.proposalId}>
       <p className="break-words text-foreground [overflow-wrap:anywhere]">{tip.text}</p>
-      <p>{tip.question}</p>
+      <p className="break-words [overflow-wrap:anywhere]">{tip.question}</p>
       {answered ? <ProposalOutcome /> : <ProposalAnswers answers={PROPOSAL_ANSWERS} trailing={why} />}
       {researchOpen && tip.research ? <ResearchCard research={tip.research} full /> : null}
     </div>
@@ -255,7 +278,7 @@ const CHECK_IN_ANSWERS = [["keep", "Keep"], ["go_back", "Go back"]] as const;
 
 function Section({ heading, children }: Readonly<{ heading?: string; children: ReactNode }>) {
   return (
-    <div className="mt-6 border-t border-line pt-4 text-sm leading-6">
+    <div className="mt-6 min-w-0 border-t border-line pt-4 text-sm leading-6">
       {heading ? <h3 className="text-xs font-bold text-muted-readable">{heading}</h3> : null}
       {children}
     </div>
@@ -396,19 +419,25 @@ function AdvisorPanelContent() {
 
 function PastTip({ tip }: Readonly<{ tip: AdvisorTip }>) {
   const [researchOpen, setResearchOpen] = useState(false);
+  const items: ActionLinkItem[] = [
+    ...(tip.link ? [{ key: "link", node: <TipLinkButton tip={tip} /> }] : []),
+    {
+      key: "why",
+      node: (
+        <button type="button" className={LINK} onClick={() => setResearchOpen((open) => !open)} aria-expanded={researchOpen}>
+          {researchOpen ? "Hide research" : "Why this?"}
+        </button>
+      ),
+    },
+  ];
   return (
-    <div className="py-4 first:pt-4" data-advisor-past-tip={tip.id}>
+    <div className="min-w-0 py-4 first:pt-4" data-advisor-past-tip={tip.id}>
       <p className="break-words text-foreground [overflow-wrap:anywhere]">{tip.text}</p>
       <p className="mt-1 text-xs leading-5 text-muted-readable">
         {formatDay(tip.localDate)}
         {tip.reaction ? <> · <span className="italic">{TIP_REACTION_OUTCOME[tip.reaction]}</span></> : null}
       </p>
-      <p className="mt-1">
-        {tip.link ? <span className="whitespace-nowrap"><TipLinkButton tip={tip} /><Dot /></span> : null}
-        <button type="button" className={LINK} onClick={() => setResearchOpen((open) => !open)} aria-expanded={researchOpen}>
-          {researchOpen ? "Hide research" : "Why this?"}
-        </button>
-      </p>
+      <ActionLinks items={items} className="mt-1" />
       {researchOpen ? <ResearchCard research={tip.research} full /> : null}
     </div>
   );

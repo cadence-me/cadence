@@ -80,18 +80,18 @@ export function DayNoteControl({
           }
         }
       }}
-      className="day-note group mt-2 text-sm"
+      className="day-note group mt-2 min-w-0 max-w-full text-sm"
       data-day-note={localDate}
     >
       <summary
         onClick={() => {
           if (!isOpen) userOpeningRef.current = true;
         }}
-        className="inline-flex min-h-11 max-w-full cursor-pointer list-none items-center gap-2 py-1 font-bold text-muted-readable hover:text-foreground focus-visible:text-foreground sm:min-h-8 [&::-webkit-details-marker]:hidden"
+        className="flex min-h-11 w-fit min-w-0 max-w-full cursor-pointer list-none items-center gap-2 py-1 font-bold text-muted-readable hover:text-foreground focus-visible:text-foreground sm:min-h-8 [&::-webkit-details-marker]:hidden"
         aria-label={optimisticNote ? `Edit day note for ${dayLabel}` : `Add day note for ${dayLabel}`}
       >
         <NotebookPen aria-hidden="true" size={16} strokeWidth={2.25} className="shrink-0" />
-        <span>{optimisticNote ? "Day note" : "Add day note"}</span>
+        <span className="shrink-0 whitespace-nowrap">{optimisticNote ? "Day note" : "Add day note"}</span>
         {!isOpen && preview ? (
           <span className="min-w-0 truncate font-normal text-foreground">
             {preview}
