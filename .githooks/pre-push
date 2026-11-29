@@ -29,6 +29,10 @@ done
 
 root=$(git rev-parse --show-toplevel 2>/dev/null) || { note "not in a work tree; checks skipped."; exit 0; }
 cd "$root" || exit 0
+# Git exports GIT_DIR and related variables to hooks. A test that runs
+# `git init` in a temporary directory would then re-initialize this
+# repository (and set core.bare). Drop them; Git finds the repository from here.
+unset $(git rev-parse --local-env-vars)
 
 [ -d node_modules ] || { note "node_modules is missing; checks skipped. Run npm ci."; exit 0; }
 

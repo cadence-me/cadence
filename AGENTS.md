@@ -47,7 +47,7 @@ briefing; since advisor Phase 3 (2026-11-18) it can move today's items when the 
 says Yes (`docs/DECISIONS.md`). Tickets 220–232 implement one remote MCP server, a
 Cadence-owned OAuth server, and Claude and ChatGPT plugins; the MCP server is
 live on production since October 29, 2026 (Ticket 232). See
-`docs/MCP_INTEGRATION.md` and `docs/MCP_CONTRACT.md`. Tickets 375–382 plan MCP Apps:
+`docs/MCP_INTEGRATION.md` and `docs/MCP_CONTRACT.md`. Tickets 375–382, 388 and 389 plan MCP Apps:
 views that the MCP server serves and an AI client renders (`docs/DECISIONS.md`,
 2026-11-25, D36). The server (Ticket 376) and the "Cadence day" view (Ticket 377,
 `packages/mcp-views`) are implemented behind `CADENCE_MCP_APPS`, off in production; host
@@ -379,6 +379,9 @@ In scope:
   Needs decision as a count line. A click in the view is the user's confirmation and
   writes through the existing scoped tools. Behind a flag (working name
   `CADENCE_MCP_APPS`), off in production until the marketing site overhaul (Ticket 246).
+  More views come before the directory submissions (`docs/DECISIONS.md`, 2026-11-28,
+  D38): Ticket 388 ranks them and splits one ticket per view, and Ticket 389 polishes the
+  day view.
   Submissions, listings and public copy wait for that overhaul
 - Workspace split only when explicitly ticketed
 
@@ -400,7 +403,7 @@ Out of scope for v1:
   account-free desktop, MCP prompts, MCP resources other than view HTML (D36),
   per-event client provenance in synced history and BehaviorLog, and a production
   reviewer sign-in (see `docs/FUTURE_UPDATES.md`). Also out: MCP Apps views after
-  "Cadence day" until ticketed (Ticket 382), and Gemini Enterprise
+  "Cadence day" until Ticket 388 splits a ticket for each (Ticket 382, D38), and Gemini Enterprise
 - Calendar sync and event editing, except read-only Google Calendar context in
   Tickets 132–137 and read-only Outlook and iCloud Calendar context in
   Tickets 233–241
@@ -896,8 +899,25 @@ Implement in small vertical slices.
   or `[vercel preview marketing]` in the commit message. `[vercel force]` forces any build.
 - After a merge, remove your worktree and local branch. GitHub deletes merged PR
   branches. The session-start hook deletes local branches whose remote branch
-  is gone. Never delete another session's worktree or uncommitted work without
-  the owner's yes.
+  is gone. Run `npm run git:prune` (`--dry-run` to preview) to delete unattached
+  merged local branches and list candidate merged worktrees; pass `--worktrees`
+  only with the owner's approval (or from the owner's scheduled prune task) to
+  remove clean merged sibling worktrees that are strictly behind `origin/main`
+  and idle for at least 24 hours (never `--force`). Never delete another
+  session's worktree or uncommitted work without the owner's yes.
+
+### Parallel work patterns
+
+- **Independent tracks (small or unrelated tasks):** run one worktree thread per
+  track off `origin/main` and merge small PRs quickly with auto-merge. Aim for
+  2–4 active PRs at once so `main` does not churn faster than branches land.
+- **Multi-ticket epics:** run one coordinator thread in one epic worktree rather
+  than many peer branches. Delegate parallel code and unit-test slices to
+  worktree sub-workers, merge each slice into the coordinator's epic branch, and
+  discard the sub-worktree immediately. **Sub-workers edit code and unit tests
+  only**; only the coordinator updates shared ledgers (`STATUS.md`,
+  `docs/TICKETS.md`, `docs/DECISIONS.md`, `interaction-registry.json`,
+  `DESIGN.md`) once per PR.
 
 Enforcement does not depend on which agent runs. The Git hook
 `.githooks/reference-transaction` refuses to create a local branch that does not

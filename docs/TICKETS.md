@@ -20742,9 +20742,9 @@ Messaging impact: `P-097`, `P-098`.
 
 ## Ticket 378: MCP Apps acceptance on the required hosts
 
-Status: in_progress. November 28, 2026: first manual runs. Claude web and ChatGPT web render the day view and accept writes from it (`docs/qa/2026-11-28-mcp-apps-claude-chatgpt.md`). Gemini connects after Ticket 381's fix, calls `show_day` and shows text only (`docs/qa/2026-11-28-mcp-apps-gemini-tunnel.md`). Remaining: Claude Desktop, Claude mobile and VS Code Copilot; the acceptance harness and run ledger for these cases; parent-slot and conflict cases on a real host.
+Status: in_progress. November 28, 2026: first manual runs. Claude web, ChatGPT web, VS Code Copilot and Claude on iPhone render the day view and accept writes from it (`docs/qa/2026-11-28-mcp-apps-claude-chatgpt.md`). Gemini connects after Ticket 381's fix, calls `show_day` and shows text only (`docs/qa/2026-11-28-mcp-apps-gemini-tunnel.md`). Claude Desktop calls `show_day` and renders no view; the cause is not known. Remaining: ChatGPT desktop (added by D38); a second look at Claude Desktop; the acceptance harness and run ledger; parent-slot, conflict, denied-approval and expired-grant cases on real hosts; the preview deployment run. D38 moves the final run after the view tickets split from Ticket 388, so it covers each new view too.
 
-Owner decision: `docs/DECISIONS.md`, 2026-11-25, D36. Plan: package E and section 6.
+Owner decision: `docs/DECISIONS.md`, 2026-11-25, D36, and 2026-11-28, D38. Plan: package E and section 6.
 
 Dependencies: Tickets 376 and 377. Ticket 381 for a host the spike shows cannot sign in.
 
@@ -20753,7 +20753,8 @@ Goal: Show, with real hosts and Cadence's own records, that the day view reads a
 Scope:
 
 - `mcp-acceptance` suites on the local stack and a Vercel preview, as test accounts A and B.
-- Required hosts: Claude web, ChatGPT web, Claude Desktop, Claude mobile, VS Code Copilot and Gemini Apps Developer Mode. Claude web and ChatGPT web run in the QA Chrome profile. The other four need new harnesses.
+- Required hosts: Claude web, ChatGPT web, ChatGPT desktop, Claude Desktop, Claude mobile, VS Code Copilot and Gemini Apps Developer Mode (D38 added ChatGPT desktop). Claude web and ChatGPT web run in the QA Chrome profile. The other five need new harnesses. Claude mobile runs on the owner's phone, checked against Cadence's records.
+- Views under test: "Cadence day" and each view from a Ticket 388 split ticket marked "before submission".
 - Cases per host: a status write, a note save, a parent slot write, a denied approval, an expired grant, a read-only consent, and a reconnect that does not replay a pending write.
 - Each run records the host, client version, connection method and the text fallback.
 - Each step is checked against Cadence's records with `npm run mcp:watch`.
@@ -20825,7 +20826,7 @@ Status: in_progress. November 26, 2026: every part that does not need a real AI 
 
 Owner decision: `docs/DECISIONS.md`, 2026-11-25, D36. Plan: package G.
 
-Dependencies: Ticket 378 for screenshots. Drafts can start beside Ticket 378.
+Dependencies: Ticket 378 for screenshots. Drafts can start beside Ticket 378. Under D38 the screenshots wait for Ticket 389 and for the views marked "before submission" in Ticket 388, so they show the final views.
 
 Goal: Have every listing and submission input ready, so the owner can submit after the marketing site overhaul without new engineering.
 
@@ -20898,11 +20899,11 @@ Messaging impact: `P-101`.
 
 ## Ticket 382: Later MCP Apps views
 
-Status: deferred, November 25, 2026. It holds the views after "Cadence day". Split it into one ticket per view before any work starts.
+Status: not started. November 28, 2026 (D38): no longer deferred until the first view's release. Ticket 388 ranks this list and splits it into one ticket per view; no view work starts before that.
 
-Owner decision: `docs/DECISIONS.md`, 2026-11-25, D36. Plan: package I.
+Owner decision: `docs/DECISIONS.md`, 2026-11-25, D36, and 2026-11-28, D38. Plan: package I.
 
-Dependencies: Tickets 376–378 complete, and the first view released.
+Dependencies: Tickets 376 and 377, and Ticket 388 for the order and the split.
 
 Goal: Record the later views so they are not built inside the first-view tickets.
 
@@ -21099,3 +21100,88 @@ Platform impact:
 | Future mobile | Deferred (no mobile track active); inherits the `@cadence/core` resolvers and server rules. |
 
 Messaging impact: none until step 3; step 3 logs an entry.
+
+## Ticket 388: Discovery: which MCP Apps views come next
+
+Status: not started. Filed November 28, 2026.
+
+Owner decision: `docs/DECISIONS.md`, 2026-11-28, D38. Plan: `docs/plans/2026-11-25-mcp-apps-expansion.md`, package J.
+
+Dependencies: Tickets 376 and 377. Uses the host results in `docs/qa/2026-11-28-mcp-apps-claude-chatgpt.md`.
+
+Goal: Decide which views Cadence builds after "Cadence day", in what order, and which of them must exist before the directory submissions. This ticket builds no view.
+
+Scope:
+
+- Start from Ticket 382's list: a Needs decision view; a weekly adherence review; a Behavior preview and confirm view; and, in the day view, day-note editing, opportunity add and remove, move controls and tracked time.
+- Add candidates from what the MCP contract already offers (`docs/MCP_CONTRACT.md`): every read or write tool a person now uses through text is a candidate for a view. Periods (D35) are one.
+- For each candidate, record: the question or request that would open it; the tools it reads and writes, and whether any is missing; the scopes it needs; what it shows on a host that renders no view; its size beside the day view; and any conflict with the D36 view rules or the MCP data exclusions.
+- Check each candidate against what the required hosts rendered in Ticket 378, including view size and phone width.
+- Rank the candidates. Mark each "before submission", "after submission" or "not planned", with one sentence of reasoning.
+- Mock the "before submission" views on the `/design-system` bench with fixture data, at the fidelity the owner needs to say yes or no. Use the impeccable and design-system-bench workflows.
+- Split one ticket per "before submission" view, each with scope, acceptance criteria, platform impact and messaging impact.
+
+Acceptance criteria:
+
+- A discovery note in `docs/qa/` holds the candidate table, the ranking and the reasoning.
+- The owner has approved the ranking and the cut line. The approval is recorded in `docs/DECISIONS.md`.
+- Each "before submission" view has its own ticket, and Ticket 382 lists what remains.
+- No view code ships to the MCP server from this ticket. Bench mocks stay under `/design-system`, which returns 404 in production.
+- No candidate shows Calendar events, travel, leave times, Daily Brief text or location.
+
+Out of scope: building any view; a new scope, tool or MCP resource kind (a candidate that needs one says so, and its own ticket carries the decision); the production flag; any listing or submission.
+
+Open decisions (owner):
+
+- The cut line: how many views must exist before submission.
+- Whether a view may write something the day view cannot, such as creating a Behavior from a preview.
+
+Platform impact:
+
+| Platform | Implementation, follow-up, or not-applicable reason |
+|---|---|
+| Web | A discovery note, bench mocks under `app/design-system/`, and split tickets. No server change. |
+| Desktop | Not applicable: Cadence for Mac renders no MCP view. |
+| Marketing | Deferred: each split view logs its own listing entry (Ticket 246 owns public copy). |
+| Future mobile | Deferred (no mobile track active). The note records how each candidate fits a phone-width host. |
+
+Messaging impact: none. Each split ticket states its own.
+
+## Ticket 389: Day view polish from the first host runs
+
+Status: not started. Filed November 28, 2026.
+
+Owner decision: `docs/DECISIONS.md`, 2026-11-28, D38. Findings: `docs/qa/2026-11-28-mcp-apps-claude-chatgpt.md`.
+
+Dependencies: Ticket 377. Runs beside Ticket 388.
+
+Goal: Fix what the first real-host runs found in the "Cadence day" view, before more views copy its patterns.
+
+Scope:
+
+- Note saved: after "Save note" the view says the note was saved. Today the editor closes with no confirmation (owner finding, Claude on iPhone).
+- Note editing: a row with a saved note makes clear that the note can be edited. Today the Note button reopens it, and nothing says so.
+- Read-only in VS Code Copilot: after a write the grant no longer allows, every button became disabled, with no "Reconnect to allow changes" notice. Find out whether the call was still pending or the view had turned read-only, and show the notice.
+- Any other design change the owner asks for in the day view, within the view contract Ticket 375 froze.
+- Words go through the notices library. Use the impeccable and design-system-bench workflows. Update `interaction-registry.json`, `DESIGN.md` and `docs/UI_SPEC.md` where the view's behavior changes.
+
+Acceptance criteria:
+
+- DOM tests cover the saved confirmation, reopening a saved note, and the read-only notice after a refused write.
+- The bench shows each new state.
+- A change that breaks the view contract takes a new view URI. A layout or wording change keeps `ui://cadence/day/v1.html`.
+- The generated `lib/mcp/apps/day-view-html.ts` stays under the resource byte cap.
+- The three fixes are confirmed on Claude web, VS Code Copilot and one phone host, against Cadence's records.
+
+Out of scope: new controls in the day view (Ticket 382's list, ranked by Ticket 388); other views; the production flag.
+
+Platform impact:
+
+| Platform | Implementation, follow-up, or not-applicable reason |
+|---|---|
+| Web | `packages/mcp-views`, the notices catalog, `app/design-system/McpDayViewBench.tsx`, the generated view HTML. |
+| Desktop | Not applicable: Cadence for Mac renders no MCP view. |
+| Marketing | Not applicable: nothing public changes. Listing screenshots (Ticket 380) are taken after this ticket. |
+| Future mobile | Deferred (no mobile track active). The note fixes are checked at phone width in a host mobile app. |
+
+Messaging impact: none.

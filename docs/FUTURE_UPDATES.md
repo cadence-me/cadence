@@ -246,7 +246,9 @@ These related items stay deferred until separately scoped:
 - MCP Apps views after the first one. The owner moved MCP Apps into scope on
   November 25, 2026 (D36): Tickets 375–381 cover the "Cadence day" view, and Ticket 382
   holds the later views (Needs decision, weekly adherence review, Behavior preview and
-  confirm, and more controls in the day view). Gemini Enterprise stays out.
+  confirm, and more controls in the day view). On November 28, 2026 (D38) the owner moved
+  those views ahead of the directory submissions: Ticket 388 ranks them and splits one
+  ticket per view. A view with no ticket stays deferred. Gemini Enterprise stays out.
 - A REST API and webhook adapter over the same operation contract.
 - Facets sync. Tickets 220–232 add only foundations: client attribution,
   retry-safe writes, external record links, and "changed since" reads.

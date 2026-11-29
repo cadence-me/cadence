@@ -49,7 +49,7 @@ Check the cited entry before acting on a row.
 | Ticket or area | State | Next action or blocker | Source |
 | --- | --- | --- | --- |
 | Tickets 383–386: alongside follow-ups after the audit (D37) | 383 (web + Mac, SQLite schema 30, account sync contract 11), 384, 385 (`do-it-during-something-else` reviewed and active, 2026-11-28) and 386 complete in PR #407; hosted migrations `20261126200000`–`20261126260000` pushed November 28, 2026; PR #407 merged November 28, 2026 | Finish Ticket 365 acceptance | TICKETS, Tickets 383–386; DECISIONS, 2026-11-25 (D37) |
-| Tickets 375–382: MCP Apps, the "Cadence day" view (D36) | 375 (spike) `in_progress`: local answers done and the `show_day` schema frozen November 26, 2026; real-host answers missing. 376 (server) complete November 26 behind `CADENCE_MCP_APPS`, off in production, no migration. 377 (view) complete November 26: the real view replaces the placeholder. 380 (listing preparation) `in_progress`: drafts, capture script, skill draft and owner checklist done November 26, host screenshots wait for 378. 378 and 381 not started; 379 complete; 382 (later views) `deferred` | 375: the owner's four `mcp-web` preflight steps and a way for Claude and ChatGPT to reach a flag-on server, then three checks on each host. 378 tests hosts (notes for it: `docs/qa/2026-11-25-mcp-day-view.md`); 379 (consent 500) any time; production flag, listings and public copy wait for the marketing site overhaul (Ticket 246) | TICKETS, Tickets 375–382; `docs/qa/2026-11-26-mcp-apps-spike.md`; `docs/plans/2026-11-25-mcp-apps-expansion.md`; DECISIONS, 2026-11-25 (D36) |
+| Tickets 375–382, 388, 389: MCP Apps (D36, D38) | 375, 376, 377, 379 and 381 complete; all behind `CADENCE_MCP_APPS`, off in production. 378 (acceptance) `in_progress`: Claude web, ChatGPT web, VS Code Copilot and Claude on iPhone render the day view and write from it; Gemini shows text only; Claude Desktop renders no view. 380 (listing preparation) `in_progress`. 388 (view discovery) and 389 (day view polish) not started. 382 (later views) waits for 388 | Order under D38: 388 and 389 in parallel; then the views 388 marks "before submission"; then 378's final run on every required host, now including ChatGPT desktop, ending on a preview; then 380 screenshots. Production flag, listings and public copy wait for the marketing site overhaul (Ticket 246) and the owner's instruction | TICKETS, Tickets 375–382, 388, 389; `docs/qa/2026-11-28-mcp-apps-claude-chatgpt.md`; `docs/plans/2026-11-25-mcp-apps-expansion.md`; DECISIONS, 2026-11-25 (D36) and 2026-11-28 (D38) |
 | Tickets 367–374: Periods, and day notes and Periods in the Daily Brief (D35) | 367–373 complete and live on web November 26, 2026; hosted migrations `20261126130000`, `20261126135000` and `20261126140000` pushed; 374 (Mac) `in_progress` since November 28, 2026 | Chat writes Periods since PR #423 (owner's yes, November 26; hosted migration `20261126150000` pushed). 374: implemented in two pull requests (store and sync at contract 12 and SQLite 0031; screens, export, import and restore). Hosted migration `20261128120000` pushed November 28, 2026. Remaining: a dev-signed installed check and a Mac release on the owner's instruction. Not yet done: a look at `/timeline` and `/behaviors` in a browser against a database, a live MCP client run, a live brief | TICKETS, Tickets 367–374; `docs/plans/2026-11-25-periods.md`; STATUS, "Periods: Tickets 367–373 — November 26, 2026" |
 | Ticket 366: tracked time decides a Behavior's length from 3 tracked completions (D34) | Merged November 25, 2026 (PR #403); the Timeline row checked on production web November 26 as test account A | Installed Mac check with the next Mac release | TICKETS, Ticket 366; DECISIONS, 2026-11-25 (D34) |
 | Ticket 387: the advisor compares tracked time with the intended duration | Not started; coach tips already compare for "longer" | Owner decides the three open decisions in the ticket | TICKETS, Ticket 387 |
@@ -102,6 +102,36 @@ Check the cited entry before acting on a row.
 | Operations (grouped): Tickets 091, 104, 105, 128 | 091 and 105 in progress; 104 and 128 blocked; reconciled October 27 | 104: operator diagnostics or an authorized route test; 105: verify deployed browser-push delivery after the reviewed web-push 4.0.0 upgrade; 128: a revised candidate needs a new measured gate | TICKETS, Tickets 091, 104, 105, 128 |
 
 ## Recent entries
+
+## Account sync fix: Occurrences generated for a removed schedule slot — November 28, 2026
+
+- **Found** during Ticket 374's installed check. The owner's Mac last synchronized on
+  November 22. At launch it generated Occurrences for a schedule slot the account had
+  since removed, and every sync failed with "references missing schedule_slot".
+- **Fix:** the merge drops such an Occurrence when it is new since the baseline,
+  scheduled, Unresolved, without a Note, and no row points to it
+  (`packages/core/src/resolvers/account-sync.resolver.ts`; `docs/DESKTOP_BUILD.md`,
+  "Generated Occurrences of a removed schedule slot"). Tests in
+  `tests/account-sync.resolver.test.ts`.
+- **Verified installed:** dev-signed `0.1.19-dev.3` from this fix synchronized on the
+  owner's Mac at 23:06Z with 0 writes pending; `0.1.19-dev.2` from `main` failed each try.
+- **Not fixed:** published Cadence for Mac `0.1.19` and earlier keep the defect until the
+  next Mac release. The mirror case (the Mac removed the slot, the web generated) still
+  stops, because hosted Occurrences carry reminder rows.
+
+Platform impact: desktop implemented, next Mac release; web, marketing and future mobile
+not applicable (the web does not run this merge). Messaging impact: none.
+
+## MCP Apps: more views before submission; Tickets 388 and 389 filed (D38) — November 28, 2026
+
+- **Decision D38:** views after "Cadence day" move ahead of the directory submissions,
+  and ChatGPT desktop joins the hosts that must pass acceptance.
+- **Ticket 388 (not started):** discovery. It ranks the candidate views, marks which come
+  before submission and splits one ticket per view. It builds nothing.
+- **Ticket 389 (not started):** day view polish from the host runs: a saved confirmation
+  and an edit affordance for notes, and the read-only notice in VS Code.
+- **Ticket 382:** no longer waits for the first view's release; it waits for Ticket 388.
+- Docs only. Platform impact and messaging impact are in each ticket.
 
 ## Cadence for Mac 0.1.19 published; Alongside live on web and Mac — November 28, 2026
 
@@ -162,7 +192,9 @@ applicable; future mobile deferred. Messaging impact: `P-096`, `P-104`.
   no notice there.
 - **Ticket 375 complete; Ticket 378 `in_progress`.** VS Code Copilot renders the
   view and writes from it; Claude Desktop calls `show_day` without rendering; Gemini web
-  stays text only. Not run: Claude mobile and the acceptance harness with a run ledger.
+  stays text only. Claude on iPhone renders the view and saves a status and a note from
+  it; the note flow shows no saved confirmation (owner finding). Not run: the acceptance
+  harness with a run ledger.
 - **Ticket 381:** the `state` limit fix is merged (PR #442) and its migration is on the
   hosted database. Gemini signs in against production (30 tools listed).
 - **claude.ai "Cadence QA" connector:** reconnected as test account A. The MCP preflight
