@@ -384,6 +384,40 @@ These times are local; Vercel's 4-vCPU machine will be slower in absolute terms.
 repository files outside the source roots are the JSON files the bench and notices
 import. Excluding anything would save under 1 MB.
 
+Verified on Vercel (Standard 4-vCPU / 8 GB machine, `iad1`, Next.js 16.4.6) on
+2026-11-29 via Preview deployment `dpl_4o925ZCsn8CL4AuaZ3Wc6QMitry6` (commit
+`68b60d86`, `[vercel preview app]`, cold Turbopack cache) compared against the
+preceding Production webpack deployment `dpl_DxZGVN1msomNuQEH3GPnmYXZPnnt` (warm
+webpack cache):
+
+| Metric | Production webpack (`dpl_DxZGVN1msomNuQEH3GPnmYXZPnnt`) | Preview Turbopack (`dpl_4o925ZCsn8CL4AuaZ3Wc6QMitry6`) |
+| --- | --- | --- |
+| Build duration (total / `/vercel/output`) | 70 s / 58 s | 53 s / 44 s |
+| Compile step | 11.9 s (warm) | 14.0 s (cold) |
+| TypeScript step | 26.3 s | 25.7 s |
+| Static page generation (`37/37`) | 952 ms | 209 ms |
+| Outputs / unique lambda bundles | 220 / 7 | 220 / 7 |
+| Largest compressed lambda (`index`) | 2.13 MB | 3.20 MB |
+| `_middleware` compressed lambda | 0.34 MB | 0.31 MB |
+| Sum of unique compressed lambdas | 10.17 MB | 13.23 MB |
+| Build cache uploaded | 402.92 MiB | 547.67 MiB (carried prior webpack cache) |
+
+The Preview build completed with zero Next.js errors or warnings. Runtime smoke
+against `dpl_4o925ZCsn8CL4AuaZ3Wc6QMitry6` (authenticated via `vercel curl`
+protection bypass, with Preview lacking Production Supabase, cron, and MCP
+environment variables) verified:
+
+- `/login` returned HTTP 200 (`<title>Sign in | Cadence Tracker</title>`), and
+  public `/privacy`, `/terms`, and `/trust` returned HTTP 200.
+- `/timeline`, `/behaviors`, `/settings`, `/export`, and `/analytics` executed
+  `proxy.ts` and redirected HTTP 307 to `/login?next=...&error=missing_supabase_config`.
+- `GET` and `POST /api/reminders/process` failed closed with HTTP 503
+  (`Reminder processing is not configured.`) and emitted structured runtime logs.
+- `/.well-known/oauth-protected-resource`, `/.well-known/oauth-protected-resource/mcp`,
+  and `POST /mcp` failed closed with HTTP 503 (`temporarily_unavailable` /
+  JSON-RPC 2.0 `service_unavailable`, `contract_version: "1.8.0"`) with expected
+  CORS and cache headers, and zero unhandled runtime errors in Vercel logs.
+
 ### Build machines
 
 | Project | Machine | Rate |
