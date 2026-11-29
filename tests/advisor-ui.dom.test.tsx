@@ -295,6 +295,25 @@ describe("tips with one-tap changes", () => {
     expect(panel()).toBeNull();
   });
 
+  it("wraps Today's tip, proposal, and Past tips action links without unbreakable nowrap chains", async () => {
+    await render(fixtureAdvisorClient({
+      tip: ADVISOR_FIXTURE_LINK_TIP,
+      proposal: ADVISOR_FIXTURE_PROPOSAL,
+      recent: [ADVISOR_FIXTURE_LINK_TIP],
+    }));
+    await openAdvisor();
+    const actionRows = Array.from(panel()!.querySelectorAll<HTMLElement>("[data-advisor-actions]"));
+    expect(actionRows.length).toBeGreaterThanOrEqual(2);
+    for (const row of actionRows) {
+      expect(row.className).toContain("flex-wrap");
+      expect(row.querySelector(".whitespace-nowrap")).toBeNull();
+    }
+    await click("See past tips (1)", panel()!);
+    const pastRow = panel()!.querySelector<HTMLElement>("[data-advisor-past-tip] [data-advisor-actions]");
+    expect(pastRow?.className).toContain("flex-wrap");
+    expect(pastRow?.querySelector(".whitespace-nowrap")).toBeNull();
+  });
+
   it("builds and reads the Behaviors editor address", () => {
     const id = "0d000000-0000-4000-8000-000000000010";
     expect(behaviorEditHref({ behaviorId: id, field: "length" })).toBe(`/behaviors?edit=${id}&field=length`);

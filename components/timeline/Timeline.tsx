@@ -72,7 +72,7 @@ export function Timeline({
 }: TimelineProps) {
   return (
     <MobileTimelinePullToRefresh>
-      <div className="grid gap-8 pb-32 sm:pb-24">
+      <div className="grid grid-cols-1 gap-8 pb-32 sm:pb-24">
         <BehaviorRunNotices notices={timeline.runNotices} todayLocalDate={timeline.todayLocalDate} runAction={runAction} />
         <NeedsDecisionDialog
           title={timeline.needsDecision.title}
@@ -87,7 +87,7 @@ export function Timeline({
               {timeline.needsDecision.emptyMessage}
             </p>
           ) : (
-            <div className="grid gap-5">
+            <div className="grid grid-cols-1 gap-5">
               {timeline.needsDecision.daySections.map((section) => (
                 <TimelineGroup
                   key={section.key}
@@ -107,6 +107,8 @@ export function Timeline({
                   todayLocalDate={timeline.todayLocalDate}
                   removeOpportunityAction={removeOpportunityAction}
                   parentSlotStatusAction={parentSlotStatusAction}
+                  durationEstimates={timeline.durationEstimates}
+                  defaultDurationAction={defaultDurationAction}
                 />
               ))}
             </div>

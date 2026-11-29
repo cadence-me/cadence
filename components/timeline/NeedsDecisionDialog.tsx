@@ -159,7 +159,7 @@ export function NeedsDecisionDialog({
 
       {isOpen ? (
         <div
-          className="fixed inset-0 z-50 grid bg-foreground/50 sm:place-items-center sm:p-4"
+          className="fixed inset-0 z-50 grid grid-cols-1 bg-foreground/50 sm:place-items-center sm:p-4"
           onMouseDown={handleBackdropClick}
         >
           <section
@@ -168,8 +168,9 @@ export function NeedsDecisionDialog({
             role="dialog"
             aria-modal="true"
             aria-label={title}
+            data-needs-decision-dialog="true"
             tabIndex={-1}
-            className="relative flex h-dvh w-full flex-col overflow-hidden bg-background text-foreground sm:h-auto sm:max-h-[calc(100dvh-2rem)] sm:w-[min(920px,100%)] sm:border sm:border-line"
+            className="relative flex h-dvh w-full min-w-0 flex-col overflow-hidden bg-background text-foreground sm:h-auto sm:max-h-[calc(100dvh-2rem)] sm:w-[min(920px,100%)] sm:border sm:border-line"
           >
             <button
               ref={closeButtonRef}
@@ -182,7 +183,7 @@ export function NeedsDecisionDialog({
               <X aria-hidden="true" size={18} strokeWidth={2.5} />
             </button>
 
-            <div className="min-h-0 flex-1 overflow-y-auto p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
+            <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
               {children}
             </div>
           </section>

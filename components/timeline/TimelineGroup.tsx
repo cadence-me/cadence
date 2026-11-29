@@ -1,5 +1,7 @@
 import { noticeText } from "@cadence/core/notices";
+import type { BehaviorDurationEstimate } from "@cadence/core/types/day-progress";
 import type {
+  DefaultDurationFormAction,
   OccurrenceFormAction,
   OpportunityFormAction,
   TimeTrackingFormAction,
@@ -13,6 +15,14 @@ import { PeriodDayControls } from "@/components/periods/PeriodControl";
 import type { PeriodActions, PeriodView } from "@/lib/types/period";
 import { DAY_NOTE_SHORTCUT_POOL_ID } from "@cadence/core/resolvers/day-note.resolver";
 import { PERIOD_NOTE_SHORTCUT_KEY } from "@cadence/core/resolvers/period.resolver";
+
+const NO_DURATION_ESTIMATE: BehaviorDurationEstimate = {
+  kind: "unknown",
+  reason: "insufficient_samples",
+  sampleCount: 0,
+  requiredSampleCount: 1,
+  lookbackDays: null,
+};
 
 type TimelineGroupProps = Readonly<{
   section: TimelineDaySection;
@@ -35,12 +45,16 @@ type TimelineGroupProps = Readonly<{
   removeOpportunityAction?: OpportunityFormAction;
   /** Marks every sub-behavior in a routine's slot. Without it routines offer no bulk marking. */
   parentSlotStatusAction?: OccurrenceFormAction;
+  /** Resolved duration estimates by Behavior ID, so Needs decision rows match Timeline rows. */
+  durationEstimates?: Readonly<Record<string, BehaviorDurationEstimate>>;
+  /** Quick inline default duration setter for a Behavior. */
+  defaultDurationAction?: DefaultDurationFormAction;
 }>;
 
 const SECTION_CLASSES: Record<TimelineDaySection["kind"], string> = {
-  today: "bg-background py-2 sm:py-3",
-  future: "bg-background py-2 sm:py-3",
-  needs_decision_day: "bg-background py-2 sm:py-3",
+  today: "min-w-0 bg-background py-2 sm:py-3",
+  future: "min-w-0 bg-background py-2 sm:py-3",
+  needs_decision_day: "min-w-0 bg-background py-2 sm:py-3",
 };
 
 export function TimelineGroup({
@@ -60,6 +74,8 @@ export function TimelineGroup({
   todayLocalDate,
   removeOpportunityAction,
   parentSlotStatusAction,
+  durationEstimates,
+  defaultDurationAction,
 }: TimelineGroupProps) {
   const dayNoteOnly = dayNoteAction ? (
     <DayNoteControl
@@ -95,6 +111,8 @@ export function TimelineGroup({
     stopTimeTrackingAction,
     resetTimeTrackingAction,
   };
+  const estimateFor = (behaviorId: string): BehaviorDurationEstimate | undefined =>
+    durationEstimates ? (durationEstimates[behaviorId] ?? NO_DURATION_ESTIMATE) : undefined;
   const isNeedsDecisionDialog = variant === "needsDecisionDialog";
 
   return (
@@ -109,7 +127,7 @@ export function TimelineGroup({
         ].join(" ")}
       >
         {isNeedsDecisionDialog ? (
-          <div>
+          <div className="min-w-0">
             <h2
               id={`${section.key}-title`}
               className="font-bold leading-tight text-2xl"
@@ -122,7 +140,7 @@ export function TimelineGroup({
             {dayNoteControl}
           </div>
         ) : (
-          <div>
+          <div className="min-w-0">
             <p className="text-sm font-bold text-muted-readable">
               {section.relativeLabel}
             </p>
@@ -145,7 +163,7 @@ export function TimelineGroup({
           {section.emptyMessage}
         </p>
       ) : (
-        <div className="mt-3 grid gap-1">
+        <div className="mt-3 grid grid-cols-1 gap-1">
           {rows.map((row) => row.kind === "behavior" ? (
             <OccurrenceStack
               key={row.key}
@@ -153,6 +171,8 @@ export function TimelineGroup({
               {...rowActions}
               shortcutsByBehavior={shortcutsByBehavior}
               removeOpportunityAction={removeOpportunityAction}
+              durationEstimate={estimateFor(row.group.behaviorId)}
+              defaultDurationAction={defaultDurationAction}
             />
           ) : (
             <ParentOccurrenceRow key={row.key} group={row.group} parentSlotStatusAction={parentSlotStatusAction}>
@@ -162,6 +182,9 @@ export function TimelineGroup({
                   occurrence={occurrence}
                   {...rowActions}
                   shortcuts={shortcutsByBehavior[occurrence.behaviorId]}
+                  removeOpportunityAction={removeOpportunityAction}
+                  durationEstimate={estimateFor(occurrence.behaviorId)}
+                  defaultDurationAction={defaultDurationAction}
                 />
               ))}
             </ParentOccurrenceRow>
@@ -185,6 +208,8 @@ function OccurrenceStack({
   resetTimeTrackingAction,
   shortcutsByBehavior,
   removeOpportunityAction,
+  durationEstimate,
+  defaultDurationAction,
 }: Readonly<{
   group: TimelineDaySection["occurrenceGroups"][number];
   statusAction: OccurrenceFormAction;
@@ -194,6 +219,8 @@ function OccurrenceStack({
   resetTimeTrackingAction: TimeTrackingFormAction;
   shortcutsByBehavior: Record<string, NoteShortcut[]>;
   removeOpportunityAction?: OpportunityFormAction;
+  durationEstimate?: BehaviorDurationEstimate;
+  defaultDurationAction?: DefaultDurationFormAction;
 }>) {
   if (!group.isGroupedStack) {
     const occurrence = group.occurrences[0];
@@ -212,13 +239,15 @@ function OccurrenceStack({
         resetTimeTrackingAction={resetTimeTrackingAction}
         shortcuts={shortcutsByBehavior[group.behaviorId]}
         removeOpportunityAction={removeOpportunityAction}
+        durationEstimate={durationEstimate}
+        defaultDurationAction={defaultDurationAction}
       />
     );
   }
 
   return (
     <div
-      className="grid gap-2 bg-surface p-2 sm:gap-1 sm:p-1"
+      className="grid grid-cols-1 gap-2 bg-surface p-2 sm:gap-1 sm:p-1"
       aria-label={`${group.title} scheduled times`}
     >
       <p className="px-2 py-1 text-sm font-bold leading-6 text-muted-readable">
@@ -235,6 +264,8 @@ function OccurrenceStack({
           resetTimeTrackingAction={resetTimeTrackingAction}
           shortcuts={shortcutsByBehavior[group.behaviorId]}
           removeOpportunityAction={removeOpportunityAction}
+          durationEstimate={durationEstimate}
+          defaultDurationAction={defaultDurationAction}
         />
       ))}
     </div>
