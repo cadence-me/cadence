@@ -21,7 +21,7 @@ function row(container: HTMLElement, path: string) {
 }
 
 // @ts-expect-error Operational JavaScript module intentionally has no declarations.
-import { collectRoutes, marketingContracts } from "../scripts/compare-public-routes.mjs";
+import { MAX_ROUTES, collectRoutes, marketingContracts } from "../scripts/compare-public-routes.mjs";
 
 describe("developer documentation", () => {
   it("renders schema regex, enum and const values literally", async () => {
@@ -110,13 +110,17 @@ describe("developer documentation", () => {
   });
 
   it("keeps the enlarged HTML and Markdown route inventory within the bounded Trust collector", async () => {
-    const routes = marketingContracts({ schema_version: 1, routes: marketingRoutes.map((route) => ({ url: `https://cadence.example${route.path}`, title: route.title, canonical_url: `https://cadence.example${route.path}`, markdown_url: `https://cadence.example${route.markdownPath}`, include_in_markdown_mirror: true })) });
-    expect(routes).toHaveLength(96);
+    const marketingCandidates = JSON.parse(readFileSync("config/public-marketing-route-candidates.json", "utf8"));
+    const routes = [
+      ...marketingContracts({ schema_version: 1, routes: marketingRoutes.map((route) => ({ url: `https://cadence.example${route.path}`, title: route.title, canonical_url: `https://cadence.example${route.path}`, markdown_url: `https://cadence.example${route.markdownPath}`, include_in_markdown_mirror: true })) }),
+      ...marketingCandidates.routes,
+    ];
+    expect(routes).toHaveLength(103);
     const result = await collectRoutes({ origin: "https://cadence.example", routes, fetcher: async (url: URL) => {
       const route = routes.find((entry: { path: string }) => entry.path === url.pathname);
       return new Response(`${route.marker}${route.canonical ? `<link rel="canonical" href="${route.canonical}">` : ""}`, { headers: { "content-type": route.content_type } });
     } });
     expect(result.status).toBe("passed");
-    await expect(collectRoutes({ origin: "https://cadence.example", routes: Array(97).fill({}), fetcher: () => { throw new Error("Must not fetch"); } })).rejects.toThrow("bounded allowlist");
+    await expect(collectRoutes({ origin: "https://cadence.example", routes: Array(MAX_ROUTES + 1).fill({}), fetcher: () => { throw new Error("Must not fetch"); } })).rejects.toThrow("bounded allowlist");
   });
 });

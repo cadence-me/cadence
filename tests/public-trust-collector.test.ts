@@ -8,6 +8,9 @@ import { afterEach, describe, expect, it } from "vitest";
 import { aggregateAudit, aggregateSbom, buildSnapshot, codeqlAnalysisComplete, codeScanningFact, deploymentOwnsOrigin, provenanceSummary, readHostedMigrationBoundary, readIgnorePaths, verifySurfaceProvenance } from "../scripts/collect-public-trust-evidence.mjs";
 
 // @ts-expect-error Operational JavaScript module intentionally has no declarations.
+import { MAX_ROUTES, collectRoutes } from "../scripts/compare-public-routes.mjs";
+
+// @ts-expect-error Operational JavaScript module intentionally has no declarations.
 import { isRepositoryPagesOrigin } from "../scripts/public-trust-http.mjs";
 
 const input = JSON.parse(readFileSync("tests/fixtures/public-trust-collector/input.json", "utf8"));
@@ -251,5 +254,15 @@ describe("per-surface deployment provenance", () => {
       const snapshot = buildSnapshot({ ...input, facts });
       expect(snapshot.checks.find((check: { id: string }) => check.id === "source_to_deployment_provenance").summary).toBe(summary);
     }
+  });
+
+  it("allows the current marketing route contract count within MAX_ROUTES and rejects overflow", async () => {
+    const okFetcher = async () => new Response("ok", { status: 200, headers: { "content-type": "text/plain" } });
+    const over = Array.from({ length: MAX_ROUTES + 1 }, (_, index) => ({ path: `/r-${index}`, status: 200 }));
+    await expect(collectRoutes({ origin: "https://cadence-me.com", routes: over, fetcher: okFetcher })).rejects.toThrow("Route count is outside the bounded allowlist.");
+    const within = Array.from({ length: 103 }, (_, index) => ({ path: `/r-${index}`, status: 200 }));
+    const result = await collectRoutes({ origin: "https://cadence-me.com", routes: within, fetcher: okFetcher });
+    expect(result.status).toBe("passed");
+    expect(result.checked).toBe(103);
   });
 });
