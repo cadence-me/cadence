@@ -22,6 +22,7 @@ import { AdvisorTimelineFrame } from "@/components/advisor/AdvisorTimelineFrame"
 import type { NotificationTarget } from "./notification-activation";
 import type { DesktopScreen } from "./desktop-app";
 import type {
+  DefaultDurationFormAction,
   OccurrenceFormAction,
   OpportunityFormAction,
   TimeTrackingFormAction,
@@ -60,6 +61,8 @@ export type TimelineScreenProps = Readonly<{
   /** Behaviors of Opportunity: the basket's add and Done now, and a row's Remove (local store). */
   addOpportunityAction?: OpportunityFormAction;
   removeOpportunityAction?: OpportunityFormAction;
+  /** Quick inline default duration setter for a Behavior (local store). */
+  defaultDurationAction?: DefaultDurationFormAction;
 }>;
 
 type NavigateScreen = (screen: DesktopScreen, anchor?: string) => void;
@@ -206,7 +209,7 @@ export function TimelineScreen({
           <DailyBriefLauncher travelAccountId={dailyBriefSessionKey === "local" ? null : dailyBriefSessionKey} client={dailyBriefClient} desktop sessionKey={dailyBriefSessionKey} />
         </div>
         <div className="mx-auto flex w-full max-w-6xl flex-col px-4 sm:px-6 lg:px-10">
-          <div className="grid gap-8 pb-32 sm:pb-24">
+          <div className="grid grid-cols-1 gap-8 pb-32 sm:pb-24">
             <BehaviorRunNotices notices={timeline.runNotices} todayLocalDate={timeline.todayLocalDate} runAction={runAction} />
             {notificationTarget ? (
               <section className="grid gap-3 border-b border-line py-4" aria-label="Opened reminder">
@@ -216,7 +219,7 @@ export function TimelineScreen({
                     : notificationTarget.status === "unavailable" ? <Notice id="reminder.unavailable" size="body" />
                     : <Notice id="reminder.opened" params={{ title: notificationTarget.occurrence.title, date: notificationTarget.occurrence.localDate }} />}
                 </div>
-                {targetOccurrence && !targetInFeed ? <OccurrenceRow occurrence={targetOccurrence} shortcuts={shortcutsByBehavior[targetOccurrence.behaviorId]} {...actions} /> : null}
+                {targetOccurrence && !targetInFeed ? <OccurrenceRow occurrence={targetOccurrence} shortcuts={shortcutsByBehavior[targetOccurrence.behaviorId]} durationEstimate={timeline.durationEstimates?.[targetOccurrence.behaviorId]} {...actions} /> : null}
               </section>
             ) : null}
             <NeedsDecisionDialog
@@ -232,7 +235,7 @@ export function TimelineScreen({
                   {timeline.needsDecision.emptyMessage}
                 </p>
               ) : (
-                <div className="grid gap-5">
+                <div className="grid grid-cols-1 gap-5">
                   {timeline.needsDecision.daySections.map((section) => (
                     <TimelineGroup
                       key={section.key}
@@ -244,6 +247,7 @@ export function TimelineScreen({
                       periods={timeline.periodsByDate?.[section.localDate]}
                       periodLabelSuggestions={timeline.periodLabelSuggestions}
                       todayLocalDate={timeline.todayLocalDate}
+                      durationEstimates={timeline.durationEstimates}
                     />
                   ))}
                 </div>

@@ -532,6 +532,38 @@ export function startPauseNow(pause: BehaviorPause, now: Temporal.Instant, timez
   return { ...pause, fromTime: start.equals(Temporal.PlainTime.from("00:00")) ? null : normalizeRunTime(start.toString()) };
 }
 
+export async function setBehaviorDefaultDuration(
+  store: BehaviorDataStore,
+  input: {
+    behaviorId: string;
+    minutes: number;
+  },
+) {
+  if (!Number.isInteger(input.minutes) || input.minutes < 1 || input.minutes > 1440) {
+    throw new Error("Enter a whole number from 1 to 1,440 minutes.");
+  }
+  const existing = await requireBehavior(store, input.behaviorId);
+  const schedules = toStoredBehaviorScheduleGraph(existing);
+  const expectedDefinition = { title: existing.title, description: existing.description };
+  const behavior: BehaviorFields = {
+    ...storedBehaviorFields(existing),
+    default_duration_minutes: input.minutes,
+  };
+  const updated = await store.updateBehaviorWithAtomicScheduleGraph({
+    behaviorId: existing.id,
+    behavior,
+    expectedDefinition,
+    expectedNormalizedDefinition: normalizeBehaviorDefinition(expectedDefinition),
+    expectedScheduleGraph: schedules,
+    expectedUpdatedAt: existing.updated_at,
+    definitionEventPlan: null,
+    configurationEventPlan: null,
+    schedules,
+  });
+  if (!updated) throw new Error("Behavior not found.");
+  return updated;
+}
+
 export async function updateBehaviorArchiveNote(
   store: BehaviorDataStore,
   input: {

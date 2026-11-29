@@ -2,7 +2,10 @@
 
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { noticeText } from "@cadence/core/notices";
-import type { TimelineOccurrenceContext } from "@cadence/core/types/day-progress";
+import type {
+  BehaviorDurationEstimate,
+  TimelineOccurrenceContext,
+} from "@cadence/core/types/day-progress";
 import type { NoteShortcut } from "@cadence/core/types/note-shortcut";
 import { sourceEvidenceSummary, type CountableSourceWorkout } from "@cadence/core/services/timeline-source-evidence";
 
@@ -51,6 +54,8 @@ type OccurrenceRowProps = Readonly<{
   removeOpportunityAction?: OpportunityFormAction;
   /** Quick inline default duration setter for this Behavior. Omitted where unavailable. */
   defaultDurationAction?: DefaultDurationFormAction;
+  /** Duration estimate when rendered outside DayProgressTimeline (no full scheduling context). */
+  durationEstimate?: BehaviorDurationEstimate;
 }>;
 
 type KeyedOptimisticStatusState = Readonly<{
@@ -107,6 +112,7 @@ export function OccurrenceRow({
   countableWorkouts = [],
   removeOpportunityAction,
   defaultDurationAction,
+  durationEstimate,
 }: OccurrenceRowProps) {
   const serverStatusKey = [
     occurrence.id,
@@ -137,10 +143,13 @@ export function OccurrenceRow({
     shouldProtectActionSpace: optimisticView.showPrimaryStatusActions,
   });
   const summaryActionSpaceClass = optimisticView.showPrimaryStatusActions
-    ? "pr-56"
+    ? statusIconsOnly
+      ? "pr-28"
+      : "pr-56"
     : visibleOccurrence.showCollapsedStatusLabel
       ? "pr-36 sm:pr-40"
       : "pr-0";
+  const effectiveDurationEstimate = context?.estimate ?? durationEstimate;
   // Tickets 317 and 319: "From Hevy" while the connector's event is the latest. Any
   // status change the user makes in this row hides it at once.
   const userChangedStatus = Boolean(optimisticStatus.pendingStatus || optimisticStatus.confirmedStatus);
@@ -283,15 +292,20 @@ export function OccurrenceRow({
               value={visibleOccurrence.scheduleSummary}
             /> : null}
 
-            {context ? <div id={`${detailsId}-context`} className="grid gap-1" aria-label="Duration" data-overlap-assessment={context.overlapAssessment}>
+            {effectiveDurationEstimate ? <div
+              id={context ? `${detailsId}-context` : `${detailsId}-duration`}
+              className="grid gap-1"
+              aria-label="Duration"
+              data-overlap-assessment={context?.overlapAssessment}
+            >
               <h4 className="font-bold text-foreground">Duration</h4>
               <InlineDurationControl
                 behaviorId={visibleOccurrence.behaviorId}
-                estimate={context.estimate}
+                estimate={effectiveDurationEstimate}
                 action={defaultDurationAction}
               />
-              {shouldShowOverlapLabel(context) ? <p>{context.overlapLabel}</p> : null}
-              {context.activitySignals.map((signal) => <p key={signal}>{signal === "scheduled_now" ? "Scheduled now" : signal === "estimated_window" ? "Estimated window" : "Tracking now"}</p>)}
+              {context && shouldShowOverlapLabel(context) ? <p>{context.overlapLabel}</p> : null}
+              {context?.activitySignals.map((signal) => <p key={signal}>{signal === "scheduled_now" ? "Scheduled now" : signal === "estimated_window" ? "Estimated window" : "Tracking now"}</p>)}
             </div> : null}
 
             {travelDetails}

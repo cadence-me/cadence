@@ -63,9 +63,23 @@
   border-bottom-color: var(--primary);
 }
 
-/* Desktop / Mac: side-by-side pill to the right of the horse with a leftward tail. */
+/* The pill's width limit is measured against the banner row. */
+.window {
+  container-type: inline-size;
+}
+
+/*
+ * Desktop / Mac: pill to the right of the horse with a leftward tail. It sits out of
+ * flow, so the horse stays centered whether or not the pill shows.
+ */
 .tailLeft {
-  max-width: 24rem;
+  position: absolute;
+  top: 50%;
+  left: calc(100% + 0.75rem);
+  transform: translateY(-50%);
+  width: max-content;
+  /* Half the row, less half the 72px horse, the gap and the row's edge padding. */
+  max-width: min(24rem, calc(50cqw - 36px - 0.75rem - 1rem));
   text-align: left;
 }
 

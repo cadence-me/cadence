@@ -1,10 +1,10 @@
 import { parseOccurrenceId, parseOccurrenceNote, parseOccurrenceStatus } from "@cadence/core/services/occurrence.service";
-import type { OccurrenceFormAction, TimeTrackingFormAction } from "../../../lib/types/timeline";
+import type { DefaultDurationFormAction, OccurrenceFormAction, TimeTrackingFormAction } from "../../../lib/types/timeline";
 import { markLocalOccurrence, markLocalParentSlot, recordLocalDoneAt, recordLocalNotDoneReason, saveLocalOccurrenceNote, trackLocalOccurrence } from "./local-occurrence.service";
 import type { MarkDetailState, OccurrenceMarkDetailActions } from "@/components/timeline/OccurrenceMarkDetails";
 import { Temporal } from "@js-temporal/polyfill";
 import {
-  answerBehaviorAlongsideQuestion, applyBehaviorRunAction, createBehavior, createBehaviorGroup, reorderSubBehaviors, setBehaviorActive, updateBehavior,
+  answerBehaviorAlongsideQuestion, applyBehaviorRunAction, createBehavior, createBehaviorGroup, reorderSubBehaviors, setBehaviorActive, setBehaviorDefaultDuration, updateBehavior,
   updateBehaviorArchiveNote,
 } from "@cadence/core/services/behavior.service";
 import { noticeText } from "@cadence/core/notices";
@@ -141,9 +141,40 @@ export function createLocalOccurrenceActions(profileId: string, refresh: () => v
       return opportunityResultState(result);
     } catch { return OPPORTUNITY_FAILED; }
   };
+  const defaultDurationAction: DefaultDurationFormAction = async (_previous, form) => {
+    const behaviorId = form.get("behavior_id");
+    if (typeof behaviorId !== "string" || behaviorId.length === 0) {
+      const noticeId = "timeline.duration-choose-behavior" as const;
+      return { status: "error", noticeId, message: noticeText(noticeId) };
+    }
+    const rawMinutes = form.get("default_duration_minutes");
+    const trimmed = typeof rawMinutes === "string" ? rawMinutes.trim() : "";
+    const minutes = Number(trimmed);
+    if (!trimmed || !Number.isInteger(minutes) || minutes < 1 || minutes > 1440) {
+      const noticeId = "timeline.duration-invalid-minutes" as const;
+      return { status: "error", noticeId, message: noticeText(noticeId) };
+    }
+    try {
+      await setBehaviorDefaultDuration(createLocalBehaviorStore(profileId, Temporal.Now.instant()), {
+        behaviorId,
+        minutes,
+      });
+      refresh();
+      const noticeId = "timeline.duration-saved" as const;
+      return { status: "success", noticeId, message: noticeText(noticeId), minutes };
+    } catch (error) {
+      const message = localErrorMessage(error);
+      const noticeId = message === "Behavior not found."
+        ? ("timeline.duration-unavailable" as const)
+        : message.includes("changed")
+          ? ("timeline.duration-revision-changed" as const)
+          : ("timeline.duration-save-failed" as const);
+      return { status: "error", noticeId, message: noticeText(noticeId) };
+    }
+  };
   return { statusAction, parentSlotStatusAction, noteAction, dayNoteAction, startTimeTrackingAction: timing("start"),
     stopTimeTrackingAction: timing("stop"), resetTimeTrackingAction: timing("reset"), markDetailActions,
-    addOpportunityAction, removeOpportunityAction,
+    addOpportunityAction, removeOpportunityAction, defaultDurationAction,
     // Ticket 374 (D35): add, edit, End today, Remove and the note's own save for Periods,
     // from the Timeline's day headers and the Behaviors list.
     periodActions: createLocalPeriodActions(profileId, refresh) };

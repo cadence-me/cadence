@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { useRefresh } from "@cadence/ui/runtime";
 import type { BriefPlanningContext } from "@cadence/core/types/brief-moves";
 import type {
@@ -183,9 +183,9 @@ function OpportunityLine({ line, ui, onYes, onNo, onOtherTime, onUndo, onNeverAd
       </BriefOutcome>}
       {ui.panel === "other_time" && line.status === "proposed" ? <OtherTimePanel line={line} pending={pending} onPick={onOtherTime} onReplan={onReplan} /> : null}
       {ui.refusal ? <AlertNotice kind="write_refused" variant="inline" size="compact" className="mt-1"
-        action={ui.refusal.alternatives.length ? <span>Free:{" "}{ui.refusal.alternatives.map((instant, index) => <span key={instant} className="whitespace-nowrap">
-          {index ? " · " : ""}<button type="button" className={LINK} disabled={pending} onClick={() => onOtherTime(instant)}>{moveTimeLabel(instant, line.timezone)}</button>
-        </span>)}</span> : undefined}>
+        action={ui.refusal.alternatives.length ? <span>Free:{" "}{ui.refusal.alternatives.map((instant, index) => <Fragment key={instant}>
+          {index ? " · " : ""}<span className="whitespace-nowrap"><button type="button" className={LINK} disabled={pending} onClick={() => onOtherTime(instant)}>{moveTimeLabel(instant, line.timezone)}</button></span>
+        </Fragment>)}</span> : undefined}>
         {ui.refusal.message}
       </AlertNotice> : null}
     </li>
@@ -204,9 +204,9 @@ function OtherTimePanel({ line, pending, onPick, onReplan }: Readonly<{
     <div className="mt-1 grid gap-1 border-l border-line pl-3 text-sm leading-6" data-brief-opportunity-other-time>
       {line.otherTimes.length ? <p>
         <span>Free today: </span>
-        {line.otherTimes.map((instant, index) => <span key={instant} className="whitespace-nowrap">
-          {index ? " · " : ""}<button type="button" className={LINK} disabled={pending} onClick={() => onPick(instant)}>{moveTimeLabel(instant, line.timezone)}</button>
-        </span>)}
+        {line.otherTimes.map((instant, index) => <Fragment key={instant}>
+          {index ? " · " : ""}<span className="whitespace-nowrap"><button type="button" className={LINK} disabled={pending} onClick={() => onPick(instant)}>{moveTimeLabel(instant, line.timezone)}</button></span>
+        </Fragment>)}
       </p> : <Notice id="brief-moves.no-other-free-time" />}
       <p className="flex flex-wrap items-center gap-x-2">
         <label htmlFor={`brief-opportunity-time-${line.proposalId}`}>Or pick a time</label>

@@ -423,7 +423,8 @@
         "INT-PERIOD-001",
         "INT-PERIOD-002",
         "INT-PERIOD-003",
-        "INT-PERIOD-004"
+        "INT-PERIOD-004",
+        "INT-BEHAVIOR-030"
       ],
       "reason": "Product Timeline uses a local show-more callback. Full native workflow verification remains pending."
     },
@@ -15205,10 +15206,12 @@
       },
       "status": "implemented",
       "surfaces": [
-        "behaviors"
+        "behaviors",
+        "timeline"
       ],
       "routes": [
-        "/behaviors"
+        "/behaviors",
+        "/timeline"
       ],
       "journeys": [
         "J05",
@@ -15219,36 +15222,50 @@
         {
           "kind": "input",
           "control": "Intended duration (minutes) number input"
+        },
+        {
+          "kind": "submit",
+          "control": "Inline duration popover in Timeline and Needs decision (InlineDurationControl)"
         }
       ],
-      "availability": "Always available in open create and edit forms. Also available inline on a Timeline row (InlineDurationControl), except once the Behavior has 3 tracked completions: tracked time then decides the length and the row shows the intended duration without an action (Ticket 366).",
-      "success_result": "Updates only the client form draft until Save behavior is submitted.",
-      "failure_result": "Required and server validation errors remain attached to their fields after submission.",
+      "availability": "Always available in open create and edit forms. Also available inline on a Timeline or Needs decision row (InlineDurationControl), except once the Behavior has 3 tracked completions: tracked time then decides the length and the row shows the intended duration without an action (Ticket 366).",
+      "success_result": "In Behavior create/edit forms, updates only the client form draft until Save behavior is submitted. From the inline Timeline or Needs decision duration control, immediately persists the Behavior's default duration and refreshes the view.",
+      "failure_result": "Required and server validation errors remain attached to their fields after submission; inline duration errors stay visible in the popover without closing it.",
       "effects": [
-        "form_draft"
+        "form_draft",
+        "database_write",
+        "ui_state"
       ],
       "risk": "low",
       "confirmation": "none",
       "implementation": [
         "components/behaviors/BehaviorForm.tsx",
-        "apps/desktop/src/behaviors-screen.tsx"
+        "components/timeline/InlineDurationControl.tsx",
+        "app/(app)/timeline/actions.ts#setBehaviorDefaultDurationAction",
+        "apps/desktop/src/behaviors-screen.tsx",
+        "apps/desktop/src/timeline-screen.tsx",
+        "apps/desktop/src/local-actions.ts"
       ],
       "test_coverage": {
         "level": "direct",
         "references": [
-          "tests/behavior-review-ui.test.tsx"
+          "tests/behavior-review-ui.test.tsx",
+          "tests/needs-decision-overflow-and-duration.dom.test.tsx"
         ],
-        "notes": "Shared form rendering covers the optional native planning inputs; parser tests verify bounds and clearing."
+        "notes": "Shared form rendering covers the optional native planning inputs; parser tests verify bounds and clearing; DOM tests cover inline duration save in Timeline and Needs decision on web and desktop."
       },
       "platforms": {
         "web": {
           "applicability": "applicable",
           "status": "implemented",
           "implementation": [
-            "components/behaviors/BehaviorForm.tsx"
+            "components/behaviors/BehaviorForm.tsx",
+            "components/timeline/InlineDurationControl.tsx",
+            "app/(app)/timeline/actions.ts#setBehaviorDefaultDurationAction"
           ],
           "evidence": [
-            "tests/behavior-review-ui.test.tsx"
+            "tests/behavior-review-ui.test.tsx",
+            "tests/needs-decision-overflow-and-duration.dom.test.tsx"
           ]
         },
         "desktop": {
@@ -15256,12 +15273,16 @@
           "status": "implemented",
           "implementation": [
             "apps/desktop/src/behaviors-screen.tsx",
-            "components/behaviors/BehaviorForm.tsx"
+            "apps/desktop/src/timeline-screen.tsx",
+            "apps/desktop/src/local-actions.ts",
+            "components/behaviors/BehaviorForm.tsx",
+            "components/timeline/InlineDurationControl.tsx"
           ],
           "evidence": [
-            "tests/behavior-review-ui.test.tsx"
+            "tests/behavior-review-ui.test.tsx",
+            "tests/needs-decision-overflow-and-duration.dom.test.tsx"
           ],
-          "reason": "The desktop screen consumes the shared Behavior form."
+          "reason": "Desktop consumes the shared Behavior form and wires InlineDurationControl on Timeline and Needs decision through local-actions.ts#defaultDurationAction."
         },
         "marketing": {
           "applicability": "not_applicable",

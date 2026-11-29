@@ -339,25 +339,36 @@ export type BehaviorAdvisorEstimateRow = Readonly<{
   duration_minutes: number | null;
 }>;
 
+const ADVISOR_ESTIMATE_ID_BATCH_SIZE = 100;
+
 export async function listBehaviorAdvisorEstimates(
   supabase: AppSupabaseClient,
   userId: string,
   behaviorIds: readonly string[],
 ): Promise<BehaviorAdvisorEstimateRow[]> {
-  if (behaviorIds.length === 0) {
+  const uniqueIds = [...new Set(behaviorIds.filter((id) => id.length > 0))];
+  if (uniqueIds.length === 0) {
     return [];
   }
-  const { data, error } = await supabase
-    .from("behavior_advisor_estimates")
-    .select("behavior_id, input_hash, duration_minutes")
-    .eq("user_id", userId)
-    .in("behavior_id", [...behaviorIds]);
+  const results: BehaviorAdvisorEstimateRow[] = [];
+  for (let i = 0; i < uniqueIds.length; i += ADVISOR_ESTIMATE_ID_BATCH_SIZE) {
+    const batch = uniqueIds.slice(i, i + ADVISOR_ESTIMATE_ID_BATCH_SIZE);
+    const { data, error } = await supabase
+      .from("behavior_advisor_estimates")
+      .select("behavior_id, input_hash, duration_minutes")
+      .eq("user_id", userId)
+      .in("behavior_id", batch);
 
-  if (error) {
-    return [];
+    if (error) {
+      return [];
+    }
+
+    if (data) {
+      results.push(...data);
+    }
   }
 
-  return data ?? [];
+  return results;
 }
 
 export async function readBehaviorRevisionById(
