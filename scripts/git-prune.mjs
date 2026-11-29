@@ -2,11 +2,22 @@
 // Safe, clean-only Git worktree and branch reaper
 // (AGENTS.md, "Git branches and worktrees").
 //
-//   npm run git:prune              remove clean merged worktrees and local branches
-//   npm run git:prune -- --dry-run preview what would be removed without changing Git state
+//   npm run git:prune
+//     Fetches origin, fast-forwards local main, deletes unattached merged local
+//     branches, and reports clean merged, dirty, and unmerged sibling worktrees
+//     without deleting other sessions' worktrees.
+//
+//   npm run git:prune -- --worktrees [--min-age-hours 24]
+//     Also removes clean sibling worktrees whose HEAD is strictly behind
+//     origin/main (never a fresh worktree at origin/main) and whose checkout has
+//     been idle for at least --min-age-hours (default 24). Run only with owner
+//     approval or from the owner's scheduled cleanup task.
+//
+//   npm run git:prune -- --dry-run
+//     Previews what would change without modifying Git state.
 //
 // Never uses --force on worktree removal and never deletes dirty or unmerged
-// worktrees or branches. Prints a short summary of everything left untouched.
+// worktrees or branches.
 
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -15,6 +26,7 @@ import { fileURLToPath } from "node:url";
 
 const BASE = "origin/main";
 const FETCH_TIMEOUT_MS = 15_000;
+const DEFAULT_MIN_AGE_HOURS = 24;
 
 function git(args, options = {}) {
   const result = spawnSync("git", args, {
@@ -62,6 +74,39 @@ function displayPath(root, target) {
   return !rel.startsWith("..") && !path.isAbsolute(rel) ? rel : target;
 }
 
+function worktreeLastActivityMs(worktreePath) {
+  let latest = 0;
+  try {
+    latest = Math.max(latest, fs.statSync(worktreePath).mtimeMs);
+  } catch {
+    // ignore
+  }
+  const gitDirRes = git(["rev-parse", "--git-dir"], { cwd: worktreePath });
+  if (gitDirRes.ok && gitDirRes.out) {
+    const gitDir = path.resolve(worktreePath, gitDirRes.out);
+    for (const file of ["HEAD", "index", "logs/HEAD"]) {
+      try {
+        latest = Math.max(latest, fs.statSync(path.join(gitDir, file)).mtimeMs);
+      } catch {
+        // ignore missing files
+      }
+    }
+  }
+  return latest;
+}
+
+export function parseCliArgs(argv) {
+  const dryRun = argv.includes("--dry-run");
+  const removeWorktrees = argv.includes("--worktrees");
+  let minAgeHours = DEFAULT_MIN_AGE_HOURS;
+  const ageIdx = argv.indexOf("--min-age-hours");
+  if (ageIdx !== -1 && argv[ageIdx + 1] !== undefined) {
+    const parsed = Number(argv[ageIdx + 1]);
+    if (Number.isFinite(parsed) && parsed >= 0) minAgeHours = parsed;
+  }
+  return { dryRun, removeWorktrees, minAgeHours };
+}
+
 export function formatPruneReport(result) {
   const lines = [];
   const prefix = result.dryRun ? "[dry-run] " : "";
@@ -88,6 +133,24 @@ export function formatPruneReport(result) {
     const label = result.dryRun ? "Would delete" : "Deleted";
     lines.push(
       `- ${prefix}${label} ${result.removedBranches.length} merged local branch(es): ${result.removedBranches.join(", ")}.`,
+    );
+  }
+
+  if (result.candidateMergedWorktrees.length > 0) {
+    lines.push(
+      `- Clean merged worktree(s) kept (rerun with \`--worktrees\` with owner approval to remove):`,
+      ...result.candidateMergedWorktrees.map(
+        (wt) => `  - ${wt.path}${wt.branch ? ` (${wt.branch})` : ""}`,
+      ),
+    );
+  }
+
+  if (result.keptRecentWorktrees.length > 0) {
+    lines.push(
+      `- Kept ${result.keptRecentWorktrees.length} recently active or freshly branched worktree(s):`,
+      ...result.keptRecentWorktrees.map(
+        (wt) => `  - ${wt.path}${wt.branch ? ` (${wt.branch})` : ""}`,
+      ),
     );
   }
 
@@ -126,13 +189,22 @@ export function formatPruneReport(result) {
   return [`${prefix}Git prune summary (base: ${BASE}):`, ...lines].join("\n");
 }
 
-export function pruneRepository({ dryRun = false, cwd = process.cwd() } = {}) {
+export function pruneRepository({
+  dryRun = false,
+  removeWorktrees = false,
+  minAgeHours = DEFAULT_MIN_AGE_HOURS,
+  nowMs = Date.now(),
+  cwd = process.cwd(),
+} = {}) {
   const result = {
     dryRun,
+    removeWorktrees,
     fetchError: null,
     mainUpdate: null,
     removedWorktrees: [],
     removedBranches: [],
+    candidateMergedWorktrees: [],
+    keptRecentWorktrees: [],
     keptDirtyWorktrees: [],
     keptUnmergedWorktrees: [],
     keptUnmergedBranches: [],
@@ -162,10 +234,12 @@ export function pruneRepository({ dryRun = false, cwd = process.cwd() } = {}) {
     return result;
   }
 
-  if (!run(["rev-parse", "--verify", "--quiet", BASE]).ok) {
+  const baseTipRes = run(["rev-parse", "--verify", "--quiet", BASE]);
+  if (!baseTipRes.ok) {
     result.errors.push(`Base ref ${BASE} not found.`);
     return result;
   }
+  const baseTip = baseTipRes.out;
 
   const worktrees = parseWorktrees(run(["worktree", "list", "--porcelain"]).out);
 
@@ -198,6 +272,7 @@ export function pruneRepository({ dryRun = false, cwd = process.cwd() } = {}) {
 
   // Track branches that remain checked out after pruning worktrees.
   const checkedOut = new Set(worktrees.map((entry) => entry.branch).filter(Boolean));
+  const minAgeMs = minAgeHours * 3_600_000;
 
   for (const entry of worktrees) {
     const full = realPath(entry.path);
@@ -211,25 +286,43 @@ export function pruneRepository({ dryRun = false, cwd = process.cwd() } = {}) {
     }
 
     const tip = git(["rev-parse", "HEAD"], { cwd: full }).out;
-    if (tip && isAncestor(tip, BASE)) {
-      if (dryRun) {
+    if (!tip || !isAncestor(tip, BASE)) {
+      result.keptUnmergedWorktrees.push({ path: label, branch: entry.branch });
+      continue;
+    }
+
+    // A worktree sitting directly at origin/main was freshly created for a session.
+    if (tip === baseTip) {
+      result.keptRecentWorktrees.push({ path: label, branch: entry.branch });
+      continue;
+    }
+
+    const lastActivity = worktreeLastActivityMs(full);
+    if (minAgeMs > 0 && nowMs - lastActivity < minAgeMs) {
+      result.keptRecentWorktrees.push({ path: label, branch: entry.branch });
+      continue;
+    }
+
+    if (!removeWorktrees) {
+      result.candidateMergedWorktrees.push({ path: label, branch: entry.branch });
+      continue;
+    }
+
+    if (dryRun) {
+      result.removedWorktrees.push({ path: label, branch: entry.branch });
+      if (entry.branch) checkedOut.delete(entry.branch);
+    } else {
+      const removed = run(["worktree", "remove", entry.path]);
+      if (removed.ok) {
         result.removedWorktrees.push({ path: label, branch: entry.branch });
         if (entry.branch) checkedOut.delete(entry.branch);
       } else {
-        const removed = run(["worktree", "remove", entry.path]);
-        if (removed.ok) {
-          result.removedWorktrees.push({ path: label, branch: entry.branch });
-          if (entry.branch) checkedOut.delete(entry.branch);
-        } else {
-          result.errors.push(`Could not remove worktree ${label}: ${removed.err}`);
-        }
+        result.errors.push(`Could not remove worktree ${label}: ${removed.err}`);
       }
-    } else {
-      result.keptUnmergedWorktrees.push({ path: label, branch: entry.branch });
     }
   }
 
-  // Delete local branches merged into origin/main (excluding main and checked-out branches).
+  // Delete unattached local branches merged into origin/main (excluding main and checked-out branches).
   const refs = run(["for-each-ref", "--format=%(refname:short)", "refs/heads"]).out;
   for (const branch of refs.split("\n").filter(Boolean)) {
     if (branch === "main" || checkedOut.has(branch)) continue;
@@ -253,8 +346,8 @@ export function pruneRepository({ dryRun = false, cwd = process.cwd() } = {}) {
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
-  const dryRun = process.argv.includes("--dry-run");
-  const result = pruneRepository({ dryRun });
+  const options = parseCliArgs(process.argv.slice(2));
+  const result = pruneRepository(options);
   process.stdout.write(`${formatPruneReport(result)}\n`);
   process.exit(result.fetchError ? 1 : 0);
 }

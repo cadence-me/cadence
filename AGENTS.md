@@ -899,10 +899,12 @@ Implement in small vertical slices.
   or `[vercel preview marketing]` in the commit message. `[vercel force]` forces any build.
 - After a merge, remove your worktree and local branch. GitHub deletes merged PR
   branches. The session-start hook deletes local branches whose remote branch
-  is gone. Run `npm run git:prune` (`--dry-run` to preview) to remove clean
-  merged worktrees and merged local branches safely without `--force`; it leaves
-  dirty or unmerged worktrees and branches untouched and lists them. Never delete
-  another session's worktree or uncommitted work without the owner's yes.
+  is gone. Run `npm run git:prune` (`--dry-run` to preview) to delete unattached
+  merged local branches and list candidate merged worktrees; pass `--worktrees`
+  only with the owner's approval (or from the owner's scheduled prune task) to
+  remove clean merged sibling worktrees that are strictly behind `origin/main`
+  and idle for at least 24 hours (never `--force`). Never delete another
+  session's worktree or uncommitted work without the owner's yes.
 
 ### Parallel work patterns
 

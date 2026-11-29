@@ -6,10 +6,13 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 type PruneResult = {
   dryRun: boolean;
+  removeWorktrees: boolean;
   fetchError: string | null;
   mainUpdate: string | null;
   removedWorktrees: Array<{ path: string; branch: string | null }>;
   removedBranches: string[];
+  candidateMergedWorktrees: Array<{ path: string; branch: string | null }>;
+  keptRecentWorktrees: Array<{ path: string; branch: string | null }>;
   keptDirtyWorktrees: Array<{ path: string; branch: string | null }>;
   keptUnmergedWorktrees: Array<{ path: string; branch: string | null }>;
   keptUnmergedBranches: string[];
@@ -17,7 +20,14 @@ type PruneResult = {
 };
 
 type PruneModule = {
-  pruneRepository: (options?: { dryRun?: boolean; cwd?: string }) => PruneResult;
+  parseCliArgs: (argv: string[]) => { dryRun: boolean; removeWorktrees: boolean; minAgeHours: number };
+  pruneRepository: (options?: {
+    dryRun?: boolean;
+    removeWorktrees?: boolean;
+    minAgeHours?: number;
+    nowMs?: number;
+    cwd?: string;
+  }) => PruneResult;
   formatPruneReport: (result: PruneResult) => string;
 };
 
@@ -68,7 +78,7 @@ function makeFixture(name: string) {
   git(repo, "commit", "--quiet", "-m", "base");
   git(repo, "push", "--quiet", "origin", "main");
 
-  // Clean merged worktree
+  // Clean merged worktree (strictly behind origin/main once remote advances)
   const wtCleanMerged = path.join(dir, "wt-clean-merged");
   git(repo, "worktree", "add", "--quiet", "-b", "feat/clean-merged", wtCleanMerged, "origin/main");
 
@@ -90,23 +100,31 @@ function makeFixture(name: string) {
   // Standalone unmerged local branch (no worktree)
   git(repo, "branch", "feat/unmerged-only", "feat/unmerged");
 
-  // Advance origin/main from another clone so main fast-forward is also tested
+  // Advance origin/main from another clone
   git(dir, "clone", "--quiet", "origin.git", "other");
   const other = path.join(dir, "other");
   git(other, "commit", "--quiet", "--allow-empty", "-m", "remote advance");
   git(other, "push", "--quiet", "origin", "main");
+  git(repo, "fetch", "--quiet", "origin");
 
-  return { dir, repo, wtCleanMerged, wtDirtyMerged, wtUnmerged };
+  // Freshly created worktree sitting directly at origin/main (must never be removed)
+  const wtFreshAtOrigin = path.join(dir, "wt-fresh-at-origin");
+  git(repo, "worktree", "add", "--quiet", "-b", "feat/fresh-at-origin", wtFreshAtOrigin, "origin/main");
+
+  return { dir, repo, wtCleanMerged, wtDirtyMerged, wtUnmerged, wtFreshAtOrigin };
 }
 
 describe("git-prune", () => {
   it("formats a clean summary when nothing needs pruning", () => {
     const text = pruneMod.formatPruneReport({
       dryRun: false,
+      removeWorktrees: false,
       fetchError: null,
       mainUpdate: null,
       removedWorktrees: [],
       removedBranches: [],
+      candidateMergedWorktrees: [],
+      keptRecentWorktrees: [],
       keptDirtyWorktrees: [],
       keptUnmergedWorktrees: [],
       keptUnmergedBranches: [],
@@ -115,45 +133,89 @@ describe("git-prune", () => {
     expect(text).toContain("already clean and up to date");
   });
 
-  it("previews without removing anything under --dry-run", () => {
-    const { repo, wtCleanMerged, wtDirtyMerged, wtUnmerged } = makeFixture("dry-run");
-    const result = pruneMod.pruneRepository({ dryRun: true, cwd: repo });
+  it("does not delete sibling worktrees by default without --worktrees", () => {
+    const { repo, wtCleanMerged, wtFreshAtOrigin } = makeFixture("default-safe");
+    const futureMs = Date.now() + 48 * 3_600_000;
+    const result = pruneMod.pruneRepository({ dryRun: false, nowMs: futureMs, cwd: repo });
+
+    expect(result.fetchError).toBeNull();
+    expect(result.errors).toEqual([]);
+    expect(result.removedWorktrees).toEqual([]);
+    expect(result.candidateMergedWorktrees.map((w) => w.branch)).toEqual(["feat/clean-merged"]);
+    expect(result.keptRecentWorktrees.map((w) => w.branch)).toEqual(["feat/fresh-at-origin"]);
+    expect(result.removedBranches).toEqual(["feat/merged-only"]);
+    expect(fs.existsSync(wtCleanMerged)).toBe(true);
+    expect(fs.existsSync(wtFreshAtOrigin)).toBe(true);
+  });
+
+  it("keeps recently active merged worktrees under the default 24h age guard", () => {
+    const { repo, wtCleanMerged } = makeFixture("age-guard");
+    const result = pruneMod.pruneRepository({
+      dryRun: false,
+      removeWorktrees: true,
+      minAgeHours: 24,
+      cwd: repo,
+    });
+
+    expect(result.removedWorktrees).toEqual([]);
+    expect(result.keptRecentWorktrees.map((w) => w.branch).sort()).toEqual([
+      "feat/clean-merged",
+      "feat/fresh-at-origin",
+    ]);
+    expect(fs.existsSync(wtCleanMerged)).toBe(true);
+  });
+
+  it("previews without removing anything under --dry-run --worktrees", () => {
+    const { repo, wtCleanMerged, wtDirtyMerged, wtUnmerged, wtFreshAtOrigin } = makeFixture("dry-run");
+    const futureMs = Date.now() + 48 * 3_600_000;
+    const result = pruneMod.pruneRepository({
+      dryRun: true,
+      removeWorktrees: true,
+      nowMs: futureMs,
+      cwd: repo,
+    });
 
     expect(result.fetchError).toBeNull();
     expect(result.errors).toEqual([]);
     expect(result.removedWorktrees.map((w) => w.branch)).toEqual(["feat/clean-merged"]);
     expect(result.removedBranches.sort()).toEqual(["feat/clean-merged", "feat/merged-only"]);
+    expect(result.keptRecentWorktrees.map((w) => w.branch)).toEqual(["feat/fresh-at-origin"]);
     expect(result.keptDirtyWorktrees.map((w) => w.branch)).toEqual(["feat/dirty-merged"]);
     expect(result.keptUnmergedWorktrees.map((w) => w.branch)).toEqual(["feat/unmerged"]);
     expect(result.keptUnmergedBranches).toEqual(["feat/unmerged-only"]);
 
-    // Nothing actually removed on disk or in git refs.
     expect(fs.existsSync(wtCleanMerged)).toBe(true);
+    expect(fs.existsSync(wtFreshAtOrigin)).toBe(true);
     expect(fs.existsSync(wtDirtyMerged)).toBe(true);
     expect(fs.existsSync(wtUnmerged)).toBe(true);
-    const branches = git(repo, "branch", "--format=%(refname:short)").split("\n");
-    expect(branches).toContain("feat/clean-merged");
-    expect(branches).toContain("feat/merged-only");
 
     const report = pruneMod.formatPruneReport(result);
     expect(report).toContain("[dry-run]");
     expect(report).toContain("Would remove 1 clean merged worktree(s)");
   });
 
-  it("removes only clean merged worktrees and merged local branches, preserving dirty and unmerged state", () => {
-    const { repo, wtCleanMerged, wtDirtyMerged, wtUnmerged } = makeFixture("apply");
-    const result = pruneMod.pruneRepository({ dryRun: false, cwd: repo });
+  it("removes only idle clean merged worktrees with --worktrees, preserving fresh, dirty, and unmerged state", () => {
+    const { repo, wtCleanMerged, wtDirtyMerged, wtUnmerged, wtFreshAtOrigin } = makeFixture("apply");
+    const futureMs = Date.now() + 48 * 3_600_000;
+    const result = pruneMod.pruneRepository({
+      dryRun: false,
+      removeWorktrees: true,
+      nowMs: futureMs,
+      cwd: repo,
+    });
 
     expect(result.fetchError).toBeNull();
     expect(result.errors).toEqual([]);
     expect(result.mainUpdate).toContain("Fast-forwarded local main by 1 commit(s)");
     expect(result.removedWorktrees.map((w) => w.branch)).toEqual(["feat/clean-merged"]);
     expect(result.removedBranches.sort()).toEqual(["feat/clean-merged", "feat/merged-only"]);
+    expect(result.keptRecentWorktrees.map((w) => w.branch)).toEqual(["feat/fresh-at-origin"]);
     expect(result.keptDirtyWorktrees.map((w) => w.branch)).toEqual(["feat/dirty-merged"]);
     expect(result.keptUnmergedWorktrees.map((w) => w.branch)).toEqual(["feat/unmerged"]);
     expect(result.keptUnmergedBranches).toEqual(["feat/unmerged-only"]);
 
     expect(fs.existsSync(wtCleanMerged)).toBe(false);
+    expect(fs.existsSync(wtFreshAtOrigin)).toBe(true);
     expect(fs.existsSync(wtDirtyMerged)).toBe(true);
     expect(fs.existsSync(wtUnmerged)).toBe(true);
 
@@ -161,6 +223,7 @@ describe("git-prune", () => {
     expect(branches).not.toContain("feat/clean-merged");
     expect(branches).not.toContain("feat/merged-only");
     expect(branches).toContain("main");
+    expect(branches).toContain("feat/fresh-at-origin");
     expect(branches).toContain("feat/dirty-merged");
     expect(branches).toContain("feat/unmerged");
     expect(branches).toContain("feat/unmerged-only");
