@@ -142,7 +142,7 @@
     "@types/react-dom": "^19",
     "@types/web-push": "^3.6.4",
     "@typescript/native": "npm:typescript@^7.0.2",
-    "agentmail-cli": "^1.10.0",
+    "agentmail-cli": "^1.10.2",
     "ajv": "^8.20.0",
     "esbuild": "^0.28.2",
     "eslint": "^10",
