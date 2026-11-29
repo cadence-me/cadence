@@ -138,7 +138,7 @@ one on differs:
 ### Next.js specifics
 
 - `next` 16.4.6, `react` 19.3.1. `params` and `searchParams` are Promises.
-- `npm run build` is `next build --webpack`.
+- `npm run build` is `next build` (Turbopack, Next.js 16 default).
 - `npm run typecheck` is `next typegen && tsc --noEmit`. `tsc` alone fails on a fresh
   checkout because `next-env.d.ts` imports generated route types.
 - The `tsc` binary is TypeScript 7 (`@typescript/native`). `import "typescript"` is

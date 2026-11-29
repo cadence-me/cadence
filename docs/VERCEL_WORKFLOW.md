@@ -366,18 +366,20 @@ Next.js 16.4.6), with `.next` removed before each cold run:
 
 | Build | Cold | Warm | Compile step | `.next` | `.next/cache` | `.next/server` |
 | --- | --- | --- | --- | --- | --- | --- |
-| `next build --webpack` (current `npm run build`) | 27 s | 23 s | 8.8 s | 524 MB (578 MB warm) | 504 MB (560 MB warm) | 12 MB |
-| `next build` (Turbopack) | 17 s | 16 s | 3.7 s | 282 MB | 159 MB | 118 MB |
+| `next build --webpack` (prior default) | 27 s | 23 s | 8.8 s | 524 MB (578 MB warm) | 504 MB (560 MB warm) | 12 MB |
+| `next build` (Turbopack, current `npm run build`) | 17 s | 16 s | 3.7 s | 282 MB | 159 MB | 118 MB |
 
-Turbopack built with zero errors and zero warnings and listed the same 102 route
-lines. The TypeScript step (about 12 s) is the same under both bundlers, so the gain is
-in compilation. The build stays on `--webpack` for now. Switching is its own pull
-request: a `[vercel preview app]` deployment, a runtime smoke of the timeline, auth,
-MCP and cron routes, and a check of the function sizes, because Turbopack's
-`.next/server` is about ten times larger. These times are local; Vercel's 4-vCPU
-machine will be slower in absolute terms.
+Turbopack built with zero errors and zero warnings and listed the same route
+table (103 route lines verified on 2026-11-29: 16.8 s cold / 3.6 s compile,
+14.8 s warm / 0.4 s compile; `.next` 284 MB, `.next/cache` 160 MB, `.next/server`
+120 MB). The TypeScript step (about 12 s) is the same under both bundlers, so the
+gain is in compilation. Most of Turbopack's larger `.next/server` directory is
+untraced source maps (92.4 MB across 727 `.map` files); unique files referenced by
+`.nft.json` function traces total 21.2 MB (19.6 MB `.next/server`, 0 MB `.map`,
+1.5 MB `node_modules/next`), well within Vercel's serverless function limits.
+These times are local; Vercel's 4-vCPU machine will be slower in absolute terms.
 
-`outputFileTracingExcludes` is not set. The webpack build's function traces reach
+`outputFileTracingExcludes` is not set. Under webpack, function traces reached
 7.7 MB of files in total (5.8 MB of it `.next/server`, 1.5 MB `next`), and the only
 repository files outside the source roots are the JSON files the bench and notices
 import. Excluding anything would save under 1 MB.
