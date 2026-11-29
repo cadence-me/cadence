@@ -244,12 +244,37 @@ Its checks run as parallel jobs:
 
 | Job | Runs |
 | --- | --- |
+| `changes` | `scripts/ci-classify-changes.mjs`, outputting `run_full` (`true` or `false`) |
 | `checks` | `agents:check`, `interactions:check`, `map:check`, `resolvers:check`, the full-history check, `public-source:check`, `public-trust:check`, `public-trust:fixtures`, `typecheck` |
-| `lint` | `lint` |
-| `test` | `npm run test` in three shards (`--shard=N/3`), one runner each |
-| `build` | `build`, with the Next.js build cache |
-| `sites` | `desktop:build`, `marketing:build`, `marketing:check` |
-| `verify` | Nothing itself. It fails unless every job above passed |
+| `lint` | `lint` (skipped when `changes.outputs.run_full == 'false'`) |
+| `test` | `npm run test` in three shards (`--shard=N/3`), one runner each (skipped when `changes.outputs.run_full == 'false'`) |
+| `build` | `build`, with the Next.js build cache (skipped when `changes.outputs.run_full == 'false'`) |
+| `sites` | `desktop:build`, `marketing:build`, `marketing:check` (skipped when `changes.outputs.run_full == 'false'`) |
+| `verify` | Nothing itself. Requires `changes` and `checks` to pass, every remaining job to pass when `run_full == 'true'`, and every remaining job to be `success` or `skipped` when `run_full == 'false'` |
+
+**Docs-only fast path.** `changes` runs `scripts/ci-classify-changes.mjs` on
+every `CI` event and fails open (`run_full=true`) on anything uncertain:
+
+- `push` to `main`, `workflow_dispatch`, and any event other than `pull_request`
+  or `merge_group` always output `run_full=true` so `main` receives full
+  verification and refreshes the Next.js build cache.
+- On `pull_request` (diffing `merge-base(base_sha, head_sha)..head_sha`) and
+  `merge_group` (diffing `base_sha..head_sha`), `run_full=false` is emitted only
+  when every changed file matches the allowlist: safe root Markdown files
+  (`AGENTS.md`, `DESIGN.md`, `PRODUCT.md`, `SECURITY.md`, `STATUS.md`,
+  `THIRD_PARTY_NOTICES.md`) and `docs/**/*.md` files that no Vitest test or build
+  reads outside `checks`.
+- Any unknown path, non-Markdown file under `docs/` (such as
+  `docs/ontology/briefing-workbench.json` or evaluation scripts/fixtures),
+  test-read doc (`README.md`, `LICENSE`, `docs/DECISIONS.md`,
+  `docs/MCP_CONTRACT.md`, `docs/OPERATIONS.md`, `docs/TICKETS.md`,
+  `docs/qa/2026-11-26-mcp-apps-spike.md`, `docs/qa/agent-secrets.md`,
+  `docs/qa/mcp-directory-submission.md`), missing or invalid SHA, empty diff, or
+  git error fails open to `run_full=true`. Diffs pass `--no-renames` so renaming
+  a code file or test-read doc into `docs/` still triggers full CI.
+- `tests/ci-classify-changes.test.ts` scans `tests/`, app/desktop/marketing
+  imports, Vercel ignore scripts, and `.agentic/test-access.json` probes to fail
+  CI if any test-read or build-read file would ever be classified as docs-only.
 
 `CI` also runs on `merge_group`, the event a merge queue sends for the commit it is
 about to put on `main`. The repository has no queue until it moves to an organization
@@ -260,7 +285,8 @@ that job or remove its `if: always()`: GitHub counts a skipped required check as
 passing, and without `always()` the job is skipped when a job it needs fails. A new
 job blocks merges only after it is added to `verify`'s `needs` list.
 
-Every job calls `.github/actions/setup`. It installs Node.js 24 and restores
+Every check and build job except `changes` and `verify` calls
+`.github/actions/setup`. It installs Node.js 24 and restores
 `node_modules` from the Actions cache. `.github/actions/setup/dependency-key.mjs`
 computes the cache key from the lockfile, `.npmrc` and every `package.json`. It
 leaves out the npm scripts that `npm ci` never runs, so adding a script such as
