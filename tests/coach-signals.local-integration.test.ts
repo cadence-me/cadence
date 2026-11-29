@@ -88,6 +88,11 @@ localDescribe("coach signals in shadow against local Supabase (advisor 3D)", () 
       select user_id, id, behavior_id, local_date, 'daily_brief', 'declined',
         scheduled_for + interval '2 hours', scheduled_for + interval '150 minutes', updated_at, now()
       from public.occurrences where user_id = '${userId}' and local_date = '${day(-1)}';
+      insert into public.move_proposal_answers (user_id, proposal_id, occurrence_id, behavior_id, local_date,
+        kind, outcome, source, idempotency_key)
+      select user_id, id, occurrence_id, behavior_id, local_date,
+        'no', 'applied', 'person', 'coach-signals-seed-' || id::text
+      from public.move_proposals where user_id = '${userId}' and local_date = '${day(-1)}';
     `);
     return behaviorId;
   }
@@ -126,10 +131,11 @@ localDescribe("coach signals in shadow against local Supabase (advisor 3D)", () 
     expect(first.find((account) => account.userId === active)?.localDate).toBe(today);
 
     const outcome = await visitCoachAccount(createHostedCoachVisitPort(active, options()));
-    expect(outcome).toEqual({ signals: 3, answersSource: expect.stringMatching(/^(answers|proposals)$/) });
+    expect(outcome).toEqual({ signals: 5, answersSource: "answers" });
     const behaviorId = sql(`select id from public.behaviors where user_id = '${active}'`);
     expect(storedSignals(active)).toEqual([
       `brief_answers:${behaviorId}`, "brief_answers:account", `completion_drop:${behaviorId}`,
+      `setup_gaps:${behaviorId}`, "setup_gaps:account",
     ]);
     expect(sql(`select facts::text from cadence_advisor_private.coach_signals
                 where user_id = '${active}' and kind = 'completion_drop'`)).toContain('"recent_rate": 0.5');
@@ -139,7 +145,7 @@ localDescribe("coach signals in shadow against local Supabase (advisor 3D)", () 
     // Done for today: not due again. A forced re-run replaces the day's signals.
     expect(ours((await due({ after: null, limit: 500 })).map((account) => account.userId))).toEqual([]);
     await visitCoachAccount(createHostedCoachVisitPort(active, options()));
-    expect(storedSignals(active)).toHaveLength(3);
+    expect(storedSignals(active)).toHaveLength(5);
   });
 
   it("walks accounts by cursor", async () => {

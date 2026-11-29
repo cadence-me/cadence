@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import type { BehaviorInput } from "@cadence/core/behavior-store";
 import { createBehavior, updateBehavior } from "@cadence/core/services/behavior.service";
+import { BEHAVIOR_CONFIGURATION_CHANGED_FIELDS } from "@cadence/core/types/behavior-configuration-event";
 import { createBehaviorStore } from "@/lib/db/behavior-store";
 import { listBehaviorConfigurationEvents } from "@/lib/db/behaviorConfigurationEvents.repo";
 import type { Database } from "@/lib/db/database.types";
@@ -62,8 +63,11 @@ localDescribe("Behavior Where against local Supabase", () => {
 
     const events = (await listBehaviorConfigurationEvents(client, userId))
       .sort((left, right) => left.recorded_at.localeCompare(right.recorded_at));
+    // D33: an unanswered Behavior's baseline omits 'alongside' and lists every other configuration field.
+    const baselineFields = BEHAVIOR_CONFIGURATION_CHANGED_FIELDS.filter((field) => field !== "alongside");
+    expect(baselineFields).toEqual(expect.arrayContaining(["location_text", "where_kind"]));
     expect(events.map((event) => [(event.next_configuration as { where_kind?: unknown }).where_kind, event.changed_fields])).toEqual([
-      ["home", ["category_id", "location_text", "where_kind", "schedule_graph", "browser_reminder_enabled", "email_reminder_enabled", "reminder_offset_minutes", "active", "timezone"]],
+      ["home", baselineFields],
       ["place", ["location_text", "where_kind"]],
       [null, ["location_text", "where_kind"]],
     ]);
