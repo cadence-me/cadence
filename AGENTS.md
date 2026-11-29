@@ -899,8 +899,25 @@ Implement in small vertical slices.
   or `[vercel preview marketing]` in the commit message. `[vercel force]` forces any build.
 - After a merge, remove your worktree and local branch. GitHub deletes merged PR
   branches. The session-start hook deletes local branches whose remote branch
-  is gone. Never delete another session's worktree or uncommitted work without
-  the owner's yes.
+  is gone. Run `npm run git:prune` (`--dry-run` to preview) to delete unattached
+  merged local branches and list candidate merged worktrees; pass `--worktrees`
+  only with the owner's approval (or from the owner's scheduled prune task) to
+  remove clean merged sibling worktrees that are strictly behind `origin/main`
+  and idle for at least 24 hours (never `--force`). Never delete another
+  session's worktree or uncommitted work without the owner's yes.
+
+### Parallel work patterns
+
+- **Independent tracks (small or unrelated tasks):** run one worktree thread per
+  track off `origin/main` and merge small PRs quickly with auto-merge. Aim for
+  2–4 active PRs at once so `main` does not churn faster than branches land.
+- **Multi-ticket epics:** run one coordinator thread in one epic worktree rather
+  than many peer branches. Delegate parallel code and unit-test slices to
+  worktree sub-workers, merge each slice into the coordinator's epic branch, and
+  discard the sub-worktree immediately. **Sub-workers edit code and unit tests
+  only**; only the coordinator updates shared ledgers (`STATUS.md`,
+  `docs/TICKETS.md`, `docs/DECISIONS.md`, `interaction-registry.json`,
+  `DESIGN.md`) once per PR.
 
 Enforcement does not depend on which agent runs. The Git hook
 `.githooks/reference-transaction` refuses to create a local branch that does not
