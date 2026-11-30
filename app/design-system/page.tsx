@@ -496,7 +496,7 @@ export default async function DesignSystemPage({
   }
   if (selectedPreviewId === "timeline-sub-behaviors") {
     // Sub-behaviors: routines, all steps, partial progress and Needs decision with Semantic Zoom.
-    const state = selectedFixtureState === "all-steps" || selectedFixtureState === "needs-decision" ? selectedFixtureState : "routines";
+    const state = selectedFixtureState === "all-steps" || selectedFixtureState === "needs-decision" || selectedFixtureState === "shared-times" ? selectedFixtureState : "routines";
     return <TimelineSubBehaviorsBench key={state} state={state} />;
   }
   if (selectedPreviewId === "departure-states") {

@@ -24,7 +24,7 @@ import type {
  * Pinch, Ctrl/Cmd + wheel, Ctrl/Cmd + = / - and the Routines / All steps control switch layers.
  * Nothing is saved. Check 390px by resizing the window.
  */
-export type TimelineSubBehaviorsBenchState = "routines" | "all-steps" | "needs-decision";
+export type TimelineSubBehaviorsBenchState = "routines" | "all-steps" | "needs-decision" | "shared-times";
 
 const TIMEZONE = "America/New_York";
 // Friday, Nov 20 2026, 10:00 AM in New York.
@@ -47,6 +47,14 @@ type Fixture = Readonly<{
 const SKIN = { id: "behavior-skin", title: "Skin routine" };
 const STRETCH = { id: "behavior-stretch", title: "Lunch stretch" };
 const MOBILITY = { id: "behavior-mobility", title: "Morning mobility" };
+const SUPPLEMENTS = { id: "supplements", title: "Supplements and medications" };
+const SHARED_TIMES: readonly Fixture[] = [
+  { id: "morning-a", title: "Supplement A", at: "2026-11-20T13:00:00Z", localDate: TODAY, label: "8:00 AM", parent: { ...SUPPLEMENTS, order: 0 } },
+  { id: "morning-b", title: "Medication B", at: "2026-11-20T13:00:00Z", localDate: TODAY, label: "8:00 AM", parent: { ...SUPPLEMENTS, order: 1 }, schedule: "Daily at 8:00 AM and 8:00 PM" },
+  { id: "noon-c", title: "Supplement C", at: "2026-11-20T17:00:00Z", localDate: TODAY, label: "12:00 PM", parent: { ...SUPPLEMENTS, order: 2 }, schedule: "Daily at 12:00 PM" },
+  { id: "lunch", title: "Lunch walk", at: "2026-11-20T18:00:00Z", localDate: TODAY, label: "1:00 PM" },
+  { id: "evening-b", title: "Medication B", at: "2026-11-21T01:00:00Z", localDate: TODAY, label: "8:00 PM", parent: { ...SUPPLEMENTS, order: 1 }, schedule: "Daily at 8:00 AM and 8:00 PM" },
+];
 
 const FIXTURES: readonly Fixture[] = [
   // Needs decision: yesterday's skin routine (no Retinol on Thursday) and a standalone Behavior.
@@ -107,14 +115,15 @@ function readStatus(formData: FormData): TimelineStatus | null {
 }
 
 export function TimelineSubBehaviorsBench({ state }: Readonly<{ state: TimelineSubBehaviorsBenchState }>) {
+  const fixtures = state === "shared-times" ? SHARED_TIMES : FIXTURES;
   const [statuses, setStatuses] = useState<Readonly<Record<string, TimelineStatus>>>(() =>
-    Object.fromEntries(FIXTURES.map((fixture) => [fixture.id, fixture.status ?? "unresolved"])));
+    Object.fromEntries(fixtures.map((fixture) => [fixture.id, fixture.status ?? "unresolved"])));
   const timeline = useMemo(() => resolveTimeline({
     timezone: TIMEZONE,
     now: Temporal.Instant.from(NOW),
     futureDays: 1,
-    occurrences: FIXTURES.map((fixture) => toInput(fixture, statuses[fixture.id] ?? "unresolved")),
-  }), [statuses]);
+    occurrences: fixtures.map((fixture) => toInput(fixture, statuses[fixture.id] ?? "unresolved")),
+  }), [fixtures, statuses]);
 
   const mark = useCallback((ids: readonly string[], status: TimelineStatus) => {
     setStatuses((previous) => ({ ...previous, ...Object.fromEntries(ids.map((id) => [id, status])) }));
@@ -151,6 +160,7 @@ export function TimelineSubBehaviorsBench({ state }: Readonly<{ state: TimelineS
             <a href="?preview=timeline-sub-behaviors&state=routines" className="underline underline-offset-4">Routines</a>
             <a href="?preview=timeline-sub-behaviors&state=all-steps" className="underline underline-offset-4">All steps</a>
             <a href="?preview=timeline-sub-behaviors&state=needs-decision" className="underline underline-offset-4">Needs decision</a>
+            <a href="?preview=timeline-sub-behaviors&state=shared-times" className="underline underline-offset-4">Shared times</a>
           </nav>
           <h1 className="sr-only">Timeline</h1>
           <OccurrenceMovesProvider actions={NO_MOVES} timezone={TIMEZONE} todayLocalDate={TODAY} hasMovedBefore>
