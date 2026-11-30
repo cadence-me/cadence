@@ -2685,9 +2685,13 @@ cite has not changed.
   messages, resources".
 - **Update needed:** describe the view tool, the view resource, the empty CSP and the text
   result for hosts that show no view. Prompts stay unimplemented.
+- Ticket 390 also found that the adjacent transport paragraph gives the server and client
+  SDK versions as 2.3.1 in the present tense. Both were 2.3.1 on October 18 and are
+  pinned to 2.4.0 at the November 30 audit. Ticket 246 should date the old versions or
+  update the paragraph against the manifest when editing this page.
 - **Related:** P-048.
 - **Status:** logged. Waits on the marketing site overhaul (P-048, Ticket 246) and general release. The
-  current text stays accurate while the production flag is off.
+  existing views and resources wording stays accurate while the production flag is off.
 
 ## P-100: Plugin skill update that names the day view (D36)
 

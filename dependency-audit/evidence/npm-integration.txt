@@ -87,7 +87,12 @@ Real operator-local rehearsal against the integrated npm versions
       1 file, 1 authenticated contract passed
     Explicit tests in scripts/supabase-rehearsal-integration-tests.json
       16 files, 95 passed, 0 failed, 0 skipped
-    Final service health and synthetic auth user count (0): passed
-    Driver exit 0, all seven Cadence containers stopped, named volumes preserved
+    The terminal log ends at the start of the final health and cleanup phase.
+    The separate rehearsal-summary.md records passing loopback, service health
+    and synthetic account cleanup checks. The SDK version comes from the work
+    lock. The operator observed driver exit 0 during the run.
+    A later Docker inspection showed all seven project containers exited and
+    both database and storage volumes present. See operator-observations.txt in
+    the host archive for the recorded container states and finished times.
     Full rehearsal output SHA-256
       06c135d28a054963f701c1142fc3247818161bf33d698cf0da47d1b6182883a2

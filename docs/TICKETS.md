@@ -21194,11 +21194,11 @@ Messaging impact: none.
 
 ## Ticket 390: Verify dependency audit corrections
 
-Status: in progress. Opened November 30, 2026.
+Status: complete. Opened and verified November 30, 2026.
 
 Reconcile the November 30 dependency trials with the integrated locks. Pin the local Supabase rehearsal CLI, replace the yanked transitive SHA-2 release, distinguish intermediate trials from retained versions, and identify Server Action endpoints in the export inventory. Preserve the audit evidence and all dead-code candidates.
 
-Verification includes the disposable SQL rehearsal, Rust and SQLite tests, web tests and builds, and an independent Fable 5.2 review. The desktop-native CI workflow runs the final crate graph on Apple Silicon.
+Fable 5.2 verified the dependency fixes, the restored public copy and all 100 npm evidence digests. The hosted Supabase rehearsal and 190 Apple Silicon tests passed with the integrated lock. The [audit](../dependency-audit/README.md) records the web, SQLite, Linux and Python results and the CI jobs.
 
 | Platform | Impact |
 | --- | --- |
@@ -21207,4 +21207,4 @@ Verification includes the disposable SQL rehearsal, Rust and SQLite tests, web t
 | Marketing | The Astro build verifies the shared npm lock. |
 | Future mobile | No mobile implementation or dependency manifest exists. |
 
-Messaging impact: none.
+Messaging impact: P-099 records the stale public MCP SDK version for Ticket 246.
