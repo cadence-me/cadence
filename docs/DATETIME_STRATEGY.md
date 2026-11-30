@@ -196,6 +196,10 @@ from the Occurrence menu.
   service finds the original members by the caller's key. It returns their move
   receipts even when someone has since marked or moved a member. Reminders follow
   each member's current status and time.
+- **Routine Undo.** Undo targets the original move of each step and restores their
+  times in one transaction. A later move or status mark can refuse the whole Undo.
+  A retry returns the saved revert records. The server can also finish an interrupted
+  older Daily Brief Undo from its stored proposal and per-step receipts.
 - **Scopes.** Outside MCP clients move with `cadence.occurrences.write`. Cadence's
   own agents hold `cadence.occurrences.move` (Daily Brief and chat); the coach
   stays read-only. The move scope is never on the consent screen.

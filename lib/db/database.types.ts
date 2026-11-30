@@ -4041,6 +4041,16 @@ export type Database = {
         }
         Returns: Json
       }
+      revert_routine_occurrence_move: {
+        Args: {
+          p_expected_revision: string
+          p_idempotency_key: string
+          p_move_id?: string
+          p_occurrence_id: string
+          p_request_hash?: string
+        }
+        Returns: Json
+      }
       save_daily_brief_preferences: {
         Args: {
           p_enabled: boolean
