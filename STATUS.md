@@ -106,7 +106,7 @@ Check the cited entry before acting on a row.
 
 ## Ticket 390 — November 30, 2026
 
-Parent schedules and Timeline rows in progress on web and Mac. See Ticket 390.
+Web and Mac parent schedules passed the five-Occurrence acceptance case. Hosted migrations and Mac distribution are pending. See Ticket 390.
 
 ## Ticket 390 dependency audit review — November 30, 2026
 

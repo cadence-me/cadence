@@ -21210,7 +21210,7 @@ Fable 5.2 verified the dependency fixes, the restored public copy and all 100 np
 Messaging impact: P-099 records the stale public MCP SDK version for Ticket 246.
 ## Ticket 390: Parent schedules and Timeline rows
 
-Status: in progress.
+Status: implemented and verified locally. Hosted migration and Mac distribution are pending.
 
 A parent can define named shared times or have no schedule. A child follows selected
 times or uses its own schedule. Removing a parent schedule or detaching a child keeps
@@ -21228,3 +21228,12 @@ Platform impact:
 - Future mobile: no native app in scope. Verify the shared Timeline at phone width.
 
 Messaging impact: P-106.
+
+Verification: the shared Timeline passed at 1440×900 and 390×844. The Mac SQLite
+contract generated all five Occurrences, verified the morning mark and preserved
+slot and Occurrence IDs through schedule removal and detach. Interval tests cover
+children created on different days. The PostgreSQL rehearsal applied 182 migrations
+and ran 77 fixtures. Authenticated PostgREST checks exercised the shared editor and
+verified child reminder settings. OS notification delivery and a released Mac build
+remain unverified. See `tests/parent-schedule-generation.test.ts`,
+`tests/sql/parent-shared-schedules.sql` and `tests/sub-behaviors-ui.dom.test.tsx`.
