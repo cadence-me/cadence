@@ -716,15 +716,23 @@ export async function answerBriefMove(callers: BriefMoveCallers, request: BriefM
       return finish([await lineResult(callers.person, recorded.proposal, "applied", null, null)], recorded.replayed);
     }
     case "already_done": {
-      const prior = await priorAnswer(callers.person, proposal.id, request.idempotencyKey, "already_done");
-      if (prior) return finish([await lineResult(callers.person, prior.proposal, "applied", null, null)], true);
-      if (proposal.status !== "proposed") throw new BriefMoveError("proposal_closed");
-      // Recorded first, so the status trigger finds no open proposal to withdraw.
-      const recorded = await recordAnswer(callers.person, { proposal, kind: "already_done", outcome: "applied", key: request.idempotencyKey });
-      await applyOccurrenceStatusTransition(callers.person.supabase, callers.person.userId, {
-        occurrenceId: proposal.occurrence_id, expectedStatus: "unresolved", nextStatus: "completed", now: callers.person.now,
+      const { person } = callers;
+      const prior = await priorAnswer(person, proposal.id, request.idempotencyKey, request.kind);
+      if (!prior && proposal.status !== "proposed") throw new BriefMoveError("proposal_closed");
+      const expectedRevision = proposal.expected_revision ?? request.expectedRevision;
+      const current = await lineResult(person, prior?.proposal ?? proposal, "applied", null, null);
+      if (prior && current.occurrence?.status === "completed") return finish([current], true);
+      if (current.occurrence?.status !== "unresolved" || !Temporal.Instant.from(current.occurrence.revision).equals(expectedRevision)) {
+        throw new BriefMoveError("revision_changed");
+      }
+      // Close the proposal before the status trigger can withdraw it. A retry must
+      // finish the mark if only this first step committed.
+      const recorded = prior ? { proposal: prior.proposal, replayed: true }
+        : await recordAnswer(person, { proposal, kind: request.kind, outcome: "applied", key: request.idempotencyKey });
+      const marked = await applyOccurrenceStatusTransition(person.supabase, person.userId, {
+        occurrenceId: proposal.occurrence_id, expectedStatus: "unresolved", expectedRevision, nextStatus: "completed", now: person.now,
       });
-      return finish([await lineResult(callers.person, recorded.proposal, "applied", null, null)], recorded.replayed);
+      return finish([await lineResult(person, recorded.proposal, "applied", null, null, marked.occurrence)], recorded.replayed);
     }
   }
 }
