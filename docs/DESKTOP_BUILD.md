@@ -425,6 +425,8 @@ with jitter while the app runs; launch, resume, connectivity recovery, relevant
 mutation, and **Sync now** may retry. Offline writes remain available.
 Before combining independently created day notes for the same date, the Mac
 saves both source rows, the planned result, and the apply key in SQLite.
+If the merge changes day-note shortcut state, the checkpoint also keeps its
+original local value and its committed value.
 On retry, including after a restart, the Mac checks the hosted receipt against
 the saved result. A confirmed merge supplies the baseline for later note edits.
 Both devices can still edit the note, and conflicting edits go to review.

@@ -102,12 +102,17 @@ describe("desktop account sync adapter", () => {
     expect(result.plan.idempotencyKey).toHaveLength(64);
   });
 
-  it("recovers a saved day-note merge after restart only when its hosted receipt exists", async () => {
+  it.each([false, true])("recovers a saved day-note merge after restart only with its hosted receipt (using a shortcut: %s)", async (shortcut) => {
     const snapshot = emptyPortabilitySnapshot();
     const makeNote = (id: string, note: string) => ({ id, note, local_date: "2026-06-08",
       user_id: snapshot.profile.id, created_at: snapshot.profile.created_at, updated_at: snapshot.profile.created_at, revision: 1 });
-    const local = { ...snapshot, dayNotes: [makeNote("mac", "Mac")] };
-    const hostedEntities = portabilityEntities({ ...snapshot, dayNotes: [makeNote("web", "Web")] });
+    const mac = "29200000-0000-4000-8000-000000000101";
+    const web = "29200000-0000-4000-8000-000000000102";
+    const local = { ...snapshot, dayNotes: [makeNote(mac, "Mac")], noteShortcutStates: shortcut ? [{
+      id: "day_notes", user_id: snapshot.profile.id, behavior_id: null, enabled: true, entries: [],
+      excluded_occurrence_ids: [mac], revision: 1, updated_at: snapshot.profile.created_at,
+    }] : [] };
+    const hostedEntities = portabilityEntities({ ...snapshot, dayNotes: [makeNote(web, "Web")] });
     const envelope = (entities: typeof hostedEntities) => ({ ...hosted, entities, fingerprint: accountSyncFingerprint({ entities }) });
     const first = await planAccountSync("local", {} as SupabaseClient, {
       readContext: async () => context, readLocal: async () => local, readHosted: async () => envelope(hostedEntities),
@@ -126,10 +131,15 @@ describe("desktop account sync adapter", () => {
     });
     maybeSingle.mockResolvedValue({ data: null });
     expect((await restart(hostedEntities)).plan.hostedWrites).toEqual(first.plan.hostedWrites);
-    maybeSingle.mockResolvedValue({ data: { result_fingerprint: checkpoint.resultFingerprint } });
+    maybeSingle.mockResolvedValue({ data: { result_fingerprint: checkpoint.resultFingerprint, created_at: "2026-06-08T17:00:00Z" } });
     const recovered = await restart([...first.plan.mergedEntities]);
     expect(recovered.plan.hostedWrites).toEqual([]);
-    expect(recovered.plan.localWrites).toMatchObject([{ id: "mac", operation: "delete" }, { id: "web", value: { note: "Web\n\nMac" } }]);
+    expect(recovered.plan.conflicts).toEqual([]);
+    expect(recovered.plan.localWrites.filter((row) => row.kind === "day_note")).toMatchObject([
+      { id: mac, operation: "delete" }, { id: web, value: { note: "Web\n\nMac" } },
+    ]);
+    const poolWrites = recovered.plan.localWrites.filter((row) => row.kind === "note_shortcut_state");
+    expect(poolWrites).toMatchObject(shortcut ? [{ id: "day_notes", value: { excluded_occurrence_ids: [mac, web] } }] : []);
     expect(query.eq).toHaveBeenCalledWith("user_id", context.hostedUserId);
     expect(query.eq).toHaveBeenCalledWith("idempotency_key", checkpoint.idempotencyKey);
   });

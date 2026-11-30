@@ -1252,15 +1252,77 @@ describe("day note synchronization (Ticket 292)", () => {
     const applied = plan(empty, local, hosted);
     const committed = { entities: applied.mergedEntities };
     expect(notes(applied)).toEqual([{ id: "web", note: "Original\n\nRepeated\n\nRepeated" }]);
-    const retry = resolveAccountSync({ baseline: empty, local, hosted: committed, committedDayNoteMerges: applied.dayNoteMerges });
+    const retry = resolveAccountSync({ baseline: empty, local, hosted: committed, committedDayNoteCheckpoints: [applied.dayNoteCheckpoint!] });
     expect(retry.hostedWrites).toEqual([]);
     expect(notes(retry)).toEqual(notes(applied));
+  });
+
+  describe("retrying a shortcut-assisted day-note merge", () => {
+    const mac = "29200000-0000-4000-8000-000000000101";
+    const web = "29200000-0000-4000-8000-000000000102";
+    const pool = (excluded: string[], revision: number, enabled = true): AccountSyncEntity => ({
+      kind: "note_shortcut_state", id: "day_notes", value: {
+        id: "day_notes", behavior_id: null, entries: [], excluded_occurrence_ids: excluded,
+        enabled, revision, updated_at: "2026-11-10T12:00:00Z",
+      },
+    });
+
+    it.each([false, true])("finishes when the baseline already contains the pool: %s", (existing) => {
+      const previous = existing ? [pool([], 1)] : [];
+      const baseline = snapshot(previous);
+      const local = snapshot([dayNote(mac, "Mac"), pool([mac], 2)]);
+      const first = plan(baseline, local, snapshot([dayNote(web, "Web"), ...previous]));
+      expect(first.conflicts).toEqual([]);
+      const hosted = { entities: first.mergedEntities };
+      const retry = resolveAccountSync({ baseline, local, hosted, committedDayNoteCheckpoints: [first.dayNoteCheckpoint!] });
+      expect(retry.conflicts).toEqual([]);
+      expect(retry.hostedWrites).toEqual([]);
+      expect(retry.mergedEntities).toEqual(first.mergedEntities);
+      expect(retry.localWrites).toContainEqual(expect.objectContaining({
+        kind: "note_shortcut_state", value: expect.objectContaining({ excluded_occurrence_ids: [mac, web] }),
+      }));
+    });
+
+    it("keeps a later Mac edit and reviews competing edits to the same shortcut pool", () => {
+      const initial = snapshot([dayNote(mac, "Mac"), pool([mac], 1)]);
+      const first = plan(empty, initial, snapshot([dayNote(web, "Web")]));
+      const local = snapshot([dayNote(mac, "Mac"), pool([mac], 2, false)]);
+      const inputs = { baseline: empty, local, hosted: { entities: first.mergedEntities }, committedDayNoteCheckpoints: [first.dayNoteCheckpoint!] };
+      const localEdit = resolveAccountSync(inputs);
+      expect(localEdit.conflicts).toEqual([]);
+      expect(localEdit.hostedWrites).toMatchObject([{ kind: "note_shortcut_state", value: {
+        enabled: false, excluded_occurrence_ids: [mac, web], revision: 3,
+      } }]);
+
+      const otherNote = "29200000-0000-4000-8000-000000000103";
+      const hosted = snapshot([...first.mergedEntities.filter((row) => row.kind !== "note_shortcut_state"), pool([mac, web, otherNote], 3)]);
+      const conflict = resolveAccountSync({ ...inputs, hosted });
+      expect(conflict.conflicts).toMatchObject([{ kind: "note_shortcut_state", reason: "concurrent_update" }]);
+      const reviewed = resolveReviewedAccountSync({ ...inputs, hosted, reviewedFingerprints: conflict.fingerprints,
+        decisions: [{ kind: "note_shortcut_state", id: "day_notes", choice: "local" }] });
+      expect(reviewed.conflicts).toEqual([]);
+      expect(reviewed.mergedEntities.find((row) => row.kind === "note_shortcut_state")?.value).toMatchObject({
+        enabled: false, excluded_occurrence_ids: [mac, web, otherNote],
+      });
+    });
+
+    it("keeps a later hosted preference edit when the Mac has yet to apply the merge", () => {
+      const local = snapshot([dayNote(mac, "Mac"), pool([mac], 1)]);
+      const first = plan(empty, local, snapshot([dayNote(web, "Web")]));
+      const hosted = snapshot([...first.mergedEntities.filter((row) => row.kind !== "note_shortcut_state"), pool([mac, web], 3, false)]);
+      const retry = resolveAccountSync({ baseline: empty, local, hosted, committedDayNoteCheckpoints: [first.dayNoteCheckpoint!] });
+      expect(retry.conflicts).toEqual([]);
+      expect(retry.hostedWrites).toEqual([]);
+      expect(retry.localWrites).toContainEqual(expect.objectContaining({
+        kind: "note_shortcut_state", value: expect.objectContaining({ enabled: false, excluded_occurrence_ids: [mac, web] }),
+      }));
+    });
   });
 
   it("rebases a Mac edit after a partial sync and reviews it if the hosted note also changed", () => {
     const applied = plan(empty, snapshot([dayNote("mac", "Original Mac")]), snapshot([dayNote("web", "Original web")]));
     const local = snapshot([dayNote("mac", "Edited Mac", { revision: 2 })]);
-    const retry = { baseline: empty, local, hosted: { entities: applied.mergedEntities }, committedDayNoteMerges: applied.dayNoteMerges };
+    const retry = { baseline: empty, local, hosted: { entities: applied.mergedEntities }, committedDayNoteCheckpoints: [applied.dayNoteCheckpoint!] };
     expect(notes(resolveAccountSync(retry))).toEqual([{ id: "web", note: "Original web\n\nEdited Mac" }]);
 
     const concurrent = { ...retry, hosted: snapshot([dayNote("web", "Edited web", { revision: 3 })]) };

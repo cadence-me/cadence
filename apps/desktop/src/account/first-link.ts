@@ -232,13 +232,13 @@ export function firstLinkAccountSyncBaseline(baseline: AccountSyncSnapshot, choi
   return choice === "import" ? { entities: baseline.entities.filter(({ kind }) => kind !== "note_shortcut_state") } : baseline;
 }
 
-export function planFirstLinkReconciliation(input: { accountLinkId: string; baseline?: AccountSyncSnapshot; local: AccountSyncSnapshot; hosted: AccountSyncSnapshot; choice: Choice; localUnchanged: boolean; outboxHighWater: number } & Pick<AccountSyncInputs, "committedDayNoteMerges" | "dayNoteCheckpointKeys">) {
+export function planFirstLinkReconciliation(input: { accountLinkId: string; baseline?: AccountSyncSnapshot; local: AccountSyncSnapshot; hosted: AccountSyncSnapshot; choice: Choice; localUnchanged: boolean; outboxHighWater: number } & Pick<AccountSyncInputs, "committedDayNoteCheckpoints" | "dayNoteCheckpointKeys">) {
   if (input.choice === "ignore" && !input.localUnchanged) {
     throw new Error("Local data changed after the first-link choice. Cancel the account link and start it again before replacing local data.");
   }
   const baseline = input.baseline ?? (input.localUnchanged ? input.local : { entities: [] });
   const inputs: AccountSyncInputs = { accountLinkId: input.accountLinkId, baseline, local: input.local, hosted: input.hosted,
-    committedDayNoteMerges: input.committedDayNoteMerges, dayNoteCheckpointKeys: input.dayNoteCheckpointKeys,
+    committedDayNoteCheckpoints: input.committedDayNoteCheckpoints, dayNoteCheckpointKeys: input.dayNoteCheckpointKeys,
     baselineFingerprint: accountSyncFingerprint(baseline), hostedFingerprint: accountSyncFingerprint(input.hosted), outboxHighWater: input.outboxHighWater };
   const plan = input.choice === "ignore"
     ? resolveFirstLinkReplacement(inputs)

@@ -47,11 +47,15 @@ export type AccountSyncEntity = Readonly<{ kind: AccountSyncEntityKind; id: stri
 export type AccountSyncSnapshot = Readonly<{ fingerprint?: string; entities: readonly AccountSyncEntity[] }>;
 /** Inputs and result of a same-day merge whose two commits can be interrupted. */
 export type AccountSyncDayNoteMerge = Readonly<{ local: AccountSyncEntity; hosted: AccountSyncEntity; merged: AccountSyncEntity }>;
+export type AccountSyncDayNoteCheckpoint = Readonly<{
+  merges: readonly AccountSyncDayNoteMerge[];
+  shortcutState?: Readonly<{ local: AccountSyncEntity | null; merged: AccountSyncEntity | null }>;
+}>;
 export type AccountSyncWrite = Readonly<{ kind: AccountSyncEntityKind; id: string; operation: "upsert" | "delete"; expected: Json | null; value?: Json }>;
 export type AccountSyncConflict = Readonly<{ kind: AccountSyncEntityKind; id: string; reason: "concurrent_update" | "delete_vs_update" | "append_id_collision" | "history_rewrite" | "history_branch"; baseline: Json | null; local: Json | null; hosted: Json | null }>;
 export type AccountSyncConflictChoice = "hosted" | "local" | "both";
 export type AccountSyncConflictDecision = Readonly<{ kind: AccountSyncEntityKind; id: string; choice: AccountSyncConflictChoice; duplicateId?: string }>;
-export type AccountSyncPlan = Readonly<{ localWrites: readonly AccountSyncWrite[]; hostedWrites: readonly AccountSyncWrite[]; conflicts: readonly AccountSyncConflict[]; mergedEntities: readonly AccountSyncEntity[]; fingerprints: Readonly<{ baseline: string; local: string; hosted: string; merged: string | null }>; idempotencyKey: string | null; dayNoteMerges?: readonly AccountSyncDayNoteMerge[] }>;
+export type AccountSyncPlan = Readonly<{ localWrites: readonly AccountSyncWrite[]; hostedWrites: readonly AccountSyncWrite[]; conflicts: readonly AccountSyncConflict[]; mergedEntities: readonly AccountSyncEntity[]; fingerprints: Readonly<{ baseline: string; local: string; hosted: string; merged: string | null }>; idempotencyKey: string | null; dayNoteCheckpoint?: AccountSyncDayNoteCheckpoint }>;
 export type NoteShortcutExclusionPolicy = "preserve" | "discard_local";
 
 // Ticket 216 rows. Conflicts resolve without review: a deletion wins, otherwise the later record.
@@ -81,7 +85,7 @@ export function resolveFirstLinkReplacement(input: Readonly<{ accountLinkId: str
     fingerprints: { ...fingerprints, merged }, idempotencyKey: sha256(`contract:${ACCOUNT_SYNC_CONTRACT}:${input.accountLinkId}:${fingerprints.baseline}:${fingerprints.local}:${fingerprints.hosted}:${merged}:first-link-replacement`) };
 }
 
-export function resolveAccountSync(input: Readonly<{ accountLinkId?: string; baseline: AccountSyncSnapshot; local: AccountSyncSnapshot; hosted: AccountSyncSnapshot; firstLink?: boolean; firstHostedHydration?: boolean; noteShortcutExclusionPolicy?: NoteShortcutExclusionPolicy; committedDayNoteMerges?: readonly AccountSyncDayNoteMerge[] }>): AccountSyncPlan {
+export function resolveAccountSync(input: Readonly<{ accountLinkId?: string; baseline: AccountSyncSnapshot; local: AccountSyncSnapshot; hosted: AccountSyncSnapshot; firstLink?: boolean; firstHostedHydration?: boolean; noteShortcutExclusionPolicy?: NoteShortcutExclusionPolicy; committedDayNoteCheckpoints?: readonly AccountSyncDayNoteCheckpoint[] }>): AccountSyncPlan {
   const accountLinkId = input.accountLinkId ?? "account-link";
   const baseline = prepare(input.baseline), local = prepare(input.local), hosted = prepare(input.hosted);
   validateInputGraphs(input.firstLink === true, baseline, local, hosted);
@@ -90,12 +94,8 @@ export function resolveAccountSync(input: Readonly<{ accountLinkId?: string; bas
   const baselineProtectedOccurrences = protectedOccurrenceIds(baseline);
   const protectedOccurrences = protectedOccurrenceIds(baseline, local, hosted);
   const fingerprints = { baseline: fingerprint(baseline.values()), local: fingerprint(local.values()), hosted: fingerprint(hosted.values()) };
-  const actualLocal = input.committedDayNoteMerges?.length ? new Map(local) : local;
-  const dayNoteAliases = new Map<string, string>();
-  for (const merge of input.committedDayNoteMerges ?? []) {
-    recoverDayNoteMerge(baseline, local, merge);
-    dayNoteAliases.set(merge.local.id, merge.hosted.id);
-  }
+  const actualLocal = input.committedDayNoteCheckpoints?.length ? new Map(local) : local;
+  const dayNoteAliases = recoverDayNoteCheckpoints(baseline, local, input.committedDayNoteCheckpoints);
   const keys = [...new Set([...baseline.keys(), ...local.keys(), ...hosted.keys()])].sort();
   const conflicts: AccountSyncConflict[] = [], mergedEntities: AccountSyncEntity[] = [];
   const collisions: AccountSyncDayNoteMerge[] = [];
@@ -135,7 +135,7 @@ export function resolveAccountSync(input: Readonly<{ accountLinkId?: string; bas
   const merged = prepare({ entities: withoutOrphanReadOnlyRows(retained) }), mergedRows = [...merged.values()].sort(compareEntity), mergedFingerprint = fingerprint(mergedRows);
   validateInputGraphs(false, merged);
   return { localWrites: writesBetween(actualLocal, merged), hostedWrites: writesBetween(hosted, merged).filter(({ kind }) => !READ_ONLY_KINDS.has(kind)), conflicts: [], mergedEntities: mergedRows, fingerprints: { ...fingerprints, merged: mergedFingerprint }, idempotencyKey: sha256(`contract:${ACCOUNT_SYNC_CONTRACT}:${accountLinkId}:${fingerprints.baseline}:${fingerprints.local}:${fingerprints.hosted}:${mergedFingerprint}`),
-    ...(collisions.length ? { dayNoteMerges: collisions } : {}) };
+    ...dayNoteCheckpointFor(collisions, actualLocal, merged) };
 }
 
 export function canKeepBothAccountSyncConflict(_conflict: AccountSyncConflict): boolean {
@@ -150,7 +150,7 @@ export function resolveReviewedAccountSync(input: Readonly<{
   decisions: readonly AccountSyncConflictDecision[];
   firstLink?: boolean;
   noteShortcutExclusionPolicy?: NoteShortcutExclusionPolicy;
-  committedDayNoteMerges?: readonly AccountSyncDayNoteMerge[];
+  committedDayNoteCheckpoints?: readonly AccountSyncDayNoteCheckpoint[];
 }>): AccountSyncPlan {
   const initial = resolveAccountSync(input);
   if (initial.fingerprints.baseline !== input.reviewedFingerprints.baseline || initial.fingerprints.local !== input.reviewedFingerprints.local || initial.fingerprints.hosted !== input.reviewedFingerprints.hosted) {
@@ -158,11 +158,7 @@ export function resolveReviewedAccountSync(input: Readonly<{
   }
   const decisions = new Map(input.decisions.map((decision) => [`${decision.kind}:${decision.id}`, decision]));
   const baseline = prepare(input.baseline), local = prepare(input.local), hosted = prepare(input.hosted);
-  const recoveredAliases = new Map<string, string>();
-  for (const merge of input.committedDayNoteMerges ?? []) {
-    recoverDayNoteMerge(baseline, local, merge);
-    recoveredAliases.set(merge.local.id, merge.hosted.id);
-  }
+  const recoveredAliases = recoverDayNoteCheckpoints(baseline, local, input.committedDayNoteCheckpoints);
   const protectedOccurrences = protectedOccurrenceIds(baseline, local, hosted);
   for (const conflict of initial.conflicts) {
     const key = `${conflict.kind}:${conflict.id}`, decision = decisions.get(key);
@@ -191,7 +187,7 @@ export function resolveReviewedAccountSync(input: Readonly<{
   }
   removeOrphanReminders(local);
   removeOrphanReminders(hosted);
-  const resolved = resolveAccountSync({ ...input, committedDayNoteMerges: undefined, baseline: { entities: [...baseline.values()] }, local: { entities: [...local.values()] }, hosted: { entities: [...hosted.values()] } });
+  const resolved = resolveAccountSync({ ...input, committedDayNoteCheckpoints: undefined, baseline: { entities: [...baseline.values()] }, local: { entities: [...local.values()] }, hosted: { entities: [...hosted.values()] } });
   if (resolved.conflicts.length) throw new Error("The synchronization conflict decisions do not produce a valid account state.");
   const actualBaseline = prepare(input.baseline), actualLocal = prepare(input.local), actualHosted = prepare(input.hosted);
   const retained = retainPlaceLabelInvariants(retainReminderProcessingClaims(
@@ -201,7 +197,7 @@ export function resolveReviewedAccountSync(input: Readonly<{
   const merged = prepare({ entities: retained }), mergedEntities = [...merged.values()].sort(compareEntity);
   validateInputGraphs(false, merged);
   const fingerprints = { baseline: initial.fingerprints.baseline, local: initial.fingerprints.local, hosted: initial.fingerprints.hosted, merged: fingerprint(merged.values()) };
-  return { ...resolved, mergedEntities, localWrites: writesBetween(actualLocal, merged), hostedWrites: writesBetween(actualHosted, merged), fingerprints,
+  return { ...resolved, ...dayNoteCheckpointFor(resolved.dayNoteCheckpoint?.merges ?? [], actualLocal, merged), mergedEntities, localWrites: writesBetween(actualLocal, merged), hostedWrites: writesBetween(actualHosted, merged), fingerprints,
     idempotencyKey: sha256(`contract:${ACCOUNT_SYNC_CONTRACT}:${input.accountLinkId ?? "account-link"}:${fingerprints.baseline}:${fingerprints.local}:${fingerprints.hosted}:${fingerprints.merged}`) };
 }
 
@@ -826,6 +822,40 @@ function combinedDayNote(left: AccountSyncEntity, right: AccountSyncEntity): Acc
   return note === rightNote ? right : { ...right, value: {
     ...value, note, revision: Math.min(2_147_483_647, Math.max(Number(value.revision), Number(leftValue.revision)) + 1), updated_at: later,
   } };
+}
+
+const DAY_NOTE_POOL_KEY = "note_shortcut_state:day_notes";
+
+function dayNoteCheckpointFor(merges: readonly AccountSyncDayNoteMerge[], local: Map<string, AccountSyncEntity>, merged: Map<string, AccountSyncEntity>): Pick<AccountSyncPlan, "dayNoteCheckpoint"> {
+  if (!merges.length) return {};
+  const before = local.get(DAY_NOTE_POOL_KEY) ?? null;
+  const after = merged.get(DAY_NOTE_POOL_KEY) ?? null;
+  return { dayNoteCheckpoint: { merges, ...(same(before, after) ? {} : { shortcutState: { local: before, merged: after } }) } };
+}
+
+/** Replay the confirmed note and shortcut changes together before comparing later edits. */
+function recoverDayNoteCheckpoints(baseline: Map<string, AccountSyncEntity>, local: Map<string, AccountSyncEntity>, checkpoints: readonly AccountSyncDayNoteCheckpoint[] = []) {
+  const aliases = new Map<string, string>();
+  const localPool = local.get(DAY_NOTE_POOL_KEY) ?? null;
+  for (const { merges, shortcutState } of checkpoints) {
+    const pending = merges.some(({ merged }) => !baseline.has(entityKey(merged)));
+    for (const merge of merges) {
+      recoverDayNoteMerge(baseline, local, merge);
+      aliases.set(merge.local.id, merge.hosted.id);
+    }
+    if (!pending || !shortcutState) continue;
+    for (const row of [shortcutState.local, shortcutState.merged]) {
+      if (row) {
+        if (entityKey(row) !== DAY_NOTE_POOL_KEY) throw new Error("The saved day note shortcut state is invalid.");
+        noteShortcutState(row);
+      }
+    }
+    replace(baseline, DAY_NOTE_POOL_KEY, shortcutState.merged);
+    // Only substitute the committed copy if the Mac still holds the original pool.
+    // Actual local changes go through the normal three-way comparison.
+    replace(local, DAY_NOTE_POOL_KEY, same(localPool, shortcutState.local) ? shortcutState.merged : localPool);
+  }
+  return aliases;
 }
 
 /** Once the hosted receipt exists, that merged row is the common ancestor of later note edits. */
