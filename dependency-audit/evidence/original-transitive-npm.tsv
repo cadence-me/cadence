@@ -1,0 +1,58 @@
+trial	requested	requested_versions	changed_lock_paths	vitest_output	extra_commands_completed	original_log_sha256
+1	@alloc/quick-lru	5.2.0 -> 5.3.0	1	71 passed (71)	npm run desktop:build	bfec078959464645a88317f3ec713032bfdb4e83637ad273bf10de754d6cfafb
+2	@babel/helper-string-parser	7.29.7 -> 7.29.15	1	71 passed (71)	node node_modules/eslint/bin/eslint.js app/page.tsx components/feedback/Notice.tsx scripts/check-desktop-dependencies.mjs | npm run marketing:build	689a3de8cf25093066d2c8940d8414978edf2b8523a884d99e30a77ff2f65cf3
+3	@babel/types	7.29.7 -> 7.29.15	1	71 passed (71)	node node_modules/eslint/bin/eslint.js app/page.tsx components/feedback/Notice.tsx scripts/check-desktop-dependencies.mjs | npm run marketing:build	21e5b4684883032ab82e9716a2ec44b45346dc91a4b234a1bd0ece1600b8e448
+4	@babel/helpers	7.29.7 -> 7.29.16	1	71 passed (71)	node node_modules/eslint/bin/eslint.js app/page.tsx components/feedback/Notice.tsx scripts/check-desktop-dependencies.mjs	53e65e6abf0a685a45dbc91894ce221a6f38b16a4fc289214383695aaf672818
+5	@babel/parser	7.29.7 -> 7.29.15	1	71 passed (71)	node node_modules/eslint/bin/eslint.js app/page.tsx components/feedback/Notice.tsx scripts/check-desktop-dependencies.mjs | npm run marketing:build	207c25a933127d753189564ed9bc3d4c53986af3162f646cbaa439a56762061b
+6	@babel/generator	7.29.7 -> 7.29.16	1	71 passed (71)	node node_modules/eslint/bin/eslint.js app/page.tsx components/feedback/Notice.tsx scripts/check-desktop-dependencies.mjs	93b286db9fd8fd4298f8d716b09eeff9587ec56bcb58fbdfa04b12992be2d54f
+7	@babel/traverse	7.29.7 -> 7.29.16	1	71 passed (71)	node node_modules/eslint/bin/eslint.js app/page.tsx components/feedback/Notice.tsx scripts/check-desktop-dependencies.mjs	fa0a472882b7db6ba0d5de98edb7cb628a1864cf94729dcc323cd67350ed1342
+8	@eslint-community/regexpp	4.12.2 -> 4.12.4	1	71 passed (71)	node node_modules/eslint/bin/eslint.js app/page.tsx components/feedback/Notice.tsx scripts/check-desktop-dependencies.mjs	0d06a5a08b43c9769872507f192a83606021361ff4d74a54fe552fd90b903e52
+9	@jridgewell/resolve-uri	3.1.2 -> 3.1.3	1	131 passed (131)	node node_modules/eslint/bin/eslint.js app/page.tsx components/feedback/Notice.tsx scripts/check-desktop-dependencies.mjs | npm run desktop:build	727b60a8d2338b7fae6790395d9259ac70bdb3f0987a3bca0e0cb91ca999e053
+10	@rolldown/pluginutils	1.0.1 -> 1.1.1	1	131 passed (131)	npm run marketing:build	9f048d2e078915b8c1140943700022994837cc5e21dee08cf2927fc12c71e21b
+11	@tybys/wasm-util	0.10.3 -> 0.10.5	1	131 passed (131)	npm run marketing:build	a9971b0f55c0cce14e832d6ba95fea5be21102fae486bad78f58583b4a0b0974
+12	@types/estree	1.0.9 -> 1.0.11	1	131 passed (131)	node node_modules/eslint/bin/eslint.js app/page.tsx components/feedback/Notice.tsx scripts/check-desktop-dependencies.mjs | npm run marketing:build	fb87081efe255548f07ea9be542eb698520e729bf9b83c21b252ee2dfeb8d676
+13	@volar/kit	2.4.30 -> 2.4.31	5	71 passed (71)	npm run marketing:build	d46dca8cf114fca5e2432ca6d14c2560bde9700180562b50117fc5d8402c74b0
+14	ansi-regex	6.4.0 -> 6.6.0	1	71 passed (71)	npm run marketing:build	04169955200920819460d291f87e2c5350f5ba91a813790ede202d1862ed7bdf
+15	array-includes	3.1.9 -> 3.2.0	1	71 passed (71)	node node_modules/eslint/bin/eslint.js app/page.tsx components/feedback/Notice.tsx scripts/check-desktop-dependencies.mjs	614e4d0b80f01bf30767ec858f88b614560cd306c76bc23ef453043701bd62f6
+16	axe-core	4.14.0 -> 4.14.1	1	71 passed (71)	node node_modules/eslint/bin/eslint.js app/page.tsx components/feedback/Notice.tsx scripts/check-desktop-dependencies.mjs	a6a5d66587f67a82cde506b1ac2fd12de992984c19577d90bdd36e50f9df8e3e
+17	baseline-browser-mapping	2.11.22 -> 2.11.41	1	71 passed (71)	node node_modules/eslint/bin/eslint.js app/page.tsx components/feedback/Notice.tsx scripts/check-desktop-dependencies.mjs | npm run build	8b87bad4713a991baf8d51f2505d08b216cb9102c3eb1218810951573e93a6af
+18	bn.js	4.12.3 -> 4.12.5	1	87 passed (87)	none	18c7bc6a9d66cd1ffc980916a5ea8a58e3dfc34909c71e0b5b95a045aa866ca2
+19	brace-expansion	5.0.12 -> 5.1.2 / 1.1.21 -> 1.1.22	2	71 passed (71)	node node_modules/eslint/bin/eslint.js app/page.tsx components/feedback/Notice.tsx scripts/check-desktop-dependencies.mjs	c578fe40ca9177abe68f23b5ab87718dafccb59274e317066f530c073bf94b4f
+20	caniuse-lite	1.0.30001810 -> 1.0.30001829	1	71 passed (71)	node node_modules/eslint/bin/eslint.js app/page.tsx components/feedback/Notice.tsx scripts/check-desktop-dependencies.mjs | npm run build	b93bf3e746f56a03284c320b117817e8a62fc0db4cabc8a70fedd06ad1e02947
+21	cross-spawn	7.0.6 -> 7.1.2	1	71 passed (71)	node node_modules/eslint/bin/eslint.js app/page.tsx components/feedback/Notice.tsx scripts/check-desktop-dependencies.mjs	e80adcefe12c1ac86b04bf779f37e396d396c60d4fbd41e2244fdbdd7368e7ef
+22	csstype	3.2.3 -> 3.2.4	1	71 passed (71)	npm run typecheck	53628c18c5fc517adedf0bda918901ed1dfaa59c493d8f824a2f47c797cc7bd4
+23	devalue	6.0.3 -> 6.0.4	1	71 passed (71)	npm run marketing:build	29ad58bb406f1eb45528134bc0315cf61b7025ae2450429130db5dde290bfdc3
+24	electron-to-chromium	1.5.422 -> 1.5.495	1	71 passed (71)	node node_modules/eslint/bin/eslint.js app/page.tsx components/feedback/Notice.tsx scripts/check-desktop-dependencies.mjs	e5acb13a4d03377a62a5d209f272ab0590cbc71b84e589f0c0dc94c61a6a0b54
+25	es-module-lexer	3.0.4 -> 3.0.5	1	71 passed (71)	npm run marketing:build	b45812302315603d9491629caf89be9cac8e9862ea8f82c29c2b5921617e755c
+26	es-to-primitive	1.3.0 -> 1.3.4	2	71 passed (71)	node node_modules/eslint/bin/eslint.js app/page.tsx components/feedback/Notice.tsx scripts/check-desktop-dependencies.mjs	874b43b65f9c52cc28cd8b55ed80ce38d5c420a1482e3ee9b3d77a0bd0870f23
+27	function.prototype.name	1.1.8 -> 1.2.0	2	71 passed (71)	node node_modules/eslint/bin/eslint.js app/page.tsx components/feedback/Notice.tsx scripts/check-desktop-dependencies.mjs	3306e07bf47533239d4b3dde8b43381bdc6910052cbd534ab54006cbe3f70e9e
+28	graceful-fs	4.2.11 -> 4.2.12	1	71 passed (71)	npm run desktop:build	de2821740e8fa8a5cdb51416efa3cb2c30ab8da06d693330a1d7b16faa95a4ed
+29	ignore	7.0.9 -> 7.0.17	1	71 passed (71)	node node_modules/eslint/bin/eslint.js app/page.tsx components/feedback/Notice.tsx scripts/check-desktop-dependencies.mjs	124c757d36f266878ba93b750f95415e816ab2b8682e053dbd84c83064be56cb
+30	is-core-module	2.16.2 -> 2.18.0	1	71 passed (71)	node node_modules/eslint/bin/eslint.js app/page.tsx components/feedback/Notice.tsx scripts/check-desktop-dependencies.mjs	ae56ca864bb60a5588dee1292fd6260f42f1ddab2045fbd761a20675e762aeef
+31	jose	6.2.12 -> 6.2.18	1	131 passed (131)	none	f185db45033f9a8b798441b9547bdc2b017706111ac5eabc3e886a1914961ad2
+32	lru-cache	11.5.3 -> 11.5.4	2	131 passed (131)	npm run marketing:build	84c71f866c674991ec5f3bc637117e3c6e17a686286e3f56c2b903763488267a
+33	node-releases	2.0.54 -> 2.0.66	1	71 passed (71)	node node_modules/eslint/bin/eslint.js app/page.tsx components/feedback/Notice.tsx scripts/check-desktop-dependencies.mjs	3bbc796d034c7198e48ec6b9e57c2207e88ab0d066ec20cf0fced723831724bf
+34	object-inspect	1.13.4 -> 1.14.0	1	71 passed (71)	node node_modules/eslint/bin/eslint.js app/page.tsx components/feedback/Notice.tsx scripts/check-desktop-dependencies.mjs	f61443ff86cf18af7aba2cc916202e5ff5222cdebb2579d002c96d8871026f8f
+35	own-keys	1.0.1 -> 1.0.2	1	71 passed (71)	node node_modules/eslint/bin/eslint.js app/page.tsx components/feedback/Notice.tsx scripts/check-desktop-dependencies.mjs	59dae733038d05e4926788738bdfba6b16ffcc12a5dfb2326332e135218bb425
+36	package-manager-detector	1.9.0 -> 1.10.0	1	71 passed (71)	npm run marketing:build	3204fda61b85a5dc1648c8bc1245cd73ebae505562457fd2cfa9104d290a7808
+37	pkce-challenge	5.0.1 -> 5.0.2	1	131 passed (131)	none	f059b02d64dd77786d0f8025e6a7664187177638f8a506cf16f48f89ada42264
+38	prettier	3.9.10 -> 3.10.1	1	71 passed (71)	npm run marketing:build	77618f7c036c44bb3a9659e39b1ac9867c4d13bb5dddb147c85b184f3b4f857e
+39	semver	7.8.5 -> 7.8.6 / 6.3.1 -> 6.3.2	4	71 passed (71)	node node_modules/eslint/bin/eslint.js app/page.tsx components/feedback/Notice.tsx scripts/check-desktop-dependencies.mjs | npm run marketing:build	507573f1d33bc97990e08f86bfa369a52882d363c8f2ef448939f776bd14fe15
+40	node-exports-info	1.6.0 -> 1.6.2	1	71 passed (71)	node node_modules/eslint/bin/eslint.js app/page.tsx components/feedback/Notice.tsx scripts/check-desktop-dependencies.mjs	9a87448869c61523fefb0ba131908c3018d1e5320018aebd408aa123249bdaa1
+41	tapable	2.3.3 -> 2.3.4	1	71 passed (71)	npm run desktop:build	82c72363745b28ea8d9edf2d4f56b952fa607166c20d0f526ce2d6585e60599b
+42	enhanced-resolve	5.26.1 -> 5.27.0	1	71 passed (71)	npm run desktop:build	27ee9471e46cb926efbd81ce073b5b8b718750939732bc47d4164ca840950d16
+43	tinyexec	1.3.1 -> 1.4.0	1	131 passed (131)	npm run marketing:build	30d5ce91afb1c03aa4ae8f6ecc39964f53d855c42f2bad653a301841fe8b6d87
+44	tldts-core	7.4.11 -> 7.6.3	1	131 passed (131)	none	5bb308ca4dc346f682312fa5212c7c8a8a32461addeaf0de9d9c561a3fb2be45
+45	tldts	7.4.11 -> 7.6.3	1	131 passed (131)	none	b5a24e8b61dc0cb2f86aabc28573ca5f8393ae471c1d7c51dd56a49a8223a71c
+46	tough-cookie	6.0.2 -> 6.1.0	1	131 passed (131)	none	acad590ba2b1d3b4c6ee45c7fc2daf4b6c435e0a9b45c137350aabefb9e146b6
+47	typed-array-byte-offset	1.0.4 -> 1.0.5	1	71 passed (71)	node node_modules/eslint/bin/eslint.js app/page.tsx components/feedback/Notice.tsx scripts/check-desktop-dependencies.mjs	14a09c14116653e646e890be3a659513b24c6f9a33e730ab4d2d418cbb0808fd
+48	typescript-eslint	8.70.0 -> 8.72.2	11	71 passed (71)	node node_modules/eslint/bin/eslint.js app/page.tsx components/feedback/Notice.tsx scripts/check-desktop-dependencies.mjs	19b36192db5f8bd7c44f4dab902d9e5b9bcf45bdfd7937c82c217a00188cc097
+49	undici	8.12.3 -> 8.14.0	1	131 passed (131)	npm run marketing:build	95a2ff04962beb2e50a246bf051c817ebfafa4610ca05c867ea2942964b93e54
+50	vitefu	1.1.3 -> 1.1.4	1	71 passed (71)	npm run marketing:build	6de14b678a67e70685d347a3f9ad7de6ca23d94c69f6e09f16cf820f352bc51a
+51	vscode-languageserver-protocol	3.18.5 -> 3.18.7	3	71 passed (71)	npm run marketing:build	961dd3838bda7e1a91b4571133dcfe7deb0b31a4fdf6b9dce815afb679597374
+52	@volar/language-server	2.4.30 -> 2.4.31	5	71 passed (71)	npm run marketing:build	e8eeccbb3e2278ddca9503a3626015c10d449852a6db90992fc45d7c8a3f51ba
+53	which-typed-array	1.1.22 -> 1.1.24	1	71 passed (71)	node node_modules/eslint/bin/eslint.js app/page.tsx components/feedback/Notice.tsx scripts/check-desktop-dependencies.mjs	44d41c5dc7a4038ec0e9f41baf1caaa9a520b30dfb960867971b17bc81fcd0e4
+54	browserslist	4.28.9 -> 4.29.6	2	71 passed (71)	node node_modules/eslint/bin/eslint.js app/page.tsx components/feedback/Notice.tsx scripts/check-desktop-dependencies.mjs	db9b5a95e5a004322dbfeb5981678f6cf74c727a8f52ea572432f557e17ed463
+55	@babel/helper-compilation-targets	7.29.7 -> 7.29.13	1	71 passed (71)	node node_modules/eslint/bin/eslint.js app/page.tsx components/feedback/Notice.tsx scripts/check-desktop-dependencies.mjs	ae5572e6f4d077ec97e58b5c1b1a9405d6f2796eee3b3a5b937f27cbc724e238
+56	@babel/core	7.29.7 -> 7.29.16	2	71 passed (71)	node node_modules/eslint/bin/eslint.js app/page.tsx components/feedback/Notice.tsx scripts/check-desktop-dependencies.mjs	57623692450e37145ce8f6740ec9291110b5ffa35943adcf5480778c325f34d5
+57	@astrojs/astro2tsx	0.1.3 -> 0.1.5	2	71 passed (71)	npm run marketing:build	f5e875bb5d9b998028c4c7b7fc78e46b28fbd37c49b18c00501ccf1e192862aa
