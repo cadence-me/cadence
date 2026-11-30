@@ -1,0 +1,513 @@
+crate,scope_at_baseline,baseline_locked,final_locked,latest_stable,baseline_minimum_rust,latest_minimum_rust,known_compatibility_changes_baseline_to_latest,release_source,registry_source
+adler2,transitive,2.0.1,2.0.1,2.0.1,,,,,https://crates.io/crates/adler2/versions
+aho-corasick,transitive,1.1.5,1.1.5,1.1.5,1.60.0,1.60.0,,,https://crates.io/crates/aho-corasick/versions
+alloc-no-stdlib,transitive,3.0.0,3.0.0,3.0.0,,,,,https://crates.io/crates/alloc-no-stdlib/versions
+alloc-stdlib,transitive,0.3.0,0.3.0,0.3.0,,,,,https://crates.io/crates/alloc-stdlib/versions
+android_system_properties,transitive,0.1.6,0.1.6,0.1.6,,,,,https://crates.io/crates/android_system_properties/versions
+anyhow,transitive,1.0.104,1.0.105,1.0.105,1.68,1.68,Specific breaking changes not verified.,https://github.com/dtolnay/anyhow,https://crates.io/crates/anyhow/versions
+atk,transitive,0.18.2,0.18.2,0.19.0,1.70,1.92,Declared minimum Rust increases from 1.70 to 1.92.,https://github.com/gtk-rs/gtk3-rs,https://crates.io/crates/atk/versions
+atk-sys,transitive,0.18.2,0.18.2,0.19.0,1.70,1.92,Declared minimum Rust increases from 1.70 to 1.92.,https://github.com/gtk-rs/gtk3-rs,https://crates.io/crates/atk-sys/versions
+atomic-waker,transitive,1.1.2,1.1.2,1.1.2,1.36,1.36,,,https://crates.io/crates/atomic-waker/versions
+autocfg,transitive,1.5.1,1.5.1,1.5.1,1.0,1.0,,,https://crates.io/crates/autocfg/versions
+base64,transitive,0.21.7,0.21.7,0.23.1,1.48.0,1.71.0,0.23 changes the InvalidLastSymbol error payload and enables SIMD by default. Declared minimum Rust increases from 1.48.0 to 1.71.0.,https://docs.rs/crate/base64/0.23.1/source/RELEASE-NOTES.md,https://crates.io/crates/base64/versions
+base64,direct,0.22.1,0.23.1,0.23.1,1.48.0,1.71.0,0.23 changes the InvalidLastSymbol error payload and enables SIMD by default. Declared minimum Rust increases from 1.48.0 to 1.71.0.,https://docs.rs/crate/base64/0.23.1/source/RELEASE-NOTES.md,https://crates.io/crates/base64/versions
+base64,transitive,0.23.1,0.23.1,0.23.1,1.71.0,1.71.0,,https://docs.rs/crate/base64/0.23.1/source/RELEASE-NOTES.md,https://crates.io/crates/base64/versions
+bit-set,transitive,0.8.0,0.8.0,0.11.1,,1.85.0,Cargo classifies this jump as semver-incompatible. Specific API changes not verified.,https://docs.rs/crate/bit-set/0.11.1/source/RELEASES.md,https://crates.io/crates/bit-set/versions
+bit-vec,transitive,0.8.0,0.8.0,0.10.2,,1.85.0,Cargo classifies this jump as semver-incompatible. Specific API changes not verified.,https://github.com/contain-rs/bit-vec,https://crates.io/crates/bit-vec/versions
+bitflags,transitive,1.3.2,1.3.2,2.13.2,,1.56.0,Cargo classifies this jump as semver-incompatible. Specific API changes not verified.,https://docs.rs/crate/bitflags/2.13.2/source/CHANGELOG.md,https://crates.io/crates/bitflags/versions
+bitflags,transitive,2.13.1,2.13.2,2.13.2,1.56.0,1.56.0,Specific breaking changes not verified.,https://docs.rs/crate/bitflags/2.13.2/source/CHANGELOG.md,https://crates.io/crates/bitflags/versions
+block-buffer,transitive,0.10.4,0.10.4,0.12.1,,1.85,Cargo classifies this jump as semver-incompatible. Specific API changes not verified.,https://docs.rs/crate/block-buffer/0.12.1/source/CHANGELOG.md,https://crates.io/crates/block-buffer/versions
+block2,transitive,0.6.2,0.6.2,0.6.2,1.71,1.71,,,https://crates.io/crates/block2/versions
+brotli,transitive,9.0.0,9.1.3,9.1.3,1.59.0,1.59.0,Specific breaking changes not verified.,https://github.com/dropbox/rust-brotli,https://crates.io/crates/brotli/versions
+brotli-decompressor,transitive,6.0.1,6.4.1,6.4.1,,,Specific breaking changes not verified.,https://github.com/dropbox/rust-brotli-decompressor,https://crates.io/crates/brotli-decompressor/versions
+bs58,transitive,0.5.1,0.5.1,0.5.1,,,,,https://crates.io/crates/bs58/versions
+bumpalo,transitive,3.20.3,3.20.4,3.20.4,1.71.1,1.71.1,Specific breaking changes not verified.,https://docs.rs/crate/bumpalo/3.20.4/source/CHANGELOG.md,https://crates.io/crates/bumpalo/versions
+bytemuck,transitive,1.25.2,1.25.2,1.25.2,,,,,https://crates.io/crates/bytemuck/versions
+byteorder,transitive,1.5.0,1.5.0,1.5.0,1.60,1.60,,,https://crates.io/crates/byteorder/versions
+bytes,transitive,1.12.1,1.12.2,1.12.2,1.57,1.57,Specific breaking changes not verified.,https://docs.rs/crate/bytes/1.12.2/source/CHANGELOG.md,https://crates.io/crates/bytes/versions
+cairo-rs,transitive,0.18.5,0.18.5,0.22.11,1.70,1.92,Declared minimum Rust increases from 1.70 to 1.92.,https://github.com/gtk-rs/gtk-rs-core,https://crates.io/crates/cairo-rs/versions
+cairo-sys-rs,transitive,0.18.2,0.18.2,0.22.9,1.70,1.92,Declared minimum Rust increases from 1.70 to 1.92.,https://github.com/gtk-rs/gtk-rs-core,https://crates.io/crates/cairo-sys-rs/versions
+camino,transitive,1.2.5,1.2.6,1.2.6,1.61.0,1.61.0,Specific breaking changes not verified.,https://docs.rs/crate/camino/1.2.6/source/CHANGELOG.md,https://crates.io/crates/camino/versions
+cargo-platform,transitive,0.1.9,0.1.9,0.3.3,1.78,1.91,Declared minimum Rust increases from 1.78 to 1.91.,https://github.com/rust-lang/cargo,https://crates.io/crates/cargo-platform/versions
+cargo_metadata,transitive,0.19.2,0.19.2,0.23.1,1.78.0,1.86.0,Declared minimum Rust increases from 1.78.0 to 1.86.0.,https://docs.rs/crate/cargo_metadata/0.23.1/source/CHANGELOG.md,https://crates.io/crates/cargo_metadata/versions
+cargo_toml,transitive,1.0.1,1.0.1,1.0.1,1.85,1.85,,,https://crates.io/crates/cargo_toml/versions
+cc,direct,1.4.0,1.12.0,1.12.0,1.63,1.65.0,Declared minimum Rust increases from 1.63 to 1.65.0.,https://docs.rs/crate/cc/1.12.0/source/CHANGELOG.md,https://crates.io/crates/cc/versions
+cesu8,transitive,1.1.0,1.1.0,1.1.0,,,,,https://crates.io/crates/cesu8/versions
+cfb,transitive,0.14.0,0.14.0,0.16.0,1.74,1.74,Cargo classifies this jump as semver-incompatible. Specific API changes not verified.,https://github.com/mdsteele/rust-cfb,https://crates.io/crates/cfb/versions
+cfg-expr,transitive,0.15.8,0.15.8,0.20.11,1.70.0,1.85.0,Declared minimum Rust increases from 1.70.0 to 1.85.0.,https://docs.rs/crate/cfg-expr/0.20.11/source/CHANGELOG.md,https://crates.io/crates/cfg-expr/versions
+cfg-if,transitive,1.0.4,1.0.5,1.0.5,1.32,1.32,Specific breaking changes not verified.,https://docs.rs/crate/cfg-if/1.0.5/source/CHANGELOG.md,https://crates.io/crates/cfg-if/versions
+cfg_aliases,transitive,0.2.2,0.2.2,0.2.2,,,,,https://crates.io/crates/cfg_aliases/versions
+chrono,direct,0.4.45,0.4.45,0.4.45,1.62.0,1.62.0,,,https://crates.io/crates/chrono/versions
+combine,transitive,4.6.8,4.6.9,4.6.9,,,Specific breaking changes not verified.,https://docs.rs/crate/combine/4.6.9/source/CHANGELOG.md,https://crates.io/crates/combine/versions
+const-random,transitive,0.1.18,0.1.20,0.1.20,,1.85,Specific breaking changes not verified.,https://github.com/tkaitchuck/constrandom,https://crates.io/crates/const-random/versions
+const-random-macro,transitive,0.1.16,0.1.18,0.1.18,,1.85,Specific breaking changes not verified.,https://github.com/tkaitchuck/constrandom,https://crates.io/crates/const-random-macro/versions
+cookie,transitive,0.18.2,0.18.3,0.18.3,1.56,1.56,Specific breaking changes not verified.,https://docs.rs/crate/cookie/0.18.3/source/CHANGELOG.md,https://crates.io/crates/cookie/versions
+core-foundation,transitive,0.9.4,0.9.4,0.10.1,,1.65,Cargo classifies this jump as semver-incompatible. Specific API changes not verified.,https://github.com/servo/core-foundation-rs,https://crates.io/crates/core-foundation/versions
+core-foundation,transitive,0.10.1,0.10.1,0.10.1,1.65,1.65,,https://github.com/servo/core-foundation-rs,https://crates.io/crates/core-foundation/versions
+core-foundation-sys,transitive,0.8.7,0.8.7,0.8.7,,,,,https://crates.io/crates/core-foundation-sys/versions
+core-graphics,transitive,0.25.0,0.25.0,0.25.0,1.65,1.65,,,https://crates.io/crates/core-graphics/versions
+core-graphics-types,transitive,0.2.0,0.2.0,0.2.0,,,,,https://crates.io/crates/core-graphics-types/versions
+cpufeatures,transitive,0.2.17,0.2.17,0.3.1,,1.85,Cargo classifies this jump as semver-incompatible. Specific API changes not verified.,https://docs.rs/crate/cpufeatures/0.3.1/source/CHANGELOG.md,https://crates.io/crates/cpufeatures/versions
+crc32fast,transitive,1.5.1,1.5.6,1.5.6,1.63,1.63,Specific breaking changes not verified.,https://github.com/srijs/rust-crc32fast,https://crates.io/crates/crc32fast/versions
+crossbeam-channel,transitive,0.5.16,0.5.17,0.5.17,1.60,1.60,Specific breaking changes not verified.,https://docs.rs/crate/crossbeam-channel/0.5.17/source/CHANGELOG.md,https://crates.io/crates/crossbeam-channel/versions
+crossbeam-utils,transitive,0.8.22,0.8.23,0.8.23,1.60,1.60,Specific breaking changes not verified.,https://docs.rs/crate/crossbeam-utils/0.8.23/source/CHANGELOG.md,https://crates.io/crates/crossbeam-utils/versions
+crunchy,transitive,0.2.4,0.2.4,0.2.4,,,,,https://crates.io/crates/crunchy/versions
+crypto-common,transitive,0.1.7,0.1.7,0.2.2,,1.85,0.2 replaces generic-array with hybrid-array.,https://docs.rs/crate/crypto-common/0.2.2/source/CHANGELOG.md,https://crates.io/crates/crypto-common/versions
+cssparser,transitive,0.37.0,0.37.0,0.38.0,1.71,1.85,Declared minimum Rust increases from 1.71 to 1.85.,https://github.com/servo/rust-cssparser,https://crates.io/crates/cssparser/versions
+cssparser-macros,transitive,0.7.1,0.7.1,0.7.1,,,,,https://crates.io/crates/cssparser-macros/versions
+ctor,transitive,1.0.13,1.0.14,1.0.14,1.60,1.60,Specific breaking changes not verified.,https://docs.rs/crate/ctor/1.0.14/source/CHANGELOG.md,https://crates.io/crates/ctor/versions
+darling,transitive,0.23.0,0.24.1,0.24.1,1.88.0,1.88.0,Cargo classifies this jump as semver-incompatible. Specific API changes not verified.,https://docs.rs/crate/darling/0.24.1/source/CHANGELOG.md,https://crates.io/crates/darling/versions
+darling_core,transitive,0.23.0,0.24.1,0.24.1,1.88.0,1.88.0,Cargo classifies this jump as semver-incompatible. Specific API changes not verified.,https://github.com/TedDriggs/darling,https://crates.io/crates/darling_core/versions
+darling_macro,transitive,0.23.0,0.24.1,0.24.1,1.88.0,1.88.0,Cargo classifies this jump as semver-incompatible. Specific API changes not verified.,https://github.com/TedDriggs/darling,https://crates.io/crates/darling_macro/versions
+dbus,transitive,0.9.12,0.9.12,0.9.12,,,,,https://crates.io/crates/dbus/versions
+defmt,transitive,1.1.1,removed by dependency resolution,1.2.0,,1.81,Specific breaking changes not verified.,https://github.com/knurling-rs/defmt,https://crates.io/crates/defmt/versions
+defmt-macros,transitive,1.1.1,removed by dependency resolution,1.2.0,,,Specific breaking changes not verified.,https://github.com/knurling-rs/defmt,https://crates.io/crates/defmt-macros/versions
+defmt-parser,transitive,1.0.0,removed by dependency resolution,1.1.0,,1.81,Specific breaking changes not verified.,https://github.com/knurling-rs/defmt,https://crates.io/crates/defmt-parser/versions
+deranged,transitive,0.5.8,0.5.9,0.5.9,1.85.0,1.85.0,Specific breaking changes not verified.,https://github.com/jhpratt/deranged,https://crates.io/crates/deranged/versions
+derive_more,transitive,2.1.1,2.1.1,2.1.1,1.81.0,1.81.0,,,https://crates.io/crates/derive_more/versions
+derive_more-impl,transitive,2.1.1,2.1.1,2.1.1,1.81.0,1.81.0,,,https://crates.io/crates/derive_more-impl/versions
+digest,transitive,0.10.7,0.10.7,0.11.3,,1.85,0.11 changes block API and trait bounds.,https://docs.rs/crate/digest/0.11.3/source/CHANGELOG.md,https://crates.io/crates/digest/versions
+dirs,transitive,7.0.0,7.0.0,7.0.0,,,,,https://crates.io/crates/dirs/versions
+dirs-sys,transitive,0.5.0,0.5.0,0.5.0,,,,,https://crates.io/crates/dirs-sys/versions
+dispatch2,transitive,0.3.1,0.3.1,0.3.1,1.71,1.71,,,https://crates.io/crates/dispatch2/versions
+displaydoc,transitive,0.2.7,0.2.7,0.2.7,1.71.0,1.71.0,,,https://crates.io/crates/displaydoc/versions
+dlopen2,transitive,0.8.2,0.8.2,0.9.0,1.85,1.85,Cargo classifies this jump as semver-incompatible. Specific API changes not verified.,https://github.com/OpenByteDev/dlopen2,https://crates.io/crates/dlopen2/versions
+dlopen2_derive,transitive,0.4.3,0.4.3,0.5.0,1.85,1.85,Cargo classifies this jump as semver-incompatible. Specific API changes not verified.,https://github.com/OpenByteDev/dlopen2,https://crates.io/crates/dlopen2_derive/versions
+dlv-list,transitive,0.5.2,0.5.2,0.6.0,,,Cargo classifies this jump as semver-incompatible. Specific API changes not verified.,https://docs.rs/crate/dlv-list/0.6.0/source/CHANGELOG.md,https://crates.io/crates/dlv-list/versions
+dom_query,transitive,0.28.0,0.28.0,0.30.0,1.75,1.85,Declared minimum Rust increases from 1.75 to 1.85.,https://docs.rs/crate/dom_query/0.30.0/source/CHANGELOG.md,https://crates.io/crates/dom_query/versions
+dpi,transitive,0.1.2,0.1.2,0.1.2,1.73,1.73,,,https://crates.io/crates/dpi/versions
+dtoa,transitive,1.0.11,1.0.11,1.0.11,1.68,1.68,,,https://crates.io/crates/dtoa/versions
+dtoa-short,transitive,0.3.5,0.3.5,0.3.5,,,,,https://crates.io/crates/dtoa-short/versions
+dunce,transitive,1.0.5,1.0.5,1.0.5,,,,,https://crates.io/crates/dunce/versions
+dyn-clone,transitive,1.0.20,1.0.20,1.0.20,1.60,1.60,,,https://crates.io/crates/dyn-clone/versions
+embed-resource,transitive,3.0.11,3.0.12,3.0.12,1.76,1.76,Specific breaking changes not verified.,https://github.com/nabijaczleweli/rust-embed-resource,https://crates.io/crates/embed-resource/versions
+embed_plist,transitive,1.2.2,1.2.2,1.2.2,,,,,https://crates.io/crates/embed_plist/versions
+equivalent,transitive,1.0.2,1.0.3,1.0.3,1.6,1.6,Specific breaking changes not verified.,https://github.com/indexmap-rs/equivalent,https://crates.io/crates/equivalent/versions
+erased-serde,transitive,0.4.10,0.4.11,0.4.11,1.68,1.68,Specific breaking changes not verified.,https://github.com/dtolnay/erased-serde,https://crates.io/crates/erased-serde/versions
+errno,transitive,0.3.14,0.3.15,0.3.15,1.56,1.56,Specific breaking changes not verified.,https://docs.rs/crate/errno/0.3.15/source/CHANGELOG.md,https://crates.io/crates/errno/versions
+fallible-iterator,transitive,0.3.0,0.3.0,0.3.0,,,,,https://crates.io/crates/fallible-iterator/versions
+fallible-streaming-iterator,transitive,0.1.9,0.1.9,0.1.9,,,,,https://crates.io/crates/fallible-streaming-iterator/versions
+fastrand,transitive,2.5.0,2.5.0,2.5.0,1.63,1.63,,,https://crates.io/crates/fastrand/versions
+fdeflate,transitive,0.3.7,0.3.7,0.3.7,1.67.0,1.67.0,,,https://crates.io/crates/fdeflate/versions
+field-offset,transitive,0.3.6,0.3.6,0.3.6,,,,,https://crates.io/crates/field-offset/versions
+filetime,transitive,0.2.29,0.2.30,0.2.30,1.75.0,1.75.0,Specific breaking changes not verified.,https://github.com/alexcrichton/filetime,https://crates.io/crates/filetime/versions
+find-msvc-tools,transitive,0.1.11,0.1.16,0.1.16,1.65.0,1.65.0,Specific breaking changes not verified.,https://docs.rs/crate/find-msvc-tools/0.1.16/source/CHANGELOG.md,https://crates.io/crates/find-msvc-tools/versions
+flate2,transitive,1.1.10,1.1.11,1.1.11,1.67.0,1.67.0,Specific breaking changes not verified.,https://docs.rs/crate/flate2/1.1.11/source/CHANGELOG.md,https://crates.io/crates/flate2/versions
+fnv,transitive,1.0.7,1.0.7,1.0.7,,,,,https://crates.io/crates/fnv/versions
+foldhash,transitive,0.2.0,0.2.0,0.2.0,1.60,1.60,,,https://crates.io/crates/foldhash/versions
+foreign-types,transitive,0.5.0,0.5.0,0.5.0,,,,,https://crates.io/crates/foreign-types/versions
+foreign-types-macros,transitive,0.2.4,0.2.4,0.2.4,,,,,https://crates.io/crates/foreign-types-macros/versions
+foreign-types-shared,transitive,0.3.1,0.3.1,0.3.1,,,,,https://crates.io/crates/foreign-types-shared/versions
+form_urlencoded,transitive,1.2.2,1.2.3,1.2.3,1.51,1.51,Specific breaking changes not verified.,https://github.com/servo/rust-url,https://crates.io/crates/form_urlencoded/versions
+futures-channel,transitive,0.3.34,0.3.34,0.3.34,1.71,1.71,,,https://crates.io/crates/futures-channel/versions
+futures-core,transitive,0.3.34,0.3.34,0.3.34,1.36,1.36,,,https://crates.io/crates/futures-core/versions
+futures-executor,transitive,0.3.34,0.3.34,0.3.34,1.71,1.71,,,https://crates.io/crates/futures-executor/versions
+futures-io,transitive,0.3.34,0.3.34,0.3.34,1.36,1.36,,,https://crates.io/crates/futures-io/versions
+futures-macro,transitive,0.3.34,0.3.34,0.3.34,1.71,1.71,,,https://crates.io/crates/futures-macro/versions
+futures-sink,transitive,0.3.34,0.3.34,0.3.34,1.36,1.36,,,https://crates.io/crates/futures-sink/versions
+futures-task,transitive,0.3.34,0.3.34,0.3.34,1.71,1.71,,,https://crates.io/crates/futures-task/versions
+futures-util,transitive,0.3.34,0.3.34,0.3.34,1.71,1.71,,,https://crates.io/crates/futures-util/versions
+gdk,transitive,0.18.2,0.18.2,0.19.0,1.70,1.92,Declared minimum Rust increases from 1.70 to 1.92.,https://github.com/gtk-rs/gtk3-rs,https://crates.io/crates/gdk/versions
+gdk-pixbuf,transitive,0.18.5,0.18.5,0.22.11,1.70,1.92,Declared minimum Rust increases from 1.70 to 1.92.,https://github.com/gtk-rs/gtk-rs-core,https://crates.io/crates/gdk-pixbuf/versions
+gdk-pixbuf-sys,transitive,0.18.0,0.18.0,0.22.9,1.70,1.92,Declared minimum Rust increases from 1.70 to 1.92.,https://github.com/gtk-rs/gtk-rs-core,https://crates.io/crates/gdk-pixbuf-sys/versions
+gdk-sys,transitive,0.18.2,0.18.2,0.19.0,1.70,1.92,Declared minimum Rust increases from 1.70 to 1.92.,https://github.com/gtk-rs/gtk3-rs,https://crates.io/crates/gdk-sys/versions
+gdkwayland-sys,transitive,0.18.2,0.18.2,0.19.0,1.70,1.92,Declared minimum Rust increases from 1.70 to 1.92.,https://github.com/gtk-rs/gtk3-rs,https://crates.io/crates/gdkwayland-sys/versions
+gdkx11,transitive,0.18.2,0.18.2,0.19.0,1.70,1.92,Declared minimum Rust increases from 1.70 to 1.92.,https://github.com/gtk-rs/gtk3-rs,https://crates.io/crates/gdkx11/versions
+gdkx11-sys,transitive,0.18.2,0.18.2,0.19.0,1.70,1.92,Declared minimum Rust increases from 1.70 to 1.92.,https://github.com/gtk-rs/gtk3-rs,https://crates.io/crates/gdkx11-sys/versions
+generic-array,transitive,0.14.7,0.14.7,1.4.5,,1.65,Cargo classifies this jump as semver-incompatible. Specific API changes not verified.,https://docs.rs/crate/generic-array/1.4.5/source/CHANGELOG.md,https://crates.io/crates/generic-array/versions
+getrandom,transitive,0.2.17,0.2.17,0.4.3,,1.85,Cargo classifies this jump as semver-incompatible. Specific API changes not verified.,https://docs.rs/crate/getrandom/0.4.3/source/CHANGELOG.md,https://crates.io/crates/getrandom/versions
+getrandom,transitive,0.3.4,0.3.4,0.4.3,1.63,1.85,Declared minimum Rust increases from 1.63 to 1.85.,https://docs.rs/crate/getrandom/0.4.3/source/CHANGELOG.md,https://crates.io/crates/getrandom/versions
+getrandom,transitive,0.4.3,0.4.3,0.4.3,1.85,1.85,,https://docs.rs/crate/getrandom/0.4.3/source/CHANGELOG.md,https://crates.io/crates/getrandom/versions
+gio,transitive,0.18.4,0.18.4,0.22.11,1.70,1.92,Declared minimum Rust increases from 1.70 to 1.92.,https://github.com/gtk-rs/gtk-rs-core,https://crates.io/crates/gio/versions
+gio-sys,transitive,0.18.1,0.18.1,0.22.11,1.70,1.92,Declared minimum Rust increases from 1.70 to 1.92.,https://github.com/gtk-rs/gtk-rs-core,https://crates.io/crates/gio-sys/versions
+glib,transitive,0.18.5,0.18.5,0.22.11,1.70,1.92,Declared minimum Rust increases from 1.70 to 1.92.,https://github.com/gtk-rs/gtk-rs-core,https://crates.io/crates/glib/versions
+glib-macros,transitive,0.18.5,0.18.5,0.22.11,1.70,1.92,Declared minimum Rust increases from 1.70 to 1.92.,https://github.com/gtk-rs/gtk-rs-core,https://crates.io/crates/glib-macros/versions
+glib-sys,transitive,0.18.1,0.18.1,0.22.11,1.70,1.92,Declared minimum Rust increases from 1.70 to 1.92.,https://github.com/gtk-rs/gtk-rs-core,https://crates.io/crates/glib-sys/versions
+glob,transitive,0.3.4,0.3.4,0.3.4,1.63.0,1.63.0,,,https://crates.io/crates/glob/versions
+gobject-sys,transitive,0.18.0,0.18.0,0.22.9,1.70,1.92,Declared minimum Rust increases from 1.70 to 1.92.,https://github.com/gtk-rs/gtk-rs-core,https://crates.io/crates/gobject-sys/versions
+gtk,transitive,0.18.2,0.18.2,0.19.0,1.70,1.92,Declared minimum Rust increases from 1.70 to 1.92.,https://github.com/gtk-rs/gtk3-rs,https://crates.io/crates/gtk/versions
+gtk-sys,transitive,0.18.2,0.18.2,0.19.0,1.70,1.92,Declared minimum Rust increases from 1.70 to 1.92.,https://github.com/gtk-rs/gtk3-rs,https://crates.io/crates/gtk-sys/versions
+gtk3-macros,transitive,0.18.2,0.18.2,0.19.0,1.70,1.92,Declared minimum Rust increases from 1.70 to 1.92.,https://github.com/gtk-rs/gtk3-rs,https://crates.io/crates/gtk3-macros/versions
+hashbrown,transitive,0.12.3,0.12.3,0.17.2,1.56.0,1.85.0,Moving from 0.14 or earlier drops the public raw API. Declared minimum Rust increases from 1.56.0 to 1.85.0.,https://docs.rs/crate/hashbrown/0.17.2/source/CHANGELOG.md,https://crates.io/crates/hashbrown/versions
+hashbrown,transitive,0.14.5,0.14.5,0.17.2,1.63.0,1.85.0,Moving from 0.14 or earlier drops the public raw API. Declared minimum Rust increases from 1.63.0 to 1.85.0.,https://docs.rs/crate/hashbrown/0.17.2/source/CHANGELOG.md,https://crates.io/crates/hashbrown/versions
+hashbrown,transitive,0.16.1,0.16.1,0.17.2,1.65.0,1.85.0,Declared minimum Rust increases from 1.65.0 to 1.85.0.,https://docs.rs/crate/hashbrown/0.17.2/source/CHANGELOG.md,https://crates.io/crates/hashbrown/versions
+hashbrown,transitive,0.17.1,0.17.2,0.17.2,1.85.0,1.85.0,Specific breaking changes not verified.,https://docs.rs/crate/hashbrown/0.17.2/source/CHANGELOG.md,https://crates.io/crates/hashbrown/versions
+hashlink,transitive,0.12.1,0.12.2,0.12.2,1.85,1.85,Specific breaking changes not verified.,https://docs.rs/crate/hashlink/0.12.2/source/CHANGELOG.md,https://crates.io/crates/hashlink/versions
+heck,transitive,0.4.1,0.4.1,0.5.0,,1.56,Cargo classifies this jump as semver-incompatible. Specific API changes not verified.,https://docs.rs/crate/heck/0.5.0/source/CHANGELOG.md,https://crates.io/crates/heck/versions
+heck,transitive,0.5.0,0.5.0,0.5.0,1.56,1.56,,https://docs.rs/crate/heck/0.5.0/source/CHANGELOG.md,https://crates.io/crates/heck/versions
+hex,transitive,0.4.3,0.4.3,0.4.3,,,,,https://crates.io/crates/hex/versions
+html5ever,transitive,0.39.0,0.39.0,0.40.1,1.71.0,1.85,Declared minimum Rust increases from 1.71.0 to 1.85.,https://github.com/servo/html5ever,https://crates.io/crates/html5ever/versions
+http,transitive,1.5.0,1.5.0,1.5.0,1.57.0,1.57.0,,,https://crates.io/crates/http/versions
+http-body,transitive,1.1.0,1.1.0,1.1.0,1.61,1.61,,,https://crates.io/crates/http-body/versions
+http-body-util,transitive,0.1.5,0.1.5,0.1.5,1.61,1.61,,,https://crates.io/crates/http-body-util/versions
+httparse,transitive,1.10.1,1.10.1,1.10.1,,,,,https://crates.io/crates/httparse/versions
+hyper,transitive,1.11.1,1.13.0,1.13.0,1.63,1.63,Specific breaking changes not verified.,https://github.com/hyperium/hyper,https://crates.io/crates/hyper/versions
+hyper-rustls,transitive,0.27.9,0.27.10,0.27.10,1.85,1.85,Specific breaking changes not verified.,https://github.com/rustls/hyper-rustls,https://crates.io/crates/hyper-rustls/versions
+hyper-util,transitive,0.1.20,0.1.21,0.1.21,1.64,1.85,Declared minimum Rust increases from 1.64 to 1.85.,https://docs.rs/crate/hyper-util/0.1.21/source/CHANGELOG.md,https://crates.io/crates/hyper-util/versions
+iana-time-zone,transitive,0.1.65,0.1.65,0.1.65,1.62.0,1.62.0,,,https://crates.io/crates/iana-time-zone/versions
+iana-time-zone-haiku,transitive,0.1.2,0.1.2,0.1.2,,,,,https://crates.io/crates/iana-time-zone-haiku/versions
+ico,transitive,0.6.0,0.6.0,0.6.0,,,,,https://crates.io/crates/ico/versions
+icu_collections,transitive,2.3.0,2.4.0,2.4.0,1.88,1.88,Specific breaking changes not verified.,https://github.com/unicode-org/icu4x,https://crates.io/crates/icu_collections/versions
+icu_locale_core,transitive,2.3.0,2.4.0,2.4.0,1.88,1.88,Specific breaking changes not verified.,https://github.com/unicode-org/icu4x,https://crates.io/crates/icu_locale_core/versions
+icu_normalizer,direct,2.3.0,2.4.0,2.4.0,1.88,1.88,2.4 updates normalization data to Unicode 18.,https://github.com/unicode-org/icu4x/releases/tag/icu%402.4.0,https://crates.io/crates/icu_normalizer/versions
+icu_normalizer_data,transitive,2.3.0,2.4.0,2.4.0,1.88,1.88,Specific breaking changes not verified.,https://github.com/unicode-org/icu4x,https://crates.io/crates/icu_normalizer_data/versions
+icu_properties,transitive,2.3.0,2.4.0,2.4.0,1.88,1.88,Specific breaking changes not verified.,https://github.com/unicode-org/icu4x,https://crates.io/crates/icu_properties/versions
+icu_properties_data,transitive,2.3.0,2.4.0,2.4.0,1.88,1.88,Specific breaking changes not verified.,https://github.com/unicode-org/icu4x,https://crates.io/crates/icu_properties_data/versions
+icu_provider,transitive,2.3.1,2.4.0,2.4.0,1.88,1.88,Specific breaking changes not verified.,https://github.com/unicode-org/icu4x,https://crates.io/crates/icu_provider/versions
+ident_case,transitive,1.0.1,1.0.1,1.0.1,,,,,https://crates.io/crates/ident_case/versions
+idna,transitive,1.1.0,1.1.0,1.1.0,1.57,1.57,,,https://crates.io/crates/idna/versions
+idna_adapter,transitive,1.2.2,1.2.2,1.2.2,1.86,1.86,,,https://crates.io/crates/idna_adapter/versions
+indexmap,transitive,1.9.3,1.9.3,2.14.2,1.56,1.85,Declared minimum Rust increases from 1.56 to 1.85.,https://docs.rs/crate/indexmap/2.14.2/source/RELEASES.md,https://crates.io/crates/indexmap/versions
+indexmap,transitive,2.14.1,2.14.2,2.14.2,1.85,1.85,Specific breaking changes not verified.,https://docs.rs/crate/indexmap/2.14.2/source/RELEASES.md,https://crates.io/crates/indexmap/versions
+infer,transitive,0.22.0,0.22.0,0.22.0,1.74,1.74,,,https://crates.io/crates/infer/versions
+ipnet,transitive,2.12.1,2.12.3,2.12.3,,,Specific breaking changes not verified.,https://docs.rs/crate/ipnet/2.12.3/source/RELEASES.md,https://crates.io/crates/ipnet/versions
+itoa,transitive,1.0.18,1.0.19,1.0.19,1.68,1.68,Specific breaking changes not verified.,https://github.com/dtolnay/itoa,https://crates.io/crates/itoa/versions
+javascriptcore-rs,transitive,1.1.2,1.1.2,2.0.0,,,Cargo classifies this jump as semver-incompatible. Specific API changes not verified.,https://docs.rs/crate/javascriptcore-rs/2.0.0/source/CHANGELOG.md,https://crates.io/crates/javascriptcore-rs/versions
+javascriptcore-rs-sys,transitive,1.1.1,1.1.1,2.0.0,,,Cargo classifies this jump as semver-incompatible. Specific API changes not verified.,https://docs.rs/crate/javascriptcore-rs-sys/2.0.0/source/CHANGELOG.md,https://crates.io/crates/javascriptcore-rs-sys/versions
+jiff,transitive,0.2.35,0.2.46,1.0.3,1.70,1.85,Declared minimum Rust increases from 1.70 to 1.85.,https://docs.rs/crate/jiff/1.0.3/source/CHANGELOG.md,https://crates.io/crates/jiff/versions
+jiff-core,transitive,0.1.0,0.1.8,1.0.2,1.70,1.85,Declared minimum Rust increases from 1.70 to 1.85.,https://github.com/BurntSushi/jiff,https://crates.io/crates/jiff-core/versions
+jiff-static,transitive,0.2.35,0.2.46,1.0.3,1.70,1.85,Declared minimum Rust increases from 1.70 to 1.85.,https://github.com/BurntSushi/jiff,https://crates.io/crates/jiff-static/versions
+jiff-tzdb,transitive,0.1.8,0.1.10,1.0.0,1.70,1.85,Declared minimum Rust increases from 1.70 to 1.85.,https://github.com/BurntSushi/jiff,https://crates.io/crates/jiff-tzdb/versions
+jiff-tzdb-platform,transitive,0.1.3,0.1.3,1.0.0,1.70,1.85,Declared minimum Rust increases from 1.70 to 1.85.,https://github.com/BurntSushi/jiff,https://crates.io/crates/jiff-tzdb-platform/versions
+jni,transitive,0.21.1,0.21.1,0.22.4,,1.85.0,Cargo classifies this jump as semver-incompatible. Specific API changes not verified.,https://github.com/jni-rs/jni-rs,https://crates.io/crates/jni/versions
+jni,transitive,0.22.4,0.22.4,0.22.4,1.85.0,1.85.0,,https://github.com/jni-rs/jni-rs,https://crates.io/crates/jni/versions
+jni-macros,transitive,0.22.4,0.22.4,0.22.4,,,,,https://crates.io/crates/jni-macros/versions
+jni-sys,transitive,0.3.1,0.3.1,0.4.1,1.77.0,1.76.0,Cargo classifies this jump as semver-incompatible. Specific API changes not verified.,https://docs.rs/crate/jni-sys/0.4.1/source/CHANGELOG.md,https://crates.io/crates/jni-sys/versions
+jni-sys,transitive,0.4.1,0.4.1,0.4.1,1.76.0,1.76.0,,https://docs.rs/crate/jni-sys/0.4.1/source/CHANGELOG.md,https://crates.io/crates/jni-sys/versions
+jni-sys-macros,transitive,0.4.1,0.4.1,0.4.1,,,,,https://crates.io/crates/jni-sys-macros/versions
+js-sys,transitive,0.3.104,0.3.104,0.3.107,1.77,1.81,Declared minimum Rust increases from 1.77 to 1.81.,https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/js-sys,https://crates.io/crates/js-sys/versions
+json-patch,transitive,4.2.0,4.2.0,5.0.0,,,Cargo classifies this jump as semver-incompatible. Specific API changes not verified.,https://github.com/idubrov/json-patch,https://crates.io/crates/json-patch/versions
+jsonptr,transitive,0.7.1,0.7.1,0.8.2,1.79.0,1.79.0,The parse error no longer owns the input string.,https://docs.rs/crate/jsonptr/0.8.2/source/CHANGELOG.md,https://crates.io/crates/jsonptr/versions
+keyboard-types,transitive,0.8.3,0.8.3,0.8.3,1.61,1.61,,,https://crates.io/crates/keyboard-types/versions
+libappindicator,transitive,0.9.0,0.9.0,0.10.0,,1.92,Cargo classifies this jump as semver-incompatible. Specific API changes not verified.,https://docs.rs/crate/libappindicator/0.10.0/source/CHANGELOG.md,https://crates.io/crates/libappindicator/versions
+libappindicator-sys,transitive,0.9.0,0.9.0,0.10.0,,1.92,Cargo classifies this jump as semver-incompatible. Specific API changes not verified.,https://docs.rs/crate/libappindicator-sys/0.10.0/source/CHANGELOG.md,https://crates.io/crates/libappindicator-sys/versions
+libc,transitive,0.2.189,0.2.191,0.2.191,1.65,1.65,Apple and AIX BPF_ALIGNMENT now uses size_t.,https://docs.rs/crate/libc/0.2.191/source/CHANGELOG.md,https://crates.io/crates/libc/versions
+libdbus-sys,transitive,0.2.7,0.2.7,0.2.7,,,,,https://crates.io/crates/libdbus-sys/versions
+libloading,transitive,0.7.4,0.7.4,0.9.1,1.40.0,1.88.0,Declared minimum Rust increases from 1.40.0 to 1.88.0.,https://github.com/nagisa/rust_libloading/,https://crates.io/crates/libloading/versions
+libredox,transitive,0.1.21,0.1.25,0.2.2,,,Cargo classifies this jump as semver-incompatible. Specific API changes not verified.,https://gitlab.redox-os.org/redox-os/libredox.git,https://crates.io/crates/libredox/versions
+libsqlite3-sys,transitive,0.38.2,0.38.2,0.40.0,,1.88.0,Cargo classifies this jump as semver-incompatible. Specific API changes not verified.,https://github.com/rusqlite/rusqlite,https://crates.io/crates/libsqlite3-sys/versions
+linux-raw-sys,transitive,0.12.1,0.12.1,0.12.1,1.63,1.63,,,https://crates.io/crates/linux-raw-sys/versions
+litemap,transitive,0.8.3,0.8.3,0.8.3,1.82,1.82,,,https://crates.io/crates/litemap/versions
+lock_api,transitive,0.4.14,0.4.14,0.5.0,1.71.0,1.95,Declared minimum Rust increases from 1.71.0 to 1.95.,https://github.com/Amanieu/parking_lot,https://crates.io/crates/lock_api/versions
+log,transitive,0.4.34,0.4.35,0.4.35,1.71.0,1.71.0,Specific breaking changes not verified.,https://docs.rs/crate/log/0.4.35/source/CHANGELOG.md,https://crates.io/crates/log/versions
+markup5ever,transitive,0.39.0,0.39.0,0.40.0,1.71.0,1.85,Declared minimum Rust increases from 1.71.0 to 1.85.,https://github.com/servo/html5ever,https://crates.io/crates/markup5ever/versions
+memchr,transitive,2.8.3,2.8.3,2.8.3,1.61,1.61,,,https://crates.io/crates/memchr/versions
+memoffset,transitive,0.9.1,0.9.1,0.9.1,,,,,https://crates.io/crates/memoffset/versions
+mime,transitive,0.3.17,0.3.18,0.3.18,,,Specific breaking changes not verified.,https://github.com/hyperium/mime,https://crates.io/crates/mime/versions
+minisign-verify,transitive,0.3.0,0.3.0,0.3.0,,,,,https://crates.io/crates/minisign-verify/versions
+miniz_oxide,transitive,0.8.9,0.8.9,0.9.1,,,Cargo classifies this jump as semver-incompatible. Specific API changes not verified.,https://github.com/Frommi/miniz_oxide/tree/master/miniz_oxide,https://crates.io/crates/miniz_oxide/versions
+miniz_oxide,transitive,0.9.1,0.9.1,0.9.1,,,,https://github.com/Frommi/miniz_oxide/tree/master/miniz_oxide,https://crates.io/crates/miniz_oxide/versions
+mio,transitive,1.2.2,1.2.5,1.2.5,1.71,1.71,Specific breaking changes not verified.,https://docs.rs/crate/mio/1.2.5/source/CHANGELOG.md,https://crates.io/crates/mio/versions
+muda,transitive,0.20.0,0.20.0,0.22.0,1.90,1.92,Declared minimum Rust increases from 1.90 to 1.92.,https://github.com/tauri-apps/muda,https://crates.io/crates/muda/versions
+ndk,transitive,0.9.0,0.9.0,0.9.0,1.66,1.66,,,https://crates.io/crates/ndk/versions
+ndk-context,transitive,0.1.1,0.1.1,0.1.1,,,,,https://crates.io/crates/ndk-context/versions
+ndk-sys,transitive,0.6.0+11769913,0.6.0+11769913,0.6.0+11769913,1.60,1.60,,,https://crates.io/crates/ndk-sys/versions
+new_debug_unreachable,transitive,1.0.6,1.0.6,1.0.6,,,,,https://crates.io/crates/new_debug_unreachable/versions
+nix,transitive,0.31.3,0.32.0,0.32.0,1.69,1.69,Cargo classifies this jump as semver-incompatible. Specific API changes not verified.,https://docs.rs/crate/nix/0.32.0/source/CHANGELOG.md,https://crates.io/crates/nix/versions
+num-conv,transitive,0.2.2,0.2.2,0.2.2,1.57.0,1.57.0,,,https://crates.io/crates/num-conv/versions
+num-traits,transitive,0.2.19,0.2.19,0.2.19,1.60,1.60,,,https://crates.io/crates/num-traits/versions
+num_enum,transitive,0.7.6,0.7.6,0.7.6,1.70.0,1.70.0,,,https://crates.io/crates/num_enum/versions
+num_enum_derive,transitive,0.7.6,0.7.6,0.7.6,1.70.0,1.70.0,,,https://crates.io/crates/num_enum_derive/versions
+objc2,transitive,0.6.4,0.6.5,0.6.5,1.71,1.71,Specific breaking changes not verified.,https://docs.rs/crate/objc2/0.6.5/source/CHANGELOG.md,https://crates.io/crates/objc2/versions
+objc2-app-kit,transitive,0.3.2,0.3.2,0.3.2,1.71,1.71,,,https://crates.io/crates/objc2-app-kit/versions
+objc2-cloud-kit,transitive,0.3.2,0.3.2,0.3.2,1.71,1.71,,,https://crates.io/crates/objc2-cloud-kit/versions
+objc2-core-data,transitive,0.3.2,0.3.2,0.3.2,1.71,1.71,,,https://crates.io/crates/objc2-core-data/versions
+objc2-core-foundation,transitive,0.3.2,0.3.2,0.3.2,1.71,1.71,,,https://crates.io/crates/objc2-core-foundation/versions
+objc2-core-graphics,transitive,0.3.2,0.3.2,0.3.2,1.71,1.71,,,https://crates.io/crates/objc2-core-graphics/versions
+objc2-core-image,transitive,0.3.2,0.3.2,0.3.2,1.71,1.71,,,https://crates.io/crates/objc2-core-image/versions
+objc2-core-location,transitive,0.3.2,0.3.2,0.3.2,1.71,1.71,,,https://crates.io/crates/objc2-core-location/versions
+objc2-core-text,transitive,0.3.2,0.3.2,0.3.2,1.71,1.71,,,https://crates.io/crates/objc2-core-text/versions
+objc2-encode,transitive,4.1.0,4.1.0,4.1.0,1.71,1.71,,,https://crates.io/crates/objc2-encode/versions
+objc2-exception-helper,transitive,0.1.1,0.1.1,0.1.1,1.71,1.71,,,https://crates.io/crates/objc2-exception-helper/versions
+objc2-foundation,transitive,0.3.2,0.3.2,0.3.2,1.71,1.71,,,https://crates.io/crates/objc2-foundation/versions
+objc2-io-surface,transitive,0.3.2,0.3.2,0.3.2,1.71,1.71,,,https://crates.io/crates/objc2-io-surface/versions
+objc2-osa-kit,transitive,0.3.2,0.3.2,0.3.2,1.71,1.71,,,https://crates.io/crates/objc2-osa-kit/versions
+objc2-quartz-core,transitive,0.3.2,0.3.2,0.3.2,1.71,1.71,,,https://crates.io/crates/objc2-quartz-core/versions
+objc2-ui-kit,transitive,0.3.2,0.3.2,0.3.2,1.71,1.71,,,https://crates.io/crates/objc2-ui-kit/versions
+objc2-user-notifications,transitive,0.3.2,0.3.2,0.3.2,1.71,1.71,,,https://crates.io/crates/objc2-user-notifications/versions
+objc2-web-kit,transitive,0.3.2,0.3.2,0.3.2,1.71,1.71,,,https://crates.io/crates/objc2-web-kit/versions
+once_cell,transitive,1.21.4,1.21.4,1.21.4,1.65,1.65,,,https://crates.io/crates/once_cell/versions
+openssl-probe,transitive,0.2.1,0.2.2,0.2.2,1.60.0,1.60.0,Specific breaking changes not verified.,https://github.com/rustls/openssl-probe,https://crates.io/crates/openssl-probe/versions
+option-ext,transitive,0.2.0,0.2.0,0.2.0,,,,,https://crates.io/crates/option-ext/versions
+ordered-multimap,transitive,0.7.3,0.7.3,0.7.3,1.64.0,1.64.0,,,https://crates.io/crates/ordered-multimap/versions
+osakit,transitive,0.3.1,0.3.1,0.3.1,,,,,https://crates.io/crates/osakit/versions
+pango,transitive,0.18.3,0.18.3,0.22.9,1.70,1.92,Declared minimum Rust increases from 1.70 to 1.92.,https://github.com/gtk-rs/gtk-rs-core,https://crates.io/crates/pango/versions
+pango-sys,transitive,0.18.0,0.18.0,0.22.11,1.70,1.92,Declared minimum Rust increases from 1.70 to 1.92.,https://github.com/gtk-rs/gtk-rs-core,https://crates.io/crates/pango-sys/versions
+parking_lot,transitive,0.12.5,0.12.5,0.13.0,1.71,1.95,Declared minimum Rust increases from 1.71 to 1.95.,https://docs.rs/crate/parking_lot/0.13.0/source/CHANGELOG.md,https://crates.io/crates/parking_lot/versions
+parking_lot_core,transitive,0.9.12,0.9.12,0.10.0,1.71.0,1.95,Declared minimum Rust increases from 1.71.0 to 1.95.,https://github.com/Amanieu/parking_lot,https://crates.io/crates/parking_lot_core/versions
+percent-encoding,transitive,2.3.2,2.3.2,2.3.2,1.51,1.51,,,https://crates.io/crates/percent-encoding/versions
+phf,transitive,0.13.1,0.13.1,0.14.0,1.66,1.85,Declared minimum Rust increases from 1.66 to 1.85.,https://docs.rs/crate/phf/0.14.0/source/CHANGELOG.md,https://crates.io/crates/phf/versions
+phf_codegen,transitive,0.13.1,0.13.1,0.14.0,1.66,1.85,Declared minimum Rust increases from 1.66 to 1.85.,https://docs.rs/crate/phf_codegen/0.14.0/source/CHANGELOG.md,https://crates.io/crates/phf_codegen/versions
+phf_generator,transitive,0.13.1,0.13.1,0.14.0,1.66,1.85,Declared minimum Rust increases from 1.66 to 1.85.,https://docs.rs/crate/phf_generator/0.14.0/source/CHANGELOG.md,https://crates.io/crates/phf_generator/versions
+phf_macros,transitive,0.13.1,0.13.1,0.14.0,1.66,1.85,Declared minimum Rust increases from 1.66 to 1.85.,https://docs.rs/crate/phf_macros/0.14.0/source/CHANGELOG.md,https://crates.io/crates/phf_macros/versions
+phf_shared,transitive,0.13.1,0.13.1,0.14.0,1.66,1.85,Declared minimum Rust increases from 1.66 to 1.85.,https://docs.rs/crate/phf_shared/0.14.0/source/CHANGELOG.md,https://crates.io/crates/phf_shared/versions
+pin-project-lite,transitive,0.2.17,0.2.18,0.2.18,1.37,1.37,Specific breaking changes not verified.,https://docs.rs/crate/pin-project-lite/0.2.18/source/CHANGELOG.md,https://crates.io/crates/pin-project-lite/versions
+pkg-config,transitive,0.3.34,0.3.34,0.3.34,1.63,1.63,,,https://crates.io/crates/pkg-config/versions
+plist,transitive,1.10.0,1.10.5,1.10.5,1.88.0,1.88.0,Specific breaking changes not verified.,https://docs.rs/crate/plist/1.10.5/source/CHANGELOG.md,https://crates.io/crates/plist/versions
+png,transitive,0.18.1,0.18.1,0.18.1,1.73,1.73,,,https://crates.io/crates/png/versions
+portable-atomic,transitive,1.15.0,1.15.0,1.15.0,1.34,1.34,,,https://crates.io/crates/portable-atomic/versions
+portable-atomic-util,transitive,0.2.7,0.2.8,0.2.8,1.34,1.36,Declared minimum Rust increases from 1.34 to 1.36.,https://docs.rs/crate/portable-atomic-util/0.2.8/source/CHANGELOG.md,https://crates.io/crates/portable-atomic-util/versions
+potential_utf,transitive,0.1.6,0.1.6,0.1.6,1.82,1.82,,,https://crates.io/crates/potential_utf/versions
+powerfmt,transitive,0.2.0,0.2.1,0.2.1,1.67.0,1.79.0,Declared minimum Rust increases from 1.67.0 to 1.79.0.,https://github.com/jhpratt/powerfmt,https://crates.io/crates/powerfmt/versions
+precomputed-hash,transitive,0.1.1,0.1.1,0.1.1,,,,,https://crates.io/crates/precomputed-hash/versions
+proc-macro-crate,transitive,1.3.1,1.3.1,3.5.0,1.60.0,1.82.0,Declared minimum Rust increases from 1.60.0 to 1.82.0.,https://github.com/bkchr/proc-macro-crate,https://crates.io/crates/proc-macro-crate/versions
+proc-macro-crate,transitive,2.0.2,2.0.2,3.5.0,1.66.0,1.82.0,Declared minimum Rust increases from 1.66.0 to 1.82.0.,https://github.com/bkchr/proc-macro-crate,https://crates.io/crates/proc-macro-crate/versions
+proc-macro-crate,transitive,3.5.0,3.5.0,3.5.0,1.82.0,1.82.0,,https://github.com/bkchr/proc-macro-crate,https://crates.io/crates/proc-macro-crate/versions
+proc-macro-error,transitive,1.0.4,1.0.4,1.0.4,,,,,https://crates.io/crates/proc-macro-error/versions
+proc-macro-error-attr,transitive,1.0.4,1.0.4,1.0.4,,,,,https://crates.io/crates/proc-macro-error-attr/versions
+proc-macro2,transitive,1.0.107,1.0.107,1.0.107,1.71,1.71,,,https://crates.io/crates/proc-macro2/versions
+quick-xml,transitive,0.41.0,0.42.0,0.42.0,1.79,1.86,Declared minimum Rust increases from 1.79 to 1.86.,https://github.com/tafia/quick-xml,https://crates.io/crates/quick-xml/versions
+quote,transitive,1.0.47,1.0.47,1.0.47,1.71,1.71,,,https://crates.io/crates/quote/versions
+r-efi,transitive,5.3.0,5.3.0,7.2.0,1.68,1.68,UEFI MemoryAttributesTable now uses the v2 layout.,https://docs.rs/crate/r-efi/7.2.0/source/NEWS.md,https://crates.io/crates/r-efi/versions
+r-efi,transitive,6.0.0,6.0.0,7.2.0,1.68,1.68,UEFI MemoryAttributesTable now uses the v2 layout.,https://docs.rs/crate/r-efi/7.2.0/source/NEWS.md,https://crates.io/crates/r-efi/versions
+raw-window-handle,transitive,0.6.2,0.6.2,0.6.2,1.64,1.64,,,https://crates.io/crates/raw-window-handle/versions
+redox_syscall,transitive,0.5.18,0.5.18,0.10.0,,,Cargo classifies this jump as semver-incompatible. Specific API changes not verified.,https://gitlab.redox-os.org/redox-os/kernel,https://crates.io/crates/redox_syscall/versions
+redox_users,transitive,0.5.2,0.5.3,0.5.3,,,Specific breaking changes not verified.,https://gitlab.redox-os.org/redox-os/users,https://crates.io/crates/redox_users/versions
+ref-cast,transitive,1.0.27,1.0.27,1.0.27,1.71,1.71,,,https://crates.io/crates/ref-cast/versions
+ref-cast-impl,transitive,1.0.27,1.0.27,1.0.27,1.71,1.71,,,https://crates.io/crates/ref-cast-impl/versions
+regex,transitive,1.13.1,1.13.2,1.13.2,1.65,1.65,Specific breaking changes not verified.,https://docs.rs/crate/regex/1.13.2/source/CHANGELOG.md,https://crates.io/crates/regex/versions
+regex-automata,transitive,0.4.18,0.4.19,0.4.19,1.65,1.65,Specific breaking changes not verified.,https://github.com/rust-lang/regex,https://crates.io/crates/regex-automata/versions
+regex-syntax,transitive,0.8.11,0.8.12,0.8.12,1.65,1.65,Specific breaking changes not verified.,https://github.com/rust-lang/regex,https://crates.io/crates/regex-syntax/versions
+reqwest,direct,0.13.4,0.13.5,0.13.5,1.85.0,1.85.0,Specific breaking changes not verified.,https://github.com/seanmonstar/reqwest,https://crates.io/crates/reqwest/versions
+ring,direct,0.17.14,0.17.14,0.17.14,1.66.0,1.66.0,,,https://crates.io/crates/ring/versions
+rsqlite-vfs,transitive,0.1.1,0.1.1,0.2.0,1.81.0,1.81.0,Cargo classifies this jump as semver-incompatible. Specific API changes not verified.,https://github.com/Spxg/sqlite-wasm-rs,https://crates.io/crates/rsqlite-vfs/versions
+rusqlite,direct,0.40.2,0.40.2,0.43.0,,1.89.0,0.41 returns iterators from column metadata methods; 0.43 rejects empty or comment-only SQL.,https://github.com/rusqlite/rusqlite/releases/tag/v0.43.0,https://crates.io/crates/rusqlite/versions
+rust-ini,transitive,0.21.3,0.21.3,0.21.3,1.64,1.64,,,https://crates.io/crates/rust-ini/versions
+rustc-hash,transitive,2.1.3,2.1.3,2.1.3,1.77,1.77,,,https://crates.io/crates/rustc-hash/versions
+rustc_version,transitive,0.4.1,0.4.1,0.4.1,1.32,1.32,,,https://crates.io/crates/rustc_version/versions
+rustix,transitive,1.1.4,1.1.6,1.1.6,1.63,1.65,Declared minimum Rust increases from 1.63 to 1.65.,https://docs.rs/crate/rustix/1.1.6/source/CHANGES.md,https://crates.io/crates/rustix/versions
+rustls,direct,0.23.46,0.23.46,0.23.46,1.71,1.71,,,https://crates.io/crates/rustls/versions
+rustls-native-certs,transitive,0.8.4,0.8.5,0.8.5,1.71,1.71,Specific breaking changes not verified.,https://github.com/rustls/rustls-native-certs,https://crates.io/crates/rustls-native-certs/versions
+rustls-pki-types,transitive,1.15.1,1.16.0,1.16.0,1.60,1.60,Specific breaking changes not verified.,https://github.com/rustls/pki-types,https://crates.io/crates/rustls-pki-types/versions
+rustls-platform-verifier,transitive,0.7.0,0.7.1,0.7.1,1.85,1.85,Specific breaking changes not verified.,https://github.com/rustls/rustls-platform-verifier,https://crates.io/crates/rustls-platform-verifier/versions
+rustls-platform-verifier-android,transitive,0.1.1,0.2.0,0.2.0,,,Cargo classifies this jump as semver-incompatible. Specific API changes not verified.,https://github.com/rustls/rustls-platform-verifier,https://crates.io/crates/rustls-platform-verifier-android/versions
+rustls-webpki,transitive,0.103.15,0.103.17,0.103.17,1.71,1.71,Specific breaking changes not verified.,https://github.com/rustls/webpki,https://crates.io/crates/rustls-webpki/versions
+rustversion,transitive,1.0.23,1.0.23,1.0.23,1.31,1.31,,,https://crates.io/crates/rustversion/versions
+same-file,transitive,1.0.6,1.0.6,1.0.6,,,,,https://crates.io/crates/same-file/versions
+schannel,transitive,0.1.29,0.1.30,0.1.30,1.71.0,1.71.0,Specific breaking changes not verified.,https://github.com/steffengy/schannel-rs,https://crates.io/crates/schannel/versions
+schemars,transitive,0.8.22,0.8.22,1.2.3,1.60,1.74,Declared minimum Rust increases from 1.60 to 1.74.,https://github.com/GREsau/schemars,https://crates.io/crates/schemars/versions
+schemars,transitive,0.9.0,0.9.0,1.2.3,1.74,1.74,Cargo classifies this jump as semver-incompatible. Specific API changes not verified.,https://github.com/GREsau/schemars,https://crates.io/crates/schemars/versions
+schemars,transitive,1.2.2,1.2.3,1.2.3,1.74,1.74,Specific breaking changes not verified.,https://github.com/GREsau/schemars,https://crates.io/crates/schemars/versions
+schemars_derive,transitive,0.8.22,0.8.22,1.2.3,1.60,1.74,Declared minimum Rust increases from 1.60 to 1.74.,https://github.com/GREsau/schemars,https://crates.io/crates/schemars_derive/versions
+scopeguard,transitive,1.2.0,1.2.0,1.2.0,,,,,https://crates.io/crates/scopeguard/versions
+security-framework,transitive,3.7.0,3.7.0,3.7.0,1.85,1.85,,,https://crates.io/crates/security-framework/versions
+security-framework-sys,transitive,2.17.0,2.17.0,2.17.0,1.70,1.70,,,https://crates.io/crates/security-framework-sys/versions
+selectors,transitive,0.38.0,0.38.0,0.43.0,,,Cargo classifies this jump as semver-incompatible. Specific API changes not verified.,https://docs.rs/crate/selectors/0.43.0/source/CHANGES.md,https://crates.io/crates/selectors/versions
+semver,transitive,1.0.28,1.0.28,1.0.28,1.68,1.68,,,https://crates.io/crates/semver/versions
+serde,direct,1.0.229,1.0.229,1.0.229,1.56,1.56,,,https://crates.io/crates/serde/versions
+serde-untagged,transitive,0.1.9,0.1.9,0.1.9,1.61,1.61,,,https://crates.io/crates/serde-untagged/versions
+serde_core,transitive,1.0.229,1.0.229,1.0.229,1.56,1.56,,,https://crates.io/crates/serde_core/versions
+serde_derive,transitive,1.0.229,1.0.229,1.0.229,1.71,1.71,,,https://crates.io/crates/serde_derive/versions
+serde_derive_internals,transitive,0.29.1,0.29.1,0.30.0,1.56,1.71,Declared minimum Rust increases from 1.56 to 1.71.,https://github.com/serde-rs/serde,https://crates.io/crates/serde_derive_internals/versions
+serde_json,direct,1.0.151,1.0.154,1.0.154,1.71,1.71,Specific breaking changes not verified.,https://github.com/serde-rs/json,https://crates.io/crates/serde_json/versions
+serde_repr,transitive,0.1.21,0.1.21,0.1.21,1.71,1.71,,,https://crates.io/crates/serde_repr/versions
+serde_spanned,transitive,0.6.9,0.6.9,1.1.3,1.66,1.85,Declared minimum Rust increases from 1.66 to 1.85.,https://github.com/toml-rs/toml,https://crates.io/crates/serde_spanned/versions
+serde_spanned,transitive,1.1.1,1.1.3,1.1.3,1.85,1.85,Specific breaking changes not verified.,https://github.com/toml-rs/toml,https://crates.io/crates/serde_spanned/versions
+serde_with,transitive,3.22.0,3.25.0,3.25.0,1.88,1.88,Specific breaking changes not verified.,https://docs.rs/crate/serde_with/3.25.0/source/CHANGELOG.md,https://crates.io/crates/serde_with/versions
+serde_with_macros,transitive,3.22.0,3.25.0,3.25.0,1.88,1.88,Specific breaking changes not verified.,https://docs.rs/crate/serde_with_macros/3.25.0/source/CHANGELOG.md,https://crates.io/crates/serde_with_macros/versions
+serialize-to-javascript,transitive,0.1.2,0.1.2,0.1.2,1.56,1.56,,,https://crates.io/crates/serialize-to-javascript/versions
+serialize-to-javascript-impl,transitive,0.1.2,0.1.2,0.1.2,1.56,1.56,,,https://crates.io/crates/serialize-to-javascript-impl/versions
+servo_arc,transitive,0.4.3,0.4.3,0.6.0,,,Cargo classifies this jump as semver-incompatible. Specific API changes not verified.,https://github.com/servo/stylo,https://crates.io/crates/servo_arc/versions
+sha2,direct,0.10.9,0.10.9,0.11.2,,1.88,0.11 moves compression functions to block_api and drops several features.,https://docs.rs/crate/sha2/0.11.2/source/CHANGELOG.md,https://crates.io/crates/sha2/versions
+shlex,transitive,2.0.1,2.0.1,2.0.1,1.46.0,1.46.0,,,https://crates.io/crates/shlex/versions
+simd-adler32,transitive,0.3.10,0.3.10,0.3.10,,,,,https://crates.io/crates/simd-adler32/versions
+simd_cesu8,transitive,1.2.0,1.2.0,1.2.0,1.85.0,1.85.0,,,https://crates.io/crates/simd_cesu8/versions
+simdutf8,transitive,0.1.5,0.1.5,0.1.5,,,,,https://crates.io/crates/simdutf8/versions
+siphasher,transitive,1.0.3,1.0.4,1.0.4,,,Specific breaking changes not verified.,https://github.com/jedisct1/rust-siphash,https://crates.io/crates/siphasher/versions
+slab,transitive,0.4.12,0.4.12,0.4.12,1.51,1.51,,,https://crates.io/crates/slab/versions
+smallvec,transitive,1.15.2,1.16.6,1.16.6,,,Specific breaking changes not verified.,https://github.com/smallvec/smallvec,https://crates.io/crates/smallvec/versions
+socket2,transitive,0.6.5,0.6.5,0.6.5,1.70,1.70,,,https://crates.io/crates/socket2/versions
+softbuffer,transitive,0.4.8,0.4.8,0.4.8,1.71.0,1.71.0,,,https://crates.io/crates/softbuffer/versions
+soup3,transitive,0.5.0,0.5.0,0.9.0,1.70,1.92,Declared minimum Rust increases from 1.70 to 1.92.,https://gitlab.gnome.org/World/Rust/soup3-rs,https://crates.io/crates/soup3/versions
+soup3-sys,transitive,0.5.0,0.5.0,0.9.0,1.70,1.92,Declared minimum Rust increases from 1.70 to 1.92.,https://gitlab.gnome.org/World/Rust/soup3-rs,https://crates.io/crates/soup3-sys/versions
+sqlite-wasm-rs,transitive,0.5.5,0.5.5,0.6.3,1.81.0,1.81.0,Cargo classifies this jump as semver-incompatible. Specific API changes not verified.,https://github.com/Spxg/sqlite-wasm-rs,https://crates.io/crates/sqlite-wasm-rs/versions
+stable_deref_trait,transitive,1.2.1,1.2.1,1.2.1,,,,,https://crates.io/crates/stable_deref_trait/versions
+static_vcruntime,transitive,3.0.0,3.0.0,3.0.0,1.79,1.79,,,https://crates.io/crates/static_vcruntime/versions
+string_cache,transitive,0.9.0,0.9.0,0.11.0,1.70.0,1.85,Declared minimum Rust increases from 1.70.0 to 1.85.,https://github.com/servo/string-cache,https://crates.io/crates/string_cache/versions
+string_cache_codegen,transitive,0.6.1,0.6.1,0.11.2,,,Cargo classifies this jump as semver-incompatible. Specific API changes not verified.,https://github.com/servo/string-cache,https://crates.io/crates/string_cache_codegen/versions
+strsim,transitive,0.11.1,0.11.1,0.11.1,1.56,1.56,,,https://crates.io/crates/strsim/versions
+subtle,transitive,2.6.1,2.6.1,2.6.1,,,,,https://crates.io/crates/subtle/versions
+swift-rs,transitive,1.0.9,1.0.9,1.0.9,,,,,https://crates.io/crates/swift-rs/versions
+syn,transitive,1.0.109,1.0.109,3.0.10,1.31,1.71,Declared minimum Rust increases from 1.31 to 1.71.,https://github.com/dtolnay/syn,https://crates.io/crates/syn/versions
+syn,transitive,2.0.119,2.0.119,3.0.10,1.71,1.71,Cargo classifies this jump as semver-incompatible. Specific API changes not verified.,https://github.com/dtolnay/syn,https://crates.io/crates/syn/versions
+syn,transitive,3.0.4,3.0.10,3.0.10,1.71,1.71,Specific breaking changes not verified.,https://github.com/dtolnay/syn,https://crates.io/crates/syn/versions
+sync_wrapper,transitive,1.0.2,1.0.2,1.0.2,,,,,https://crates.io/crates/sync_wrapper/versions
+synstructure,transitive,0.13.2,removed by dependency resolution,0.14.0,,1.71,Cargo classifies this jump as semver-incompatible. Specific API changes not verified.,https://github.com/mystor/synstructure,https://crates.io/crates/synstructure/versions
+system-configuration,transitive,0.7.0,0.7.0,0.8.0,1.64.0,1.64.0,Cargo classifies this jump as semver-incompatible. Specific API changes not verified.,https://github.com/mullvad/system-configuration-rs,https://crates.io/crates/system-configuration/versions
+system-configuration-sys,transitive,0.6.0,0.6.0,0.6.0,,,,,https://crates.io/crates/system-configuration-sys/versions
+system-deps,transitive,6.2.2,6.2.2,9.0.1,,1.78.0,Cargo classifies this jump as semver-incompatible. Specific API changes not verified.,https://docs.rs/crate/system-deps/9.0.1/source/CHANGELOG.md,https://crates.io/crates/system-deps/versions
+tao,transitive,0.37.2,0.37.3,0.38.0,1.85,1.92,Declared minimum Rust increases from 1.85 to 1.92.,https://github.com/tauri-apps/tao,https://crates.io/crates/tao/versions
+tao-macros,transitive,0.1.4,0.1.4,0.1.4,1.74,1.74,,,https://crates.io/crates/tao-macros/versions
+tar,transitive,0.4.46,0.4.46,0.4.46,1.63,1.63,,,https://crates.io/crates/tar/versions
+target-lexicon,transitive,0.12.16,0.12.16,0.13.6,,,Cargo classifies this jump as semver-incompatible. Specific API changes not verified.,https://github.com/bytecodealliance/target-lexicon,https://crates.io/crates/target-lexicon/versions
+tauri,direct,2.12.4,2.12.7,2.13.0,1.90,1.92,2.13 requires Rust 1.92 and new Linux GTK/WebKitGTK versions; linux-libxdo is now a no-op. Declared minimum Rust increases from 1.90 to 1.92.,https://github.com/tauri-apps/tauri/releases/tag/tauri-v2.13.0,https://crates.io/crates/tauri/versions
+tauri-build,direct,2.7.3,2.7.6,2.8.0,1.90,1.92,2.8 requires Rust 1.92 and a compatible tauri-utils version. Declared minimum Rust increases from 1.90 to 1.92.,https://github.com/tauri-apps/tauri/releases/tag/tauri-build-v2.8.0,https://crates.io/crates/tauri-build/versions
+tauri-codegen,transitive,2.7.4,2.7.6,2.8.0,1.90,1.92,Declared minimum Rust increases from 1.90 to 1.92.,https://github.com/tauri-apps/tauri,https://crates.io/crates/tauri-codegen/versions
+tauri-macros,transitive,2.7.4,2.7.6,2.8.0,1.90,1.92,Declared minimum Rust increases from 1.90 to 1.92.,https://github.com/tauri-apps/tauri,https://crates.io/crates/tauri-macros/versions
+tauri-plugin,transitive,2.7.1,2.7.4,2.8.0,1.90,1.92,Declared minimum Rust increases from 1.90 to 1.92.,https://docs.rs/crate/tauri-plugin/2.8.0/source/CHANGELOG.md,https://crates.io/crates/tauri-plugin/versions
+tauri-plugin-deep-link,direct,2.6.2,2.6.2,2.6.3,1.90,1.90,Specific breaking changes not verified.,https://docs.rs/crate/tauri-plugin-deep-link/2.6.3/source/CHANGELOG.md,https://crates.io/crates/tauri-plugin-deep-link/versions
+tauri-plugin-updater,direct,2.14.1,2.14.1,2.14.1,1.90,1.90,,,https://crates.io/crates/tauri-plugin-updater/versions
+tauri-runtime,transitive,2.12.2,2.12.4,2.13.0,1.90,1.92,Declared minimum Rust increases from 1.90 to 1.92.,https://github.com/tauri-apps/tauri,https://crates.io/crates/tauri-runtime/versions
+tauri-runtime-wry,transitive,2.12.3,2.12.5,2.13.0,1.90,1.92,Declared minimum Rust increases from 1.90 to 1.92.,https://github.com/tauri-apps/tauri,https://crates.io/crates/tauri-runtime-wry/versions
+tauri-utils,transitive,2.10.2,2.10.4,2.11.0,1.90,1.92,Declared minimum Rust increases from 1.90 to 1.92.,https://github.com/tauri-apps/tauri,https://crates.io/crates/tauri-utils/versions
+tauri-winres,transitive,0.3.6,0.3.7,0.3.7,1.76,1.76,Specific breaking changes not verified.,https://docs.rs/crate/tauri-winres/0.3.7/source/CHANGELOG.md,https://crates.io/crates/tauri-winres/versions
+tempfile,transitive,3.27.0,3.27.0,3.27.0,1.63,1.63,,,https://crates.io/crates/tempfile/versions
+tendril,transitive,0.5.1,0.5.1,0.5.1,1.71.0,1.71.0,,,https://crates.io/crates/tendril/versions
+thiserror,transitive,1.0.69,1.0.69,2.0.21,1.61,1.77,Declared minimum Rust increases from 1.61 to 1.77.,https://github.com/dtolnay/thiserror,https://crates.io/crates/thiserror/versions
+thiserror,transitive,2.0.20,2.0.21,2.0.21,1.71,1.77,Declared minimum Rust increases from 1.71 to 1.77.,https://github.com/dtolnay/thiserror,https://crates.io/crates/thiserror/versions
+thiserror-impl,transitive,1.0.69,1.0.69,2.0.21,1.61,1.77,Declared minimum Rust increases from 1.61 to 1.77.,https://github.com/dtolnay/thiserror,https://crates.io/crates/thiserror-impl/versions
+thiserror-impl,transitive,2.0.20,2.0.21,2.0.21,1.71,1.77,Declared minimum Rust increases from 1.71 to 1.77.,https://github.com/dtolnay/thiserror,https://crates.io/crates/thiserror-impl/versions
+time,transitive,0.3.55,0.3.55,0.3.55,1.88.0,1.88.0,,,https://crates.io/crates/time/versions
+time-core,transitive,0.1.9,0.1.9,0.1.9,1.88.0,1.88.0,,,https://crates.io/crates/time-core/versions
+time-macros,transitive,0.2.32,0.2.32,0.2.32,1.88.0,1.88.0,,,https://crates.io/crates/time-macros/versions
+tiny-keccak,transitive,2.0.2,2.0.2,2.0.2,,,,,https://crates.io/crates/tiny-keccak/versions
+tinystr,transitive,0.8.4,0.8.5,0.8.5,1.82,1.82,Specific breaking changes not verified.,https://github.com/unicode-org/icu4x,https://crates.io/crates/tinystr/versions
+tinyvec,transitive,1.12.0,1.13.3,1.13.3,,,Specific breaking changes not verified.,https://docs.rs/crate/tinyvec/1.13.3/source/changelog.md,https://crates.io/crates/tinyvec/versions
+tinyvec_macros,transitive,0.1.1,removed by dependency resolution,0.1.1,,,,,https://crates.io/crates/tinyvec_macros/versions
+tokio,transitive,1.53.1,1.54.1,1.54.1,1.71,1.85,Declared minimum Rust increases from 1.71 to 1.85.,https://docs.rs/crate/tokio/1.54.1/source/CHANGELOG.md,https://crates.io/crates/tokio/versions
+tokio-rustls,transitive,0.26.4,0.26.6,0.26.6,1.71,1.71,Specific breaking changes not verified.,https://github.com/rustls/tokio-rustls,https://crates.io/crates/tokio-rustls/versions
+tokio-util,transitive,0.7.19,0.7.20,0.7.20,1.71,1.85,Declared minimum Rust increases from 1.71 to 1.85.,https://docs.rs/crate/tokio-util/0.7.20/source/CHANGELOG.md,https://crates.io/crates/tokio-util/versions
+toml,transitive,0.8.2,0.8.2,1.2.3+spec-1.1.0,1.66.0,1.85,Declared minimum Rust increases from 1.66.0 to 1.85.,https://github.com/toml-rs/toml,https://crates.io/crates/toml/versions
+toml,transitive,1.1.4+spec-1.1.0,1.2.3+spec-1.1.0,1.2.3+spec-1.1.0,1.85,1.85,Specific breaking changes not verified.,https://github.com/toml-rs/toml,https://crates.io/crates/toml/versions
+toml_datetime,transitive,0.6.3,0.6.3,1.1.3+spec-1.1.0,1.64.0,1.85,Declared minimum Rust increases from 1.64.0 to 1.85.,https://github.com/toml-rs/toml,https://crates.io/crates/toml_datetime/versions
+toml_datetime,transitive,1.1.1+spec-1.1.0,1.1.3+spec-1.1.0,1.1.3+spec-1.1.0,1.85,1.85,Specific breaking changes not verified.,https://github.com/toml-rs/toml,https://crates.io/crates/toml_datetime/versions
+toml_edit,transitive,0.19.15,0.19.15,0.25.21+spec-1.1.0,1.66.0,1.85,Declared minimum Rust increases from 1.66.0 to 1.85.,https://github.com/toml-rs/toml,https://crates.io/crates/toml_edit/versions
+toml_edit,transitive,0.20.2,0.20.2,0.25.21+spec-1.1.0,1.66.0,1.85,Declared minimum Rust increases from 1.66.0 to 1.85.,https://github.com/toml-rs/toml,https://crates.io/crates/toml_edit/versions
+toml_edit,transitive,0.25.13+spec-1.1.0,0.25.21+spec-1.1.0,0.25.21+spec-1.1.0,1.85,1.85,Specific breaking changes not verified.,https://github.com/toml-rs/toml,https://crates.io/crates/toml_edit/versions
+toml_parser,transitive,1.1.3+spec-1.1.0,1.1.7+spec-1.1.0,1.1.7+spec-1.1.0,1.85,1.85,Specific breaking changes not verified.,https://github.com/toml-rs/toml,https://crates.io/crates/toml_parser/versions
+toml_writer,transitive,1.1.2+spec-1.1.0,1.2.0+spec-1.1.0,1.2.0+spec-1.1.0,1.85,1.85,Specific breaking changes not verified.,https://github.com/toml-rs/toml,https://crates.io/crates/toml_writer/versions
+tower,transitive,0.5.3,0.5.3,0.5.3,1.64.0,1.64.0,,,https://crates.io/crates/tower/versions
+tower-http,transitive,0.6.11,0.6.11,0.7.1,1.64,1.65,Compression negotiation changes for wildcard and identity;q=0. SizeAbove accepts a u64 threshold. Declared minimum Rust increases from 1.64 to 1.65.,https://docs.rs/crate/tower-http/0.7.1/source/CHANGELOG.md,https://crates.io/crates/tower-http/versions
+tower-layer,transitive,0.3.3,0.3.3,0.3.3,,,,,https://crates.io/crates/tower-layer/versions
+tower-service,transitive,0.3.3,0.3.3,0.3.3,,,,,https://crates.io/crates/tower-service/versions
+tracing,transitive,0.1.44,0.1.44,0.1.44,1.65.0,1.65.0,,,https://crates.io/crates/tracing/versions
+tracing-attributes,transitive,0.1.31,0.1.31,0.1.31,1.65.0,1.65.0,,,https://crates.io/crates/tracing-attributes/versions
+tracing-core,transitive,0.1.36,0.1.36,0.1.36,1.65.0,1.65.0,,,https://crates.io/crates/tracing-core/versions
+tray-icon,transitive,0.25.1,0.25.1,0.27.0,1.90,1.92,Declared minimum Rust increases from 1.90 to 1.92.,https://github.com/tauri-apps/tray-icon,https://crates.io/crates/tray-icon/versions
+try-lock,transitive,0.2.5,0.2.5,0.2.5,,,,,https://crates.io/crates/try-lock/versions
+typed-path,transitive,0.12.4,0.13.0,0.13.0,1.65.0,1.65.0,Cargo classifies this jump as semver-incompatible. Specific API changes not verified.,https://docs.rs/crate/typed-path/0.13.0/source/CHANGELOG.md,https://crates.io/crates/typed-path/versions
+typeid,transitive,1.0.3,1.0.3,1.0.3,1.34,1.34,,,https://crates.io/crates/typeid/versions
+typenum,transitive,1.20.1,1.20.1,1.20.1,1.41.0,1.41.0,,,https://crates.io/crates/typenum/versions
+unicode-ident,transitive,1.0.24,1.0.27,1.0.27,1.71,1.71,Specific breaking changes not verified.,https://github.com/dtolnay/unicode-ident,https://crates.io/crates/unicode-ident/versions
+unicode-segmentation,transitive,1.13.3,1.13.3,1.13.3,1.85.0,1.85.0,,,https://crates.io/crates/unicode-segmentation/versions
+untrusted,transitive,0.9.0,0.9.0,0.9.0,,,,,https://crates.io/crates/untrusted/versions
+url,transitive,2.5.8,2.5.9,2.5.9,1.63,1.63,Specific breaking changes not verified.,https://github.com/servo/rust-url,https://crates.io/crates/url/versions
+urlpattern,transitive,0.6.0,0.6.0,0.6.0,,,,,https://crates.io/crates/urlpattern/versions
+utf8_iter,transitive,1.0.4,1.1.0,1.1.0,,1.83,Specific breaking changes not verified.,https://github.com/hsivonen/utf8_iter,https://crates.io/crates/utf8_iter/versions
+uuid,transitive,1.26.0,1.29.3,1.29.3,1.85.0,1.89.0,Declared minimum Rust increases from 1.85.0 to 1.89.0.,https://github.com/uuid-rs/uuid,https://crates.io/crates/uuid/versions
+vcpkg,transitive,0.2.15,0.2.15,0.2.15,,,,,https://crates.io/crates/vcpkg/versions
+version-compare,transitive,0.2.1,0.2.1,0.2.1,1.56.0,1.56.0,,,https://crates.io/crates/version-compare/versions
+version_check,transitive,0.9.5,0.9.5,0.9.5,,,,,https://crates.io/crates/version_check/versions
+vswhom,transitive,0.1.0,0.1.0,0.1.0,,,,,https://crates.io/crates/vswhom/versions
+vswhom-sys,transitive,0.1.3,0.1.3,0.1.3,,,,,https://crates.io/crates/vswhom-sys/versions
+walkdir,transitive,2.5.0,2.5.1,2.5.1,,,Specific breaking changes not verified.,https://github.com/BurntSushi/walkdir,https://crates.io/crates/walkdir/versions
+want,transitive,0.3.1,0.3.2,0.3.2,,,Specific breaking changes not verified.,https://github.com/seanmonstar/want,https://crates.io/crates/want/versions
+wasi,transitive,0.11.1+wasi-snapshot-preview1,0.11.1+wasi-snapshot-preview1,0.14.7+wasi-0.2.4,,1.82.0,Cargo classifies this jump as semver-incompatible. Specific API changes not verified.,https://github.com/bytecodealliance/wasi-rs,https://crates.io/crates/wasi/versions
+wasip2,transitive,1.0.4+wasi-0.2.12,1.0.4+wasi-0.2.12,2.0.1+wasi-0.2.12,1.87.0,1.87.0,Cargo classifies this jump as semver-incompatible. Specific API changes not verified.,https://github.com/bytecodealliance/wasi-rs,https://crates.io/crates/wasip2/versions
+wasm-bindgen,transitive,0.2.127,0.2.127,0.2.130,1.77,1.81,Declared minimum Rust increases from 1.77 to 1.81.,https://github.com/wasm-bindgen/wasm-bindgen,https://crates.io/crates/wasm-bindgen/versions
+wasm-bindgen-futures,transitive,0.4.77,0.4.77,0.4.80,1.77,1.81,Declared minimum Rust increases from 1.77 to 1.81.,https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/futures,https://crates.io/crates/wasm-bindgen-futures/versions
+wasm-bindgen-macro,transitive,0.2.127,0.2.127,0.2.130,1.77,1.81,Declared minimum Rust increases from 1.77 to 1.81.,https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/macro,https://crates.io/crates/wasm-bindgen-macro/versions
+wasm-bindgen-macro-support,transitive,0.2.127,0.2.127,0.2.130,1.77,1.81,Declared minimum Rust increases from 1.77 to 1.81.,https://github.com/wasm-bindgen/wasm-bindgen/tree/main/crates/macro-support,https://crates.io/crates/wasm-bindgen-macro-support/versions
+wasm-bindgen-shared,transitive,0.2.127,0.2.127,0.2.130,1.77,1.81,Declared minimum Rust increases from 1.77 to 1.81.,https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/shared,https://crates.io/crates/wasm-bindgen-shared/versions
+wasm-streams,transitive,0.5.0,0.5.0,0.7.1,,1.88,Cargo classifies this jump as semver-incompatible. Specific API changes not verified.,https://docs.rs/crate/wasm-streams/0.7.1/source/CHANGELOG.md,https://crates.io/crates/wasm-streams/versions
+web-sys,transitive,0.3.104,0.3.104,0.3.107,1.77,1.81,Declared minimum Rust increases from 1.77 to 1.81.,https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/web-sys,https://crates.io/crates/web-sys/versions
+web-time,transitive,1.1.0,1.1.0,1.1.0,1.60,1.60,,,https://crates.io/crates/web-time/versions
+web_atoms,transitive,0.2.6,0.2.6,0.3.0,1.71.0,1.85,Declared minimum Rust increases from 1.71.0 to 1.85.,https://github.com/servo/html5ever,https://crates.io/crates/web_atoms/versions
+webkit2gtk,transitive,2.0.2,2.0.2,3.0.0,,1.92,Cargo classifies this jump as semver-incompatible. Specific API changes not verified.,https://docs.rs/crate/webkit2gtk/3.0.0/source/CHANGELOG.md,https://crates.io/crates/webkit2gtk/versions
+webkit2gtk-sys,transitive,2.0.2,2.0.2,3.0.0,,1.92,Cargo classifies this jump as semver-incompatible. Specific API changes not verified.,https://docs.rs/crate/webkit2gtk-sys/3.0.0/source/CHANGELOG.md,https://crates.io/crates/webkit2gtk-sys/versions
+webpki-root-certs,transitive,1.0.9,1.0.12,1.0.12,1.70,1.71,Declared minimum Rust increases from 1.70 to 1.71.,https://github.com/rustls/webpki-roots,https://crates.io/crates/webpki-root-certs/versions
+webview2-com,transitive,0.39.1,0.39.1,0.39.1,1.82,1.82,,,https://crates.io/crates/webview2-com/versions
+webview2-com-macros,transitive,0.8.1,0.8.1,0.8.1,1.74,1.74,,,https://crates.io/crates/webview2-com-macros/versions
+webview2-com-sys,transitive,0.39.1,0.39.1,0.39.1,1.82,1.82,,,https://crates.io/crates/webview2-com-sys/versions
+winapi,transitive,0.3.9,0.3.9,0.3.9,,,,,https://crates.io/crates/winapi/versions
+winapi-i686-pc-windows-gnu,transitive,0.4.0,0.4.0,0.4.0,,,,,https://crates.io/crates/winapi-i686-pc-windows-gnu/versions
+winapi-util,transitive,0.1.11,0.1.11,0.1.11,,,,,https://crates.io/crates/winapi-util/versions
+winapi-x86_64-pc-windows-gnu,transitive,0.4.0,0.4.0,0.4.0,,,,,https://crates.io/crates/winapi-x86_64-pc-windows-gnu/versions
+window-vibrancy,transitive,0.8.1,0.8.1,0.8.1,1.77,1.77,,,https://crates.io/crates/window-vibrancy/versions
+windows,transitive,0.62.2,0.62.2,0.62.2,1.82,1.82,,,https://crates.io/crates/windows/versions
+windows-collections,transitive,0.3.2,0.3.2,0.100.0,1.82,1.95,Declared minimum Rust increases from 1.82 to 1.95.,https://github.com/microsoft/windows-rs,https://crates.io/crates/windows-collections/versions
+windows-core,transitive,0.62.2,0.62.2,0.100.0,1.82,1.95,Declared minimum Rust increases from 1.82 to 1.95.,https://github.com/microsoft/windows-rs,https://crates.io/crates/windows-core/versions
+windows-future,transitive,0.3.2,0.3.2,0.100.0,1.82,1.95,Declared minimum Rust increases from 1.82 to 1.95.,https://github.com/microsoft/windows-rs,https://crates.io/crates/windows-future/versions
+windows-implement,transitive,0.60.2,0.60.2,0.100.0,1.74,1.95,Declared minimum Rust increases from 1.74 to 1.95.,https://github.com/microsoft/windows-rs,https://crates.io/crates/windows-implement/versions
+windows-interface,transitive,0.59.3,0.59.3,0.100.0,1.74,1.95,Declared minimum Rust increases from 1.74 to 1.95.,https://github.com/microsoft/windows-rs,https://crates.io/crates/windows-interface/versions
+windows-link,transitive,0.2.1,0.2.1,0.100.0,1.71,1.85,Declared minimum Rust increases from 1.71 to 1.85.,https://github.com/microsoft/windows-rs,https://crates.io/crates/windows-link/versions
+windows-numerics,transitive,0.3.1,0.3.1,0.100.0,1.82,1.95,Declared minimum Rust increases from 1.82 to 1.95.,https://github.com/microsoft/windows-rs,https://crates.io/crates/windows-numerics/versions
+windows-registry,transitive,0.6.1,0.6.1,0.100.0,1.82,1.95,Declared minimum Rust increases from 1.82 to 1.95.,https://github.com/microsoft/windows-rs,https://crates.io/crates/windows-registry/versions
+windows-result,transitive,0.4.1,0.4.1,0.100.0,1.82,1.95,Declared minimum Rust increases from 1.82 to 1.95.,https://github.com/microsoft/windows-rs,https://crates.io/crates/windows-result/versions
+windows-strings,transitive,0.5.1,0.5.1,0.100.0,1.82,1.95,Declared minimum Rust increases from 1.82 to 1.95.,https://github.com/microsoft/windows-rs,https://crates.io/crates/windows-strings/versions
+windows-sys,transitive,0.45.0,0.45.0,0.61.2,1.48,1.71,Declared minimum Rust increases from 1.48 to 1.71.,https://github.com/microsoft/windows-rs,https://crates.io/crates/windows-sys/versions
+windows-sys,transitive,0.52.0,0.52.0,0.61.2,1.56,1.71,Declared minimum Rust increases from 1.56 to 1.71.,https://github.com/microsoft/windows-rs,https://crates.io/crates/windows-sys/versions
+windows-sys,transitive,0.59.0,removed by dependency resolution,0.61.2,1.60,1.71,Declared minimum Rust increases from 1.60 to 1.71.,https://github.com/microsoft/windows-rs,https://crates.io/crates/windows-sys/versions
+windows-sys,transitive,0.61.2,0.61.2,0.61.2,1.71,1.71,,https://github.com/microsoft/windows-rs,https://crates.io/crates/windows-sys/versions
+windows-targets,transitive,0.42.2,0.42.2,0.53.5,,1.60,Cargo classifies this jump as semver-incompatible. Specific API changes not verified.,https://github.com/microsoft/windows-rs,https://crates.io/crates/windows-targets/versions
+windows-targets,transitive,0.52.6,0.52.6,0.53.5,1.56,1.60,Declared minimum Rust increases from 1.56 to 1.60.,https://github.com/microsoft/windows-rs,https://crates.io/crates/windows-targets/versions
+windows-threading,transitive,0.2.1,0.2.1,0.100.0,1.82,1.95,Declared minimum Rust increases from 1.82 to 1.95.,https://github.com/microsoft/windows-rs,https://crates.io/crates/windows-threading/versions
+windows-version,transitive,0.1.7,0.1.7,0.100.0,1.74,1.95,Declared minimum Rust increases from 1.74 to 1.95.,https://github.com/microsoft/windows-rs,https://crates.io/crates/windows-version/versions
+windows_aarch64_gnullvm,transitive,0.42.2,0.42.2,0.53.1,,1.60,Cargo classifies this jump as semver-incompatible. Specific API changes not verified.,https://github.com/microsoft/windows-rs,https://crates.io/crates/windows_aarch64_gnullvm/versions
+windows_aarch64_gnullvm,transitive,0.52.6,0.52.6,0.53.1,1.56,1.60,Declared minimum Rust increases from 1.56 to 1.60.,https://github.com/microsoft/windows-rs,https://crates.io/crates/windows_aarch64_gnullvm/versions
+windows_aarch64_msvc,transitive,0.42.2,0.42.2,0.53.1,,1.60,Cargo classifies this jump as semver-incompatible. Specific API changes not verified.,https://github.com/microsoft/windows-rs,https://crates.io/crates/windows_aarch64_msvc/versions
+windows_aarch64_msvc,transitive,0.52.6,0.52.6,0.53.1,1.56,1.60,Declared minimum Rust increases from 1.56 to 1.60.,https://github.com/microsoft/windows-rs,https://crates.io/crates/windows_aarch64_msvc/versions
+windows_i686_gnu,transitive,0.42.2,0.42.2,0.53.1,,1.60,Cargo classifies this jump as semver-incompatible. Specific API changes not verified.,https://github.com/microsoft/windows-rs,https://crates.io/crates/windows_i686_gnu/versions
+windows_i686_gnu,transitive,0.52.6,0.52.6,0.53.1,1.56,1.60,Declared minimum Rust increases from 1.56 to 1.60.,https://github.com/microsoft/windows-rs,https://crates.io/crates/windows_i686_gnu/versions
+windows_i686_gnullvm,transitive,0.52.6,0.52.6,0.53.1,1.56,1.60,Declared minimum Rust increases from 1.56 to 1.60.,https://github.com/microsoft/windows-rs,https://crates.io/crates/windows_i686_gnullvm/versions
+windows_i686_msvc,transitive,0.42.2,0.42.2,0.53.1,,1.60,Cargo classifies this jump as semver-incompatible. Specific API changes not verified.,https://github.com/microsoft/windows-rs,https://crates.io/crates/windows_i686_msvc/versions
+windows_i686_msvc,transitive,0.52.6,0.52.6,0.53.1,1.56,1.60,Declared minimum Rust increases from 1.56 to 1.60.,https://github.com/microsoft/windows-rs,https://crates.io/crates/windows_i686_msvc/versions
+windows_x86_64_gnu,transitive,0.42.2,0.42.2,0.53.1,,1.60,Cargo classifies this jump as semver-incompatible. Specific API changes not verified.,https://github.com/microsoft/windows-rs,https://crates.io/crates/windows_x86_64_gnu/versions
+windows_x86_64_gnu,transitive,0.52.6,0.52.6,0.53.1,1.56,1.60,Declared minimum Rust increases from 1.56 to 1.60.,https://github.com/microsoft/windows-rs,https://crates.io/crates/windows_x86_64_gnu/versions
+windows_x86_64_gnullvm,transitive,0.42.2,0.42.2,0.53.1,,1.60,Cargo classifies this jump as semver-incompatible. Specific API changes not verified.,https://github.com/microsoft/windows-rs,https://crates.io/crates/windows_x86_64_gnullvm/versions
+windows_x86_64_gnullvm,transitive,0.52.6,0.52.6,0.53.1,1.56,1.60,Declared minimum Rust increases from 1.56 to 1.60.,https://github.com/microsoft/windows-rs,https://crates.io/crates/windows_x86_64_gnullvm/versions
+windows_x86_64_msvc,transitive,0.42.2,0.42.2,0.53.1,,1.60,Cargo classifies this jump as semver-incompatible. Specific API changes not verified.,https://github.com/microsoft/windows-rs,https://crates.io/crates/windows_x86_64_msvc/versions
+windows_x86_64_msvc,transitive,0.52.6,0.52.6,0.53.1,1.56,1.60,Declared minimum Rust increases from 1.56 to 1.60.,https://github.com/microsoft/windows-rs,https://crates.io/crates/windows_x86_64_msvc/versions
+winnow,transitive,0.5.40,0.5.40,1.0.5,1.64.0,1.65.0,Declared minimum Rust increases from 1.64.0 to 1.65.0.,https://github.com/winnow-rs/winnow,https://crates.io/crates/winnow/versions
+winnow,transitive,1.0.4,1.0.5,1.0.5,1.65.0,1.65.0,Specific breaking changes not verified.,https://github.com/winnow-rs/winnow,https://crates.io/crates/winnow/versions
+winreg,transitive,0.55.0,0.56.0,0.56.0,1.60,1.60,Cargo classifies this jump as semver-incompatible. Specific API changes not verified.,https://docs.rs/crate/winreg/0.56.0/source/CHANGELOG.md,https://crates.io/crates/winreg/versions
+wit-bindgen,transitive,0.57.1,0.57.1,0.63.0,1.85.0,,Cargo classifies this jump as semver-incompatible. Specific API changes not verified.,https://github.com/bytecodealliance/wit-bindgen,https://crates.io/crates/wit-bindgen/versions
+writeable,transitive,0.6.4,0.6.4,0.6.4,1.82,1.82,,,https://crates.io/crates/writeable/versions
+wry,transitive,0.57.1,0.57.4,0.58.2,1.85,1.92,Declared minimum Rust increases from 1.85 to 1.92.,https://docs.rs/crate/wry/0.58.2/source/CHANGELOG.md,https://crates.io/crates/wry/versions
+x11,transitive,2.21.0,2.21.0,2.21.0,,,,,https://crates.io/crates/x11/versions
+x11-dl,transitive,2.21.0,2.21.0,2.21.0,,,,,https://crates.io/crates/x11-dl/versions
+xattr,transitive,1.6.1,1.7.0,1.7.0,,1.65,Specific breaking changes not verified.,https://github.com/Stebalien/xattr,https://crates.io/crates/xattr/versions
+yoke,transitive,0.8.3,0.8.4,0.8.4,1.82,1.82,Specific breaking changes not verified.,https://github.com/unicode-org/icu4x,https://crates.io/crates/yoke/versions
+yoke-derive,transitive,0.8.2,0.8.4,0.8.4,,1.82,Specific breaking changes not verified.,https://github.com/unicode-org/icu4x,https://crates.io/crates/yoke-derive/versions
+zerofrom,transitive,0.1.8,0.1.8,0.1.8,1.71.1,1.71.1,,,https://crates.io/crates/zerofrom/versions
+zerofrom-derive,transitive,0.1.7,0.1.8,0.1.8,1.71.1,1.71.1,Specific breaking changes not verified.,https://github.com/unicode-org/icu4x,https://crates.io/crates/zerofrom-derive/versions
+zeroize,transitive,1.9.0,1.9.2,1.9.2,1.85,1.85,Specific breaking changes not verified.,https://docs.rs/crate/zeroize/1.9.2/source/CHANGELOG.md,https://crates.io/crates/zeroize/versions
+zerotrie,transitive,0.2.5,0.2.5,0.2.5,1.82,1.82,,,https://crates.io/crates/zerotrie/versions
+zerovec,transitive,0.11.8,0.11.9,0.11.9,1.83,1.83,Specific breaking changes not verified.,https://github.com/unicode-org/icu4x,https://crates.io/crates/zerovec/versions
+zerovec-derive,transitive,0.11.6,0.11.7,0.11.7,,1.83,Specific breaking changes not verified.,https://github.com/unicode-org/icu4x,https://crates.io/crates/zerovec-derive/versions
+zip,transitive,9.0.5,9.9.0,9.9.0,1.88,1.89,Declared minimum Rust increases from 1.88 to 1.89.,https://docs.rs/crate/zip/9.9.0/source/CHANGELOG.md,https://crates.io/crates/zip/versions
+zlib-rs,transitive,0.6.7,0.6.9,0.6.9,1.75,1.75,Specific breaking changes not verified.,https://github.com/trifectatechfoundation/zlib-rs,https://crates.io/crates/zlib-rs/versions
+zmij,transitive,1.0.23,1.0.23,1.0.23,1.71,1.71,,,https://crates.io/crates/zmij/versions
+bit-set,new transitive,,0.11.1,0.11.1,,1.85.0,,https://docs.rs/crate/bit-set/0.11.1/source/RELEASES.md,https://crates.io/crates/bit-set/versions
+bit-vec,new transitive,,0.10.2,0.10.2,,1.85.0,,https://github.com/contain-rs/bit-vec,https://crates.io/crates/bit-vec/versions
+block-buffer,new transitive,,0.12.1,0.12.1,,1.85,,https://docs.rs/crate/block-buffer/0.12.1/source/CHANGELOG.md,https://crates.io/crates/block-buffer/versions
+const-oid,new transitive,,0.10.3,0.10.3,,1.85,,,https://crates.io/crates/const-oid/versions
+constant_time_eq,new transitive,,0.6.2,0.6.2,,1.66.0,,,https://crates.io/crates/constant_time_eq/versions
+cpufeatures,new transitive,,0.3.1,0.3.1,,1.85,,https://docs.rs/crate/cpufeatures/0.3.1/source/CHANGELOG.md,https://crates.io/crates/cpufeatures/versions
+crypto-common,new transitive,,0.2.2,0.2.2,,1.85,,https://docs.rs/crate/crypto-common/0.2.2/source/CHANGELOG.md,https://crates.io/crates/crypto-common/versions
+cssparser,new transitive,,0.38.0,0.38.0,,1.85,,https://github.com/servo/rust-cssparser,https://crates.io/crates/cssparser/versions
+digest,new transitive,,0.11.3,0.11.3,,1.85,,https://docs.rs/crate/digest/0.11.3/source/CHANGELOG.md,https://crates.io/crates/digest/versions
+dom_query,new transitive,,0.30.0,0.30.0,,1.85,,https://docs.rs/crate/dom_query/0.30.0/source/CHANGELOG.md,https://crates.io/crates/dom_query/versions
+html5ever,new transitive,,0.40.1,0.40.1,,1.85,,https://github.com/servo/html5ever,https://crates.io/crates/html5ever/versions
+hybrid-array,new transitive,,0.4.15,0.4.15,,1.85,,,https://crates.io/crates/hybrid-array/versions
+jiff,new transitive,,1.0.3,1.0.3,,1.85,,https://docs.rs/crate/jiff/1.0.3/source/CHANGELOG.md,https://crates.io/crates/jiff/versions
+jiff-core,new transitive,,1.0.2,1.0.2,,1.85,,https://github.com/BurntSushi/jiff,https://crates.io/crates/jiff-core/versions
+jiff-static,new transitive,,1.0.3,1.0.3,,1.85,,https://github.com/BurntSushi/jiff,https://crates.io/crates/jiff-static/versions
+jiff-tzdb,new transitive,,1.0.0,1.0.0,,1.85,,https://github.com/BurntSushi/jiff,https://crates.io/crates/jiff-tzdb/versions
+jiff-tzdb-platform,new transitive,,1.0.0,1.0.0,,1.85,,https://github.com/BurntSushi/jiff,https://crates.io/crates/jiff-tzdb-platform/versions
+link-section,new transitive,,0.19.4,0.19.4,,1.85,,,https://crates.io/crates/link-section/versions
+markup5ever,new transitive,,0.40.0,0.40.0,,1.85,,https://github.com/servo/html5ever,https://crates.io/crates/markup5ever/versions
+phf,new transitive,,0.14.0,0.14.0,,1.85,,https://docs.rs/crate/phf/0.14.0/source/CHANGELOG.md,https://crates.io/crates/phf/versions
+phf_codegen,new transitive,,0.14.0,0.14.0,,1.85,,https://docs.rs/crate/phf_codegen/0.14.0/source/CHANGELOG.md,https://crates.io/crates/phf_codegen/versions
+phf_generator,new transitive,,0.14.0,0.14.0,,1.85,,https://docs.rs/crate/phf_generator/0.14.0/source/CHANGELOG.md,https://crates.io/crates/phf_generator/versions
+phf_macros,new transitive,,0.14.0,0.14.0,,1.85,,https://docs.rs/crate/phf_macros/0.14.0/source/CHANGELOG.md,https://crates.io/crates/phf_macros/versions
+phf_shared,new transitive,,0.14.0,0.14.0,,1.85,,https://docs.rs/crate/phf_shared/0.14.0/source/CHANGELOG.md,https://crates.io/crates/phf_shared/versions
+selectors,new transitive,,0.41.0,0.43.0,,,Cargo classifies this jump as semver-incompatible. Specific API changes not verified.,https://docs.rs/crate/selectors/0.43.0/source/CHANGES.md,https://crates.io/crates/selectors/versions
+servo_arc,new transitive,,0.5.0,0.6.0,,,Cargo classifies this jump as semver-incompatible. Specific API changes not verified.,https://github.com/servo/stylo,https://crates.io/crates/servo_arc/versions
+sha2,new transitive,,0.11.2,0.11.2,,1.88,,https://docs.rs/crate/sha2/0.11.2/source/CHANGELOG.md,https://crates.io/crates/sha2/versions
+string_cache,new transitive,,0.11.0,0.11.0,,1.85,,https://github.com/servo/string-cache,https://crates.io/crates/string_cache/versions
+string_cache_codegen,new transitive,,0.11.2,0.11.2,,,,https://github.com/servo/string-cache,https://crates.io/crates/string_cache_codegen/versions
+synstructure,new transitive,,0.14.0,0.14.0,,1.71,,https://github.com/mystor/synstructure,https://crates.io/crates/synstructure/versions
+utf_types,new transitive,,1.0.0,1.0.0,,1.83,,,https://crates.io/crates/utf_types/versions
+web_atoms,new transitive,,0.3.0,0.3.0,,1.85,,https://github.com/servo/html5ever,https://crates.io/crates/web_atoms/versions
+zeroize_derive,new transitive,,1.5.0,1.5.0,,1.85,,,https://crates.io/crates/zeroize_derive/versions

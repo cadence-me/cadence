@@ -54,13 +54,13 @@ runtime. See [Tauri's dependency guidance](https://v2.tauri.app/develop/updating
 `.github/workflows/desktop-native.yml` checks changes to native sources,
 Cargo manifests and locks, npm manifests and locks, the bundled icon, and the
 workflow itself. It runs on GitHub's Apple Silicon `macos-15` runner with Node
-24 and Rust `1.97.1`, matching the Rust toolchain recorded in release QA.
+24 and Rust `1.100.1`. Release QA packets record the compiler used for each build.
 The job builds the real desktop frontend assets, then runs these commands with
 `MACOSX_DEPLOYMENT_TARGET=14.0`:
 
 ```bash
-cargo +1.97.1 check --locked --target aarch64-apple-darwin --manifest-path apps/desktop/src-tauri/Cargo.toml
-cargo +1.97.1 test --locked --lib --target aarch64-apple-darwin --manifest-path apps/desktop/src-tauri/Cargo.toml
+cargo +1.100.1 check --locked --target aarch64-apple-darwin --manifest-path apps/desktop/src-tauri/Cargo.toml
+cargo +1.100.1 test --locked --lib --target aarch64-apple-darwin --manifest-path apps/desktop/src-tauri/Cargo.toml
 ```
 
 The job restores `node_modules` through `.github/actions/setup` and restores
@@ -812,7 +812,7 @@ Ticket 299 adds the Settings card and the Daily Brief wiring.
   block account teardown once local tokens are cleared; a Keychain cleanup error does.
 - HTTPS uses `reqwest` with `rustls` and `ring`, the build `tauri-plugin-updater`
   already ships. Responses stop at 2 MiB while streaming, including responses with no
-  Content-Length. The new direct dependencies add no crate to `Cargo.lock`.
+  Content-Length. Ticket 297 initially reused versions already present in `Cargo.lock`.
 - Tokens stay in two native-only Keychain items (`docs/DESKTOP_DATA_MODEL.md`, "ChatGPT
   connection credentials"). They never reach SQLite, frontend storage, logs, exports,
   backups or error text. The webview secret commands refuse both item names.

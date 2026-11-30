@@ -1,0 +1,16 @@
+## Rust and Python compatibility
+
+- Locust 2.47.0 requires HTTP POST for the web UI’s `/stop` and `/stats/reset` endpoints. A repository search found no callers. [Locust release](https://github.com/locustio/locust/releases/tag/2.47.0)
+- Tauri 2.13.0 requires Rust 1.92. It updates the Linux GTK, WebKitGTK and windowing dependencies. Its `linux-libxdo` feature becomes a no-op. Cadence checks the JavaScript and Rust core minor versions and requires exact plugin pairing. [Tauri 2.13.0](https://github.com/tauri-apps/tauri/releases/tag/tauri-v2.13.0) [Tauri’s dependency guidance](https://v2.tauri.app/develop/updating-dependencies/)
+- rusqlite 0.41 changes statement column metadata accessors to return iterators. It raises the SQLite minimum to 3.45.3. Version 0.43 rejects empty and comment-only statements. [rusqlite 0.41](https://github.com/rusqlite/rusqlite/releases/tag/v0.41.0) [rusqlite 0.43](https://github.com/rusqlite/rusqlite/releases/tag/v0.43.0)
+- sha2 0.11 adopts digest 0.11. It moves compression functions into `block_api` and removes several Cargo features, including `std` and `asm`. [sha2 changelog](https://docs.rs/crate/sha2/0.11.2/source/CHANGELOG.md)
+- base64 0.23 expands the payload of `DecodeError::InvalidLastSymbol`, enables SIMD by default and requires Rust 1.71. [base64 release notes](https://docs.rs/crate/base64/0.23.1/source/RELEASE-NOTES.md)
+- ICU4X 2.4 updates to Unicode 18. Normalization of newly assigned characters can change. [ICU4X release](https://github.com/unicode-org/icu4x/releases/tag/icu%402.4.0)
+- libc changes the type of `BPF_ALIGNMENT` on Apple platforms and AIX. [libc changelog](https://docs.rs/crate/libc/0.2.191/source/CHANGELOG.md)
+- hashbrown 0.15 removes its public `raw` API. Downstream users of older lines need the `HashTable` API. [hashbrown changelog](https://docs.rs/crate/hashbrown/0.17.2/source/CHANGELOG.md)
+- crypto-common 0.2 replaces generic-array with hybrid-array. digest 0.11 changes its block-level API. These transitions affect consumers implementing or naming the corresponding traits. [crypto-common changelog](https://docs.rs/crate/crypto-common/0.2.2/source/CHANGELOG.md) [digest changelog](https://docs.rs/crate/digest/0.11.3/source/CHANGELOG.md)
+- tower-http 0.7 changes compression negotiation for wildcard encodings and clients refusing identity encoding. Its minimum-size predicate now takes a 64-bit threshold. [tower-http changelog](https://docs.rs/crate/tower-http/0.7.1/source/CHANGELOG.md)
+
+- Rust 1.98 rejects more ambiguous imports. Rust 1.100 uses the never type for fallback on all editions. See each compiler release for additional compatibility changes. [Rust 1.98](https://github.com/rust-lang/rust/releases/tag/1.98.0) [Rust 1.99](https://github.com/rust-lang/rust/releases/tag/1.99.0) [Rust 1.100](https://github.com/rust-lang/rust/releases/tag/1.100.0)
+
+Cargo treats a change from 0.x to 0.y as potentially breaking. Native tests exercise the Apple Silicon target. Linux, Windows, iOS and Android runtime behavior remains unverified. Known upstream examples do not constitute an exhaustive upstream migration guide. [Cargo compatibility rules](https://doc.rust-lang.org/cargo/reference/semver.html)
