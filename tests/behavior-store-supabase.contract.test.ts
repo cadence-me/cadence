@@ -1,5 +1,6 @@
 import { exerciseCapacitySqlContract } from "./helpers/behaviorlog-capacity-sql-contract";
 import { exerciseCategorySqlContract } from "./helpers/category-sql-contract";
+import { exerciseHostedParentSchedules } from "./helpers/hosted-parent-schedule-contract";
 import { randomUUID } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
 import { describe, expect, it, vi } from "vitest";
@@ -120,6 +121,7 @@ describe.skipIf(process.env.CADENCE_SUPABASE_CONTRACT !== "1")("BehaviorDataStor
       await exerciseBehaviorLog03SqlContract(users[3].client!, users[3].id);
       authenticatedRuntime.client = client;
       await exerciseCategorySqlContract(client, owner.id, stranger.client!);
+      await exerciseHostedParentSchedules(client, owner.id);
     } catch (error) {
       trace(error instanceof Error ? error.message : "Local contract failed");
       throw error;
