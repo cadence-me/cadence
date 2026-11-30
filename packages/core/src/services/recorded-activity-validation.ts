@@ -66,18 +66,20 @@ export function recordedActivityId(input: Readonly<{
 /**
  * Converts discarded-down provider timing into one recorded activity. Malformed,
  * open-ended, reversed, or future intervals are quarantined; they never become
- * claimed workouts. `fetchedAt` is the injected read time.
+ * claimed workouts. Snapshot reads supply a bounded range. Ledger reads supply
+ * just the timezone so older workouts keep their actual local start date.
  */
 export function normalizeRecordedWorkout(
   input: RecordedWorkoutTimingInput,
   context: Readonly<{
     accountId: string;
-    requestedRange: RecordedActivityRequestedRange;
     fetchedAt: string;
-  }>,
+  } & ({ requestedRange: RecordedActivityRequestedRange } | { timezone: string })>,
 ): RecordedActivityNormalizationResult {
   const fetchedAt = instant(context.fetchedAt, "fetchedAt");
-  const range = rangeBounds(context.requestedRange);
+  const scope = "requestedRange" in context
+    ? rangeBounds(context.requestedRange)
+    : { timezone: timezone(context.timezone, "timezone") };
   if (typeof input.providerWorkoutId !== "string" || input.providerWorkoutId.length === 0
     || input.providerWorkoutId.length > 512) {
     return { status: "quarantined", reason: "missing_identity" };
@@ -101,7 +103,7 @@ export function normalizeRecordedWorkout(
     if (!updated) return { status: "quarantined", reason: "malformed_revision" };
     providerUpdatedAt = updated.toString();
   }
-  if (Temporal.Instant.compare(start, range.end) >= 0 || Temporal.Instant.compare(end, range.start) <= 0) {
+  if ("start" in scope && (Temporal.Instant.compare(start, scope.end) >= 0 || Temporal.Instant.compare(end, scope.start) <= 0)) {
     return { status: "outside_range" };
   }
   return {
@@ -112,7 +114,7 @@ export function normalizeRecordedWorkout(
       startAt: start.toString(),
       endAt: end.toString(),
       duration: { kind: "known", seconds: start.until(end).total({ unit: "seconds" }) },
-      localStartDate: start.toZonedDateTimeISO(context.requestedRange.timezone).toPlainDate().toString(),
+      localStartDate: start.toZonedDateTimeISO(scope.timezone).toPlainDate().toString(),
       revision: providerUpdatedAt === null
         ? { availability: "unavailable", providerUpdatedAt: null }
         : { availability: "available", providerUpdatedAt },
