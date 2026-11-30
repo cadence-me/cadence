@@ -1035,8 +1035,9 @@ device: a `move` places the Occurrence at `to_start_at`; `revert` and
 ordered move IDs in `cadence_private.routine_move_receipts`. It commits this record
 with the moves. A retry looks up the caller's idempotency key and returns the original
 moves with the current Occurrences. Reminder repair uses each Occurrence's current
-status and time. Routine Undo also stores its revert IDs in this table. The original
-move IDs identify the members even after a step leaves the slot. The Mac does not
+status and time. Routine Undo stores only the revert IDs it applied. A sibling
+marked before Undo keeps its time, even if someone reopens it before retrying.
+The original move IDs identify the members even after a step leaves the slot. The Mac does not
 sync these private receipts.
 
 **Timezone change.** Changing a Behavior's timezone appends a `supersede` record
