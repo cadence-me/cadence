@@ -258,6 +258,37 @@ as $$
 $$;
 grant execute on function pg_temp.transition(uuid, text) to authenticated;
 
+-- One child moved to a different effective start on the same local date.
+savepoint separate_routine_slots;
+reset role;
+update public.occurrences
+set effective_start_at = scheduled_for + interval '1 hour',
+    effective_end_at = scheduled_for + interval '65 minutes'
+where id = '14100000-0000-4000-8000-0000000000e2';
+set local role authenticated;
+
+do $$
+declare
+  parent_id constant uuid := '14100000-0000-4000-8000-0000000000a0';
+  first_id constant uuid := '14100000-0000-4000-8000-0000000000e1';
+  second_id constant uuid := '14100000-0000-4000-8000-0000000000e2';
+begin
+  begin
+    perform public.apply_parent_slot_status_transition(parent_id, jsonb_build_array(
+      pg_temp.transition(first_id, 'completed'), pg_temp.transition(second_id, 'completed')));
+  exception when invalid_parameter_value then
+    null;
+  end;
+
+  if (select count(*) from public.occurrences where id in (first_id, second_id) and status = 'unresolved') <> 2
+    or exists (select 1 from public.occurrence_status_events where occurrence_id in (first_id, second_id)) then
+    raise exception 'A parent mark changed steps at different effective starts on the same day.';
+  end if;
+end;
+$$;
+rollback to savepoint separate_routine_slots;
+release savepoint separate_routine_slots;
+
 -- A standalone Occurrence is not part of the parent slot.
 select pg_temp.expect_failure($s$select public.apply_parent_slot_status_transition('14100000-0000-4000-8000-0000000000a0',
   jsonb_build_array(pg_temp.transition('14100000-0000-4000-8000-0000000000e1', 'completed'),
