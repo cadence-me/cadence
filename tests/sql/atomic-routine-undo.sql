@@ -71,6 +71,50 @@ begin
   perform set_config('cadence.test_fail_undo', '', true);
 end $$;
 
+-- A mark on another step protects its time. The selected step still undoes.
+savepoint before_sibling_mark;
+do $$
+declare
+  undone jsonb;
+  replay jsonb;
+begin
+  update public.occurrences set status = 'completed', completed_at = now(), status_marked_at = now()
+    where id = (select a_id from pg_temp.undo_fixture);
+  undone := pg_temp.undo_routine();
+  if undone->>'outcome' is distinct from 'applied' or jsonb_array_length(undone->'results') is distinct from 1
+    or not exists (select from public.occurrences o, pg_temp.undo_fixture f
+      where o.id = f.a_id and o.status = 'completed' and o.effective_start_at = f.target)
+    or not exists (select from public.occurrences o, pg_temp.undo_fixture f
+      where o.id = f.b_id and o.effective_start_at is null) then
+    raise exception 'Undo failed to preserve the marked step and restore the other step: %', undone;
+  end if;
+  update public.occurrences set status = 'unresolved', completed_at = null, status_marked_at = null
+    where id = (select a_id from pg_temp.undo_fixture);
+  replay := pg_temp.undo_routine();
+  if replay->>'outcome' is distinct from 'replayed' or jsonb_array_length(replay->'results') is distinct from 1
+    or replay#>>'{results,0,move,id}' is distinct from undone#>>'{results,0,move,id}'
+    or (select count(*) from public.occurrence_moves where kind = 'revert') <> 1 then
+    raise exception 'Retry changed the original Undo membership: %', replay;
+  end if;
+end $$;
+rollback to before_sibling_mark;
+
+savepoint before_selected_mark;
+do $$
+declare
+  refused jsonb;
+begin
+  update public.occurrences set status = 'completed', completed_at = now(), status_marked_at = now()
+    where id = (select b_id from pg_temp.undo_fixture);
+  refused := pg_temp.undo_routine();
+  if refused->>'outcome' is distinct from 'refused' or refused->>'reason' is distinct from 'occurrence_resolved'
+    or exists (select from public.occurrence_moves where kind = 'revert')
+    or (select count(*) from public.occurrences cross join pg_temp.undo_fixture where effective_start_at = target) <> 2 then
+    raise exception 'Undo changed a routine with a marked selected step: %', refused;
+  end if;
+end $$;
+rollback to before_selected_mark;
+
 savepoint before_manual_move;
 do $$
 declare
