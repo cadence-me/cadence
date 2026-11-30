@@ -1,3 +1,4 @@
+import { recurrenceAnchorDate } from "../resolvers/recurrence.resolver";
 import { isRoutineParent } from "../resolvers/sub-behavior.resolver";
 import { noticeText } from "../notices";
 import { Temporal } from "@js-temporal/polyfill";
@@ -46,29 +47,31 @@ export function normalizeRecurrenceRule(value: unknown): RecurrenceRule {
     });
   }
 
+  const anchorDate = recurrenceAnchorDate(value);
+  const anchor = anchorDate ? { anchorDate } : {};
   switch (value.frequency) {
     case "daily":
       return {
-        frequency: "daily",
+        ...anchor, frequency: "daily",
         interval: requirePositiveInteger(value.interval, "recurrence"),
       };
 
     case "interval_days":
       return {
-        frequency: "interval_days",
+        ...anchor, frequency: "interval_days",
         intervalDays: requirePositiveInteger(value.intervalDays, "recurrence"),
       };
 
     case "weekly":
       return {
-        frequency: "weekly",
+        ...anchor, frequency: "weekly",
         interval: requirePositiveInteger(value.interval, "recurrence"),
         daysOfWeek: requireWeekdays(value.daysOfWeek),
       };
 
     case "monthly":
       return {
-        frequency: "monthly",
+        ...anchor, frequency: "monthly",
         interval: requirePositiveInteger(value.interval, "recurrence"),
         dayOfMonth: requireIntegerInRange(value.dayOfMonth, 1, 31, "recurrence"),
       };

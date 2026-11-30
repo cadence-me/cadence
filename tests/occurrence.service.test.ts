@@ -166,6 +166,18 @@ describe("syncUserOccurrences", () => {
     expect(plans.get("child")?.create).toHaveLength(1);
   });
 
+  it("schedules interval followers created on different days on the parent's local calendar phase", async () => {
+    const rule = { frequency: "interval_days", intervalDays: 2 };
+    const parent = { ...buildBehavior({ id: "parent", title: "Routine", scheduledTime: "08:00:00" }),
+      recurrence_rule: rule, created_at: "2026-06-02T01:00:00Z" }; // June 1 in New York.
+    const child = { ...buildBehavior({ id: "child", title: "Step", scheduledTime: "08:00:00" }),
+      recurrence_rule: rule, created_at: "2026-06-02T13:00:00Z", parent_behavior_id: parent.id, inherit_parent_schedule: true };
+    vi.mocked(listBehaviorOccurrencesFrom).mockResolvedValue([]);
+    const [, plan] = await syncUserOccurrences(SUPABASE, "user-1", { behaviors: [parent, child],
+      now: Temporal.Instant.from("2026-06-03T10:00:00Z"), horizonDays: 2, timezone: "America/New_York" });
+    expect(plan!.create.map(row => row.localDate)).toEqual(["2026-06-03", "2026-06-05"]);
+  });
+
   it("uses parallel occurrence reads and one grouped reminder sync", async () => {
     const behaviors = [
       buildBehavior({

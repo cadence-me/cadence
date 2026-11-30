@@ -1,6 +1,6 @@
 import { earliestStoppedLocalDate, runFieldsFromStored } from "@cadence/core/resolvers/behavior-run.resolver";
 import { Temporal } from "@js-temporal/polyfill";
-import { generationRunFields, toExistingOccurrenceForGeneration } from "@cadence/core/services/occurrence-generation";
+import { generationRunFields, inheritedScheduleAnchor, toExistingOccurrenceForGeneration } from "@cadence/core/services/occurrence-generation";
 import type { OccurrenceDataStore } from "@cadence/core/data-store";
 import { syncMoveConflicts } from "@/lib/services/occurrence-move.service";
 
@@ -217,6 +217,7 @@ export async function syncUserOccurrences(
         }),
       );
       const linkFacts = behaviors.map(toSubBehaviorLinkFacts);
+      const byId = new Map(behaviors.map(row => [row.id, row]));
       const plans = await measurePerformanceSpan(
         {
           span: "occurrence_sync.generation_planning",
@@ -247,6 +248,7 @@ export async function syncUserOccurrences(
                   active: behavior.active,
                   ...generationRunFields(behavior),
                   createdAt: behavior.created_at,
+                  inheritedAnchorDate: inheritedScheduleAnchor(behavior, behavior.parent_behavior_id ? byId.get(behavior.parent_behavior_id) : undefined),
                   hasActiveSubBehaviors: !parentOwnsOccurrenceGeneration(toSubBehaviorLinkFacts(behavior), linkFacts),
                 },
                 existingOccurrences: behaviorOccurrences.map(
