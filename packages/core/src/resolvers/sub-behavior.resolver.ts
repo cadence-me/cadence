@@ -1,3 +1,4 @@
+import { recurrenceAnchorDate } from "./recurrence.resolver";
 import type { BehaviorFields, BehaviorScheduleGraphMutation } from "../behavior-store";
 import type { OccurrenceStatus } from "../types/database";
 import type { Json } from "../types/json";
@@ -257,6 +258,22 @@ export type MirrorableBehavior = Readonly<{
   schedules: readonly BehaviorScheduleGraphMutation[];
 }>;
 
+/** When copying a schedule, carry the date its interval was counted from. */
+export function withScheduleAnchor(graph: MirrorableBehavior, anchorDate?: string): MirrorableBehavior {
+  if (!anchorDate) return graph;
+  return {
+    fields: { ...graph.fields, recurrence_rule: withRecurrenceAnchor(graph.fields.recurrence_rule, anchorDate) },
+    schedules: graph.schedules.map(schedule => ({
+      ...schedule, recurrence_rule: withRecurrenceAnchor(schedule.recurrence_rule, anchorDate),
+    })),
+  };
+}
+
+export function withRecurrenceAnchor(rule: Json, fallback?: string): Json {
+  const anchorDate = recurrenceAnchorDate(rule, fallback);
+  return anchorDate && rule && typeof rule === "object" && !Array.isArray(rule) ? { ...rule, anchorDate } : rule;
+}
+
 /** Restrict the effective graph to named slots, preserving recurrence and local order. */
 export function selectedParentSchedule(parent: MirrorableBehavior, selected?: readonly string[]): MirrorableBehavior {
   if (!selected) return parent;
@@ -333,6 +350,7 @@ export function planInheritedScheduleMirrors<T extends MirrorableBehavior & {
   parent: MirrorableBehavior;
   previousParent?: MirrorableBehavior;
   children: readonly T[];
+  parentAnchor?: string;
 }): ScheduleMirror[] {
   const results: ScheduleMirror[] = [];
   for (const child of input.children) {
@@ -342,8 +360,9 @@ export function planInheritedScheduleMirrors<T extends MirrorableBehavior & {
     const remaining = parent.schedules.flatMap(rule => rule.slots.flatMap(slot => slot.id ? [slot.id] : []));
     if (!parent.schedules.length && parent.fields.scheduled_time === null) {
       // The final shared time disappeared. Keep this child's graph and its history in place.
-      results.push({ behaviorId: child.id, fields: { ...mirrorParentSchedule({ parent: child }).fields, inherit_parent_schedule: false, routine_schedule: null },
-        schedules: [...child.schedules] });
+      const independent = withScheduleAnchor(child, input.parentAnchor);
+      results.push({ behaviorId: child.id, fields: { ...mirrorParentSchedule({ parent: independent }).fields, inherit_parent_schedule: false, routine_schedule: null },
+        schedules: [...independent.schedules] });
       continue;
     }
     const selectionShrank = selected !== undefined && remaining.length !== selected.length;

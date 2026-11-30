@@ -292,7 +292,12 @@ guarded snapshot update.
 Interval-based rules need a stable local calendar anchor. The resolver accepts
 an optional `anchorDate` as `YYYY-MM-DD` in the behavior timezone. Services
 should pass the behavior's stable local start or created date when available.
-If omitted, the resolver uses the local `rangeStart` date.
+A child following a shared interval counts from the parent's local creation date.
+If the schedule has an explicit `anchorDate`, Cadence uses that date first.
+When the child detaches or takes over a removed shared schedule, the child
+keeps the effective anchor on its own recurrence rule. Editing that schedule
+keeps its anchor. A caller that supplies neither anchor uses its local
+`rangeStart` date.
 
 ## Resolver contract
 

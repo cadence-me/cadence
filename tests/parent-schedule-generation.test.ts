@@ -7,12 +7,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { BehaviorGraphRecord, BehaviorInput } from "@cadence/core/behavior-store";
 import type { OccurrenceRecord } from "@cadence/core/data-store";
 import { planNativeReminderRequests } from "@cadence/core/resolvers/native-reminder.resolver";
+import { toBehaviorView } from "@cadence/core/services/behavior-views";
 import { createBehavior, createBehaviorGroup, updateBehavior } from "@cadence/core/services/behavior.service";
 import { planPersistedOccurrences } from "@cadence/core/services/occurrence-generation";
 import { createLocalBehaviorStore } from "../apps/desktop/src/local-behavior.service";
 import { markLocalOccurrence } from "../apps/desktop/src/local-occurrence.service";
 import { localCommand } from "../apps/desktop/src/local-store";
 import { loadLocalTimeline } from "../apps/desktop/src/local-timeline.service";
+import { behaviorViewFormData } from "../components/behaviors/sub-behavior-form-data";
+import { parseBehaviorFormData } from "../lib/services/behavior-form";
 import { stored, values } from "./helpers/behavior-graph-fixture";
 import { storedExportOccurrence, uuid } from "./helpers/export-row-fixture";
 
@@ -128,6 +131,49 @@ describe.skipIf(!process.env.CADENCE_SQLITE_CONTRACT)("parent schedules through 
     expect(after.parentGroups[2]!.children[0]).toMatchObject({ id: medications[1]!.id, status: "unresolved" });
     const remaining = reminders(await readToday());
     expect(remaining.filter(row => row.title === "Medication B").map(row => row.id)).toEqual([`cadence.local.${medications[1]!.id}`]);
+  }, 30_000);
+
+  it("keeps later followers on the same alternating days after detach, parent schedule removal and a form edit", async () => {
+    const profile = await localCommand("readProfile", {});
+    const options = (at: Temporal.Instant) => ({ userId: profile.id, timezone: profile.timezone,
+      recordedAt: at.toString(), newId: () => crypto.randomUUID() });
+    const at = (time: Temporal.Instant) => createLocalBehaviorStore(profile.id, time);
+    const parentValues = sharedParent();
+    parentValues.recurrenceRule = { frequency: "interval_days", intervalDays: 2 };
+    parentValues.schedules[0]!.recurrenceRule = parentValues.recurrenceRule;
+    const follow = (title: string) => daily(title, [], { routineSchedule: { kind: "follow", slotIds: [morning] } });
+    const { parent, subBehaviors: [first] } = await createBehaviorGroup(at(NOW), {
+      ...options(NOW), parent: parentValues, subBehaviors: [follow("First")],
+    });
+    const tomorrow = NOW.add({ hours: 24 });
+    const late = await createBehavior(at(tomorrow), { ...options(tomorrow), values: { ...follow("Later"), parentBehaviorId: parent.id } });
+    const last = await createBehavior(at(tomorrow), { ...options(tomorrow), values: { ...follow("Last"), parentBehaviorId: parent.id } });
+    async function occurrences() {
+      await loadLocalTimeline(7, tomorrow);
+      return localCommand("readOccurrences", { profileId: profile.id, startLocalDate: "2026-12-01", endLocalDate: "2026-12-05" });
+    }
+    const original = await occurrences();
+    for (const child of [first!, late, last]) {
+      expect(original.filter(row => row.behavior_id === child.id).map(row => row.local_date).sort())
+        .toEqual(["2026-12-02", "2026-12-04"]);
+    }
+
+    const after = tomorrow.add({ seconds: 1 });
+    const store = at(after);
+    const edit = (row: BehaviorGraphRecord, data: BehaviorInput) => updateBehavior(store, { behaviorId: row.id,
+      expectedUpdatedAt: row.updated_at, recordedAt: after.toString(), values: data });
+    const ordinaryEdit = (row: BehaviorGraphRecord, parentBehaviorId: string | null) =>
+      parseBehaviorFormData(behaviorViewFormData(toBehaviorView(row), { parentBehaviorId, inheritParentSchedule: false }), { mode: "update" });
+
+    await edit(late, ordinaryEdit(late, null));
+    await edit(parent, daily(parent.title, [], { routineSchedule: { kind: "parent", times: [] } }));
+    for (const [id, parentBehaviorId] of [[late.id, null], [last.id, parent.id]] as const) {
+      const independent = (await store.getBehaviorById(id))!;
+      expect(independent).toMatchObject({ parent_behavior_id: parentBehaviorId, inherit_parent_schedule: false,
+        recurrence_rule: { anchorDate: TODAY }, schedules: [{ recurrence_rule: { anchorDate: TODAY } }] });
+      await edit(independent, { ...ordinaryEdit(independent, parentBehaviorId), description: "Updated" });
+    }
+    expect((await occurrences()).map(row => row.id).sort()).toEqual(original.map(row => row.id).sort());
   }, 30_000);
 
   it("preserves the last child's schedule and Occurrence IDs through shared-time removal and detach", async () => {

@@ -1,3 +1,5 @@
+import { localDateAt } from "../resolvers/time.resolver";
+import { recurrenceAnchorDate } from "../resolvers/recurrence.resolver";
 import { Temporal } from "@js-temporal/polyfill";
 import { validateBehaviorPlanningFields } from "./behavior-values";
 import {
@@ -23,7 +25,7 @@ import type { BehaviorScheduleInput } from "../types/schedule";
 import { planBehaviorWhere, storedBehaviorWhere } from "./behavior-where";
 import {
   isRoutineParent, readRoutineSchedule, selectedParentSchedule, listSubBehaviors, mirrorParentSchedule, nextSubBehaviorSortOrder, planInheritedScheduleMirrors,
-  planSubBehaviorReorder, validateSubBehaviorLink, type MirrorableBehavior,
+  planSubBehaviorReorder, validateSubBehaviorLink, withRecurrenceAnchor, withScheduleAnchor, type MirrorableBehavior,
 } from "../resolvers/sub-behavior.resolver";
 import type { RoutineSchedule, SubBehaviorLinkFacts } from "../types/sub-behavior";
 import { BehaviorValidationError } from "./behavior-values";
@@ -246,6 +248,16 @@ export async function updateBehavior(
   const nextParentId = values.parentBehaviorId === undefined ? previousParentId : values.parentBehaviorId;
   const linkChanged = nextParentId !== previousParentId;
   const behaviors = linkChanged && nextParentId ? await requireBehaviorList(store) : await listBehaviorsIfSupported(store);
+  const previousParent = existing.inherit_parent_schedule && previousParentId
+    ? behaviors?.find(row => row.id === previousParentId) : undefined;
+  const inheritedAnchor = previousParent ? localDateAt(previousParent.created_at, previousParent.timezone) : undefined;
+  // The form posts recurrence choices and stable schedule IDs. Preserve the phase of retained schedules.
+  const effectiveGraph = withScheduleAnchor(storedMirrorable(existing), inheritedAnchor);
+  const previousRules = new Map(effectiveGraph.schedules.map(row => [row.id, row.recurrence_rule]));
+  schedules = schedules.map(row => ({
+    ...row, recurrence_rule: withRecurrenceAnchor(row.recurrence_rule, row.id ? recurrenceAnchorDate(previousRules.get(row.id)) : undefined),
+  }));
+  if (schedules[0]) behavior.recurrence_rule = schedules[0].recurrence_rule;
   const nextIsOpportunity = values.isOpportunity ?? existing.is_opportunity === true;
   const opportunityTurnedOn = nextIsOpportunity && existing.is_opportunity !== true;
   if ((linkChanged && nextParentId) || opportunityTurnedOn) {
@@ -282,8 +294,8 @@ export async function updateBehavior(
     behavior = { ...behavior, ...storedLinkFields({}) };
     if (previousParentId) {
       // Detach is a link change. Keep the effective schedule even with an old form.
-      behavior = { ...behavior, ...mirrorParentSchedule({ parent: storedMirrorable(existing) }).fields, routine_schedule: null };
-      schedules = expectedScheduleGraph;
+      behavior = { ...behavior, ...mirrorParentSchedule({ parent: effectiveGraph }).fields, routine_schedule: null };
+      schedules = [...effectiveGraph.schedules];
     }
   }
   if (isRoutineParent(existing.routine_schedule) && !isRoutineParent(behavior.routine_schedule)) {
@@ -933,6 +945,7 @@ function planSubBehaviorGroupCommits(input: {
   const mirrors = new Map(planInheritedScheduleMirrors({
     parent: { fields: input.next, schedules: input.schedules },
     previousParent: storedMirrorable(input.parent),
+    parentAnchor: localDateAt(input.parent.created_at, input.parent.timezone),
     children: children
       .filter((child) => !child.archived_at || isRoutineParent(input.next.routine_schedule) || (restoring && child.archived_at === input.parent.archived_at))
       .map((child) => ({ ...storedMirrorable(child), id: child.id, routineSchedule: readRoutineSchedule(child.routine_schedule), inheritParentSchedule: child.inherit_parent_schedule ?? false })),
