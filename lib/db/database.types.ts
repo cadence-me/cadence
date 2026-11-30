@@ -562,6 +562,7 @@ export type Database = {
           pause_from_time: string | null
           recurrence_rule: Json | null
           reminder_offset_minutes: number
+          routine_schedule: Json | null
           scheduled_time: string | null
           sub_behavior_sort_order: number
           timezone: string
@@ -595,6 +596,7 @@ export type Database = {
           pause_from_time?: string | null
           recurrence_rule: Json | null
           reminder_offset_minutes?: number
+          routine_schedule?: Json | null
           scheduled_time: string | null
           sub_behavior_sort_order?: number
           timezone?: string
@@ -628,6 +630,7 @@ export type Database = {
           pause_from_time?: string | null
           recurrence_rule?: Json | null
           reminder_offset_minutes?: number
+          routine_schedule?: Json | null
           scheduled_time?: string | null
           sub_behavior_sort_order?: number
           timezone?: string
