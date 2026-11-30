@@ -4045,7 +4045,9 @@ them; nothing else expires them.
   `answering`, `accepted`, `declined` or `expired`; `expires_at` is 15 minutes
   after creation (the check allows at most an hour). A newer question in the
   conversation expires pending confirms, and a Yes re-reads every listed record
-  and expires the confirm if its revision changed.
+  and expires the confirm if its revision changed. A pending Occurrence note edit
+  keeps its previous text with the private write so a committed note can recover
+  its Undo if saving the action fails. Older confirms only kept a digest.
 
 Access: RLS on all four; `authenticated` has select, insert and update, no
 delete. The only policy admits the `chat` agent token for its own user

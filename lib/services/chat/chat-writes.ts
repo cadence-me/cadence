@@ -43,7 +43,9 @@ export type ChatPendingWrite = Readonly<{
   /** The record and revision the confirm was shown against; a change expires the confirm (T13). */
   /** `day_note` uses the local date as id and "none" as the revision of a day with no note. */
   guard: Readonly<{ kind: "occurrence" | "behavior" | "day_note" | "period" | "slot"; id: string; revision: string }> | null;
-  /** The note shown before a parent or status write can advance this Occurrence revision. */
+  /** Private Undo input for recovery if the note commits before its action is saved. */
+  previousNote?: string;
+  /** Older pending confirmations kept only the digest. */
   noteHash?: string;
 }>;
 
