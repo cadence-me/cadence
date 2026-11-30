@@ -5,6 +5,7 @@ import { readOperationHandlers, type ReadOperationName } from "@/lib/integration
 import type { IntegrationContext } from "@/lib/integrations/request-context";
 import type { BehaviorWithCategory } from "@/lib/db/behaviors.repo";
 import type { Occurrence } from "@/lib/types/database";
+import { getIntegrationDay } from "@/lib/services/integration-day.service";
 import { periodsOverlappingRange, type PeriodRecord } from "@cadence/core/resolvers/period.resolver";
 
 const mocks = vi.hoisted(() => ({
@@ -94,6 +95,43 @@ function assertAllowed(value: unknown): void {
     assertAllowed(child);
   }
 }
+
+describe("correctness audit", () => {
+  it("counts only outstanding decisions in the Cadence day view", async () => {
+    occurrences = [occurrence(31, {
+      local_date: "2026-03-07",
+      scheduled_for: "2026-03-07T14:00:00Z",
+      status: "completed",
+      completed_at: at,
+      status_marked_at: at,
+    })];
+
+    const day = await getIntegrationDay(context, {});
+    expect(day.needs_decision).toEqual({ count: 0, truncated: false });
+  });
+
+  it("counts routine steps once in the MCP adherence summary", async () => {
+    const parentId = id(10);
+    const childId = id(14);
+    behaviors = [
+      behavior({ id: parentId, title: "Morning routine" }),
+      behavior({ id: childId, parent_behavior_id: parentId, title: "Walk" }),
+    ];
+    occurrences = [
+      occurrence(30, { behavior_id: parentId, status: "completed", completed_at: at, status_marked_at: at }),
+      occurrence(31, { behavior_id: childId, status: "not_completed", status_marked_at: at }),
+    ];
+
+    const result = await readOperationHandlers.get_adherence_summary(context, range);
+    expect(result).toMatchObject({
+      ok: true,
+      value: {
+        overall: { completed: 0, not_completed: 1, adherence_rate: 0 },
+        period_split: { inside: { completed: 0, not_completed: 1, adherence_rate: 0 } },
+      },
+    });
+  });
+});
 
 describe("integration read handlers", () => {
   for (const name of Object.keys(inputs) as ReadOperationName[]) {
