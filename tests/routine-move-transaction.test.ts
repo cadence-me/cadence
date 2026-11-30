@@ -3,6 +3,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 import type { BriefMoveDayItem } from "@cadence/core/resolvers/brief-move.resolver";
 import { getBehaviorById, type AppSupabaseClient, type BehaviorWithCategory } from "@/lib/db/behaviors.repo";
 import { getOccurrenceById } from "@/lib/db/occurrences.repo";
+import { answerBriefMove } from "@/lib/services/brief-moves.service";
 import { readBriefMoveDay } from "@/lib/services/brief-move-day.service";
 import { moveOccurrenceForDay } from "@/lib/services/occurrence-move.service";
 import { syncReminderDeliveriesForBehavior } from "@/lib/services/reminder.service";
@@ -66,4 +67,58 @@ it("rejects mismatched receipts before changing reminder coverage for any member
     p_occurrence_id: "last", p_routine_prefix: [expect.objectContaining({ occurrence_id: "lead" })],
   }));
   expect(syncReminderDeliveriesForBehavior).not.toHaveBeenCalled();
+});
+
+it("repairs reminders from current rows when a committed routine has since split", async () => {
+  const completed = { ...rows.get("last")!, status: "completed" };
+  const rescheduled = { ...rows.get("lead")!, effective_start_at: day + "T17:00:00Z" };
+  const rpc = vi.fn(async (name: string) => {
+    if (name !== "replay_routine_move") throw new Error("A retry attempted another move");
+    return { data: { outcome: "replayed", results: [
+      { ...receipt("last", "replayed"), occurrence: completed },
+      { ...receipt("lead", "replayed"), occurrence: rescheduled },
+    ] }, error: null };
+  });
+
+  const moved = await moveOccurrenceForDay(caller(rpc), { ...request, idempotencyKey: "same-move" });
+  expect(moved).toMatchObject({ outcome: "moved", replayed: true, occurrence: rescheduled, steps: [{ occurrence: completed }] });
+  expect(readBriefMoveDay).not.toHaveBeenCalled();
+  expect(vi.mocked(syncReminderDeliveriesForBehavior).mock.calls.map((call) => call[3]?.occurrences?.[0]))
+    .toEqual([expect.objectContaining(completed), expect.objectContaining(rescheduled)]);
+});
+
+it("finishes a routine Yes whose move closed the proposal before its answer was recorded", async () => {
+  const proposalId = "11111111-1111-4111-8111-111111111111";
+  const proposal = {
+    id: proposalId, source: "daily_brief", status: "accepted", occurrence_id: "lead", move_id: "lead-move",
+    proposed_start_at: day + "T14:00Z", proposed_end_at: day + "T14:21Z",
+    line: { occurrenceId: "lead", routine: { parentBehaviorId: "parent", occurrenceIds: ["lead", "last"] } },
+  };
+  const person = {
+    from(table: string) {
+      const result = { data: table === "move_proposals" ? proposal : table === "occurrence_moves" ? [] : null, error: null };
+      const query = {
+        select: () => query, eq: () => query, in: () => query,
+        limit: async () => result, maybeSingle: async () => result,
+      };
+      return query;
+    },
+    rpc: vi.fn().mockResolvedValue({ data: { proposal, replayed: false }, error: null }),
+  };
+  const agent = { rpc: vi.fn().mockResolvedValue({ data: { outcome: "replayed", results: [
+    receipt("last", "replayed"), receipt("lead", "replayed"),
+  ] }, error: null }) };
+  const callers = {
+    person: { userId: "owner", now, supabase: person as unknown as AppSupabaseClient },
+    agent: async () => agent as unknown as AppSupabaseClient, travelSecrets: { current: null, previous: null },
+  };
+  const answer = await answerBriefMove(callers, {
+    proposalId, kind: "yes", expectedRevision: now.toString(), idempotencyKey: "same-yes", context: { calendarBusy: [] },
+  });
+
+  expect(answer).toMatchObject({ replayed: true, results: [{ outcome: "applied", moveId: "lead-move" }] });
+  expect(agent.rpc).toHaveBeenCalledExactlyOnceWith("replay_routine_move", expect.objectContaining({ p_idempotency_key: "same-yes" }));
+  expect(person.rpc).toHaveBeenCalledExactlyOnceWith("answer_move_proposal", expect.objectContaining({
+    p_kind: "yes", p_move_id: "lead-move", p_idempotency_key: "same-yes",
+  }));
 });

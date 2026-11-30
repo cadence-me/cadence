@@ -179,6 +179,7 @@ export const PUBLIC_AUTHENTICATED_FUNCTIONS = [
   "remove_opportunity_occurrence",
   "remove_source_match",
   "reorder_sub_behaviors",
+  "replay_routine_move",
   "reserve_agent_spend",
   "reserve_travel_provider_spend",
   "revert_occurrence_move",
