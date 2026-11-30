@@ -600,15 +600,15 @@ The Behaviors screen distinguishes two edit modes:
 
 ## Routines and sub-behaviors (Ticket 349)
 
-1. **Create a routine.** On Behaviors, open Create behavior, enter the routine's title
-   and schedule, choose Add sub-behavior for each step, order them with Up and Down and
-   turn Follow parent schedule off on any step that needs its own days. Save behavior
-   creates the routine and its steps together.
-2. **Group or ungroup.** In a Behavior's Details and Settings, choose a routine under
-   Part of, or None to make it standalone. In a routine's Details and Settings, use
-   Detach, New sub-behavior or Add an existing behavior.
+1. **Create a routine.** Choose a parent with named shared times or with no schedule.
+   Add steps if needed. For each child, choose shared times or enter its own schedule.
+   Save the parent and its drafted steps together.
+2. **Group or detach.** A parent's Behaviors page lists child schedules. Removing the
+   parent schedule preserves each follower's times. Detach keeps the child's schedule,
+   and the empty parent stays on Behaviors.
 3. **Reorder.** Up and Down on a step save the order at once.
-4. **Use the Timeline.** Each routine slot shows as one row. Select it to see the steps.
+4. **Use the Timeline.** Open a group to see its steps. A single step shows its name
+   and parent directly.
    Mark the routine Completed or Not Completed to mark every step, or mark steps one by
    one and see progress such as 2/3.
 5. **Zoom.** Pinch or Ctrl/Cmd + wheel over the Timeline, or choose Routines or All

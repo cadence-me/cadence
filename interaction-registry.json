@@ -1575,14 +1575,14 @@
     {
       "path": "app/design-system/TimelineSubBehaviorsBench.tsx",
       "classification": "excluded",
-      "interaction_marker_count": 4,
+      "interaction_marker_count": 5,
       "interaction_ids": [],
       "reason": "Developer-only sub-behaviors Timeline bench with synthetic routines; marks are held in memory and nothing is saved."
     },
     {
       "path": "components/timeline/ParentOccurrenceRow.tsx",
       "classification": "cataloged",
-      "interaction_marker_count": 9,
+      "interaction_marker_count": 10,
       "interaction_ids": [
         "INT-TIMELINE-025",
         "INT-TIMELINE-026"
@@ -21150,8 +21150,8 @@
           "control": "Part of"
         }
       ],
-      "availability": "In the create and edit forms when parent choices are passed. Only active top-level Behaviors other than itself are listed. Hidden on a Behavior that has sub-behaviors (depth 1).",
-      "success_result": "Saved with the form as parent_behavior_id; None posts an empty value and ungroups. A new sub-behavior follows the parent's schedule by default and its Occurrences replace the parent's own future Unresolved ones.",
+      "availability": "Create or edit a standalone Behavior or direct child. Existing parents, including empty ones, cannot become children.",
+      "success_result": "The saved link joins one parent. Detaching makes the item standalone with its effective schedule and history.",
       "failure_result": "A link that breaks depth 1 or names an archived parent is refused with a form error; the stored link stays.",
       "effects": [
         "database_write",
@@ -21235,7 +21235,7 @@
       "journeys": [
         "J06"
       ],
-      "intent": "Let a sub-behavior use its routine's schedule, or give it its own days and times.",
+      "intent": "Choose which shared times this child follows, or give it its own recurrence and times.",
       "triggers": [
         {
           "kind": "input",
@@ -21243,7 +21243,7 @@
         }
       ],
       "availability": "In the create and edit forms of a sub-behavior, and on each drafted sub-behavior.",
-      "success_result": "On: the schedule fields and Ends after are hidden and the stored schedule mirrors the parent's, including later parent edits. Off: the sub-behavior's own schedule is saved.",
+      "success_result": "Parent edits reach the selected shared times. Independent children keep their schedules. Each child owns its reminders.",
       "failure_result": "An invalid own schedule shows field errors; the draft stays.",
       "effects": [
         "database_write",
@@ -21340,7 +21340,7 @@
         }
       ],
       "availability": "In Create behavior while no parent is chosen.",
-      "success_result": "Creates the parent and 1–50 sub-behaviors in one transaction, in draft order; children copy the parent's category, Where, reminders and duration. The form resets and the routine appears nested in the list.",
+      "success_result": "Creates a parent with named shared times or no schedule. Draft children and their effective schedules commit together. Empty parents stay on Behaviors.",
       "failure_result": "A drafted step with an invalid schedule is named in the error and nothing is created.",
       "effects": [
         "database_write",
@@ -21519,7 +21519,7 @@
         }
       ],
       "availability": "On each sub-behavior in a saved routine's Details and Settings when an update action is passed.",
-      "success_result": "Saves the step with no parent; it keeps its current schedule and history and shows as a top-level Behavior.",
+      "success_result": "The child keeps its schedule and history as a standalone Behavior. Its former parent stays on Behaviors and generates no Occurrences.",
       "failure_result": "A failed save shows the error; the step stays in the routine.",
       "effects": [
         "database_write",
@@ -22643,8 +22643,8 @@
           "control": "Not Completed"
         }
       ],
-      "availability": "On a routine row on today's Timeline or in Needs decision while at least one of its sub-behaviors shows status actions. Future days and fully resolved routines show no bulk actions.",
-      "success_result": "Sends every sub-behavior Occurrence in the slot to markParentSlotStatusAction, which writes only the rows whose status changes in one transaction (one status event per changed child), cancels their pending reminders, stops any running time-tracking session on each child transitioning into Completed at status_marked_at (clamped to started_at; Not Completed and unchanged Completed rows leave running sessions untouched; Ticket 351), refreshes the Timeline and attempts the completion chime once for Completed. The routine then shows Completed, Not Completed or derived progress such as 2/3; no fourth status is stored.",
+      "availability": "A group of at least two scheduled steps sharing a parent, local date and effective start. Available on today and in Needs decision.",
+      "success_result": "Marks only that group in one transaction. A later time for the same child is independent. A stale displayed time refuses the write.",
       "failure_result": "Shows the factual error under the actions, refreshes server truth and keeps every child's stored status; one failed child rolls the whole slot back.",
       "effects": [
         "database_write",
@@ -22734,7 +22734,7 @@
         }
       ],
       "availability": "On every routine row on Timeline and in Needs decision.",
-      "success_result": "Opens or closes that routine only, whatever the zoom layer. Open, each sub-behavior row keeps its own status actions, Note, time tracking and connector evidence. The choice lasts until the zoom layer changes.",
+      "success_result": "Groups expand or collapse. A lone step shows its own title, parent, details and direct marking controls in both layers.",
       "failure_result": "No write; nothing to fail.",
       "effects": [
         "ui_state"
