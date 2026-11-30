@@ -278,6 +278,11 @@ function normalizeStatusTransitionRpcError(error: unknown): Error {
     return new Error(STALE_OCCURRENCE_STATUS_MESSAGE);
   }
 
+  if (isRecord(error) && error.code === "22023" && error.message === "A parent slot covers one effective start.") {
+    // A move can change the grouping between the client read and the locked database check.
+    return new Error(STALE_OCCURRENCE_STATUS_MESSAGE);
+  }
+
   if (error instanceof Error) {
     return error;
   }

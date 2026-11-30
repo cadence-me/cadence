@@ -284,7 +284,13 @@ printf 'Replayed %s tracked migrations.\n' "$migration_count"
 
 for sql_file in tests/sql/*.sql; do
   begin_phase "$sql_file"
-  "${psql_local[@]}" -q -f "$sql_file" >/dev/null
+  if [[ "$sql_file" == tests/sql/sub-behaviors-smoke.sql ]]; then
+    # This fixture seeds a moved child by UPDATE. Allow the fixture's session to
+    # set its effective start, as the move RPC does through the production trigger.
+    PGOPTIONS="-c cadence.occurrence_move_write=on" "${psql_local[@]}" -q -f "$sql_file" >/dev/null
+  else
+    "${psql_local[@]}" -q -f "$sql_file" >/dev/null
+  fi
   sql_count=$((sql_count + 1))
 done
 begin_phase 'local RLS smoke'

@@ -346,6 +346,9 @@ async function writeParentSlotStatus(
     if (dates.size > 1 || (input.local_date && !dates.has(input.local_date))) {
       fail("invalid_input", "A parent slot covers one local day. Send Occurrences from local_date only.");
     }
+    if (new Set(targets.map(slotOf)).size > 1) {
+      fail("invalid_input", "A parent slot covers one effective start.");
+    }
     if (input.slot_key && targets.some((row) => slotOf(row) !== integrationInstant(input.slot_key!))) {
       fail("invalid_input", "Every Occurrence must sit in the slot named by slot_key.");
     }
