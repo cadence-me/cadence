@@ -292,12 +292,19 @@ export async function updateBehavior(
   if (values.routineSchedule === undefined && isRoutineParent(behavior.routine_schedule)) {
     // Older clients edit schedules without sending labels. Keep names on surviving IDs.
     const labels = new Map(behavior.routine_schedule.times.map(time => [time.slotId, time.name]));
+    const usedNames = new Set([...labels.values()].map(name => name.toLowerCase()));
     behavior.routine_schedule = { kind: "parent", times: schedules.flatMap(schedule => schedule.slots.map(slot => {
       slot.id ??= (input.newId ?? randomId)();
-      return { slotId: slot.id, name: labels.get(slot.id) ?? slot.start_time.slice(0, 5) };
+      const existingName = labels.get(slot.id);
+      if (existingName) return { slotId: slot.id, name: existingName };
+      const time = slot.start_time.slice(0, 5);
+      let name = time;
+      for (let suffix = 2; usedNames.has(name); suffix++) name = `${time} (${suffix})`;
+      usedNames.add(name);
+      return { slotId: slot.id, name };
     })) };
   }
-  validateRoutineGraph(behavior, schedules);
+  validateRoutineGraph(behavior, schedules, previousRoutine);
   const configurationEventPlan = planBehaviorConfigurationChangeEvent({
     previousConfiguration: toBehaviorConfigurationSnapshot(existing, expectedScheduleGraph),
     nextConfiguration: toBehaviorConfigurationSnapshot(behavior, schedules),
@@ -866,7 +873,7 @@ function followerSchedule(parent: MirrorableBehavior, routine?: RoutineSchedule 
   return selected;
 }
 
-function validateRoutineGraph(behavior: BehaviorFields, schedules: BehaviorScheduleGraphMutation[]) {
+function validateRoutineGraph(behavior: BehaviorFields, schedules: BehaviorScheduleGraphMutation[], previous?: RoutineSchedule | null) {
   const routine = readRoutineSchedule(behavior.routine_schedule);
   if (!routine) return;
   if (routine.kind === "follow") {
@@ -877,8 +884,10 @@ function validateRoutineGraph(behavior: BehaviorFields, schedules: BehaviorSched
   const slotIds = new Set(schedules.flatMap(schedule => schedule.slots.map(slot => slot.id)));
   const ids = new Set(routine.times.map(time => time.slotId));
   const names = routine.times.map(time => time.name.trim().toLowerCase());
+  const changedNames = previous?.kind !== "parent" || routine.times.some(time =>
+    !previous.times.some(old => old.slotId === time.slotId && old.name === time.name));
   if (ids.size !== routine.times.length || slotIds.size !== ids.size || [...ids].some(id => !slotIds.has(id))
-    || names.includes("") || new Set(names).size !== names.length) {
+    || names.includes("") || (changedNames && new Set(names).size !== names.length)) {
     throw subBehaviorError("Give each shared time a distinct name and a place on the parent schedule.");
   }
 }

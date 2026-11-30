@@ -12,7 +12,7 @@ import {
   type ExistingOccurrenceForGeneration,
   type OccurrenceGenerationBehavior,
 } from "../lib/resolvers/occurrence.resolver";
-import { resolveRoutineReminderDeliveries } from "../lib/resolvers/reminder.resolver";
+import { resolveReminderDeliveries } from "../lib/resolvers/reminder.resolver";
 import {
   findSubBehaviorGraphViolations,
   hasActiveSubBehaviors,
@@ -445,50 +445,21 @@ describe("analytics leaf counting", () => {
   });
 });
 
-describe("routine reminders", () => {
-  const parent = { id: "skin", userId: "u", browserReminderEnabled: true, emailReminderEnabled: false, reminderOffsetMinutes: 10 };
-  const childBehavior = (id: string) => ({ id, userId: "u", browserReminderEnabled: true, emailReminderEnabled: true, reminderOffsetMinutes: 0 });
-  const occurrence = (id: string, status: "unresolved" | "completed" = "unresolved", scheduledFor = "2026-06-07T12:00:00Z") =>
-    ({ id, userId: "u", scheduledFor, status });
-
-  it("sends one reminder per slot for inheriting children, with the parent's settings", () => {
-    const result = resolveRoutineReminderDeliveries({
-      parent,
-      children: [
-        { behavior: childBehavior("cerave"), inheritParentSchedule: true, subBehaviorSortOrder: 1, occurrences: [occurrence("cerave-1")] },
-        { behavior: childBehavior("facewash"), inheritParentSchedule: true, subBehaviorSortOrder: 0, occurrences: [occurrence("facewash-1")] },
-      ],
-    });
-    expect(result.deliveries).toEqual([{
-      userId: "u",
-      occurrenceId: "facewash-1",
-      channel: "browser_push",
-      scheduledSendAt: "2026-06-07T11:50:00Z",
-      status: "pending",
-    }]);
-    expect(result.slots).toEqual([{
-      parentBehaviorId: "skin",
-      scheduledFor: "2026-06-07T12:00:00Z",
-      anchorOccurrenceId: "facewash-1",
-      occurrenceIds: ["facewash-1", "cerave-1"],
-    }]);
+describe("sub-behavior reminders", () => {
+  const occurrence = { userId: "u", scheduledFor: "2026-06-07T12:00:00Z", status: "unresolved" as const };
+  const settings = { userId: "u", browserReminderEnabled: true, emailReminderEnabled: false, reminderOffsetMinutes: 0 };
+  it("keeps each step's reminder settings and identity even when both share the same start", () => {
+    const first = resolveReminderDeliveries({ behavior: { id: "medication", ...settings }, occurrence: { ...occurrence, id: "morning-med" } });
+    const second = resolveReminderDeliveries({ behavior: { id: "supplement", ...settings, browserReminderEnabled: false, emailReminderEnabled: true },
+      occurrence: { ...occurrence, id: "morning-supplement" } });
+    expect(first.map(row => [row.occurrenceId, row.channel])).toEqual([["morning-med", "browser_push"]]);
+    expect(second.map(row => [row.occurrenceId, row.channel])).toEqual([["morning-supplement", "email"]]);
   });
-
-  it("moves the anchor past marked children, drops fully marked slots and keeps custom reminders", () => {
-    const result = resolveRoutineReminderDeliveries({
-      parent,
-      children: [
-        { behavior: childBehavior("facewash"), inheritParentSchedule: true, subBehaviorSortOrder: 0, occurrences: [occurrence("facewash-1", "completed"), occurrence("facewash-2", "completed", "2026-06-08T12:00:00Z")] },
-        { behavior: childBehavior("cerave"), inheritParentSchedule: true, subBehaviorSortOrder: 1, occurrences: [occurrence("cerave-1")] },
-        { behavior: childBehavior("retinol"), inheritParentSchedule: false, subBehaviorSortOrder: 2, occurrences: [occurrence("retinol-1", "unresolved", "2026-06-08T01:00:00Z")] },
-      ],
-    });
-    expect(result.slots.map((slot) => slot.anchorOccurrenceId)).toEqual(["cerave-1"]);
-    expect(result.deliveries.map((delivery) => `${delivery.occurrenceId}:${delivery.channel}`)).toEqual([
-      "retinol-1:browser_push",
-      "retinol-1:email",
-      "cerave-1:browser_push",
-    ]);
+  it("keeps the evening delivery after the morning Occurrence is marked", () => {
+    const behavior = { id: "medication", ...settings };
+    expect(resolveReminderDeliveries({ behavior, occurrence: { ...occurrence, id: "morning", status: "completed" } })).toEqual([]);
+    expect(resolveReminderDeliveries({ behavior, occurrence: { ...occurrence, id: "evening", scheduledFor: "2026-06-08T00:00:00Z" } }))
+      .toMatchObject([{ occurrenceId: "evening" }]);
   });
 });
 
