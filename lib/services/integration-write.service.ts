@@ -151,7 +151,9 @@ async function performWrite<N extends WriteOperationName>(
       if (update.parent_behavior_id !== undefined && update.parent_behavior_id !== (current.parent_behavior_id ?? null)) {
         checkLink(await listUserBehaviors(context.supabase, userId), current.id, update.parent_behavior_id);
       }
-      const values = integrationBehaviorInput(update, serializeIntegrationBehavior(current, null));
+      const values = integrationBehaviorInput(update, {
+        ...serializeIntegrationBehavior(current, null), routine_schedule: current.routine_schedule,
+      });
       await checkCategory(context, values.categoryId);
       await updateBehaviorForUser(supabase, userId, {
         behaviorId: current.id, values, expectedUpdatedAt: current.updated_at,
