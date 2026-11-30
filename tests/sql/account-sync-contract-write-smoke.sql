@@ -270,4 +270,68 @@ begin
 end $$;
 reset role;
 
+-- A first attachment promotes its parent without rewriting the parent's immutable history.
+-- Use account B and an existing standalone child, as the Behaviors page does.
+do $$
+declare
+  owner_id uuid := '15300000-0000-4000-8000-000000000002';
+  parent_id uuid := gen_random_uuid();
+  child_id uuid := gen_random_uuid();
+  schedule_id uuid := gen_random_uuid();
+  slot_id uuid := gen_random_uuid();
+  event_id uuid := gen_random_uuid();
+  initial jsonb;
+  target jsonb;
+  writes jsonb;
+  applied jsonb;
+  expected_meta jsonb := jsonb_build_object('kind','parent','times',
+    jsonb_build_array(jsonb_build_object('slotId',slot_id::text,'name','08:00')));
+begin
+  insert into public.behaviors(id,user_id,title,recurrence_rule,scheduled_time,timezone)
+  values (parent_id,owner_id,'Daily', '{"frequency":"daily","interval":1}','08:00','UTC'),
+         (child_id,owner_id,'Walk', '{"frequency":"daily","interval":1}','13:00','UTC');
+  insert into public.behavior_schedules(id,user_id,behavior_id,recurrence_rule,sort_order)
+    values(schedule_id,owner_id,parent_id,'{"frequency":"daily","interval":1}',0);
+  insert into public.behavior_schedule_slots(id,user_id,behavior_id,behavior_schedule_id,kind,start_time,sort_order)
+    values(slot_id,owner_id,parent_id,schedule_id,'exact','08:00',0);
+  set local role authenticated;
+  perform set_config('request.jwt.claim.sub',owner_id::text,true);
+  initial := public.read_account_sync_snapshot(13);
+  begin
+    reset role;
+    insert into public.behavior_configuration_events(id,user_id,behavior_id,event_kind,previous_configuration,
+      next_configuration,changed_fields,recorded_at,effective_at,effective_local_date,timezone,source,reason_code)
+      values(event_id,owner_id,child_id,'revision','{"parent_behavior_id":null}',jsonb_build_object('parent_behavior_id',parent_id),
+        array['parent_behavior_id'],now(),now(),current_date,'UTC','manual','behavior_edited');
+    update public.behaviors set parent_behavior_id=parent_id,current_configuration_event_id=event_id where id=child_id;
+    set constraints all immediate;
+    set local role authenticated;
+    target := public.read_account_sync_snapshot(13);
+    raise sqlstate 'TS013';
+  exception when sqlstate 'TS013' then null;
+  end;
+  select jsonb_agg(jsonb_build_object('kind',e->>'kind','id',e->>'id','operation','upsert',
+    'expected',old->'value','value',e->'value')) into writes
+  from jsonb_array_elements(target->'entities') e
+  left join jsonb_array_elements(initial->'entities') old on old->>'kind'=e->>'kind' and old->>'id'=e->>'id'
+  where e->'value' is distinct from old->'value';
+
+  begin
+    perform public.apply_account_sync_plan(pg_temp.contract_payload(initial,(
+      select jsonb_agg(case when w->>'id'=parent_id::text
+        then jsonb_set(w,'{value,routine_schedule,times,0,name}','"New name"') else w end)
+      from jsonb_array_elements(writes) w),target->'entities',repeat('32',32),13));
+    raise exception 'Sync accepted a parent rename without a configuration event';
+  exception when raise_exception then
+    if sqlerrm <> 'A Behavior configuration change requires append-only configuration history.' then raise; end if;
+  end;
+
+  applied := public.apply_account_sync_plan(pg_temp.contract_payload(initial,writes,target->'entities',repeat('31',32),13));
+  if applied->>'fingerprint' is distinct from target->>'fingerprint' or not exists (
+    select from public.behaviors where id=parent_id and routine_schedule=expected_meta and current_configuration_event_id is null
+  ) then raise exception 'Sync failed to promote the first child''s parent'; end if;
+  perform public.read_account_sync_snapshot(12); -- The independent child remains representable on an older Mac.
+end $$;
+reset role;
+
 rollback;
