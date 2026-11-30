@@ -228,3 +228,39 @@ it("generates beyond the reminder target for advance offsets while keeping track
       .toEqual({ horizonDays: 31, unsupportedOffset: true });
   }
 });
+
+it("ignores a step's dormant reminder offset only while it inherits the parent schedule", async () => {
+  const { resolveNativeReminderGenerationHorizon } = await import("../lib/resolvers/native-reminder.resolver");
+  const { storedBehavior } = await import("./helpers/export-row-fixture");
+  const parent = { ...storedBehavior(), reminder_offset_minutes: 1_440 };
+  const step = {
+    ...parent, id: "step", parent_behavior_id: parent.id,
+    inherit_parent_schedule: true, reminder_offset_minutes: 600_000,
+  };
+  expect(resolveNativeReminderGenerationHorizon([parent, step])).toEqual({ horizonDays: 32, unsupportedOffset: false });
+  expect(resolveNativeReminderGenerationHorizon([parent, { ...step, inherit_parent_schedule: false }]).unsupportedOffset).toBe(true);
+});
+
+it.each(["unresolved", "completed"])("keeps a retained parent reminder only outside slots covered by %s steps", async (status) => {
+  const { planNativeReminderRequests } = await import("../lib/resolvers/native-reminder.resolver");
+  const { storedBehavior, storedExportOccurrence } = await import("./helpers/export-row-fixture");
+  const parent = storedBehavior();
+  const step = { ...parent, id: "step", parent_behavior_id: parent.id, inherit_parent_schedule: true };
+  const retained = {
+    ...storedExportOccurrence(), id: "parent-overlap", behavior_id: parent.id, user_id: parent.user_id,
+    local_date: "2026-08-30", scheduled_for: "2026-08-30T12:01:00Z", schedule_range_identity: -1,
+    note: "Keep this note.",
+  };
+  const requests = planNativeReminderRequests({
+    behaviors: [parent, step],
+    occurrences: [
+      retained,
+      { ...retained, id: "standalone", scheduled_for: "2026-08-30T12:02:00Z" },
+      { ...retained, id: "step-1", behavior_id: step.id, scheduled_for: "2026-08-30T08:01:00-04:00", note: null, status },
+    ],
+    now: NOW, targetThrough: THROUGH,
+  });
+  expect(requests.map(({ id }) => id)).toEqual(
+    status === "unresolved" ? ["cadence.local.step-1", "cadence.local.standalone"] : ["cadence.local.standalone"],
+  );
+});

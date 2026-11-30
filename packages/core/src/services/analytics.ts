@@ -7,7 +7,7 @@ import type { PeriodDates } from "../resolvers/period.resolver";
 import type { AnalyticsOccurrenceInput, AnalyticsTimeSessionInput, AnalyticsView } from "../types/analytics";
 import type { OccurrenceStatus } from "../types/database";
 import { DEFAULT_TIMEZONE } from "../types/recurrence";
-import { formatOccurrenceScheduleLabel } from "./schedule";
+import { formatEffectiveOccurrenceScheduleLabel } from "./schedule";
 
 export type AnalyticsSelection = {
   rangeDays?: number; selectedBehaviorId?: string | null; selectedDayLocalDate?: string | null;
@@ -73,6 +73,7 @@ function toAnalyticsOccurrenceInput(
     return null;
   }
 
+  const timezone = behavior.timezone || DEFAULT_TIMEZONE;
   return {
     id: occurrence.id,
     behaviorId: occurrence.behavior_id,
@@ -81,16 +82,11 @@ function toAnalyticsOccurrenceInput(
     behaviorCreatedAt: behavior.created_at,
     categoryName: behavior.category?.name ?? "No category",
     scheduledFor: effectiveStartAt(occurrence),
-    scheduledTimeLabel: formatOccurrenceScheduleLabel({
-      scheduleKind: normalizeScheduleKind(occurrence.schedule_kind),
-      schedulePreset: normalizeSchedulePreset(occurrence.schedule_preset),
-      scheduleStartTime: occurrence.schedule_start_time,
-      scheduleEndTime: occurrence.schedule_end_time,
-    }),
+    scheduledTimeLabel: formatEffectiveOccurrenceScheduleLabel(occurrence, timezone),
     localDate: occurrence.local_date,
     status: normalizeOccurrenceStatus(occurrence.status),
     note: occurrence.note ?? "",
-    timezone: behavior.timezone || DEFAULT_TIMEZONE,
+    timezone,
     origin: occurrence.origin === "opportunity" ? "opportunity" : "scheduled",
     ...(behavior.parent_behavior_id ? {
       parentBehaviorId: behavior.parent_behavior_id,
@@ -98,30 +94,6 @@ function toAnalyticsOccurrenceInput(
       subBehaviorSortOrder: behavior.sub_behavior_sort_order ?? 0,
     } : {}),
   };
-}
-
-function normalizeScheduleKind(value: string): "exact" | "range" {
-  if (value === "exact" || value === "range") {
-    return value;
-  }
-
-  throw new Error(`Unsupported schedule kind: ${value}.`);
-}
-
-function normalizeSchedulePreset(
-  value: string | null,
-): "morning" | "afternoon" | "evening" | "night" | null {
-  if (
-    value === null ||
-    value === "morning" ||
-    value === "afternoon" ||
-    value === "evening" ||
-    value === "night"
-  ) {
-    return value;
-  }
-
-  throw new Error(`Unsupported schedule preset: ${value}.`);
 }
 
 function normalizeOccurrenceStatus(value: string): OccurrenceStatus {

@@ -45,11 +45,13 @@ export const ACCOUNT_SYNC_TIME_LIMIT_MS = 30_000;
 export type AccountSyncEntityKind = (typeof ACCOUNT_SYNC_ENTITY_KINDS)[number];
 export type AccountSyncEntity = Readonly<{ kind: AccountSyncEntityKind; id: string; value: Json }>;
 export type AccountSyncSnapshot = Readonly<{ fingerprint?: string; entities: readonly AccountSyncEntity[] }>;
+/** Inputs and result of a same-day merge whose two commits can be interrupted. */
+export type AccountSyncDayNoteMerge = Readonly<{ local: AccountSyncEntity; hosted: AccountSyncEntity; merged: AccountSyncEntity }>;
 export type AccountSyncWrite = Readonly<{ kind: AccountSyncEntityKind; id: string; operation: "upsert" | "delete"; expected: Json | null; value?: Json }>;
 export type AccountSyncConflict = Readonly<{ kind: AccountSyncEntityKind; id: string; reason: "concurrent_update" | "delete_vs_update" | "append_id_collision" | "history_rewrite" | "history_branch"; baseline: Json | null; local: Json | null; hosted: Json | null }>;
 export type AccountSyncConflictChoice = "hosted" | "local" | "both";
 export type AccountSyncConflictDecision = Readonly<{ kind: AccountSyncEntityKind; id: string; choice: AccountSyncConflictChoice; duplicateId?: string }>;
-export type AccountSyncPlan = Readonly<{ localWrites: readonly AccountSyncWrite[]; hostedWrites: readonly AccountSyncWrite[]; conflicts: readonly AccountSyncConflict[]; mergedEntities: readonly AccountSyncEntity[]; fingerprints: Readonly<{ baseline: string; local: string; hosted: string; merged: string | null }>; idempotencyKey: string | null }>;
+export type AccountSyncPlan = Readonly<{ localWrites: readonly AccountSyncWrite[]; hostedWrites: readonly AccountSyncWrite[]; conflicts: readonly AccountSyncConflict[]; mergedEntities: readonly AccountSyncEntity[]; fingerprints: Readonly<{ baseline: string; local: string; hosted: string; merged: string | null }>; idempotencyKey: string | null; dayNoteMerges?: readonly AccountSyncDayNoteMerge[] }>;
 export type NoteShortcutExclusionPolicy = "preserve" | "discard_local";
 
 // Ticket 216 rows. Conflicts resolve without review: a deletion wins, otherwise the later record.
@@ -79,7 +81,7 @@ export function resolveFirstLinkReplacement(input: Readonly<{ accountLinkId: str
     fingerprints: { ...fingerprints, merged }, idempotencyKey: sha256(`contract:${ACCOUNT_SYNC_CONTRACT}:${input.accountLinkId}:${fingerprints.baseline}:${fingerprints.local}:${fingerprints.hosted}:${merged}:first-link-replacement`) };
 }
 
-export function resolveAccountSync(input: Readonly<{ accountLinkId?: string; baseline: AccountSyncSnapshot; local: AccountSyncSnapshot; hosted: AccountSyncSnapshot; firstLink?: boolean; firstHostedHydration?: boolean; noteShortcutExclusionPolicy?: NoteShortcutExclusionPolicy }>): AccountSyncPlan {
+export function resolveAccountSync(input: Readonly<{ accountLinkId?: string; baseline: AccountSyncSnapshot; local: AccountSyncSnapshot; hosted: AccountSyncSnapshot; firstLink?: boolean; firstHostedHydration?: boolean; noteShortcutExclusionPolicy?: NoteShortcutExclusionPolicy; committedDayNoteMerges?: readonly AccountSyncDayNoteMerge[] }>): AccountSyncPlan {
   const accountLinkId = input.accountLinkId ?? "account-link";
   const baseline = prepare(input.baseline), local = prepare(input.local), hosted = prepare(input.hosted);
   validateInputGraphs(input.firstLink === true, baseline, local, hosted);
@@ -88,9 +90,17 @@ export function resolveAccountSync(input: Readonly<{ accountLinkId?: string; bas
   const baselineProtectedOccurrences = protectedOccurrenceIds(baseline);
   const protectedOccurrences = protectedOccurrenceIds(baseline, local, hosted);
   const fingerprints = { baseline: fingerprint(baseline.values()), local: fingerprint(local.values()), hosted: fingerprint(hosted.values()) };
+  const actualLocal = input.committedDayNoteMerges?.length ? new Map(local) : local;
+  const dayNoteAliases = new Map<string, string>();
+  for (const merge of input.committedDayNoteMerges ?? []) {
+    recoverDayNoteMerge(baseline, local, merge);
+    dayNoteAliases.set(merge.local.id, merge.hosted.id);
+  }
   const keys = [...new Set([...baseline.keys(), ...local.keys(), ...hosted.keys()])].sort();
   const conflicts: AccountSyncConflict[] = [], mergedEntities: AccountSyncEntity[] = [];
-  const dayNoteMerges = mergeDayNoteDateCollisions(baseline, local, hosted);
+  const collisions: AccountSyncDayNoteMerge[] = [];
+  const dayNoteMerges = mergeDayNoteDateCollisions(baseline, local, hosted, collisions);
+  for (const merge of collisions) dayNoteAliases.set(merge.local.id, merge.hosted.id);
   for (const key of keys) {
     const dayNoteMerge = dayNoteMerges.get(key);
     if (dayNoteMerge !== undefined) { if (dayNoteMerge) mergedEntities.push(dayNoteMerge); continue; }
@@ -120,11 +130,12 @@ export function resolveAccountSync(input: Readonly<{ accountLinkId?: string; bas
   historyBranches(baseline, local, hosted, input.firstHostedHydration === true, compatibleMarks);
   if (conflicts.length) return { localWrites: [], hostedWrites: [], conflicts: uniqueConflicts(conflicts), mergedEntities: [], fingerprints: { ...fingerprints, merged: null }, idempotencyKey: null };
   const retained = retainPlaceLabelInvariants(reconcileOccurrenceReminders(
-    retainReminderProcessingClaims(retainNoteShortcutExclusions(coalesceGeneratedOccurrences(mergedEntities, baseline, local, hosted), exclusionSources(input.noteShortcutExclusionPolicy, baseline, local, hosted)), baseline, local, hosted),
+    retainReminderProcessingClaims(retainNoteShortcutExclusions(coalesceGeneratedOccurrences(mergedEntities, baseline, local, hosted), exclusionSources(input.noteShortcutExclusionPolicy, baseline, local, hosted), dayNoteAliases), baseline, local, hosted),
   ), local, hosted);
   const merged = prepare({ entities: withoutOrphanReadOnlyRows(retained) }), mergedRows = [...merged.values()].sort(compareEntity), mergedFingerprint = fingerprint(mergedRows);
   validateInputGraphs(false, merged);
-  return { localWrites: writesBetween(local, merged), hostedWrites: writesBetween(hosted, merged).filter(({ kind }) => !READ_ONLY_KINDS.has(kind)), conflicts: [], mergedEntities: mergedRows, fingerprints: { ...fingerprints, merged: mergedFingerprint }, idempotencyKey: sha256(`contract:${ACCOUNT_SYNC_CONTRACT}:${accountLinkId}:${fingerprints.baseline}:${fingerprints.local}:${fingerprints.hosted}:${mergedFingerprint}`) };
+  return { localWrites: writesBetween(actualLocal, merged), hostedWrites: writesBetween(hosted, merged).filter(({ kind }) => !READ_ONLY_KINDS.has(kind)), conflicts: [], mergedEntities: mergedRows, fingerprints: { ...fingerprints, merged: mergedFingerprint }, idempotencyKey: sha256(`contract:${ACCOUNT_SYNC_CONTRACT}:${accountLinkId}:${fingerprints.baseline}:${fingerprints.local}:${fingerprints.hosted}:${mergedFingerprint}`),
+    ...(collisions.length ? { dayNoteMerges: collisions } : {}) };
 }
 
 export function canKeepBothAccountSyncConflict(_conflict: AccountSyncConflict): boolean {
@@ -139,6 +150,7 @@ export function resolveReviewedAccountSync(input: Readonly<{
   decisions: readonly AccountSyncConflictDecision[];
   firstLink?: boolean;
   noteShortcutExclusionPolicy?: NoteShortcutExclusionPolicy;
+  committedDayNoteMerges?: readonly AccountSyncDayNoteMerge[];
 }>): AccountSyncPlan {
   const initial = resolveAccountSync(input);
   if (initial.fingerprints.baseline !== input.reviewedFingerprints.baseline || initial.fingerprints.local !== input.reviewedFingerprints.local || initial.fingerprints.hosted !== input.reviewedFingerprints.hosted) {
@@ -146,6 +158,11 @@ export function resolveReviewedAccountSync(input: Readonly<{
   }
   const decisions = new Map(input.decisions.map((decision) => [`${decision.kind}:${decision.id}`, decision]));
   const baseline = prepare(input.baseline), local = prepare(input.local), hosted = prepare(input.hosted);
+  const recoveredAliases = new Map<string, string>();
+  for (const merge of input.committedDayNoteMerges ?? []) {
+    recoverDayNoteMerge(baseline, local, merge);
+    recoveredAliases.set(merge.local.id, merge.hosted.id);
+  }
   const protectedOccurrences = protectedOccurrenceIds(baseline, local, hosted);
   for (const conflict of initial.conflicts) {
     const key = `${conflict.kind}:${conflict.id}`, decision = decisions.get(key);
@@ -174,11 +191,11 @@ export function resolveReviewedAccountSync(input: Readonly<{
   }
   removeOrphanReminders(local);
   removeOrphanReminders(hosted);
-  const resolved = resolveAccountSync({ ...input, local: { entities: [...local.values()] }, hosted: { entities: [...hosted.values()] } });
+  const resolved = resolveAccountSync({ ...input, committedDayNoteMerges: undefined, baseline: { entities: [...baseline.values()] }, local: { entities: [...local.values()] }, hosted: { entities: [...hosted.values()] } });
   if (resolved.conflicts.length) throw new Error("The synchronization conflict decisions do not produce a valid account state.");
   const actualBaseline = prepare(input.baseline), actualLocal = prepare(input.local), actualHosted = prepare(input.hosted);
   const retained = retainPlaceLabelInvariants(retainReminderProcessingClaims(
-    retainNoteShortcutExclusions(resolved.mergedEntities, exclusionSources(input.noteShortcutExclusionPolicy, actualBaseline, actualLocal, actualHosted)),
+    retainNoteShortcutExclusions(resolved.mergedEntities, exclusionSources(input.noteShortcutExclusionPolicy, actualBaseline, actualLocal, actualHosted), recoveredAliases),
     actualBaseline, actualLocal, actualHosted,
   ), actualLocal, actualHosted);
   const merged = prepare({ entities: retained }), mergedEntities = [...merged.values()].sort(compareEntity);
@@ -255,7 +272,7 @@ function exclusionSources(policy: NoteShortcutExclusionPolicy | undefined, basel
   return policy === "discard_local" ? [hosted] : [baseline, local, hosted];
 }
 
-function retainNoteShortcutExclusions(mergedEntities: readonly AccountSyncEntity[], sources: readonly Map<string, AccountSyncEntity>[]): AccountSyncEntity[] {
+function retainNoteShortcutExclusions(mergedEntities: readonly AccountSyncEntity[], sources: readonly Map<string, AccountSyncEntity>[], dayNoteAliases?: ReadonlyMap<string, string>): AccountSyncEntity[] {
   const merged = new Map(mergedEntities.map((entity) => [entityKey(entity), entity]));
   const sourceRows = new Map<string, AccountSyncEntity[]>();
   for (const source of sources) for (const entity of source.values()) {
@@ -278,6 +295,8 @@ function retainNoteShortcutExclusions(mergedEntities: readonly AccountSyncEntity
       if (compareText(updatedAt, state.updatedAt) < 0) updatedAt = state.updatedAt;
       for (const id of state.excluded) {
         excluded.add(id);
+        const survivingId = candidate.id === "day_notes" ? dayNoteAliases?.get(id) : undefined;
+        if (survivingId) excluded.add(survivingId);
         if (excluded.size > ACCOUNT_SYNC_ROW_LIMIT) throw new Error("Note shortcut exclusions exceed 100,000 Occurrences.");
       }
     }
@@ -779,6 +798,7 @@ function validatePeriodRow(id: string, value: Json): void {
  */
 function mergeDayNoteDateCollisions(
   baseline: Map<string, AccountSyncEntity>, local: Map<string, AccountSyncEntity>, hosted: Map<string, AccountSyncEntity>,
+  collisions: AccountSyncDayNoteMerge[],
 ): Map<string, AccountSyncEntity | null> {
   const result = new Map<string, AccountSyncEntity | null>();
   const hostedByDate = new Map([...hosted.values()].filter(({ kind }) => kind === "day_note").map((entity) => [field(entity.value, "local_date"), entity]));
@@ -787,20 +807,58 @@ function mergeDayNoteDateCollisions(
     const right = hostedByDate.get(field(left.value, "local_date"));
     if (!right || right.id === left.id || hosted.has(entityKey(left)) || local.has(entityKey(right))
       || baseline.has(entityKey(left)) || baseline.has(entityKey(right))) continue;
-    const leftNote = field(left.value, "note"), rightNote = field(right.value, "note");
-    const note = !leftNote ? rightNote : !rightNote || leftNote === rightNote ? leftNote : `${rightNote}\n\n${leftNote}`;
-    if (note !== null && [...note].length > 2000) {
-      throw new Error(`Two devices saved different day notes for ${field(left.value, "local_date")}. Shorten one so both fit in 2,000 characters, then sync again.`);
-    }
-    const value = right.value as Record<string, Json>, leftValue = left.value as Record<string, Json>;
-    const later = Temporal.Instant.compare(String(leftValue.updated_at), String(value.updated_at)) > 0 ? leftValue.updated_at : value.updated_at;
-    const merged = note === rightNote ? right : { kind: "day_note" as const, id: right.id, value: {
-      ...value, note, revision: Math.min(2_147_483_647, Math.max(Number(value.revision), Number(leftValue.revision)) + 1), updated_at: later,
-    } };
+    const merged = combinedDayNote(left, right);
     result.set(entityKey(left), null);
     result.set(entityKey(right), merged);
+    collisions.push({ local: left, hosted: right, merged });
   }
   return result;
+}
+
+function combinedDayNote(left: AccountSyncEntity, right: AccountSyncEntity): AccountSyncEntity {
+  const leftNote = field(left.value, "note"), rightNote = field(right.value, "note");
+  const note = !leftNote ? rightNote : !rightNote || leftNote === rightNote ? leftNote : `${rightNote}\n\n${leftNote}`;
+  if (note !== null && [...note].length > 2000) {
+    throw new Error(`Two devices saved different day notes for ${field(left.value, "local_date")}. Shorten one so both fit in 2,000 characters, then sync again.`);
+  }
+  const value = right.value as Record<string, Json>, leftValue = left.value as Record<string, Json>;
+  const later = Temporal.Instant.compare(String(leftValue.updated_at), String(value.updated_at)) > 0 ? leftValue.updated_at : value.updated_at;
+  return note === rightNote ? right : { ...right, value: {
+    ...value, note, revision: Math.min(2_147_483_647, Math.max(Number(value.revision), Number(leftValue.revision)) + 1), updated_at: later,
+  } };
+}
+
+/** Once the hosted receipt exists, that merged row is the common ancestor of later note edits. */
+function recoverDayNoteMerge(baseline: Map<string, AccountSyncEntity>, local: Map<string, AccountSyncEntity>, merge: AccountSyncDayNoteMerge): void {
+  for (const entity of [merge.local, merge.hosted, merge.merged]) {
+    if (entity.kind !== "day_note") throw new Error("The saved day note synchronization plan is invalid.");
+    validateDayNoteRow(entity.id, entity.value);
+  }
+  if (merge.local.id === merge.hosted.id || merge.hosted.id !== merge.merged.id
+    || field(merge.local.value, "local_date") !== field(merge.hosted.value, "local_date")
+    || canonical(combinedDayNote(merge.local, merge.hosted).value) !== canonical(merge.merged.value)) {
+    throw new Error("The saved day note synchronization plan is invalid.");
+  }
+  const sourceKey = entityKey(merge.local), targetKey = entityKey(merge.merged);
+  if (baseline.has(targetKey)) return; // Another acknowledged sync already incorporated this merge.
+  const source = local.get(sourceKey);
+  baseline.set(targetKey, merge.merged);
+  if (!source) return; // Local apply finished before its acknowledgement.
+  if (local.has(targetKey)) throw new Error("The local copy contains two day notes for the same date.");
+  local.delete(sourceKey);
+  if (field(source.value, "note") === field(merge.local.value, "note")) {
+    local.set(targetKey, merge.merged);
+    return;
+  }
+  // The person edited the Mac's contribution while offline. Keep the original
+  // hosted contribution; an independent later hosted edit now goes to normal review.
+  const rebased = combinedDayNote(source, merge.hosted);
+  const value = rebased.value as Record<string, Json>;
+  const sourceValue = source.value as Record<string, Json>, mergedValue = merge.merged.value as Record<string, Json>;
+  local.set(targetKey, { ...rebased, value: { ...value,
+    revision: Math.min(2_147_483_647, Math.max(Number(sourceValue.revision), Number(mergedValue.revision)) + 1),
+    updated_at: Temporal.Instant.compare(String(sourceValue.updated_at), String(mergedValue.updated_at)) >= 0 ? sourceValue.updated_at : mergedValue.updated_at,
+  } });
 }
 
 function validateProfileSyncValue(value: Json): void {

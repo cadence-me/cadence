@@ -1246,6 +1246,32 @@ describe("day note synchronization (Ticket 292)", () => {
     expect(result.hostedWrites).toEqual([]);
   });
 
+  it("preserves a repeated paragraph from independent notes and consumes each contribution once", () => {
+    const local = snapshot([dayNote("mac", "Repeated")]);
+    const hosted = snapshot([dayNote("web", "Original\n\nRepeated")]);
+    const applied = plan(empty, local, hosted);
+    const committed = { entities: applied.mergedEntities };
+    expect(notes(applied)).toEqual([{ id: "web", note: "Original\n\nRepeated\n\nRepeated" }]);
+    const retry = resolveAccountSync({ baseline: empty, local, hosted: committed, committedDayNoteMerges: applied.dayNoteMerges });
+    expect(retry.hostedWrites).toEqual([]);
+    expect(notes(retry)).toEqual(notes(applied));
+  });
+
+  it("rebases a Mac edit after a partial sync and reviews it if the hosted note also changed", () => {
+    const applied = plan(empty, snapshot([dayNote("mac", "Original Mac")]), snapshot([dayNote("web", "Original web")]));
+    const local = snapshot([dayNote("mac", "Edited Mac", { revision: 2 })]);
+    const retry = { baseline: empty, local, hosted: { entities: applied.mergedEntities }, committedDayNoteMerges: applied.dayNoteMerges };
+    expect(notes(resolveAccountSync(retry))).toEqual([{ id: "web", note: "Original web\n\nEdited Mac" }]);
+
+    const concurrent = { ...retry, hosted: snapshot([dayNote("web", "Edited web", { revision: 3 })]) };
+    const review = resolveAccountSync(concurrent);
+    expect(review.conflicts).toMatchObject([{ id: "web", reason: "concurrent_update" }]);
+    const decision = resolveReviewedAccountSync({ ...concurrent, reviewedFingerprints: review.fingerprints,
+      decisions: [{ kind: "day_note", id: "web", choice: "hosted" }] });
+    expect(notes(decision)).toEqual([{ id: "web", note: "Edited web" }]);
+    expect(decision.localWrites).toMatchObject([{ id: "mac", operation: "delete" }, { id: "web", operation: "upsert" }]);
+  });
+
   it("refuses to merge same-date notes that would exceed the limit", () => {
     expect(() => plan(empty, snapshot([dayNote("local", "a".repeat(1500))]), snapshot([dayNote("hosted", "b".repeat(1500))])))
       .toThrow("Shorten one so both fit in 2,000 characters");

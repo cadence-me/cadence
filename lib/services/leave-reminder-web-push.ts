@@ -81,9 +81,8 @@ export function createLeaveReminderWebPushDelivery(options: LeaveReminderWebPush
     caller: LeaveReminderCaller,
     message: LeaveReminderMessage,
   ): Promise<LeaveReminderDeliveryResult> {
-    const ttlSeconds = leaveReminderTtlSeconds(message.expiresAt, clock());
     // The trip has started: a late notification would only mislead.
-    if (ttlSeconds <= 0) return { status: "failed", error: "delivery_failed" };
+    if (leaveReminderTtlSeconds(message.expiresAt, clock()) <= 0) return { status: "failed", error: "delivery_failed" };
 
     const [subscriptions, timezone] = await Promise.all([
       listActivePushSubscriptionsForUser(caller.client, caller.userId),
@@ -102,13 +101,19 @@ export function createLeaveReminderWebPushDelivery(options: LeaveReminderWebPush
         next += 1;
         if (!subscription) return;
         try {
-          await runProviderCallWithTimeout(
-            (signal) => options.sendBrowserPush(
-              { endpoint: subscription.endpoint, p256dh: subscription.p256dh, auth: subscription.auth, payload },
-              { signal, ttlSeconds, urgency: "high" },
-            ),
+          const accepted = await runProviderCallWithTimeout(
+            async (signal) => {
+              const ttlSeconds = leaveReminderTtlSeconds(message.expiresAt, clock());
+              if (ttlSeconds <= 0) return false;
+              await options.sendBrowserPush(
+                { endpoint: subscription.endpoint, p256dh: subscription.p256dh, auth: subscription.auth, payload },
+                { signal, ttlSeconds, urgency: "high" },
+              );
+              return true;
+            },
             { timeoutMs: options.providerTimeoutMs },
           );
+          if (!accepted) return;
           sent += 1;
         } catch (error) {
           if (error instanceof BrowserPushSubscriptionExpiredError) {

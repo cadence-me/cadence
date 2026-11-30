@@ -1879,6 +1879,7 @@ mod tests {
             idempotency_key: fingerprint.clone(),
             baseline_fingerprint: fingerprint.clone(),
             baseline_json: "{\"entities\":[]}".into(),
+            day_note_checkpoint_keys: vec![],
             backup_path: Some("/tmp/backup".into()),
             completed_at: "2026-09-01T00:01:00Z".into(),
             writes: vec![deletion.clone()],

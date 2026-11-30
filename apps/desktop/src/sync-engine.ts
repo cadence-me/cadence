@@ -1,4 +1,4 @@
-import type { AccountSyncPlan, AccountSyncSnapshot } from "@cadence/core/resolvers/account-sync.resolver";
+import type { AccountSyncDayNoteMerge, AccountSyncPlan, AccountSyncSnapshot } from "@cadence/core/resolvers/account-sync.resolver";
 
 export type SyncStatus =
   | { state: "offline" }
@@ -9,25 +9,35 @@ export type SyncStatus =
   | { state: "update_required"; message: string }
   | { state: "conflict"; count: number };
 
+type SyncInputs = { baseline: AccountSyncSnapshot; local: AccountSyncSnapshot; hosted: AccountSyncSnapshot; committedDayNoteMerges?: readonly AccountSyncDayNoteMerge[] };
 export type AccountSyncOperations = Readonly<{
-  readInputs: () => Promise<{ baseline: AccountSyncSnapshot; local: AccountSyncSnapshot; hosted: AccountSyncSnapshot; outboxHighWater: number }>;
-  plan: (input: { baseline: AccountSyncSnapshot; local: AccountSyncSnapshot; hosted: AccountSyncSnapshot }) => AccountSyncPlan;
+  readInputs: () => Promise<SyncInputs & { outboxHighWater: number }>;
+  plan: (input: SyncInputs) => AccountSyncPlan;
   applyHosted: (plan: AccountSyncPlan) => Promise<{ fingerprint: string }>;
   applyLocal: (plan: AccountSyncPlan) => Promise<void>;
   complete: (input: { plan: AccountSyncPlan; fingerprint: string; outboxHighWater: number; completedAt: string }) => Promise<void>;
   now: () => string;
 }>;
 
+// In-memory adapters can retry within their lifetime. The Mac supplies receipted
+// merges from its SQLite checkpoint on every read, including after a restart.
+const confirmedMerges = new WeakMap<AccountSyncOperations, readonly AccountSyncDayNoteMerge[]>();
+
 export async function runAccountSync(operations: AccountSyncOperations): Promise<SyncStatus> {
   try {
     const inputs = await operations.readInputs();
-    const plan = operations.plan(inputs);
+    const remembered = inputs.committedDayNoteMerges ?? confirmedMerges.get(operations);
+    const plan = operations.plan(remembered?.length ? { ...inputs, committedDayNoteMerges: remembered } : inputs);
     if (plan.conflicts.length) return { state: "conflict", count: plan.conflicts.length };
     if (!plan.idempotencyKey || !plan.fingerprints.merged) throw new Error("The synchronization plan has no stable commit identity.");
     const hosted = await operations.applyHosted(plan);
+    if (!inputs.committedDayNoteMerges && plan.dayNoteMerges?.length) {
+      confirmedMerges.set(operations, [...(remembered ?? []), ...plan.dayNoteMerges]);
+    }
     await operations.applyLocal(plan);
     const completedAt = operations.now();
     await operations.complete({ plan, fingerprint: hosted.fingerprint, outboxHighWater: inputs.outboxHighWater, completedAt });
+    confirmedMerges.delete(operations);
     return { state: "current", completedAt };
   } catch (error) {
     return syncFailureStatus(error);

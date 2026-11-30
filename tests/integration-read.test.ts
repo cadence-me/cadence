@@ -174,6 +174,31 @@ describe("integration read handlers", () => {
     ], total_count: 2, truncated: false }, days: [{ local_date: "2026-03-07", is_today: false }, { local_date: "2026-03-08", is_today: true }] } });
   });
 
+  it.each([[1, 100, false], [100, 1, false], [101, 0, true]])(
+    "counts %i outstanding rows when %i decisions from today remain visible",
+    async (unresolved, resolved, truncated) => {
+      occurrences = Array.from({ length: unresolved + resolved }, (_, index) => occurrence(100 + index, {
+        local_date: "2026-03-07", status: index < unresolved ? "unresolved" : "completed",
+        status_marked_at: index < unresolved ? null : at,
+      }));
+      const day = await getIntegrationDay(context, {});
+      expect(day.needs_decision).toEqual({ count: Math.min(unresolved, 100), truncated });
+    },
+  );
+
+  it("counts a filtered parent's standalone history only on days without a step", async () => {
+    behaviors.push(behavior({ id: id(14), parent_behavior_id: id(10) }));
+    occurrences = [
+      occurrence(30, { local_date: "2026-03-07", status: "completed" }),
+      occurrence(31, { status: "not_completed" }),
+      occurrence(32, { behavior_id: id(14), status: "completed" }),
+    ];
+    const summary = await readOperationHandlers.get_adherence_summary(context, { ...range, behavior_ids: [id(10)] });
+    expect(summary).toMatchObject({ ok: true, value: {
+      overall: { completed: 1, not_completed: 0 }, behaviors: [{ behavior_id: id(10), completed: 1, not_completed: 0 }],
+    } });
+  });
+
   it("keeps archived definitions and history readable but hides them from Timeline", async () => {
     behaviors[0].active = false; behaviors[0].archived_at = at;
     behaviors[0].archive_notes = [{ id: id(55), archived_at: at, note: "Season over", updated_at: at }];

@@ -281,6 +281,7 @@ export async function readHevyMatchChanges(input: HevyMatchReadInput & Readonly<
   const fetchedAt = Temporal.Instant.fromEpochMilliseconds(session.startedAt).toString();
   const activities = new Map<string, RecordedActivityV1_1>();
   const deleted = new Set<string>();
+  const seenWorkouts = new Set<string>();
   let newest: Temporal.Instant | null = null;
   let pagesFetched = 0;
   const note = (value: unknown) => {
@@ -320,26 +321,27 @@ export async function readHevyMatchChanges(input: HevyMatchReadInput & Readonly<
       if (typeof event.id !== "string" || event.id.length === 0 || event.id.length > 512) {
         throw new HevyProviderError(failure("malformed_provider_response", false, null));
       }
-      const id = recordedActivityId({ accountId: input.accountId, providerWorkoutId: event.id });
-      deleted.add(id);
-      activities.delete(id);
       note(event.deleted_at);
+      if (seenWorkouts.has(event.id)) return;
+      seenWorkouts.add(event.id);
+      deleted.add(recordedActivityId({ accountId: input.accountId, providerWorkoutId: event.id }));
       return;
     }
     const workout = record(event?.workout);
     if (event?.type !== "updated" || !workout) throw new HevyProviderError(failure("malformed_provider_response", false, null));
     note(workout.updated_at);
+    // The first change is current, even when its new dates fall outside the match window.
+    if (typeof workout.id !== "string" || !workout.id || workout.id.length > 512 || seenWorkouts.has(workout.id)) return;
+    seenWorkouts.add(workout.id);
     const result = normalizeRecordedWorkout({
-      providerWorkoutId: typeof workout.id === "string" ? workout.id : null,
+      providerWorkoutId: workout.id,
       startTime: scalar(workout.start_time),
       endTime: scalar(workout.end_time),
       updatedAt: scalar(workout.updated_at),
     }, { accountId: input.accountId, requestedRange: input.range, fetchedAt });
-    if (result.status !== "accepted" || deleted.has(result.activity.id)) return;
+    if (result.status !== "accepted") return;
     const routineId = typeof workout.routine_id === "string" && workout.routine_id.length > 0 && workout.routine_id.length <= 512
       ? workout.routine_id : null;
-    // Events arrive newest first, so the first sighting of a workout is its latest state.
-    if (activities.has(result.activity.id)) return;
     activities.set(result.activity.id, withSelectorKeys(result.activity, routineId === null ? [] : [recordedActivitySelectorKey({
       source: RECORDED_ACTIVITY_SOURCE, accountDigest: input.accountDigest, providerKey: routineId,
     })]));

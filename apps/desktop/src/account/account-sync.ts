@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { ACCOUNT_SYNC_CONTRACT, ACCOUNT_SYNC_ENTITY_KINDS, ACCOUNT_SYNC_TIME_LIMIT_MS, accountSyncFingerprint, resolveAccountSync, resolveReviewedAccountSync, type AccountSyncConflictDecision, type AccountSyncEntity, type AccountSyncPlan, type AccountSyncSnapshot } from "@cadence/core/resolvers/account-sync.resolver";
+import { ACCOUNT_SYNC_CONTRACT, ACCOUNT_SYNC_ENTITY_KINDS, ACCOUNT_SYNC_TIME_LIMIT_MS, accountSyncFingerprint, resolveAccountSync, resolveReviewedAccountSync, type AccountSyncConflictDecision, type AccountSyncDayNoteMerge, type AccountSyncEntity, type AccountSyncPlan, type AccountSyncSnapshot } from "@cadence/core/resolvers/account-sync.resolver";
 import { sha256 } from "@cadence/core/hash";
 import { travelHabitSyncJson } from "@cadence/core/services/travel-habits";
 import type { Json } from "@cadence/core/types/json";
@@ -16,7 +16,9 @@ type SyncContext = {
   baselineJson: string;
   outboxHighWater: number;
   tombstones: { entityType: string; entityId: string; deletedAt: string; mutationId: string }[];
+  dayNoteCheckpoints?: DayNoteCheckpoint[];
 };
+type DayNoteCheckpoint = { idempotencyKey: string; resultFingerprint: string; merges: AccountSyncDayNoteMerge[] };
 export type HostedEnvelope = { schemaVersion: number; userId: string; fingerprint: string; entities: AccountSyncEntity[] };
 export type AccountSyncInputs = {
   accountLinkId: string;
@@ -26,6 +28,8 @@ export type AccountSyncInputs = {
   baselineFingerprint: string;
   hostedFingerprint: string;
   outboxHighWater: number;
+  committedDayNoteMerges?: readonly AccountSyncDayNoteMerge[];
+  dayNoteCheckpointKeys?: string[];
 };
 export type AccountSyncReadOperations = {
   readContext: () => Promise<SyncContext | null>;
@@ -64,7 +68,25 @@ async function readAccountSyncInputsWithin(profileId: string, client: SupabaseCl
     baselineFingerprint: context.baselineFingerprint,
     hostedFingerprint: hosted.fingerprint,
     outboxHighWater: context.outboxHighWater,
+    ...await dayNoteRecovery(client, hosted.userId, context.dayNoteCheckpoints ?? [], signal),
   };
+}
+
+/** A checkpoint is written before the RPC. Only the hosted account's receipt proves it committed. */
+export async function dayNoteRecovery(client: SupabaseClient, hostedUserId: string, checkpoints?: DayNoteCheckpoint[], signal?: AbortSignal) {
+  const pending = checkpoints ?? await invoke<DayNoteCheckpoint[]>("auth_read_day_note_checkpoints", { hostedUserId });
+  const merges: AccountSyncDayNoteMerge[] = [];
+  for (const checkpoint of pending) {
+    let query = client.from("account_sync_apply_receipts").select("result_fingerprint")
+      .eq("user_id", hostedUserId).eq("idempotency_key", checkpoint.idempotencyKey);
+    if (signal) query = query.abortSignal(signal);
+    const { data, error } = await query.maybeSingle();
+    if (error) throw error;
+    if (!data) continue;
+    if (data.result_fingerprint !== checkpoint.resultFingerprint) throw new Error("The day note synchronization receipt does not match the saved plan.");
+    merges.push(...checkpoint.merges);
+  }
+  return { committedDayNoteMerges: merges, dayNoteCheckpointKeys: pending.map(checkpoint => checkpoint.idempotencyKey) };
 }
 
 // Supabase drops a revoked session after its refresh fails, so the next request runs
@@ -104,6 +126,10 @@ export async function applyHostedAccountSync(client: SupabaseClient, inputs: Acc
   const rpcPlan = { writes: plan.hostedWrites, mergedFingerprint: plan.fingerprints.merged, conflicts: [] };
   const syncPayload = { schemaVersion: 1, contract: ACCOUNT_SYNC_CONTRACT, idempotencyKey: plan.idempotencyKey, baselineFingerprint: plan.fingerprints.baseline,
       localFingerprint: plan.fingerprints.local, hostedFingerprint: plan.fingerprints.hosted, planFingerprint: sha256(canonicalJson(rpcPlan)), plan: rpcPlan, attemptedAt };
+  if (plan.dayNoteMerges?.length) {
+    await invoke("auth_stage_day_note_checkpoint", { hostedUserId: inputs.accountLinkId, attemptedAt,
+      checkpoint: { idempotencyKey: plan.idempotencyKey, resultFingerprint: plan.fingerprints.merged, merges: plan.dayNoteMerges } });
+  }
   const applied = await client.rpc("apply_account_sync_plan", { sync_payload: syncPayload });
   if (applied.error) throw withSessionStatus(applied.error, applied.status);
   const result = applied.data;
@@ -144,6 +170,7 @@ export async function synchronizeAccount(profileId: string, client: SupabaseClie
         idempotencyKey: plan.idempotencyKey,
         baselineFingerprint: fingerprint,
         baselineJson: JSON.stringify(hosted.snapshot),
+        dayNoteCheckpointKeys: inputs.dayNoteCheckpointKeys ?? [],
         outboxHighWater,
         completedAt,
       });
@@ -165,7 +192,7 @@ export async function synchronizeReviewedAccount(profileId: string, client: Supa
     const completedAt = now();
     await invoke("auth_complete_account_sync", { hostedUserId: current.accountLinkId, expectedBaselineFingerprint: current.baselineFingerprint,
       idempotencyKey: plan.idempotencyKey, baselineFingerprint: hosted.fingerprint, baselineJson: JSON.stringify(hosted.snapshot),
-      outboxHighWater: current.outboxHighWater, completedAt });
+      dayNoteCheckpointKeys: current.dayNoteCheckpointKeys ?? [], outboxHighWater: current.outboxHighWater, completedAt });
     return { state: "current", completedAt };
   } catch (error) {
     return syncFailureStatus(error);

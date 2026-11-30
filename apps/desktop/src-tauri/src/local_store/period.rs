@@ -150,17 +150,26 @@ pub fn create_if_absent(
 ) -> Result<Value> {
     let existing = db::read::<Period>(
         db,
-        "SELECT * FROM periods WHERE user_id=?1 AND label=?2 AND start_on=?3 AND end_on IS ?4 ORDER BY created_at,id LIMIT 1",
+        "SELECT * FROM periods WHERE user_id=?1 AND label=?2 AND start_on=?3 AND end_on IS ?4",
         &[
             profile_id.to_string().into(),
             fields.label.to_string().into(),
             fields.start_on.to_string().into(),
             fields.end_on.clone().into(),
         ],
-    )?
-    .into_iter()
-    .next();
-    if let Some(period) = existing {
+    )?;
+    let mut oldest = None;
+    for period in existing {
+        let created = chrono::DateTime::parse_from_rfc3339(&period.created_at)
+            .map_err(|_| "The period creation time is invalid.".to_string())?;
+        if oldest
+            .as_ref()
+            .is_none_or(|(prior, row): &(_, Period)| (created, &period.id) < (*prior, &row.id))
+        {
+            oldest = Some((created, period));
+        }
+    }
+    if let Some((_, period)) = oldest {
         return Ok(json!({ "period": period, "created": false }));
     }
     let period = insert(db, profile_id, now, new_id, fields)?;

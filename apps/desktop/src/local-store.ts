@@ -60,7 +60,7 @@ export type LocalCommandMap = {
 
   applyAccountSync: { input: Owned & { writes: AccountSyncWrite[] }; result: { appliedCount: number } };
   applyFirstLinkAccountSync: { input: Owned & { hostedUserId: string; choice: "import" | "ignore" | "hydrate"; attemptId: string; localFingerprint: string; hostedFingerprint: string;
-    expectedRevision: number; idempotencyKey: string; baselineFingerprint: string; baselineJson: string; backupPath: string | null; completedAt: string; writes: AccountSyncWrite[] }; result: { appliedCount: number } };
+    expectedRevision: number; idempotencyKey: string; dayNoteCheckpointKeys?: string[]; baselineFingerprint: string; baselineJson: string; backupPath: string | null; completedAt: string; writes: AccountSyncWrite[] }; result: { appliedCount: number } };
   readImportRuns: { input: Owned & { limit: number; kind?: "import" | "restore" }; result: PortabilityImportRunRow[] };
   readImportSnapshot: { input: Owned; result: PortabilitySnapshot & { noteShortcutStates: NoteShortcutState[] } };
   readTravelSettings: { input: Owned; result: TravelSettings };

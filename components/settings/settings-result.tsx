@@ -109,7 +109,7 @@ export function useAutosave<T, R>(commit: (value: T) => Promise<R>, handlers: Au
     const current = generation.current;
     running.current = true; setSaving(true);
     try {
-      while (waiting.current) {
+      while (current === generation.current && waiting.current) {
         const { value } = waiting.current;
         waiting.current = null;
         let result: R;
@@ -122,8 +122,9 @@ export function useAutosave<T, R>(commit: (value: T) => Promise<R>, handlers: Au
         }
         if (current !== generation.current) return;
         latest.current.handlers.saved(result, waiting.current === null);
+        // A change made during the calendar reload still belongs to this worker.
+        if (!waiting.current) await latest.current.handlers.settled?.();
       }
-      await latest.current.handlers.settled?.();
     } finally {
       if (current === generation.current) { running.current = false; setSaving(false); }
     }

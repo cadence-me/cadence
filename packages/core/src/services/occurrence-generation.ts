@@ -5,10 +5,9 @@ import {
   normalizeOccurrenceScheduleGraph, planOccurrenceGeneration,
   type ExistingOccurrenceForGeneration, type OccurrenceGenerationSchedule,
 } from "../resolvers/occurrence.resolver";
-import type { ScheduleKind, TimeRangePreset } from "../types/schedule";
 import { normalizeOccurrenceStatus } from "./occurrence.service";
 import { normalizeRecurrenceRule, storedRecurrenceRuleOrNull } from "./behavior-values";
-import { compareScheduleSlots, normalizeTime, toScheduleSlotView } from "./schedule";
+import { compareScheduleSlots, normalizeScheduleKind, normalizeSchedulePreset, normalizeTime, toScheduleSlotView } from "./schedule";
 
 export function planPersistedOccurrences(input: {
   behavior: BehaviorGraphRecord;
@@ -104,12 +103,4 @@ export function storedSchedulesForGeneration(behavior: BehaviorGraphRecord): Occ
   return normalization.schedules;
 }
 
-export function normalizeScheduleKind(value: string): ScheduleKind {
-  if (value === "exact" || value === "range") return value;
-  throw new Error(`Unsupported schedule kind: ${value}.`);
-}
-
-export function normalizeSchedulePreset(value: string | null): TimeRangePreset | null {
-  if (value === null || value === "morning" || value === "afternoon" || value === "evening" || value === "night") return value;
-  throw new Error(`Unsupported schedule preset: ${value}.`);
-}
+export { normalizeScheduleKind, normalizeSchedulePreset } from "./schedule";

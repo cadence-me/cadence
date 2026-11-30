@@ -392,6 +392,8 @@ pub enum Request {
         idempotency_key: String,
         baseline_fingerprint: String,
         baseline_json: String,
+        #[serde(default)]
+        day_note_checkpoint_keys: Vec<String>,
         backup_path: Option<String>,
         completed_at: String,
         writes: Vec<AccountSyncWrite>,
@@ -664,6 +666,7 @@ pub fn execute(db: &mut Connection, request: Request) -> Result<Value> {
         idempotency_key,
         baseline_fingerprint,
         baseline_json,
+        day_note_checkpoint_keys,
         backup_path,
         completed_at,
         writes,
@@ -699,6 +702,7 @@ pub fn execute(db: &mut Connection, request: Request) -> Result<Value> {
         tx.execute("UPDATE mutation_outbox SET synced_at=?2 WHERE user_id=?1 AND sequence<=?3 AND synced_at IS NULL", params![profile_id,completed_at,outbox_high_water]).map_err(error)?;
         tx.execute("DELETE FROM tombstones WHERE user_id=?1 AND mutation_id IN (SELECT mutation_id FROM mutation_outbox WHERE user_id=?1 AND sequence<=?2 AND synced_at IS NOT NULL)", params![profile_id,outbox_high_water]).map_err(error)?;
         tx.execute("INSERT INTO sync_cursors(user_id,name,value,updated_at) VALUES(?1,'account-sync',?2,?3) ON CONFLICT(user_id,name) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at", params![profile_id,baseline_fingerprint,completed_at]).map_err(error)?;
+        crate::auth::clear_day_note_checkpoints(&tx, profile_id, hosted_user_id, idempotency_key, day_note_checkpoint_keys)?;
         tx.execute(
             "DELETE FROM account_first_link_attempts WHERE local_profile_id=?1",
             [profile_id],

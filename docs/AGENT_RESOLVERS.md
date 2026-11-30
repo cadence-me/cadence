@@ -28,8 +28,10 @@ and `ohash/crypto`. Core callers inject clocks and persistence operations.
 Ticket 120 adds the pure synchronization planner at
 `packages/core/src/resolvers/account-sync.resolver.ts`, paired with
 `tests/account-sync.resolver.test.ts`. The planner may
-consume only typed local, hosted, and common-baseline snapshots plus explicit
-limits and fingerprints. It may emit only typed writes and conflicts. It must
+consume typed local, hosted, and common-baseline snapshots, explicit limits and
+fingerprints, and prior same-date day-note merges confirmed by a hosted receipt.
+It emits typed writes, conflicts, and the day-note merges the service must
+checkpoint before applying hosted writes. It must
 not import or call Supabase, SQLite, Tauri, Keychain, network, filesystem,
 browser, environment, UI, or clock APIs. Services own snapshot reads,
 idempotency, retries, atomic adapter calls, and baseline advancement. Ticket 116

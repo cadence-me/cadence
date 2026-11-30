@@ -78,7 +78,11 @@ adds the `day_note` kind. Contract 2 builds neither see nor write it. Edits to t
 day note on both sides go to conflict review. Two new notes for the same date under
 different IDs merge into the hosted row: the hosted ID is kept, the texts are joined
 with a blank line, the revision rises above both, and the later `updated_at` wins. The
-local row is deleted before the merged row is written. If the joined text would
+local row is deleted before the merged row is written. A Note shortcuts exclusion
+for the local row also covers the surviving hosted ID. The Mac stores pending
+day-note merges in account-scoped `sync_cursors` rows. It checks hosted apply
+receipts on retry and clears the observed checkpoints when it saves the baseline.
+If the joined text would
 exceed 2,000 characters, sync stops and asks the user to shorten one note. First link
 treats day notes like private travel rows, because BehaviorLog import does not
 restore them.
@@ -287,7 +291,7 @@ The final app must obtain its own permission and reconcile actual OS readback.
 | `behaviorlog_import_runs`, `behaviorlog_import_record_mappings` | Current preview/apply metadata, accepted preview links, and record provenance |
 | `imported_notes`, `imported_interventions` | Current passive imported context; no implicit reminder delivery |
 | `behavior_revisions` | Native monotonic graph revision, outside the portable Behavior Row |
-| `mutation_outbox`, `tombstones`, `sync_cursors` | Dormant sync scaffold; no network or conflict-resolution implementation |
+| `mutation_outbox`, `tombstones`, `sync_cursors` | Pending local mutations and deletions, the acknowledged sync fingerprint, and day-note merge checkpoints |
 | `behaviorlog_local_previews`, `local_data_revision` | Stored reviewed import plans and domain-only preview concurrency guard |
 | `account_link_metadata`, `account_first_link_attempts`, `account_sync_baselines` | Nonsecret hosted identity mapping, pending first-link retry identity plus bounded pre-attempt snapshot, and completed common baseline; no authentication token |
 
