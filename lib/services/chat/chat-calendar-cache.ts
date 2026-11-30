@@ -68,11 +68,9 @@ export function filterEventsToDates(
   return events.filter((event) => {
     if (event.all_day) {
       const start = event.start.slice(0, 10);
-      const end = (event.end ?? start).slice(0, 10);
-      for (const { date } of bounds) {
-        if (date >= start && date <= end) return true;
-      }
-      return false;
+      if (!event.end) return targetDates.has(start);
+      const endExclusive = event.end.slice(0, 10);
+      return bounds.some(({ date }) => start <= date && date < endExclusive);
     }
     const eventStartMs = Temporal.Instant.from(event.start).epochMilliseconds;
     const eventEndMs = event.end
