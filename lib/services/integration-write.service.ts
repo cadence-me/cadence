@@ -383,7 +383,9 @@ async function writeParentSlotStatus(
   const dayRows = (await readIntegrationOccurrences(supabase, userId, { startLocalDate: localDate, endLocalDate: localDate }))
     .filter((row) => childOrder.has(row.behavior_id));
   const byBehavior = new Map(behaviors.map((row) => [row.id, row]));
-  const marked = dayRows.filter((row) => targetIds.has(row.id)).sort((left, right) =>
+  // Receipt revisions must come from the locked status transition. The Timeline
+  // read may already include a person's later note edit.
+  const marked = results.map(({ occurrence }) => occurrence).sort((left, right) =>
     childOrder.get(left.behavior_id)! - childOrder.get(right.behavior_id)! || slotOf(left).localeCompare(slotOf(right)));
   const timeline = resolvePersistedTimeline({
     behaviors, occurrences: dayRows, timeSessions: [], now, timezone, startLocalDate: localDate, futureDays: 0,
