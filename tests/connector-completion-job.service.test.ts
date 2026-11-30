@@ -86,6 +86,26 @@ describe("connector completion job (Ticket 321)", () => {
     expect(fenced.schedules[0].nextCheckAt).toBeNull();
   });
 
+  it("pauses a newly inactive unlinked account before polling its workout provider", async () => {
+    const syncUnlinkedLedger = vi.fn(async () => ({ failed: false }));
+    const { value, schedules } = port({
+      reconcile: async () => ({ ...reconciled(0), status: "no_links" }),
+      readScheduleContext: async () => ({
+        timezone: "America/New_York", occurrences: [], hasEnabledLinks: false,
+        checkCountDate: null, checkCount: 0, consecutiveFailures: 0, lastAttemptedAt: null,
+        lastUserActivityAt: NOW.subtract({ hours: 22 * 24 }).toString(), reconnectRequired: false,
+      }),
+      syncUnlinkedLedger,
+    });
+
+    await processConnectorCompletions({
+      env: ON, now: () => NOW, selectDueAccounts: async () => [account(USER_A)], openAccount: () => value,
+    });
+
+    expect(schedules).toEqual([expect.objectContaining({ nextCheckAt: null, pausedForInactivity: true })]);
+    expect(syncUnlinkedLedger).not.toHaveBeenCalled();
+  });
+
   it("starts the count again on a new local date", async () => {
     const { value, schedules } = port({
       readScheduleContext: async () => ({ timezone: "America/New_York", occurrences: [], checkCountDate: "2026-11-09", checkCount: 24,
