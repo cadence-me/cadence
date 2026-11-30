@@ -57,7 +57,7 @@ import { noticeText } from "@cadence/core/notices";
  * the routine's time in the same slot to the new start, each with its own length, and
  * checks the slot for their summed length. One database transaction moves all the
  * steps and accepts the proposal if present. Undo with `routine: true` puts
- * every moved step of the slot back.
+ * every original step back in one transaction.
  */
 
 export type OccurrenceMoveRecord = Omit<Tables<"occurrence_moves">, "user_id" | "client_ref" | "idempotency_key" | "request_hash">;
@@ -317,7 +317,28 @@ async function retryLostRoutineResponse<T>(operation: () => Promise<T>): Promise
 export async function revertOccurrenceMove(caller: OccurrenceMoveCaller, request: OccurrenceRevertRequest): Promise<OccurrenceMoveResult> {
   const loaded = await loadTarget(caller, request.occurrenceId);
   if (!loaded) return refused("occurrence_not_found", null, null);
-  const steps = request.routine ? await movedRoutineSteps(caller, loaded.occurrence) : [];
+  if (request.routine) {
+    const args = {
+      p_occurrence_id: request.occurrenceId, p_expected_revision: request.expectedRevision,
+      p_idempotency_key: request.idempotencyKey ?? randomUUID(),
+      ...(request.moveId ? { p_move_id: request.moveId } : {}),
+      ...(request.requestHash ? { p_request_hash: request.requestHash } : {}),
+    };
+    const data = await retryLostRoutineResponse(async () => {
+      const response = await caller.supabase.rpc("revert_routine_occurrence_move", args);
+      if (response.error) throw mapRpcError(response.error);
+      return response.data;
+    });
+    if (!data || typeof data !== "object" || Array.isArray(data)) throw new Error("Invalid routine Undo result");
+    if (data.outcome === "refused") {
+      const result = readFunctionResult(data, caller.userId);
+      return refused(result.reason as MoveRefusalReason, result.occurrence ?? loaded.occurrence, loaded.behavior);
+    }
+    if ((data.outcome !== "applied" && data.outcome !== "replayed") || !Array.isArray(data.results)) {
+      throw new Error("Invalid routine Undo result");
+    }
+    return finishRoutineReceipts(caller, data.results, request.occurrenceId, "undone", undefined, data.outcome);
+  }
   const { data, error } = await caller.supabase.rpc("revert_occurrence_move", {
     p_occurrence_id: request.occurrenceId,
     p_expected_revision: request.expectedRevision,
@@ -329,36 +350,7 @@ export async function revertOccurrenceMove(caller: OccurrenceMoveCaller, request
   if (result.outcome === "refused") {
     return refused(result.reason as MoveRefusalReason, result.occurrence ?? loaded.occurrence, loaded.behavior);
   }
-  if (!steps.length) return finish(caller, result, loaded.behavior, "undone");
-  const undone: Array<Readonly<{ result: FunctionResult; behavior: BehaviorWithCategory }>> = [];
-  for (const step of steps) {
-    const stepBehavior = await getBehaviorById(caller.supabase, caller.userId, step.behavior_id);
-    if (!stepBehavior) continue;
-    const reverted = await caller.supabase.rpc("revert_occurrence_move", {
-      p_occurrence_id: step.id, p_expected_revision: step.updated_at,
-      ...keyParams("revert_occurrence_move", { occurrenceId: step.id, expectedRevision: step.updated_at,
-        idempotencyKey: request.idempotencyKey ? `${request.idempotencyKey}:step:${step.id}` : null,
-        requestHash: request.idempotencyKey ? stepHash("revert_occurrence_move", request.idempotencyKey, step.id, null) : null }),
-    });
-    if (reverted.error) throw mapRpcError(reverted.error);
-    const stepResult = readFunctionResult(reverted.data, caller.userId);
-    // A step someone moved or marked since stays where they put it.
-    if (stepResult.outcome !== "refused") undone.push({ result: stepResult, behavior: stepBehavior });
-  }
-  for (const item of undone) await finish(caller, item.result, item.behavior, "undone");
-  const lead = await finish(caller, result, loaded.behavior, "undone");
-  return { ...lead, steps: undone.map((item) => ({ occurrence: item.result.occurrence!, move: item.result.move! })) };
-}
-
-/** The other moved steps of `occurrence`'s routine slot, read before its Undo. */
-async function movedRoutineSteps(caller: OccurrenceMoveCaller, occurrence: Occurrence): Promise<Occurrence[]> {
-  const day = await readBriefMoveDay(caller.supabase, caller.userId, occurrence.local_date);
-  return briefMoveRoutineMembers(day.items, occurrence.id)
-    .filter((item) => item.occurrenceId !== occurrence.id)
-    .flatMap((item) => {
-      const row = day.occurrences.get(item.occurrenceId);
-      return row && isMoved(row) ? [row] : [];
-    });
+  return finish(caller, result, loaded.behavior, "undone");
 }
 
 /** Keep the first reason chip a person taps after a move. Returns the stored reason. */
@@ -581,13 +573,6 @@ function moveRequestHash(operation: string, request: OccurrenceMoveRequest | Occ
   const details = { ...request, idempotencyKey: undefined, requestHash: undefined, travel: undefined,
     ...(!legacyCalendar && request.routine ? { calendarBusy: undefined } : {}) };
   return request.requestHash ?? createHash("sha256").update(canonicalJson({ operation, request: details })).digest("hex");
-}
-
-/**
- * Each Undo uses a request hash independent of the step revision changed by the first Undo.
- */
-function stepHash(operation: string, key: string, occurrenceId: string, startAt: string | null): string {
-  return createHash("sha256").update(canonicalJson({ operation, key, occurrenceId, startAt })).digest("hex");
 }
 
 function canonicalJson(value: unknown): string {

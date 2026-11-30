@@ -126,12 +126,12 @@ describe("Supabase RLS smoke script helpers", () => {
     ]);
     // Only the two global quota tables have no owner, and the smoke expects them refused.
     expect(smokeScript.PUBLIC_DATA_API_RELATIONS.filter(({ ownerColumn }) => ownerColumn === null).every(({ denied }) => denied)).toBe(true);
-    expect(smokeScript.PUBLIC_AUTHENTICATED_FUNCTIONS).toHaveLength(118);
-    expect(new Set(smokeScript.PUBLIC_AUTHENTICATED_FUNCTIONS).size).toBe(118);
+    expect(smokeScript.PUBLIC_AUTHENTICATED_FUNCTIONS).toHaveLength(119);
+    expect(new Set(smokeScript.PUBLIC_AUTHENTICATED_FUNCTIONS).size).toBe(119);
     expect(smokeScript.PUBLIC_AUTHENTICATED_FUNCTIONS).toEqual(
       expect.arrayContaining(["create_period", "create_period_if_absent", "update_period", "delete_period", "integration_apply_period_write",
         "read_account_sync_snapshot", "apply_account_sync_plan", "read_account_sync_changes", "read_account_sync_digest",
-        "replay_routine_move"]),
+        "replay_routine_move", "revert_routine_occurrence_move"]),
     );
     expect(smokeScript.PUBLIC_AUTHENTICATED_FUNCTIONS).not.toContain("purge_account_sync_tombstones");
     expect(smokeScript.SERVICE_ROLE_ONLY_FUNCTIONS).toContain("purge_account_sync_tombstones");

@@ -183,6 +183,7 @@ export const PUBLIC_AUTHENTICATED_FUNCTIONS = [
   "reserve_agent_spend",
   "reserve_travel_provider_spend",
   "revert_occurrence_move",
+  "revert_routine_occurrence_move",
   "save_ai_settings",
   "save_daily_brief",
   "save_daily_brief_preferences",
