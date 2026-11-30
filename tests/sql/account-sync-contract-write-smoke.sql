@@ -334,4 +334,75 @@ begin
 end $$;
 reset role;
 
+-- An interval follower created a day later inherits the parent's local phase.
+-- Detaching carries that phase on both the compatibility rule and its graph row.
+do $$
+declare
+  owner_id uuid := '15300000-0000-4000-8000-000000000002';
+  parent_id uuid;
+  child_id uuid;
+  event_id uuid := gen_random_uuid();
+  schedule_id uuid := gen_random_uuid();
+  rule jsonb := '{"frequency":"interval_days","intervalDays":3}';
+  phase jsonb := rule || '{"anchorDate":"2026-08-29"}';
+  initial jsonb;
+  target jsonb;
+  writes jsonb;
+  applied jsonb;
+begin
+  select id into strict parent_id from public.behaviors where user_id=owner_id and title='Daily';
+  select id into strict child_id from public.behaviors where user_id=owner_id and title='Walk';
+  insert into public.behaviors(id,user_id,title,recurrence_rule,scheduled_time,timezone,parent_behavior_id)
+    values(gen_random_uuid(),owner_id,'Independent sibling','{"frequency":"daily","interval":1}','20:00','UTC',parent_id);
+  update public.behaviors set recurrence_rule=rule, timezone='America/New_York', scheduled_time='08:00',
+    created_at=case when id=parent_id then '2026-08-30T00:30:00Z'::timestamptz else '2026-08-30T12:00:00Z'::timestamptz end,
+    inherit_parent_schedule=id=child_id where id in (parent_id,child_id);
+  update public.behavior_schedules set recurrence_rule=rule where behavior_id=parent_id;
+  insert into public.behavior_schedules(id,user_id,behavior_id,recurrence_rule,sort_order) values(schedule_id,owner_id,child_id,rule,0);
+  insert into public.behavior_schedule_slots(id,user_id,behavior_id,behavior_schedule_id,kind,start_time,sort_order)
+    values(gen_random_uuid(),owner_id,child_id,schedule_id,'exact','08:00',0);
+  set local role authenticated;
+  perform set_config('request.jwt.claim.sub',owner_id::text,true);
+  initial := public.read_account_sync_snapshot(13);
+  begin
+    perform public.read_account_sync_snapshot(12);
+    raise exception 'Contract 12 would schedule the legacy follower on the wrong days';
+  exception when invalid_parameter_value then
+    if sqlerrm not like 'Update Cadence%interval recurrence%' then raise; end if;
+  end;
+
+  begin
+    reset role;
+    insert into public.behavior_configuration_events(id,user_id,behavior_id,event_kind,previous_configuration,
+      next_configuration,changed_fields,recorded_at,effective_at,effective_local_date,timezone,source,reason_code)
+      values(event_id,owner_id,child_id,'revision',jsonb_build_object('parent_behavior_id',parent_id),
+        jsonb_build_object('parent_behavior_id', null, 'schedule_graph',jsonb_build_array(jsonb_build_object('recurrence_rule',phase))),
+        array['parent_behavior_id','schedule_graph'],now(),now(),current_date,'America/New_York','manual','behavior_edited');
+    update public.behaviors set recurrence_rule=phase,parent_behavior_id=null,inherit_parent_schedule=false,
+      current_configuration_event_id=event_id where id=child_id;
+    update public.behavior_schedules set recurrence_rule=phase where id=schedule_id;
+    set local role authenticated;
+    target := public.read_account_sync_snapshot(13);
+    raise sqlstate 'TS013';
+  exception when sqlstate 'TS013' then null;
+  end;
+  select jsonb_agg(jsonb_build_object('kind',e->>'kind','id',e->>'id','operation','upsert',
+    'expected',old->'value','value',e->'value')) into writes
+  from jsonb_array_elements(target->'entities') e
+  left join jsonb_array_elements(initial->'entities') old on old->>'kind'=e->>'kind' and old->>'id'=e->>'id'
+  where e->'value' is distinct from old->'value';
+  applied := public.apply_account_sync_plan(pg_temp.contract_payload(initial,writes,target->'entities',repeat('36',32),13));
+  if applied->>'fingerprint' is distinct from target->>'fingerprint' or not exists (
+    select from public.behaviors c join public.behavior_schedules s on s.behavior_id=c.id
+    where c.id=child_id and c.parent_behavior_id is null and c.recurrence_rule=phase and s.recurrence_rule=phase
+  ) then raise exception 'Sync changed the detached child interval phase'; end if;
+  begin
+    perform public.read_account_sync_snapshot(12);
+    raise exception 'Contract 12 ignored the detached child interval phase';
+  exception when invalid_parameter_value then
+    if sqlerrm not like 'Update Cadence%interval recurrence%' then raise; end if;
+  end;
+end $$;
+reset role;
+
 rollback;
