@@ -214,6 +214,22 @@ describe("account deletion service", () => {
     expect(clearSupabaseAuthCookies).not.toHaveBeenCalled();
   });
 
+  it("retains the signed-in account when the admin lookup returns another account", async () => {
+    const { getUserById, deleteUser, signOut } = mockSignedInAccount({ identities: ["apple"] });
+    getUserById.mockResolvedValueOnce({ data: { user: { id: OTHER_USER_ID } }, error: null });
+
+    await expect(deleteCurrentAccountFromFormData(confirmedDeletionForm())).rejects.toThrow(
+      "Unable to verify account deletion",
+    );
+
+    expect(getUserById).toHaveBeenCalledWith(USER_ID);
+    expect(deleteUser).not.toHaveBeenCalled();
+    expect(prepareCalendarRevocation).not.toHaveBeenCalled();
+    expect(prepareAppleRevocation).not.toHaveBeenCalled();
+    expect(signOut).not.toHaveBeenCalled();
+    expect(clearSupabaseAuthCookies).not.toHaveBeenCalled();
+  });
+
   it("leaves the account and session intact when service-role verification fails", async () => {
     const { getUserById, deleteUser, signOut } = mockSignedInAccount();
     getUserById.mockResolvedValueOnce({
