@@ -96,11 +96,29 @@ The follow-up keeps the 20 ranked regression tests intact. It adds coverage for 
 | Daily Brief first tap | “Already did it” checks the displayed revision and the saved proposal. Tests cover an edited note, an older screen, and a retry after a manual reset to Unresolved. A stale screen gets the documented `revision_changed` response. [Revision tests](tests/brief-move-answer-revision.test.ts) |
 | Chat confirmation | Chat tracks the revisions its own routine and step writes produced. It saves each success and its Undo before the next write. Tests exercise both write orders, a concurrent note edit, rate limits, ambiguous failures, and recovery without duplicate actions. An authenticated PostgreSQL check also confirmed that the note writer refuses a stale revision even when the expected text still matches. [Recovery tests](tests/chat-confirm-recovery.test.ts) |
 | Routine move replay | A retry returns the original move receipts alongside the current Occurrences. Marking or moving a step later no longer blocks reminder repair. Tests also recover a Daily Brief Yes after its move committed and before its answer was recorded. [Service tests](tests/routine-move-transaction.test.ts) · [PostgreSQL fixture](tests/sql/atomic-routine-move.sql) |
-| Routine Undo | PostgreSQL restores all eligible original members in one transaction. A later move or status change can refuse the whole Undo. The fixture injects an error after one member reverts, checks both times, and exercises retries from the older step-by-step service. [PostgreSQL fixture](tests/sql/atomic-routine-undo.sql) |
+| Routine Undo | PostgreSQL restores eligible steps in one transaction. A marked sibling keeps its time. Marking the selected step or moving an Unresolved step again prevents Undo. The fixture checks rollback after an injected error and retries from the older step-by-step service. [PostgreSQL fixture](tests/sql/atomic-routine-undo.sql) |
 | Mac routine status | The native SQLite test applies synced moves, refuses a mark across different effective starts, and checks both statuses, history, and the outbox. It then accepts equal UTC starts expressed with different fractional precision. [Native test](apps/desktop/src-tauri/src/local_store/tests.rs) |
 
-The final Node 24 Vitest run passed 8,626 tests and skipped 214. The Chrome suite
+At `8d24aaaa`, the Node 24 Vitest run passed 8,626 tests and skipped 214. The Chrome suite
 passed 84 tests. Rust passed 191 tests. SQLite passed 27 contract tests and skipped
 one that requires a private database. PostgreSQL 17.6 applied all 179 migrations
 from a clean database and passed all 77 SQL fixtures. All 11 Dagger checks passed.
-Four migrations on this branch await hosted rollout.
+
+### Follow-up verification
+
+Fable 5.2 verified the five findings at `8d24aaaa`. It ran 414 passing Vitest tests, the native Mac regression, and both PostgreSQL routine fixtures. One Vitest test skipped. The review identified three more cases.
+
+| Case | Regression coverage |
+| --- | --- |
+| Lost Daily Brief Yes response | Yes and Accept all reuse the original request key after a lost response, including after a reload in the same tab. A successful response releases the key. [Client tests](tests/brief-move-answer-key.test.ts) |
+| Lost Chat action after a note edit | The test interrupts the save after the note commits, retries the confirmation, and runs Undo. Undo restores the previous note. New confirmations save that text privately. Older confirmations with only its hash cannot reconstruct it after an interrupted save. [Chat recovery tests](tests/chat-confirm-recovery.test.ts) |
+| Routine Undo after marking a sibling | The fixture verifies that Undo preserves the marked sibling and restores the selected step. A retry after reopening the sibling returns the original receipt. A separate case verifies that marking the selected step prevents every revert. [PostgreSQL fixture](tests/sql/atomic-routine-undo.sql) |
+
+At `6f2c9add`, the full Node 24 suite passed 8,629 tests and skipped 214.
+Chrome passed 84 tests. Rust passed 191, including the Mac effective-start test.
+SQLite passed 27 contract tests and skipped one that needs a private database.
+A fresh PostgreSQL 17.6 database applied all 180 migrations and passed all 77 SQL fixtures.
+An initial concurrent run hit timing failures. The full Vitest rerun used six workers.
+All 11 Dagger checks passed when run separately.
+The 19 files containing the original 20 regressions match `9422865c` byte for byte.
+Five migrations await hosted rollout before the service deploys.
