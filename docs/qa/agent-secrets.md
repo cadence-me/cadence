@@ -413,6 +413,24 @@ Emi's one-time setup:
 For each run that reads or writes a secret, say so in chat. The agent records
 `release-secrets` in the run folder (`docs/DESKTOP_RELEASE.md`, "Signing credentials").
 
+## Linux / dev server setup
+
+On Linux (where macOS Keychain is not available), `npm run agent:secret` stores
+the service-account token in an owner-only file (`chmod 600`) at
+`${XDG_CONFIG_HOME:-$HOME/.config}/cadence-agent/cadence-agent-1password.token`
+inside a `0700` directory, and refuses to read the file if group or other
+permissions are set.
+
+Store and verify the token from stdin:
+
+```bash
+read -rs TOKEN; printf '%s' "$TOKEN" | npm run agent:secret -- --store-token; unset TOKEN
+npm run agent:secret -- --check
+```
+
+To revoke on Linux, delete the service account on 1Password.com and remove
+`${XDG_CONFIG_HOME:-$HOME/.config}/cadence-agent/cadence-agent-1password.token`.
+
 ## Security notes
 
 - `-T /usr/bin/security` lets any process running as Emi read the token without a
