@@ -1,5 +1,26 @@
 Ticket 390 npm evidence, 2026-11-30 UTC
 
+Raw evidence on the Linux audit host
+  The TSVs and this text file preserve excerpts in Git. To verify a digest,
+  run sha256sum on the corresponding raw file on the audit host.
+  Direct trials: /tmp/cadence-dep-1886/[0-9]*.log (21 files).
+  Transitive trials: /var/tmp/cadence-transitive-1886/run/<requested>.log
+    (57 files). Use the requested name from original-transitive-npm.tsv,
+    replacing the slash in scoped package names with an underscore.
+  The eight snapshot and output digests below correspond, in order, to:
+    /var/tmp/cadence-transitive-1886/live-start.json
+    /var/tmp/cadence-transitive-1886/run/outcomes.jsonl
+    /var/tmp/cadence-transitive-1886/combined/package-lock.json
+    /var/tmp/cadence-transitive-1886/combined/full-test.log
+    /var/tmp/cadence-audit-reconcile-1886/pin-test.log
+    /var/tmp/cadence-audit-reconcile-1886/sdk-test.log
+    /var/tmp/cadence-audit-reconcile-1886/work/package-lock.json
+    /var/tmp/cadence-audit-reconcile-1886/rehearsal.log
+  integrated-checks.tsv: /tmp/cadence-dep-1886/review-integrated-<npm-script>.log
+    for each npm script and /tmp/cadence-dep-1886/review-python.log for Python.
+  supplemental-npm.txt: /var/tmp/cadence-cli-audit.9kUUwgwF/ holds the
+    Sequenzy, Inspector and ext-apps command logs used for those excerpts.
+
 Original transitive runs, Cadence source 97a101b0e2fe7efe40006f0509b14358feb66541
   original-transitive-npm.tsv extracts all 57 successful entries in their recorded order.
   Each row carries the SHA-256 of its complete per-package terminal log. It records the

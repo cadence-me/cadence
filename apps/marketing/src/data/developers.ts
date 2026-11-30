@@ -339,9 +339,9 @@ ${reference.versioning}
 
 Sixteen tools, three data scopes, OAuth code flow with PKCE, CIMD and DCR, consent, Connected apps, bounded reads, guarded writes and replay receipts. The local Inspector and SDK test suites verify the implementation. Hosted deployment, live client acceptance, legal approval and directory publication remain pending.
 
-### Transport compatibility in the October 18 release
+### Transport compatibility
 
-The October 18 implementation used version 2.3.1 of the official MCP server and client SDKs. It supported protocol version 2026-07-28 and legacy negotiation. MCP Apps widgets, prompts and resources were outside that release. Refresh cached tool metadata after a reviewed server change.`, },
+The implementation uses official MCP server/client SDK 2.3.1 with modern 2026-07-28 and documented legacy negotiation. Cadence does not implement MCP Apps widgets, prompts or resources. Refresh cached tool metadata after a reviewed server change.`, },
   { slug: "troubleshooting", title: "Troubleshooting", description: "Resolve Cadence MCP reachability, authorization, permission, conflict, and Inspector display errors.", markdown: `# Troubleshooting
 
 ## Claude: Couldn't reach the MCP server

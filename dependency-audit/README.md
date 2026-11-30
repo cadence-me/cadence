@@ -20,6 +20,8 @@ The compatibility notes identify documented behavior changes, migration requirem
 
 The [original direct npm log summary](evidence/original-direct-npm.tsv) preserves commands, test totals and SHA-256 hashes from the retained per-package logs. “Kept” in that file records the original decision. The CLI 2.122.1 trial passed Vitest but failed the rehearsal's version requirement. The integrated manifest pins 2.105.0.
 
+Each of the 57 original transitive npm candidates passed a focused run. The full Vitest suite then passed on their combined lock. The raw file locations let a reviewer on the audit host reproduce all 100 published digests for direct trials, transitive trials, integration artifacts and integrated checks. [Evidence locations](evidence/npm-integration.txt)
+
 The original Dagger trial rejected SDK helper 1.0.13 on generation and rolled back the Node image after one timeout. The integrated base independently verified and adopted SDK helper 1.0.11, the Node 24.22.3 image and Rust 1.100.1. [CI version inventory](ci-tools.csv)
 
 ## What changed in the lockfiles
