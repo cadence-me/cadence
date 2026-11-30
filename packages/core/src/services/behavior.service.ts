@@ -986,11 +986,12 @@ async function commitBehaviorGroup(
   commit: BehaviorUpdateCommit,
   groupCommits: BehaviorUpdateCommit[],
 ) {
-  if (groupCommits.length === 0 || !store.updateBehaviorGroupWithAtomicScheduleGraphs) {
+  if (groupCommits.length === 0) {
     const updated = await store.updateBehaviorWithAtomicScheduleGraph(commit);
     if (!updated) throw new Error("Behavior not found.");
     return updated;
   }
+  if (!store.updateBehaviorGroupWithAtomicScheduleGraphs) throw subBehaviorError("Sub-behaviors are not available here.");
   const [updated] = await store.updateBehaviorGroupWithAtomicScheduleGraphs([commit, ...groupCommits]);
   if (!updated) throw new Error("Behavior not found.");
   return updated;

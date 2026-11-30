@@ -128,6 +128,17 @@ describe("sub-behavior Behavior writes", () => {
     expect(calls.groupUpdated[0]?.[1]?.schedules[0]?.slots).toMatchObject([{ id: late.schedules![0]!.schedule_slots[0]!.id, start_time: "21:00" }]);
   });
 
+  it("keeps the parent and its follower intact if the store cannot update both together", async () => {
+    const parent = sharedParent();
+    const child = record(CHILD_A, { parent_behavior_id: PARENT, inherit_parent_schedule: true, routine_schedule: { kind: "follow", slotIds: [evening] } }, "20:00");
+    const { store, calls } = memoryStore([parent, child]);
+    delete store.updateBehaviorGroupWithAtomicScheduleGraphs;
+    await expect(updateBehavior(store, { behaviorId: PARENT, expectedUpdatedAt: parent.updated_at, recordedAt: RECORDED_AT,
+      values: values("", { schedules: [], routineSchedule: { kind: "parent", times: [] } }),
+    })).rejects.toThrow("Sub-behaviors are not available here.");
+    expect(calls.updated).toEqual([]);
+  });
+
   it("removes a parent schedule without changing the follower's own stored times", async () => {
     const parent = sharedParent();
     const child = record(CHILD_A, { parent_behavior_id: PARENT, inherit_parent_schedule: true, routine_schedule: { kind: "follow", slotIds: [evening] } }, "20:00");
