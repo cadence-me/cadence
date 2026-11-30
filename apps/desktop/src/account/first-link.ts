@@ -9,7 +9,7 @@ import type { BehaviorLogFile } from "@cadence/core/types/export";
 import type { BehaviorLogImportMergePreviewResult } from "@cadence/core/types/behaviorlog-import";
 import type { PortabilitySnapshot } from "@cadence/core/types/portability-rows";
 import type { Json } from "@cadence/core/types/json";
-import { accountSyncFingerprint, resolveAccountSync, resolveFirstLinkReplacement, resolveReviewedAccountSync, type AccountSyncConflict, type AccountSyncConflictDecision, type AccountSyncEntity, type AccountSyncPlan, type AccountSyncSnapshot } from "@cadence/core/resolvers/account-sync.resolver";
+import { accountSyncBaselineFingerprint, accountSyncFingerprint, resolveAccountSync, resolveFirstLinkReplacement, resolveReviewedAccountSync, type AccountSyncConflict, type AccountSyncConflictDecision, type AccountSyncEntity, type AccountSyncPlan, type AccountSyncSnapshot } from "@cadence/core/resolvers/account-sync.resolver";
 import type { Profile } from "../../../../lib/types/database";
 import { getLocalExportPageData } from "../local-export.service";
 import { localCommand } from "../local-store";
@@ -90,7 +90,7 @@ export async function finishReviewedFirstAccountLink(input: { client: SupabaseCl
     ...(local.dayNotes?.length ? await dayNoteRecovery(input.client, hosted.userId) : {}),
     hostedFingerprint: hosted.fingerprint, outboxHighWater: local.revision };
   const plan = resolveReviewedAccountSync({ ...current, firstLink: true, reviewedFingerprints: {
-    baseline: accountSyncFingerprint(input.reviewed.inputs.baseline), local: accountSyncFingerprint(input.reviewed.inputs.local), hosted: input.reviewed.inputs.hostedFingerprint,
+    baseline: accountSyncBaselineFingerprint(input.reviewed.inputs.baseline), local: accountSyncFingerprint(input.reviewed.inputs.local), hosted: input.reviewed.inputs.hostedFingerprint,
   }, decisions: input.decisions, noteShortcutExclusionPolicy: input.reviewed.attempt.choice === "import" ? "preserve" : "discard_local" });
   const localReplacement = resolveFirstLinkReplacement({ ...current, local: rawLocal, hosted: { entities: plan.mergedEntities } });
   const reviewedPlan: AccountSyncPlan = { ...plan, localWrites: localReplacement.localWrites };
@@ -239,7 +239,7 @@ export function planFirstLinkReconciliation(input: { accountLinkId: string; base
   const baseline = input.baseline ?? (input.localUnchanged ? input.local : { entities: [] });
   const inputs: AccountSyncInputs = { accountLinkId: input.accountLinkId, baseline, local: input.local, hosted: input.hosted,
     committedDayNoteCheckpoints: input.committedDayNoteCheckpoints, dayNoteCheckpointKeys: input.dayNoteCheckpointKeys,
-    baselineFingerprint: accountSyncFingerprint(baseline), hostedFingerprint: accountSyncFingerprint(input.hosted), outboxHighWater: input.outboxHighWater };
+    baselineFingerprint: accountSyncBaselineFingerprint(baseline), hostedFingerprint: accountSyncFingerprint(input.hosted), outboxHighWater: input.outboxHighWater };
   const plan = input.choice === "ignore"
     ? resolveFirstLinkReplacement(inputs)
     : resolveAccountSync({ ...inputs, firstLink: true, firstHostedHydration: input.choice === "hydrate", noteShortcutExclusionPolicy: input.choice === "import" ? "preserve" : "discard_local" });
@@ -261,7 +261,7 @@ async function applyFirstLinkPlan(client: SupabaseClient, profileId: string, inp
     : () => applyHostedAccountSync(client, inputs, plan);
   return applyVerifiedFirstLinkPlan(plan.fingerprints.merged, applyHosted, async (applied) => {
     const baseline = normalizeAccountSyncBaseline(applied.snapshot as AccountSyncSnapshot | PortabilitySnapshot);
-    await localCommand("applyFirstLinkAccountSync", { profileId, ...guard, idempotencyKey: plan.idempotencyKey!, baselineFingerprint: accountSyncFingerprint(baseline),
+    await localCommand("applyFirstLinkAccountSync", { profileId, ...guard, idempotencyKey: plan.idempotencyKey!, baselineFingerprint: accountSyncBaselineFingerprint(baseline),
       baselineJson: canonicalJson(baseline), dayNoteCheckpointKeys: inputs.dayNoteCheckpointKeys ?? [], completedAt, writes: [...plan.localWrites] });
   });
 }

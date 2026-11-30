@@ -721,7 +721,7 @@ describe("resolveAccountSync", () => {
     expect(plan(empty, snapshot([revised]), empty).hostedWrites[0].value).toEqual({
       archive_notes: [], default_duration_minutes: null, end_on: null, end_time: null,
       pause_from_on: null, pause_from_time: null, pause_back_on: null, auto_archived_at: null, location_text: null, is_opportunity: false,
-      where_kind: null, parent_behavior_id: null, sub_behavior_sort_order: 0, inherit_parent_schedule: false, alongside: null,
+      where_kind: null, parent_behavior_id: null, sub_behavior_sort_order: 0, inherit_parent_schedule: false, routine_schedule: null, alongside: null,
       id: "a", revision: 3, metadata: { user_id: "provenance-owner" },
     });
   });
@@ -1581,6 +1581,49 @@ describe("sub-behavior links (contract 9)", () => {
       reviewedFingerprints: review.fingerprints, decisions: [{ kind: "behavior", id: "c", choice: "local" }] });
     expect(resolved.hostedWrites.map(({ id }) => id)).toEqual(["c", "p"]);
     expect(resolved.mergedEntities.find(({ id }) => id === "c")?.value).toMatchObject({ parent_behavior_id: "p" });
+  });
+});
+
+describe("shared times (contract 13)", () => {
+  const slot = (id: string, schedule: string, order: number): AccountSyncEntity => ({
+    kind: "schedule_slot", id, value: { id, behavior_id: "p", behavior_schedule_id: schedule, sort_order: order, start_time: "08:00:00" },
+  });
+  const graph: AccountSyncEntity[] = [
+    { kind: "schedule", id: "s1", value: { id: "s1", behavior_id: "p", sort_order: 1 } },
+    { kind: "schedule", id: "s0", value: { id: "s0", behavior_id: "p", sort_order: 0 } },
+    slot("second", "s1", 0), slot("first", "s0", 0),
+  ];
+  const child: AccountSyncEntity = { kind: "behavior", id: "c", value: {
+    id: "c", title: "Step", parent_behavior_id: "p", inherit_parent_schedule: true,
+  } };
+  const parent = (name?: string): AccountSyncEntity => ({ kind: "behavior", id: "p", value: {
+    id: "p", title: "Routine", ...(name ? { routine_schedule: { kind: "parent",
+      times: [{ slotId: "first", name }, { slotId: "second", name: "08:00 (2)" }] } } : {}),
+  } });
+
+  it("syncs an offline rename against a pre-upgrade baseline including repeated clocks", () => {
+    const old = snapshot([parent(), child, ...graph]);
+    const hosted = snapshot([parent("08:00"), child, ...graph]);
+    const local = snapshot([parent("Morning"), child, ...graph]);
+    const result = plan(old, local, hosted);
+    expect(result.conflicts).toEqual([]);
+    expect(result.hostedWrites).toMatchObject([{ id: "p", value: { routine_schedule: {
+      kind: "parent", times: [{ slotId: "first", name: "Morning" }, { slotId: "second", name: "08:00 (2)" }],
+    } } }]);
+    expect(result.localWrites).toEqual([]);
+  });
+
+  it("synchronizes a selected shared time and an empty parent without inventing a graph", () => {
+    const following = { ...child, value: { ...(child.value as object), routine_schedule: { kind: "follow", slotIds: ["first"] } } };
+    const emptyParent: AccountSyncEntity = { kind: "behavior", id: "empty", value: { id: "empty", title: "Empty",
+      scheduled_time: null, recurrence_rule: null, routine_schedule: { kind: "parent", times: [] } } };
+    const base = snapshot([parent("Morning"), child, ...graph]);
+    const result = plan(base, snapshot([parent("Morning"), following, emptyParent, ...graph]), base);
+    expect(result.conflicts).toEqual([]);
+    expect(result.hostedWrites).toMatchObject([
+      { id: "c", value: { routine_schedule: following.value.routine_schedule } },
+      { id: "empty", value: { scheduled_time: null, recurrence_rule: null, routine_schedule: { kind: "parent", times: [] } } },
+    ]);
   });
 });
 

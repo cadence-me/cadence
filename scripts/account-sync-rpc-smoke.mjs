@@ -347,6 +347,10 @@ try {
   assert((await readSnapshot(clients[0], 11)).fingerprint === beforePeriod.fingerprint, "a period leaves the contract 11 fingerprint unchanged");
   assert(!(await readSnapshot(clients[1], 12)).entities.some((row) => row.kind === "period"), "periods stay with their owner");
   assert(c12.fingerprint === entityDigest(c12.entities), "contract 12 fingerprint covers its projection");
+  const c13 = await readSnapshot(clients[0], 13);
+  assert(c13.entities.some(row => row.kind === "behavior" && "routine_schedule" in row.value)
+    && c12.entities.every(row => row.kind !== "behavior" || !("routine_schedule" in row.value)),
+    "contract 13 carries routine metadata and contract 12 keeps its own shape");
   console.log("Account sync RPC smoke passed: unauthenticated rejection, two-account isolation, stale and cross-account rejection, bounded receipt replay, serialized same-account plans and cross-account identities, timestamp precision, learned travel habits, contract 1 projection, the contract 8 writer floor and opportunity fields, the contract 4 day-note shortcut pool, compare-and-set rejection, dependency-safe all-status reminder deletion, occurrence history, the contract 9 reorder without configuration history, and idempotency substitution rejection.");
 } finally {
   await cleanupTemporaryUsers(admin, users);

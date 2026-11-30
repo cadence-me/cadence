@@ -72,7 +72,7 @@ begin
       where entity ->> 'kind' in ('place_label_settings', 'place_marker', 'completion_place_label', 'where_suggestion_dismissal')) then
     raise exception 'The legacy projection contains a newer entity kind';
   end if;
-  foreach invalid_contract in array array[null::integer, 0, 13] loop
+  foreach invalid_contract in array array[null::integer, 0, 14] loop
     begin
       perform public.read_account_sync_snapshot(invalid_contract);
       raise exception 'An invalid read contract was accepted: %', invalid_contract;
@@ -210,6 +210,64 @@ begin
   end if;
 end;
 $$;
+reset role;
+
+-- A Mac replaces a standalone Behavior's schedule with an empty parent container.
+-- Capture a real snapshot of the resulting rows, roll back the seed, then submit
+-- its exact write set through the authenticated contract-13 RPC.
+insert into public.behaviors(id,user_id,title,recurrence_rule,scheduled_time,timezone)
+values ('15300000-0000-4000-8001-000000000001','15300000-0000-4000-8000-000000000001','Routine',
+  '{"frequency":"daily","interval":1}', '08:00', 'UTC');
+
+set local role authenticated;
+do $$
+declare
+  owner_id uuid := '15300000-0000-4000-8000-000000000001';
+  parent_id uuid := '15300000-0000-4000-8001-000000000001';
+  event_id uuid := gen_random_uuid();
+  metadata jsonb := '{"kind":"parent","times":[]}';
+  initial jsonb;
+  target jsonb;
+  writes jsonb;
+  applied jsonb;
+begin
+  perform set_config('request.jwt.claim.sub', owner_id::text, true);
+  initial := public.read_account_sync_snapshot(13);
+  if exists (select from jsonb_array_elements(public.read_account_sync_snapshot(12)->'entities') e
+    where e->>'kind'='behavior' and (e->'value') ? 'routine_schedule') then
+    raise exception 'Contract 12 received an unknown Behavior field';
+  end if;
+  begin
+    reset role; -- Seed the rows for the captured Mac write set.
+    insert into public.behavior_configuration_events(id,user_id,behavior_id,event_kind,next_configuration,
+        changed_fields,recorded_at,effective_at,effective_local_date,timezone,source,reason_code)
+      values(event_id,owner_id,parent_id,'baseline',jsonb_build_object('timezone','UTC','routine_schedule',metadata),
+        array['timezone','routine_schedule'],now(),now(),current_date,'UTC','manual','behavior_created');
+    update public.behaviors set routine_schedule=metadata, scheduled_time=null, recurrence_rule=null,
+        current_configuration_event_id=event_id where id=parent_id;
+    set local role authenticated;
+    target := public.read_account_sync_snapshot(13);
+    raise sqlstate 'TS013';
+  exception when sqlstate 'TS013' then null;
+  end;
+  select jsonb_agg(jsonb_build_object('kind',e->>'kind','id',e->>'id','operation','upsert',
+    'expected',old->'value','value',e->'value')) into writes
+  from jsonb_array_elements(target->'entities') e
+  left join jsonb_array_elements(initial->'entities') old on old->>'kind'=e->>'kind' and old->>'id'=e->>'id'
+  where e->'value' is distinct from old->'value';
+
+  applied := public.apply_account_sync_plan(pg_temp.contract_payload(initial,writes,target->'entities',repeat('13',32),13));
+  if applied->>'status' is distinct from 'applied' or applied->>'fingerprint' is distinct from target->>'fingerprint'
+    or not exists (select from public.behaviors where id=parent_id and routine_schedule=metadata and scheduled_time is null) then
+    raise exception 'Contract 13 lost the unscheduled parent';
+  end if;
+  begin
+    perform public.read_account_sync_snapshot(12);
+    raise exception 'A legacy client received an empty container as a standalone Behavior';
+  exception when invalid_parameter_value then
+    if sqlerrm not like 'Update Cadence%routine schedules%' then raise; end if;
+  end;
+end $$;
 reset role;
 
 rollback;
