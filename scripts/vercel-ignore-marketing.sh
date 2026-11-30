@@ -51,6 +51,7 @@ PATHS=(
   packages/core/src/types/portability-rows.ts
   packages/core/src/types/recurrence.ts
   packages/core/src/types/schedule.ts
+  packages/core/src/types/sub-behavior.ts
   packages/core/src/types/time-tracking.ts
   packages/core/src/types/travel.ts
   packages/core/src/types/weather.ts

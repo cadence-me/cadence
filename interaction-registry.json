@@ -3,7 +3,7 @@
   "schema_version": "1.4.0",
   "registry_id": "cadence.user-interactions",
   "product": "Cadence",
-  "updated": "2026-11-26",
+  "updated": "2026-11-30",
   "scope": {
     "unit": "One entry per meaningful user intent; equivalent controls with the same effect are represented as variants or multiple triggers.",
     "includes": [
@@ -618,17 +618,9 @@
     {
       "path": "components/behaviors/BehaviorForm.tsx",
       "classification": "cataloged",
-      "interaction_marker_count": 70,
+      "interaction_marker_count": 55,
       "interaction_ids": [
         "INT-BEHAVIOR-007",
-        "INT-BEHAVIOR-008",
-        "INT-BEHAVIOR-009",
-        "INT-BEHAVIOR-010",
-        "INT-BEHAVIOR-011",
-        "INT-BEHAVIOR-012",
-        "INT-BEHAVIOR-013",
-        "INT-BEHAVIOR-014",
-        "INT-BEHAVIOR-015",
         "INT-BEHAVIOR-019",
         "INT-BEHAVIOR-020",
         "INT-BEHAVIOR-021",
@@ -648,7 +640,7 @@
     {
       "path": "components/behaviors/BehaviorList.tsx",
       "classification": "cataloged",
-      "interaction_marker_count": 30,
+      "interaction_marker_count": 34,
       "interaction_ids": [
         "INT-BEHAVIOR-001",
         "INT-BEHAVIOR-002",
@@ -683,12 +675,39 @@
     {
       "path": "components/behaviors/SubBehaviorEditor.tsx",
       "classification": "cataloged",
-      "interaction_marker_count": 38,
+      "interaction_marker_count": 43,
       "interaction_ids": [
         "INT-BEHAVIOR-040",
         "INT-BEHAVIOR-041",
         "INT-BEHAVIOR-042",
         "INT-BEHAVIOR-043",
+        "INT-BEHAVIOR-044"
+      ]
+    },
+    {
+      "path": "components/behaviors/ScheduleEditor.tsx",
+      "classification": "cataloged",
+      "interaction_marker_count": 37,
+      "interaction_ids": [
+        "INT-BEHAVIOR-008",
+        "INT-BEHAVIOR-009",
+        "INT-BEHAVIOR-010",
+        "INT-BEHAVIOR-011",
+        "INT-BEHAVIOR-012",
+        "INT-BEHAVIOR-013",
+        "INT-BEHAVIOR-014",
+        "INT-BEHAVIOR-015",
+        "INT-BEHAVIOR-040",
+        "INT-BEHAVIOR-041"
+      ]
+    },
+    {
+      "path": "components/behaviors/SharedTimeChoices.tsx",
+      "classification": "cataloged",
+      "interaction_marker_count": 2,
+      "interaction_ids": [
+        "INT-BEHAVIOR-040",
+        "INT-BEHAVIOR-041",
         "INT-BEHAVIOR-044"
       ]
     },
@@ -6272,7 +6291,7 @@
       "risk": "low",
       "confirmation": "none",
       "implementation": [
-        "components/behaviors/BehaviorForm.tsx"
+        "components/behaviors/ScheduleEditor.tsx"
       ],
       "test_coverage": {
         "level": "direct",
@@ -6286,7 +6305,7 @@
           "applicability": "applicable",
           "status": "implemented",
           "implementation": [
-            "components/behaviors/BehaviorForm.tsx"
+            "components/behaviors/ScheduleEditor.tsx"
           ],
           "evidence": [
             "tests/behavior-review-ui.test.tsx"
@@ -6297,7 +6316,7 @@
           "status": "implemented",
           "implementation": [
             "apps/desktop/src/behaviors-screen.tsx",
-            "components/behaviors/BehaviorForm.tsx"
+            "components/behaviors/ScheduleEditor.tsx"
           ],
           "evidence": [
             "tests/desktop-controls.dom.test.tsx",
@@ -6358,7 +6377,7 @@
       "risk": "low",
       "confirmation": "none",
       "implementation": [
-        "components/behaviors/BehaviorForm.tsx",
+        "components/behaviors/ScheduleEditor.tsx",
         "lib/resolvers/recurrence.resolver.ts"
       ],
       "test_coverage": {
@@ -6373,7 +6392,7 @@
           "applicability": "applicable",
           "status": "implemented",
           "implementation": [
-            "components/behaviors/BehaviorForm.tsx",
+            "components/behaviors/ScheduleEditor.tsx",
             "lib/resolvers/recurrence.resolver.ts"
           ],
           "evidence": [
@@ -6385,7 +6404,7 @@
           "status": "implemented",
           "implementation": [
             "apps/desktop/src/behaviors-screen.tsx",
-            "components/behaviors/BehaviorForm.tsx"
+            "components/behaviors/ScheduleEditor.tsx"
           ],
           "evidence": [
             "tests/desktop-controls.dom.test.tsx",
@@ -6443,7 +6462,7 @@
       "risk": "low",
       "confirmation": "none",
       "implementation": [
-        "components/behaviors/BehaviorForm.tsx"
+        "components/behaviors/ScheduleEditor.tsx"
       ],
       "test_coverage": {
         "level": "direct",
@@ -6457,7 +6476,7 @@
           "applicability": "applicable",
           "status": "implemented",
           "implementation": [
-            "components/behaviors/BehaviorForm.tsx"
+            "components/behaviors/ScheduleEditor.tsx"
           ],
           "evidence": [
             "tests/behavior-review-ui.test.tsx"
@@ -6468,7 +6487,7 @@
           "status": "implemented",
           "implementation": [
             "apps/desktop/src/behaviors-screen.tsx",
-            "components/behaviors/BehaviorForm.tsx"
+            "components/behaviors/ScheduleEditor.tsx"
           ],
           "evidence": [
             "tests/desktop-controls.dom.test.tsx",
@@ -6526,7 +6545,7 @@
       "risk": "low",
       "confirmation": "none",
       "implementation": [
-        "components/behaviors/BehaviorForm.tsx"
+        "components/behaviors/ScheduleEditor.tsx"
       ],
       "test_coverage": {
         "level": "direct",
@@ -6540,7 +6559,7 @@
           "applicability": "applicable",
           "status": "implemented",
           "implementation": [
-            "components/behaviors/BehaviorForm.tsx"
+            "components/behaviors/ScheduleEditor.tsx"
           ],
           "evidence": [
             "tests/behavior-review-ui.test.tsx"
@@ -6551,7 +6570,7 @@
           "status": "implemented",
           "implementation": [
             "apps/desktop/src/behaviors-screen.tsx",
-            "components/behaviors/BehaviorForm.tsx"
+            "components/behaviors/ScheduleEditor.tsx"
           ],
           "evidence": [
             "tests/desktop-controls.dom.test.tsx",
@@ -6621,7 +6640,7 @@
       "risk": "low",
       "confirmation": "none",
       "implementation": [
-        "components/behaviors/BehaviorForm.tsx"
+        "components/behaviors/ScheduleEditor.tsx"
       ],
       "test_coverage": {
         "level": "direct",
@@ -6635,7 +6654,7 @@
           "applicability": "applicable",
           "status": "implemented",
           "implementation": [
-            "components/behaviors/BehaviorForm.tsx"
+            "components/behaviors/ScheduleEditor.tsx"
           ],
           "evidence": [
             "tests/behavior-review-ui.test.tsx"
@@ -6646,7 +6665,7 @@
           "status": "implemented",
           "implementation": [
             "apps/desktop/src/behaviors-screen.tsx",
-            "components/behaviors/BehaviorForm.tsx"
+            "components/behaviors/ScheduleEditor.tsx"
           ],
           "evidence": [
             "tests/desktop-controls.dom.test.tsx",
@@ -6724,7 +6743,7 @@
       "risk": "low",
       "confirmation": "none",
       "implementation": [
-        "components/behaviors/BehaviorForm.tsx",
+        "components/behaviors/ScheduleEditor.tsx",
         "lib/services/schedule.ts"
       ],
       "test_coverage": {
@@ -6739,7 +6758,7 @@
           "applicability": "applicable",
           "status": "implemented",
           "implementation": [
-            "components/behaviors/BehaviorForm.tsx",
+            "components/behaviors/ScheduleEditor.tsx",
             "lib/services/schedule.ts"
           ],
           "evidence": [
@@ -6751,7 +6770,7 @@
           "status": "implemented",
           "implementation": [
             "apps/desktop/src/behaviors-screen.tsx",
-            "components/behaviors/BehaviorForm.tsx"
+            "components/behaviors/ScheduleEditor.tsx"
           ],
           "evidence": [
             "tests/desktop-controls.dom.test.tsx",
@@ -6809,7 +6828,7 @@
       "risk": "low",
       "confirmation": "none",
       "implementation": [
-        "components/behaviors/BehaviorForm.tsx"
+        "components/behaviors/ScheduleEditor.tsx"
       ],
       "test_coverage": {
         "level": "direct",
@@ -6823,7 +6842,7 @@
           "applicability": "applicable",
           "status": "implemented",
           "implementation": [
-            "components/behaviors/BehaviorForm.tsx"
+            "components/behaviors/ScheduleEditor.tsx"
           ],
           "evidence": [
             "tests/behavior-review-ui.test.tsx"
@@ -6834,7 +6853,7 @@
           "status": "implemented",
           "implementation": [
             "apps/desktop/src/behaviors-screen.tsx",
-            "components/behaviors/BehaviorForm.tsx"
+            "components/behaviors/ScheduleEditor.tsx"
           ],
           "evidence": [
             "tests/desktop-controls.dom.test.tsx",
@@ -6892,7 +6911,7 @@
       "risk": "low",
       "confirmation": "none",
       "implementation": [
-        "components/behaviors/BehaviorForm.tsx"
+        "components/behaviors/ScheduleEditor.tsx"
       ],
       "test_coverage": {
         "level": "direct",
@@ -6906,7 +6925,7 @@
           "applicability": "applicable",
           "status": "implemented",
           "implementation": [
-            "components/behaviors/BehaviorForm.tsx"
+            "components/behaviors/ScheduleEditor.tsx"
           ],
           "evidence": [
             "tests/behavior-review-ui.test.tsx"
@@ -6917,7 +6936,7 @@
           "status": "implemented",
           "implementation": [
             "apps/desktop/src/behaviors-screen.tsx",
-            "components/behaviors/BehaviorForm.tsx"
+            "components/behaviors/ScheduleEditor.tsx"
           ],
           "evidence": [
             "tests/desktop-controls.dom.test.tsx",
@@ -21201,7 +21220,7 @@
             "tests/sub-behaviors-ui.dom.test.tsx",
             "tests/desktop-sub-behaviors.test.ts"
           ],
-          "reason": "Sub-behaviors Mac parity: the shared form gets parentOptions on the Mac; the local update action saves the link through SQLite migration 0028 and sync contract 9."
+          "reason": "The Mac uses the shared editor, SQLite schema 32 and sync contract 13."
         },
         "marketing": {
           "applicability": "not_applicable",
@@ -21239,11 +21258,27 @@
       "triggers": [
         {
           "kind": "input",
+          "control": "Use a parent schedule"
+        },
+        {
+          "kind": "input",
+          "control": "Use sub-behavior schedules"
+        },
+        {
+          "kind": "input",
+          "control": "Shared times"
+        },
+        {
+          "kind": "input",
           "control": "Follow parent schedule"
+        },
+        {
+          "kind": "activate",
+          "control": "Keep times and remove schedule"
         }
       ],
       "availability": "In the create and edit forms of a sub-behavior, and on each drafted sub-behavior.",
-      "success_result": "Parent edits reach the selected shared times. Independent children keep their schedules. Each child owns its reminders.",
+      "success_result": "Each child follows the selected named times or uses its own schedule and reminders. Removing the parent schedule preserves the current times of its followers.",
       "failure_result": "An invalid own schedule shows field errors; the draft stays.",
       "effects": [
         "database_write",
@@ -21253,11 +21288,13 @@
         "ui_state"
       ],
       "risk": "low",
-      "confirmation": "none",
+      "confirmation": "acknowledgement",
       "implementation": [
         "components/behaviors/BehaviorForm.tsx",
         "components/behaviors/SubBehaviorEditor.tsx#SubBehaviorDraftEditor",
-        "apps/desktop/src/behaviors-screen.tsx"
+        "apps/desktop/src/behaviors-screen.tsx",
+        "components/behaviors/SharedTimeChoices.tsx",
+        "components/behaviors/ScheduleEditor.tsx"
       ],
       "test_coverage": {
         "level": "direct",
@@ -21356,7 +21393,9 @@
         "components/behaviors/sub-behavior-form-data.ts#parseBehaviorGroupFormData",
         "app/(app)/behaviors/actions.ts#createBehaviorAction",
         "lib/services/behavior.service.ts#createBehaviorGroupForUser",
-        "apps/desktop/src/local-actions.ts"
+        "apps/desktop/src/local-actions.ts",
+        "components/behaviors/SharedTimeChoices.tsx",
+        "components/behaviors/ScheduleEditor.tsx"
       ],
       "test_coverage": {
         "level": "direct",
@@ -21514,8 +21553,12 @@
       "intent": "Take a step out of its routine so it becomes its own Behavior.",
       "triggers": [
         {
-          "kind": "submit",
+          "kind": "activate",
           "control": "Detach"
+        },
+        {
+          "kind": "activate",
+          "control": "Detach sub-behavior"
         }
       ],
       "availability": "On each sub-behavior in a saved routine's Details and Settings when an update action is passed.",
@@ -21529,7 +21572,7 @@
         "ui_state"
       ],
       "risk": "low",
-      "confirmation": "none",
+      "confirmation": "acknowledgement",
       "implementation": [
         "components/behaviors/SubBehaviorEditor.tsx#SubBehaviorManager",
         "components/behaviors/sub-behavior-form-data.ts#behaviorViewFormData",
@@ -21625,7 +21668,8 @@
         "components/behaviors/SubBehaviorEditor.tsx#SubBehaviorManager",
         "components/behaviors/behavior-list-state.ts#attachCandidates",
         "components/behaviors/sub-behavior-form-data.ts#newSubBehaviorFormData",
-        "apps/desktop/src/behaviors-screen.tsx"
+        "apps/desktop/src/behaviors-screen.tsx",
+        "components/behaviors/SharedTimeChoices.tsx"
       ],
       "test_coverage": {
         "level": "direct",
@@ -21696,10 +21740,14 @@
         {
           "kind": "activate",
           "control": "Sub-behaviors (n)"
+        },
+        {
+          "kind": "activate",
+          "control": "Edit schedule for a sub-behavior"
         }
       ],
       "availability": "On every routine row in the Behaviors list; open by default.",
-      "success_result": "Shows the steps in sibling order. The routine row shows its rolled-up Adherence, Completed, Not Completed and full routines; each step keeps its own adherence, calendar and settings.",
+      "success_result": "Shows the steps in sibling order. The routine row shows its rolled-up Adherence, Completed, Not Completed and full routines; each step keeps its own adherence, calendar and settings. The parent lists each child’s effective schedule and opens its schedule editor.",
       "failure_result": "No write; nothing to fail.",
       "effects": [
         "ui_state"
