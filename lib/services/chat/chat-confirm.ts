@@ -64,8 +64,9 @@ export async function runChatConfirm(input: ConfirmInput): Promise<ChatConfirmRu
     const guard = write.guard && advanceGuard(write.guard, ownRevisions);
     const baseline = facts[index];
     const current = saved ? {} : index === 0 && baseline ? baseline : await readWriteFacts(write.call, read);
-    const expectedNote = guard && (ownNotes.get(guard.id) ?? write.noteHash
-      ?? (baseline?.occurrence ? noteHash(baseline.occurrence.note) : undefined));
+    const previousNote = guard ? ownNotes.get(guard.id) ?? write.previousNote : undefined;
+    const expectedNote = previousNote !== undefined ? noteHash(previousNote) : write.noteHash
+      ?? (baseline?.occurrence ? noteHash(baseline.occurrence.note) : undefined);
     const stale = itemChanged(write, guard, current, expectedNote, input.resumed === true);
     // An explicit revision from the displayed item advances only through this Yes's own writes.
     const original = write.call;
@@ -107,7 +108,10 @@ export async function runChatConfirm(input: ConfirmInput): Promise<ChatConfirmRu
     // A replay read the record after the change. Only receipt-backed Undo plans
     // can safely use that result without the original note or step statuses.
     const changedSinceReceipt = stale && (!guard || after !== revisionOf(current, guard.kind));
-    const undo = changedSinceReceipt ? null : undoPlanFor(call, done.result, stale ? {} : current);
+    const undoFacts: ChatWriteFacts = stale
+      ? (call.name === "update_occurrence_note" && previousNote !== undefined ? { occurrence: { note: previousNote } } : {})
+      : current;
+    const undo = changedSinceReceipt ? null : undoPlanFor(call, done.result, undoFacts);
     const confirmed = { call, undo, facts: current, outcome: {
       id: input.newId?.() ?? id, kind: outcomeKind(call.name), text: describeOutcome(call, done.result, current), confirmed: true,
       undo: undo ? "available" : "unavailable", ...outcomeTargets(call, done.result),
@@ -185,7 +189,7 @@ function advanceGuard(guard: Guard, revisions: ReadonlyMap<string, string>): Gua
 function rememberRevisions(revisions: Map<string, string>, notes: Map<string, string>, call: ChatWriteCall, result: unknown, guard: Guard): void {
   const revision = resultRevision(result, guard);
   if (!revision || (result as { changed?: boolean }).changed === false) return;
-  if (call.name === "update_occurrence_note") notes.set(guard.id, noteHash((result as { occurrence: { note?: string } }).occurrence.note));
+  if (call.name === "update_occurrence_note") notes.set(guard.id, (result as { occurrence: { note?: string | null } }).occurrence.note ?? "");
   if (guard.kind !== "slot") {
     revisions.set(`${guard.kind}:${guard.id}`, revision);
     return;

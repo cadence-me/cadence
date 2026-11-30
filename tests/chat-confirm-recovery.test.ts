@@ -111,6 +111,20 @@ describe("Chat confirmation recovery", () => {
     expect(app.receipts.size).toBe(1);
   });
 
+  it("restores the original note when saving its confirmed action failed after commit", async () => {
+    const app = account();
+    const write = { ...app.note("one"), previousNote: "original" };
+    await expect(runChatConfirm({ confirmId: "c", writes: [write], executor: app.execute, replay: app.replay,
+      onWrite: async () => { throw new Error("action save interrupted"); },
+    })).rejects.toThrow("action save interrupted");
+    const resumed = await runChatConfirm({ confirmId: "c", writes: [write], executor: app.execute, replay: app.replay, resumed: true });
+    expect(app.receipts.size).toBe(1);
+    const [saved] = resumed.writes;
+    expect(saved!.undo?.call.args).toMatchObject({ note: "original", expected_revision: app.rows.get("one")!.revision });
+    await runChatUndo({ outcome: saved!.outcome, plan: saved!.undo!, executor: app.execute, idempotencyKey: "undo" });
+    expect(app.rows.get("one")!.note).toBe("original");
+  });
+
   it("keeps the original Undo and recovers a dependent step after the receipt store returns", async () => {
     const app = account();
     const writes = [app.slot, app.note("two")];
