@@ -1,8 +1,8 @@
 # Cadence testing report
 
-**Nine of the 20 risk-ranked behaviors reproduced product bugs. The other 11 passed.** Vitest catches eight defects. A PostgreSQL fixture catches the ninth. All 20 additions have separate commits. The changes touch tests and this report only.
+**Nine of the 20 risk-ranked behaviors reproduced product bugs. The other 11 passed.** The initial audit added each regression in a separate commit. Eight failed under Vitest. The SQL fixture needed the setup correction documented under rank 7.
 
-## Verification
+## Original verification
 
 | Check | Result |
 | --- | --- |
@@ -48,7 +48,7 @@ I ranked gaps by the harm a regression could cause, how many records or accounts
 
 - **3 · First account link.** The desktop check reports no local data when only a default Category description changed. The Mac then enters automatic hydration. The test reproduces the missed choice. Data loss on an installed Mac remains unverified. [Recognition](packages/core/src/services/first-account-link.ts) · [First-link caller](apps/desktop/src/product.tsx)
 - **6 · Chat confirmation.** A retry replaced “Saved from Timeline” with the older proposed note. The resumed confirmation skips revision checks for pending writes as well as completed writes. [Confirmation](lib/services/chat/chat-confirm.ts)
-- **7 · Routine status.** Two explicit Occurrence IDs reached the status writer after one step moved from 21:00 to 22:00. PostgreSQL marked both Completed and wrote a status event for each. The verification transaction rolled back. [MCP write](lib/services/integration-write.service.ts) · [Database function](supabase/migrations/20261122010000_sub_behaviors.sql)
+- **7 · Routine status.** The original fixture reported two Completed statuses and two events. Its setup used a direct update that PostgreSQL’s effective-time trigger discarded. That run alone did not establish the mixed-time defect. The follow-up verification below uses the move RPC. [MCP write](lib/services/integration-write.service.ts) · [Database function](supabase/migrations/20261122010000_sub_behaviors.sql)
 - **8 · Routine move.** A timeout on the second step left the first at 14:00 and the second at 09:00. The service calls its rollback path for a refusal. A database error exits before rollback. [Move service](lib/services/occurrence-move.service.ts)
 - **10 · Daily Brief completion.** The retry returned “applied” while the Occurrence was still Unresolved. The service had saved the answer before the status write failed. [Daily Brief answers](lib/services/brief-moves.service.ts)
 - **11 · Browser reminders.** Cleanup of an expired subscription rejected the batch after the other provider submission succeeded. The processor never recorded the delivery as sent. Recovering the pending claim can submit it again. Device display was outside this test. [Reminder processor](lib/services/reminder.service.ts)
@@ -69,4 +69,20 @@ The audit inventoried all 2,852 tracked paths at `14fa515d`. A static scan read 
 
 Use Node 24 and the repository dependencies. Run `npm test` for the default suite. Run `npm run desktop:contract:test` for the native SQLite contracts.
 
-For the PostgreSQL case, apply the repository migrations to a disposable Supabase-compatible database. Run `psql -X -v ON_ERROR_STOP=1 -f tests/sql/sub-behaviors-smoke.sql` against that database. The failure reports both stored statuses and the number of status events.
+For the PostgreSQL case, apply the repository migrations to a disposable Supabase-compatible database. Run `PGOPTIONS="-c cadence.occurrence_move_write=on" psql -X -v ON_ERROR_STOP=1 -f tests/sql/sub-behaviors-smoke.sql` against that database. This setting lets this fixture seed the moved step. The local rehearsal scopes it to that fixture. The assertion checks both stored statuses and the number of status events.
+
+## Verification after the fixes
+
+The November 30 fixes address all nine defects in the ranking. Each fix has its own commit. All 23 added code blocks from the original 20 regressions are intact. During verification, main independently gained the first-link and push-cleanup fixes and a Hevy backfill fix. This branch also covers importing the selected Category description and removes the ledger’s artificial history start date. [Concurrent changes](https://github.com/cadence-me/cadence/pull/471)
+
+| Check | Result |
+| --- | --- |
+| Full Vitest suite on Node 24, based on `c4dcad21` | 8,610 passed, 0 failed, 214 skipped |
+| Chrome acceptance-runner suite | 84 passed |
+| Native Rust suite | 190 passed |
+| Native SQLite contracts | 27 passed, 1 private-database check skipped |
+| PostgreSQL 17.6 | All 177 migrations applied. All 76 SQL fixtures passed. |
+
+For rank 7, an authenticated call to `move_occurrence_for_day` moved one child to a different start. Before the fix, a parent mark completed both children. After the fix, both remained Unresolved and PostgreSQL recorded zero status events.
+
+For rank 8, PostgreSQL now moves the whole routine in one transaction. The database fixture forces a refusal after an earlier member moves. It also raises a database error during the final proposal update. In both cases the original times and proposal states survive, with no move receipts. A successful retry returns the original receipts. [Database test](tests/sql/atomic-routine-move.sql)
