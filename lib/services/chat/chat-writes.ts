@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { Temporal } from "@js-temporal/polyfill";
 import type { ChatConfirmItem, ChatOutcomeKind } from "@cadence/core/types/chat";
 import type { ChatTravelUiCard } from "@cadence/core/types/chat-travel";
@@ -42,6 +43,8 @@ export type ChatPendingWrite = Readonly<{
   /** The record and revision the confirm was shown against; a change expires the confirm (T13). */
   /** `day_note` uses the local date as id and "none" as the revision of a day with no note. */
   guard: Readonly<{ kind: "occurrence" | "behavior" | "day_note" | "period" | "slot"; id: string; revision: string }> | null;
+  /** The note shown before a parent or status write can advance this Occurrence revision. */
+  noteHash?: string;
 }>;
 
 type Json = Record<string, unknown>;
@@ -370,7 +373,7 @@ export function undoPlanFor(call: ChatWriteCall, result: unknown, facts: ChatWri
     // Move Undo carries the revision right after this move, so it refuses once anyone
     // moves or changes the item again; revert would otherwise undo that newer move.
     case "move_occurrence_for_day": {
-      const revision = str(occurrence.revision);
+      const revision = str(obj(out.move).created_at) ?? str(occurrence.revision);
       if (!occurrenceId || out.outcome !== "moved" || !revision) return null;
       return { call: { name: "revert_occurrence_move", args: { occurrence_id: occurrenceId, expected_revision: revision } } };
     }
@@ -554,6 +557,10 @@ function slotFrom(args: Readonly<Record<string, unknown>>, timeline: Json): Json
 function sameInstant(left: string | null, right: string): boolean {
   if (!left) return false;
   try { return Temporal.Instant.compare(Temporal.Instant.from(left), Temporal.Instant.from(right)) === 0; } catch { return left === right; }
+}
+
+export function noteHash(note: unknown): string {
+  return createHash("sha256").update(typeof note === "string" ? note : "").digest("hex");
 }
 
 /** The record a confirm item depends on, for expiry when it changes (T13). */

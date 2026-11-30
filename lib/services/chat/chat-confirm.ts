@@ -1,7 +1,7 @@
-import { randomUUID } from "node:crypto";
+import { createHash } from "node:crypto";
 import type { ChatOutcome, ChatRefusal } from "@cadence/core/types/chat";
 import {
-  describeOutcome, moveRefusal, outcomeKind, outcomeTargets, readWriteFacts, slotRevision, undoPlanFor, withRevision,
+  describeOutcome, moveRefusal, noteHash, outcomeKind, outcomeTargets, readWriteFacts, slotRevision, undoPlanFor, withRevision,
   type ChatPendingWrite, type ChatToolExecutor, type ChatToolResult, type ChatUndoPlan, type ChatWriteCall, type ChatWriteFacts,
 } from "./chat-writes";
 
@@ -16,77 +16,164 @@ export type ChatConfirmRun = Readonly<{
   refusals: readonly ChatRefusal[];
 }>;
 
+type SavedAction = Pick<ChatConfirmRun["writes"][number], "outcome" | "undo">;
+type Guard = NonNullable<ChatPendingWrite["guard"]>;
+
+/** A claimed Yes keeps the same action (and Undo) if the connection breaks. */
+function actionId(key: string): string {
+  const digest = createHash("sha256").update(key).digest("hex");
+  return `${digest.slice(0, 8)}-${digest.slice(8, 12)}-8${digest.slice(13, 16)}-a${digest.slice(17, 20)}-${digest.slice(20, 32)}`;
+}
+
 /**
  * Runs every pending write in order after a Yes. Before any write runs, each listed
  * record is read again: when one changed since the confirm was shown, nothing runs
  * and the confirm expires (T13). Keys come from the confirm's id and position (T14),
  * so a repeated Yes replays instead of writing twice.
  */
-export async function runChatConfirm(input: Readonly<{
+type ConfirmInput = Readonly<{
   confirmId: string;
   writes: readonly ChatPendingWrite[];
   executor: ChatToolExecutor;
   newId?: () => string;
   /** An interrupted Yes may have already committed some of its writes. */
   resumed?: boolean;
+  savedActions?: ReadonlyMap<string, SavedAction>;
+  onWrite?: (write: ChatConfirmRun["writes"][number]) => Promise<void>;
   replay?: (call: ChatWriteCall, key: string) => Promise<ChatToolResult>;
-}>): Promise<ChatConfirmRun> {
-  const newId = input.newId ?? randomUUID;
+}>;
+
+export async function runChatConfirm(input: ConfirmInput): Promise<ChatConfirmRun> {
   const read = (name: Parameters<ChatToolExecutor>[0], args: Readonly<Record<string, unknown>>) => input.executor(name, args, { idempotencyKey: null });
   const facts: ChatWriteFacts[] = [];
-  for (const write of input.writes) {
-    const current = await readWriteFacts(write.call, read);
-    if (!input.resumed && write.guard && revisionOf(current, write.guard.kind) !== write.guard.revision) return { state: "expired", writes: [], refusals: [] };
-    facts.push(current);
+  if (!input.resumed) {
+    for (const write of input.writes) {
+      const current = await readWriteFacts(write.call, read);
+      if (write.guard && revisionOf(current, write.guard.kind) !== write.guard.revision) return { state: "expired", writes: [], refusals: [] };
+      facts.push(current);
+    }
   }
   const writes: Array<ChatConfirmRun["writes"][number]> = [];
   const refusals: ChatRefusal[] = [];
   const ownRevisions = new Map<string, string>();
+  const ownNotes = new Map<string, string>();
   for (const [index, write] of input.writes.entries()) {
     const key = `chat:${input.confirmId}:${index}`;
-    // Only this key's committed receipt can explain a changed record on resume.
-    // Looking up a missing receipt must never authorize a new write.
-    let done: ChatToolResult;
-    if (stale) {
-      done = input.resumed && input.replay ? await input.replay(call, key)
-        : { ok: false, error: { code: "conflict", message: "That item changed since chat asked." } };
-    } else {
-      done = await input.executor(call.name, call.args, { idempotencyKey: key });
+    const id = actionId(key);
+    const saved = input.savedActions?.get(id);
+    const guard = write.guard && advanceGuard(write.guard, ownRevisions);
+    const baseline = facts[index];
+    const current = saved ? {} : index === 0 && baseline ? baseline : await readWriteFacts(write.call, read);
+    const expectedNote = guard && (ownNotes.get(guard.id) ?? write.noteHash
+      ?? (baseline?.occurrence ? noteHash(baseline.occurrence.note) : undefined));
+    const stale = itemChanged(write, guard, current, expectedNote, input.resumed === true);
+    // An explicit revision from the displayed item advances only through this Yes's own writes.
+    const original = write.call;
+    const call = guard && write.guard && guard.revision !== write.guard.revision && original.args.expected_revision === write.guard.revision
+      ? { ...original, args: { ...original.args, expected_revision: guard.revision } }
+      : withRevision(original, current, guard);
+    const replay = () => readReceipt(input.replay, call, write.call, key);
+    if (saved) {
+      const confirmed = { ...saved, call, facts: current };
+      writes.push(confirmed);
+      await input.onWrite?.(confirmed);
+      // Only a dependent write needs the revision this saved action produced.
+      if (guard && input.writes.slice(index + 1).some((next) => next.guard && guardsOverlap(guard, next.guard))) {
+        if (call.name === "move_occurrence_to_date") {
+          // Cross-day moves have no integration receipt. Their saved Undo carries the revision.
+          const revision = saved.undo?.call.args.expected_revision;
+          if (typeof revision === "string") ownRevisions.set(`${guard.kind}:${guard.id}`, revision);
+        } else {
+          const receipt = await replay();
+          if (receipt.ok) rememberRevisions(ownRevisions, ownNotes, call, receipt.result, guard);
+          else if (uncertain(receipt) || receipt.error.code === "rate_limited") throw new Error(receipt.error.message);
+        }
+      }
+      continue;
     }
-    // Older servers sent confirmed note edits without an expected revision.
-    // The old arguments may replay their receipt, but must never start a write.
-    if (!done.ok && done.error.code === "idempotency_key_reused" && input.resumed && input.replay
-      && call.name === "update_occurrence_note" && call !== write.call) {
-      done = await input.replay(write.call, key);
-    }
-    if (!done.ok && ["internal_error", "service_unavailable", "rate_limited"].includes(done.error.code)) {
-      throw new Error(done.error.message);
-    }
+    const done = await confirmedResult(input, call, key, Boolean(stale), replay);
     const refused = done.ok ? moveRefusal(done.result) : null;
     if (!done.ok || refused) {
       const occurrenceId = typeof call.args.occurrence_id === "string" ? call.args.occurrence_id : undefined;
       refusals.push({
-        id: newId(), kind: outcomeKind(call.name), reason: refused?.reason ?? (!done.ok ? done.error.code : "failed"),
+        id: input.newId?.() ?? actionId(`${key}:refused`), kind: outcomeKind(call.name), reason: refused?.reason ?? (!done.ok ? done.error.code : "failed"),
         text: refused?.message ?? (stale ? "That item changed since chat asked." : "Cadence could not make that change."), ...(occurrenceId ? { occurrenceId } : {}),
         alternatives: (refused?.alternatives ?? []).map((item) => ({ startAt: item.start_at, startTime: item.start_time })),
       });
       continue;
     }
     const after = guard && resultRevision(done.result, guard);
-    if (guard) rememberRevisions(ownRevisions, done.result, guard);
+    if (guard) rememberRevisions(ownRevisions, ownNotes, call, done.result, guard);
     // A replay read the record after the change. Only receipt-backed Undo plans
     // can safely use that result without the original note or step statuses.
     const changedSinceReceipt = stale && (!guard || after !== revisionOf(current, guard.kind));
     const undo = changedSinceReceipt ? null : undoPlanFor(call, done.result, stale ? {} : current);
-    writes.push({ call, undo, facts: current, outcome: {
-      id: newId(), kind: outcomeKind(call.name), text: describeOutcome(call, done.result, current), confirmed: true,
+    const confirmed = { call, undo, facts: current, outcome: {
+      id: input.newId?.() ?? id, kind: outcomeKind(call.name), text: describeOutcome(call, done.result, current), confirmed: true,
       undo: undo ? "available" : "unavailable", ...outcomeTargets(call, done.result),
-    } });
+    } } satisfies ChatConfirmRun["writes"][number];
+    writes.push(confirmed);
+    await input.onWrite?.(confirmed);
   }
   return { state: "accepted", writes, refusals };
 }
 
-type Guard = NonNullable<ChatPendingWrite["guard"]>;
+const changedItem = { ok: false as const, error: { code: "conflict", message: "That item changed since chat asked." } };
+
+async function readReceipt(replay: ConfirmInput["replay"], call: ChatWriteCall, original: ChatWriteCall, key: string): Promise<ChatToolResult> {
+  if (!replay) return changedItem;
+  const receipt = await replay(call, key);
+  // Older confirmations could omit or explicitly carry the original revision.
+  // Their original arguments may replay a receipt but never start a write.
+  if (!receipt.ok && receipt.error.code === "idempotency_key_reused" && call !== original) return replay(original, key);
+  return receipt;
+}
+
+async function confirmedResult(input: ConfirmInput, call: ChatWriteCall, key: string, stale: boolean,
+  replay: () => Promise<ChatToolResult>): Promise<ChatToolResult> {
+  if (stale) {
+    if (!input.resumed) return changedItem;
+    const receipt = await replay();
+    if (!receipt.ok && (uncertain(receipt) || receipt.error.code === "rate_limited")) throw new Error(receipt.error.message);
+    return receipt;
+  }
+  const done = await input.executor(call.name, call.args, { idempotencyKey: key });
+  if (done.ok || !input.replay) return done;
+  if (input.resumed && done.error.code === "idempotency_key_reused") {
+    const receipt = await replay();
+    if (!receipt.ok && (uncertain(receipt) || receipt.error.code === "rate_limited")) throw new Error(receipt.error.message);
+    return receipt;
+  }
+  if (!uncertain(done) && !(input.resumed && done.error.code === "rate_limited")) return done;
+  // A response can fail after commit. A missing receipt establishes that the
+  // write failed. If the lookup itself is unavailable, leave its key resumable.
+  const receipt = await replay();
+  if (receipt.ok) return receipt;
+  if (receipt.error.code === "conflict") return done;
+  throw new Error(receipt.error.message);
+}
+
+function uncertain(result: Extract<ChatToolResult, { ok: false }>): boolean {
+  return result.error.code === "internal_error" || result.error.code === "service_unavailable";
+}
+
+function guardsOverlap(first: Guard, second: Guard): boolean {
+  if (first.kind === second.kind && first.id === second.id) return true;
+  if (!["slot", "occurrence"].includes(first.kind) || !["slot", "occurrence"].includes(second.kind)) return false;
+  const ids = new Set(first.id.split(","));
+  return second.id.split(",").some((id) => ids.has(id));
+}
+
+function itemChanged(write: ChatPendingWrite, guard: Guard | null, current: ChatWriteFacts,
+  expectedNote: string | null | undefined, resumed: boolean): boolean {
+  // Legacy routine confirms had no step revisions. A resumed Yes may only replay them.
+  if (!guard) return resumed && write.call.name !== "create_behavior" && write.call.name !== "create_period";
+  if (revisionOf(current, guard.kind) !== guard.revision) return true;
+  // A note edited just before a routine mark can share the mark's resulting row
+  // revision. Only earlier confirmed note edits may advance the expected note itself.
+  return write.call.name === "update_occurrence_note" && guard.revision !== write.guard?.revision
+    && expectedNote !== noteHash(current.occurrence?.note);
+}
 
 function advanceGuard(guard: Guard, revisions: ReadonlyMap<string, string>): Guard {
   if (!revisions.size) return guard;
@@ -95,9 +182,10 @@ function advanceGuard(guard: Guard, revisions: ReadonlyMap<string, string>): Gua
   return { ...guard, revision: JSON.stringify(steps.map(([id, revision]) => [id, revisions.get(`occurrence:${id}`) ?? revision])) };
 }
 
-function rememberRevisions(revisions: Map<string, string>, result: unknown, guard: Guard): void {
+function rememberRevisions(revisions: Map<string, string>, notes: Map<string, string>, call: ChatWriteCall, result: unknown, guard: Guard): void {
   const revision = resultRevision(result, guard);
   if (!revision || (result as { changed?: boolean }).changed === false) return;
+  if (call.name === "update_occurrence_note") notes.set(guard.id, noteHash((result as { occurrence: { note?: string } }).occurrence.note));
   if (guard.kind !== "slot") {
     revisions.set(`${guard.kind}:${guard.id}`, revision);
     return;

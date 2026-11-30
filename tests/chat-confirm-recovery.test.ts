@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { runChatConfirm } from "@/lib/services/chat/chat-confirm";
+import { runChatConfirm, runChatUndo, type ChatConfirmRun } from "@/lib/services/chat/chat-confirm";
 import { guardFrom, noteHash, type ChatPendingWrite, type ChatToolExecutor, type ChatToolResult } from "@/lib/services/chat/chat-writes";
 
 const success = (result: unknown): ChatToolResult => ({ ok: true, result });
@@ -55,4 +55,139 @@ describe("Chat confirmation recovery", () => {
     expect(run.writes).toHaveLength(2);
     expect(app.rows.get("one")).toMatchObject({ status: "completed", note: "from chat" });
   });
+
+  it("refuses a manual edit after a confirmed routine mark", async () => {
+    const app = account();
+    const run = await runChatConfirm({
+      confirmId: "c", writes: [app.slot, app.note("one")], executor: app.execute,
+      onWrite: async () => {
+        app.rows.set("one", { ...app.rows.get("one")!, note: "manual", revision: "manual" });
+      },
+    });
+    expect(run.writes).toHaveLength(1);
+    expect(run.refusals).toMatchObject([{ reason: "conflict" }]);
+    expect(app.rows.get("one")!.note).toBe("manual");
+  });
+
+  it("does not let a routine mark authorize overwriting a note edited during the mark", async () => {
+    const app = account();
+    const writes = [app.slot, app.note("one")];
+    const executor: ChatToolExecutor = async (name, args, options) => {
+      if (name === "set_parent_occurrence_status") app.rows.set("one", { ...app.rows.get("one")!, note: "manual", revision: "manual" });
+      return app.execute(name, args, options);
+    };
+    const run = await runChatConfirm({ confirmId: "c", writes, executor });
+    expect(run.refusals).toMatchObject([{ reason: "conflict" }]);
+    expect(app.rows.get("one")).toMatchObject({ note: "manual", status: "completed" });
+  });
+
+  it.each(["rate_limited", "internal_error", "service_unavailable"])("saves the earlier Undo on a definitive %s", async (code) => {
+    const app = account();
+    const saved = vi.fn(async () => {});
+    const executor: ChatToolExecutor = async (name, args, options) => options.idempotencyKey === "chat:c:1"
+      ? failure(code) : app.execute(name, args, options);
+    const run = await runChatConfirm({
+      confirmId: "c", writes: [app.note("one"), app.note("two")], executor, onWrite: saved, replay: app.replay,
+    });
+    expect(run.state).toBe("accepted");
+    expect(run.refusals).toMatchObject([{ reason: code }]);
+    expect(app.replay).toHaveBeenCalledTimes(code === "rate_limited" ? 0 : 1);
+    expect(saved).toHaveBeenCalledOnce();
+    const [write] = run.writes;
+    expect(await runChatUndo({ outcome: write!.outcome, plan: write!.undo!, executor, idempotencyKey: "undo-one" })).toMatchObject({ ok: true });
+    expect(app.rows.get("one")!.note).toBe("original");
+  });
+
+  it("recovers a success receipt after an ambiguous error and writes only once", async () => {
+    const app = account();
+    const executor: ChatToolExecutor = async (name, args, options) => {
+      const done = await app.execute(name, args, options);
+      return options.idempotencyKey ? failure("internal_error") : done;
+    };
+    const run = await runChatConfirm({ confirmId: "c", writes: [app.note("one")], executor, replay: app.replay });
+    expect(app.replay).toHaveBeenCalledOnce();
+    expect(run.refusals).toEqual([]);
+    expect(run.writes[0]?.undo?.call.args.note).toBe("original");
+    expect(app.receipts.size).toBe(1);
+  });
+
+  it("keeps the original Undo and recovers a dependent step after the receipt store returns", async () => {
+    const app = account();
+    const writes = [app.slot, app.note("two")];
+    const saved = new Map<string, ChatConfirmRun["writes"][number]>();
+    const executor: ChatToolExecutor = async (name, args, options) =>
+      options.idempotencyKey === "chat:c:1" ? failure("service_unavailable") : app.execute(name, args, options);
+    await expect(runChatConfirm({ confirmId: "c", writes, executor, replay: async () => failure("service_unavailable"),
+      onWrite: async (write) => { saved.set(write.outcome.id, write); },
+    })).rejects.toThrow("service_unavailable");
+    const [original] = saved.values();
+    expect(original!.undo!.calls).toHaveLength(2);
+    const resumed = await runChatConfirm({ confirmId: "c", writes, executor: app.execute, replay: app.replay, savedActions: saved, resumed: true });
+    expect(resumed.refusals).toEqual([]);
+    expect(resumed.writes[0]!.outcome.id).toBe(original!.outcome.id);
+    expect(resumed.writes[0]!.undo).toEqual(original!.undo);
+    expect(app.replay).toHaveBeenCalledTimes(1);
+    expect([...app.receipts.keys()]).toEqual(["chat:c:0", "chat:c:1"]);
+  });
+});
+
+it("stores the first Undo before the next write and shows it only once after a resumed Yes", async () => {
+  const { answerChatConfirm } = await import("@/lib/services/chat/chat.service");
+  const storage = await import("@/lib/db/chat.repo");
+  const settings = await import("@/lib/services/chat/chat-settings");
+  const executors = await import("@/lib/services/chat/chat-executor");
+  const { applyConfirmResponse } = await import("@/lib/ui/chat");
+  const { CHAT_FIXTURE_CONFIRM } = await import("@/app/design-system/chat-fixtures");
+  const app = account();
+  const writes = [app.note("one"), app.note("two")];
+  const message = CHAT_FIXTURE_CONFIRM.messages.find((row) => row.parts.some((part) => part.type === "confirm"))!;
+  const confirm = message.parts.find((part) => part.type === "confirm")!.confirm;
+  const row = { id: confirm.id, conversationId: "conversation", messageId: message.id, confirm, writes,
+    state: "answering", expiresAt: confirm.expiresAt };
+  let parts = message.parts;
+  const actions = new Map<string, StoredAction>();
+  type StoredAction = Parameters<typeof storage.saveChatActions>[1]["actions"][number];
+  const profile = { select: () => profile, eq: () => profile, maybeSingle: async () => ({ data: { timezone: "UTC" } }) };
+  const session = { caller: { user: { id: "person" }, client: { from: () => profile } }, context: { supabase: {} } };
+  const answer = () => answerChatConfirm(session as unknown as Parameters<typeof answerChatConfirm>[0], { confirmId: row.id, answer: "yes" });
+  let disconnected = true;
+  try {
+    vi.spyOn(storage, "claimChatConfirm").mockResolvedValueOnce({ row, claimed: true }).mockResolvedValue({ row, claimed: true, resumed: true });
+    vi.spyOn(storage, "releaseChatConfirm").mockResolvedValue();
+    vi.spyOn(storage, "finishChatConfirm").mockResolvedValue();
+    vi.spyOn(storage, "saveChatActions").mockImplementation(async (_client, input) => {
+      for (const action of input.actions) if (!actions.has(action.outcome.id)) actions.set(action.outcome.id, action);
+    });
+    vi.spyOn(storage, "updateChatMessageParts").mockImplementation(async (_client, _messageId, change) => { parts = change(parts); });
+    vi.spyOn(storage, "readConfirmedChatActions").mockImplementation(async () => [...actions.values()].map((action) => ({
+      outcome: action.outcome, undoPlan: action.undoPlan as never,
+    })));
+    vi.spyOn(settings, "readChatAiSettings").mockResolvedValue({} as never);
+    vi.spyOn(settings, "chatSources").mockReturnValue({ notes: true, hevy: false, googleCalendar: false, icloudCalendar: false, outlookCalendar: false });
+    vi.spyOn(executors, "liveChatConnectorReads").mockReturnValue({} as never);
+    vi.spyOn(executors, "createLiveChatExecutor").mockReturnValue(async (name, args, options) => {
+      if (args.occurrence_id === "two" && options.idempotencyKey && disconnected) {
+        expect(actions.size).toBe(1);
+        return failure("service_unavailable");
+      }
+      if (options.replayOnly) return app.receipts.get(options.idempotencyKey!) ?? failure("conflict");
+      return app.execute(name, args, options);
+    });
+    await expect(answer()).rejects.toThrow("service_unavailable");
+    expect(parts.filter((part) => part.type === "outcome")).toHaveLength(1);
+    expect([...actions.values()][0]!.undoPlan).toMatchObject({ call: { args: { note: "original" } } });
+    const partial = { ...CHAT_FIXTURE_CONFIRM, messages: CHAT_FIXTURE_CONFIRM.messages.map((item) =>
+      item.id === message.id ? { ...item, parts } : item) };
+    disconnected = false;
+    const done = await answer();
+    expect(done.confirm.state).toBe("accepted");
+    expect(app.receipts.size).toBe(2);
+    expect(actions.size).toBe(2);
+    const ids = (items: typeof parts) => items.flatMap((part) => part.type === "outcome" ? [part.outcome.id] : []);
+    const live = applyConfirmResponse(partial, done).messages.find((item) => item.id === message.id)!;
+    expect(ids(parts)).toEqual([...actions.keys()]);
+    expect(ids(live.parts)).toEqual([...actions.keys()]);
+  } finally {
+    vi.restoreAllMocks();
+  }
 });
