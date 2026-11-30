@@ -1,0 +1,98 @@
+Ticket 390 npm evidence, 2026-11-30 UTC
+
+Raw evidence on the Linux audit host
+  The TSVs and this text file preserve excerpts in Git. To verify a digest,
+  run sha256sum on the corresponding raw file on the audit host.
+  Direct trials: /tmp/cadence-dep-1886/[0-9]*.log (21 files).
+  Transitive trials: /var/tmp/cadence-transitive-1886/run/<requested>.log
+    (57 files). Use the requested name from original-transitive-npm.tsv,
+    replacing the slash in scoped package names with an underscore.
+  The eight snapshot and output digests below correspond, in order, to:
+    /var/tmp/cadence-transitive-1886/live-start.json
+    /var/tmp/cadence-transitive-1886/run/outcomes.jsonl
+    /var/tmp/cadence-transitive-1886/combined/package-lock.json
+    /var/tmp/cadence-transitive-1886/combined/full-test.log
+    /var/tmp/cadence-audit-reconcile-1886/pin-test.log
+    /var/tmp/cadence-audit-reconcile-1886/sdk-test.log
+    /var/tmp/cadence-audit-reconcile-1886/work/package-lock.json
+    /var/tmp/cadence-audit-reconcile-1886/rehearsal.log
+  integrated-checks.tsv: /tmp/cadence-dep-1886/review-integrated-<npm-script>.log
+    for each npm script and /tmp/cadence-dep-1886/review-python.log for Python.
+  supplemental-npm.txt: /var/tmp/cadence-cli-audit.9kUUwgwF/ holds the
+    Sequenzy, Inspector and ext-apps command logs used for those excerpts.
+
+Original transitive runs, Cadence source 97a101b0e2fe7efe40006f0509b14358feb66541
+  original-transitive-npm.tsv extracts all 57 successful entries in their recorded order.
+  Each row carries the SHA-256 of its complete per-package terminal log. It records the
+  final Vitest summary and the consuming commands that completed. Exact Vitest command
+  lines and affected paths are in ../npm-transitive-trials.csv with snapshot=original.
+  The runner verified the installed version, ran Vitest and each listed consuming
+  command, and recorded "kept" only after all exited zero. npm install --no-save
+  installed each trial's lock. The original full-suite run followed npm ci on the
+  combined npm/Rust-pair snapshot. Supabase CLI 2.122.1 was still installed then.
+  Initial transitive trial lock SHA-256
+    40ef77af7eecc8f71b10f6de506463a72c14f04417ba3160047f6fc0756d0f66
+  Original ordered outcome log SHA-256
+    98343e4992adf8a7899806f2d92974fb0baa3bacd144a6620df1c1cb4b0efd63
+  Original combined candidate lock SHA-256
+    040a06add7657f1cc6dd78a8b3eb1c57b20ae7354e11d230fd5edb9e3c9ff372
+  Original combined npm test output SHA-256
+    6f959a52c6216e61c265f20f0be39f28e2a87eeaa24380045ed1b471205fdd4b
+  Original Vitest output
+    Test Files 615 passed, 46 skipped
+    Tests 8443 passed, 318 skipped
+
+Follow-up runs, Cadence source c4dcad21d0631a0dd6ac33d6b8612327bbff4ed8
+  npm 11.19.1; Node 24.22.3; Linux x64. Restored exact Supabase CLI 2.105.0.
+  Independent version-gate reproduction, using each installed Linux supabase-go
+  binary via SUPABASE_CLI_BINARY_OVERRIDE
+    test "$(npm run --silent supabase -- --version)" = 2.105.0
+    2.122.1 exit 1
+    2.105.0 exit 0
+  npm install --package-lock-only --ignore-scripts --no-audit --no-fund and npm ci
+  succeeded. The pinned CLI diagnostic test command and observed summary follow.
+    npm test -- tests/supabase-docker-proxy.test.ts tests/supabase-cli.test.ts tests/supabase-rehearsal-diagnostics.test.ts
+    Test Files 3 passed (3)
+    Tests 79 passed (79)
+    output SHA-256 c1e820241a8a905c990bedd1d117443373b7f7ced73d832a54cbc6f65bb7008f
+
+  Supabase JS 2.119.2 -> 2.120.0. Exactly five required child versions moved.
+  The separate fixture/phoenix alias and all other packages held their versions.
+    npm install --package-lock-only --ignore-scripts --no-fund --no-audit: exit 0
+    npm ci --no-fund --no-audit: exit 0
+    npm test: exit 0
+    Test Files 621 passed, 46 skipped (667)
+    Tests 8480 passed, 318 skipped (8798)
+    output SHA-256 64f96b94e6045972812ff96ad5751831544f348bca249ac6e3cab175a335d387
+    npm run desktop:build: exit 0, API 2.13.0, native 2.13.0, plugins paired
+    npm run typecheck: exit 0
+    Final lock SHA-256 8d10bb9c982a5d4ade3f9ab6fc4312663c2c8b11966062c1f5480c52d9292df3
+  A second npm ci on the shared integrated checkout exited zero.
+
+Real operator-local rehearsal against the integrated npm versions
+  Used scripts/supabase-rehearsal.sh's actual phases, commands and assertions in
+  a disposable, unlinked checkout under the operator procedure in docs/SUPABASE_WORKFLOW.md.
+  Replaced the hosted-runner guard with local isolation checks and private paths.
+  The first stack start passed. The local driver omitted CI's volume-removal retry.
+  No previous Cadence project containers, named volumes, or cadence-local network
+  existed. Used a fresh local home directory, reviewed project-scoped Docker proxy,
+  seven pinned service images, fresh local signing keys and loopback-only bindings.
+  Docker 29.1.3; psql 18.6; CLI 2.105.0; SDK 2.120.0.
+    npm run --silent supabase -- start and db reset --local through the proxy: exit 0
+    Tracked/applied migration IDs equal: 175
+    tests/sql/*.sql through psql -X -v ON_ERROR_STOP=1: 75 files passed
+    npm run smoke:rls:local: 94 ownership checks passed, three synthetic users cleaned up
+    npm run smoke:account-sync:local: passed
+    CADENCE_SUPABASE_CONTRACT=1 npx vitest run tests/behavior-store-supabase.contract.test.ts
+      1 file, 1 authenticated contract passed
+    Explicit tests in scripts/supabase-rehearsal-integration-tests.json
+      16 files, 95 passed, 0 failed, 0 skipped
+    The terminal log ends at the start of the final health and cleanup phase.
+    The separate rehearsal-summary.md records passing loopback, service health
+    and synthetic account cleanup checks. The SDK version comes from the work
+    lock. The operator observed driver exit 0 during the run.
+    A later Docker inspection showed all seven project containers exited and
+    both database and storage volumes present. See operator-observations.txt in
+    the host archive for the recorded container states and finished times.
+    Full rehearsal output SHA-256
+      06c135d28a054963f701c1142fc3247818161bf33d698cf0da47d1b6182883a2

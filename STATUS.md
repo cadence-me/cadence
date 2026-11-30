@@ -48,6 +48,7 @@ Check the cited entry before acting on a row.
 
 | Ticket or area | State | Next action or blocker | Source |
 | --- | --- | --- | --- |
+| Ticket 390 | Complete | Dependency audit fixes verified | TICKETS |
 | Tickets 383–386: alongside follow-ups after the audit (D37) | 383 (web + Mac, SQLite schema 30, account sync contract 11), 384, 385 (`do-it-during-something-else` reviewed and active, 2026-11-28) and 386 complete in PR #407; hosted migrations `20261126200000`–`20261126260000` pushed November 28, 2026; PR #407 merged November 28, 2026 | Finish Ticket 365 acceptance | TICKETS, Tickets 383–386; DECISIONS, 2026-11-25 (D37) |
 | Tickets 375–382, 388, 389: MCP Apps (D36, D38) | 375, 376, 377, 379 and 381 complete; all behind `CADENCE_MCP_APPS`, off in production. 378 (acceptance) `in_progress`: Claude web, ChatGPT web, VS Code Copilot and Claude on iPhone render the day view and write from it; Gemini shows text only; Claude Desktop renders no view. 380 (listing preparation) `in_progress`. 388 (view discovery) and 389 (day view polish) not started. 382 (later views) waits for 388 | Order under D38: 388 and 389 in parallel; then the views 388 marks "before submission"; then 378's final run on every required host, now including ChatGPT desktop, ending on a preview; then 380 screenshots. Production flag, listings and public copy wait for the marketing site overhaul (Ticket 246) and the owner's instruction | TICKETS, Tickets 375–382, 388, 389; `docs/qa/2026-11-28-mcp-apps-claude-chatgpt.md`; `docs/plans/2026-11-25-mcp-apps-expansion.md`; DECISIONS, 2026-11-25 (D36) and 2026-11-28 (D38) |
 | Tickets 367–374: Periods, and day notes and Periods in the Daily Brief (D35) | 367–373 complete and live on web November 26, 2026; hosted migrations `20261126130000`, `20261126135000` and `20261126140000` pushed; 374 (Mac) `in_progress` since November 28, 2026 | Chat writes Periods since PR #423 (owner's yes, November 26; hosted migration `20261126150000` pushed). 374: implemented in two pull requests (store and sync at contract 12 and SQLite 0031; screens, export, import and restore). Hosted migration `20261128120000` pushed November 28, 2026. Remaining: a dev-signed installed check and a Mac release on the owner's instruction. Not yet done: a look at `/timeline` and `/behaviors` in a browser against a database, a live MCP client run, a live brief | TICKETS, Tickets 367–374; `docs/plans/2026-11-25-periods.md`; STATUS, "Periods: Tickets 367–373 — November 26, 2026" |
@@ -102,6 +103,10 @@ Check the cited entry before acting on a row.
 | Operations (grouped): Tickets 091, 104, 105, 128 | 091 and 105 in progress; 104 and 128 blocked; reconciled October 27 | 104: operator diagnostics or an authorized route test; 105: verify deployed browser-push delivery after the reviewed web-push 4.0.0 upgrade; 128: a revised candidate needs a new measured gate | TICKETS, Tickets 091, 104, 105, 128 |
 
 ## Recent entries
+
+## Ticket 390 dependency audit review — November 30, 2026
+
+Fable verified the locks and logs. Dagger, hosted rehearsal and 190 macOS tests passed. See `dependency-audit/README.md`.
 
 ## Ticket 350 complete: cadence-me transfer and merge queue — November 29, 2026
 

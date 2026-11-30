@@ -1,0 +1,107 @@
+Supplemental npm trial output excerpts
+Starting source commit 97a101b0e2fe7efe40006f0509b14358feb66541
+November 30, 2026. Node 24.22.3, Linux x64, America/New_York.
+Each trial changed a single dependency. The same source copy was restored between trials.
+Exit codes below are recorded command results. Test and command output lines are verbatim excerpts from the trial logs.
+
+Sequenzy, before and after rollback
+
+npm run sequenzy -- --version [exit 0]
+0.0.34
+
+npm run agents:check [exit 0]
+agents:check passed (repository contracts checked).
+
+npm run sequenzy -- --version [exit 0]
+0.0.233
+
+npm run sequenzy -- transactional --help [exit 0]
+Usage: sequenzy transactional [options] [command]
+  list [options]           List transactional templates
+  get [options] <slug>     Get transactional template details by slug
+  create [options] <name>  Create a transactional template
+  update [options] <slug>  Update a transactional template by ID or slug
+  delete [options] <slug>  Delete a transactional template by ID or slug
+
+npm run agents:check [exit 1]
+agents:check failed with 1 issue(s):
+- The Sequenzy script must use the reviewed isolated CLI version.
+
+npm run test -- --maxWorkers=4 --reporter=agent [exit 0]
+ Test Files  615 passed | 46 skipped (661)
+      Tests  8443 passed | 318 skipped (8761)
+   Start at  01:51:51
+   Duration  118.29s (tests 60%, import 23%, environment 10%, transform 6%, worker 1%)
+
+npm run agents:check (restored 0.0.34) [exit 0]
+agents:check passed (repository contracts checked).
+contract-numbers check passed (account sync contract 12, writer floor 8, desktop SQLite schema 31).
+
+MCP Inspector, before and after rollback
+
+npm exec --yes --package=@modelcontextprotocol/inspector@2.13.0 -- mcp-inspector --cli --version [exit 0]
+2.13.0
+
+Local HTTP fixture and Cadence Inspector parser, 2.13.0 [exit 0]
+tools/list {"parsed":true,"toolCount":1,"error":false}
+tools/call {"parsed":true,"ok":true,"errorCode":null,"behaviorId":null}
+received methods initialize, notifications/initialized, tools/list, initialize, notifications/initialized, tools/list, tools/call
+
+npm exec --yes --package=@modelcontextprotocol/inspector@2.17.0 -- mcp-inspector --cli --version [exit 0]
+2.17.0
+
+Local HTTP fixture and Cadence Inspector parser, 2.17.0 [exit 0]
+tools/list {"parsed":true,"toolCount":1,"error":false}
+tools/call {"parsed":true,"ok":true,"errorCode":null,"behaviorId":null}
+received methods initialize, notifications/initialized, tools/list, initialize, notifications/initialized, tools/list, tools/call
+
+npm run agents:check [exit 0]
+agents:check passed (repository contracts checked).
+contract-numbers check passed (account sync contract 12, writer floor 8, desktop SQLite schema 31).
+
+npm run test -- --maxWorkers=4 --reporter=agent [exit 1]
+ FAIL  tests/acceptance-client-runners.test.mjs > CLI > readiness names what is missing, and API clients never target a local stack
+AssertionError: expected 'missing MCP Inspector 2.17.0 (run npx…' to match /^missing MCP Inspector 2\.13\.0/
+ Test Files  1 failed | 614 passed | 46 skipped (661)
+      Tests  1 failed | 8442 passed | 318 skipped (8761)
+   Start at  01:54:17
+   Duration  135.08s (tests 69%, import 19%, environment 9%, transform 2%, worker 1%)
+
+npm run test:web-client -- --maxWorkers=3 --reporter=agent [exit 0]
+ Test Files  11 passed (11)
+      Tests  84 passed (84)
+   Start at  01:56:33
+   Duration  209.94s (tests 100%)
+
+npm run test -- tests/acceptance-client-runners.test.mjs --reporter=agent (restored 2.13.0) [exit 0]
+ Test Files  1 passed (1)
+      Tests  44 passed (44)
+   Start at  02:00:17
+   Duration  968ms (tests 63%, import 27%, transform 9%, worker 1%)
+
+MCP Apps SDK, before and after rollback
+
+npm run mcp-views:check (2.0.4) [exit 0]
+lib/mcp/apps/day-view-html.ts matches the build (271242 bytes raw, 72799 bytes gzip).
+
+npm install --save-exact --workspace=packages/mcp-views --ignore-scripts --no-audit --no-fund @modelcontextprotocol/ext-apps@2.1.0 [exit 0]
+changed 1 package in 2s
+
+npm run mcp-views:check (2.1.0) [exit 1]
+lib/mcp/apps/day-view-html.ts is out of date with packages/mcp-views. Run `npm run mcp-views:build` and commit the result.
+
+npm run test -- --maxWorkers=5 --reporter=agent [exit 1]
+ FAIL  tests/mcp-day-view-build.test.ts > Cadence day view build > rebuilds to the committed bytes
+ Test Files  1 failed | 614 passed | 46 skipped (661)
+      Tests  1 failed | 8442 passed | 318 skipped (8761)
+   Start at  02:01:17
+   Duration  133.43s (tests 64%, import 21%, transform 8%, environment 6%, worker 1%)
+
+npm run mcp-views:check (restored 2.0.4) [exit 0]
+lib/mcp/apps/day-view-html.ts matches the build (271242 bytes raw, 72799 bytes gzip).
+
+npm run test -- tests/mcp-day-view-build.test.ts --reporter=agent (restored 2.0.4) [exit 0]
+ Test Files  1 passed (1)
+      Tests  5 passed (5)
+   Start at  02:03:47
+   Duration  3.18s (transform 54%, tests 28%, import 18%)
