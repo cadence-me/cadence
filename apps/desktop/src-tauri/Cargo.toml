@@ -19,26 +19,25 @@ name = "cadence_desktop_spike"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
-tauri-build = { version = "=2.7.3", features = [] }
-cc = "=1.4.0"
+tauri-build = { version = "=2.7.6", features = [] }
+cc = "=1.12.0"
 
 [dependencies]
-tauri = { version = "=2.12.4", features = [] }
+tauri = { version = "=2.12.7", features = [] }
 tauri-plugin-updater = "=2.14.1"
 tauri-plugin-deep-link = "=2.6.2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 rusqlite = { version = "=0.40.2", features = ["bundled", "backup"] }
 chrono = "=0.4.45"
-icu_normalizer = { version = "=2.3.0", default-features = false, features = ["compiled_data", "utf8_iter"] }
+icu_normalizer = { version = "=2.4.0", default-features = false, features = ["compiled_data", "utf8_iter"] }
 sha2 = "=0.10.9"
-# Ticket 297 (ChatGPT connection). Each crate is already in Cargo.lock through
-# tauri-plugin-updater (reqwest, rustls with ring) and rustls (ring, base64), so
-# these direct entries add no crate to the build.
-reqwest = { version = "=0.13.4", default-features = false, features = ["rustls-no-provider"] }
+# Ticket 297 originally reused the updater’s reqwest and rustls stack and its
+# transitive ring and base64 versions for the ChatGPT connection.
+reqwest = { version = "=0.13.5", default-features = false, features = ["rustls-no-provider"] }
 rustls = { version = "=0.23.46", default-features = false, features = ["ring"] }
 ring = "=0.17.14"
-base64 = "=0.22.1"
+base64 = "=0.23.1"
 
 # Xcode 27.1 strip leaves release proc-macro dylibs that dyld refuses to load
 # ("mis-aligned LINKEDIT string pool") when MACOSX_DEPLOYMENT_TARGET is set.
