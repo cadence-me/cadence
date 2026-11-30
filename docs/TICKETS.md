@@ -19776,8 +19776,8 @@ Verification: resolver, service, DOM, desktop and Rust tests; SQL smokes
 
 ## Ticket 350: Move the repository to the cadence-me organization and require a merge queue
 
-Status: in progress since November 22, 2026. Preparation is done; the transfer waits on
-the owner.
+Status: complete on November 29, 2026. Execution record:
+`docs/qa/2026-11-29-ticket-350-org-transfer-and-merge-queue.md`.
 Owner decision: `docs/DECISIONS.md`, 2026-11-21, "Merge queue; the repository moves to an
 organization". The owner chose the name `cadence-me` on November 22, 2026.
 Precedent: Ticket 186 and `docs/plans/2026-10-07-cadence-project-rename.md`. This ticket
@@ -19806,23 +19806,29 @@ Steps, in order. "Owner" steps are sign-ins, the transfer and organization setti
    roots when the Pages root is exactly `https://cadence-me.github.io/cadence/`.
 3. Done, November 22: the archive holds a staged copy of all 112 files under
    `cadence/trust/` (archive commit `e33d350`), with `tools/capture-trust.mjs` to refresh it.
-4. Owner: create the free organization `cadence-me`.
-5. Agent, on the day of the transfer: disable the `Public Trust evidence` workflow, wait
-   for a running publication, refresh the archive copy and push it.
-6. Owner: transfer the repository to `cadence-me`, then install the Vercel and Codex
-   review GitHub Apps for the organization.
-7. Agent, before anything else changes: read back the repository ID; check every archived
-   `emixd12.github.io/cadence/trust/` URL against `SHA256SUMS`; check both desktop update
-   feeds and their assets through the old URLs; check that both Vercel projects build from
-   the new location. Stop on any failure.
-8. Agent: set `origin` to the new URL; set `TRUST_PAGES_ORIGIN` at repository scope and in
-   both `public-trust-*` environments; merge the pull request that changes the feed URL,
-   the release, marketing and plugin links and the docs; log the messaging entry.
-9. Agent: enable the Trust workflow again and confirm two publications keep the whole
-   history. If the new Pages site serves no index after the transfer, stop: seeding it is
-   a separate, reviewed step, never `initialize_empty_history`.
-10. Owner or agent on the owner's word: require a merge queue on `main` (merge commit).
-11. Agent: send one pull request through the queue and record the times.
+4. Done, November 29: created the free organization `cadence-me` (`id: 362776812`) and
+   removed OAuth app access restrictions so `gh` works without per-app approval.
+5. Done, November 29: disabled `Public Trust evidence`, refreshed `emixd12/emixd12.github.io`
+   (116 files verified, commit `f747947`), and confirmed its Pages deploy (`46291786603`).
+6. Done, November 29: transferred `emixd12/cadence` to `cadence-me/cadence`, installed the
+   Vercel and Codex review GitHub Apps on `cadence-me`, and re-linked both Vercel projects
+   in place.
+7. Done, November 29: verified repo ID `1261353608`, `116/116` archived Trust files, `6/6`
+   desktop feeds/assets via old redirect URLs, `cadence-me.github.io/cadence/trust/` HTTP
+   200, and Ready Vercel builds (`dpl_7dCqUePSaQP77uhFSKGJD2rTMCTr`,
+   `dpl_Dc2uGLqFwYxhERZYfk3scRgvJLYR`) from `cadence-me/cadence`.
+8. Done, November 29: updated `origin` and `TRUST_PAGES_ORIGIN` (repo + both
+   `public-trust-*` environments), logged `P-105`, and merged PR #365 (`e5d52635`).
+9. Done, November 29: re-enabled `Public Trust evidence`, rotated the expired
+   `VERCEL_TOKEN` (`cadence-public-trust-actions-2026-11`, expires February 27, 2027),
+   raised `MAX_ROUTES` to 160 in PR #464 (`1671c3cb`), and confirmed two consecutive
+   Production publications (`46325912729`, `46326163993`) grew `snapshots.json` from 94
+   to 96 with all 37 `habit-tracking-app` and 57 `emixd12/cadence` entries preserved.
+10. Done, November 29: enabled the `main` merge queue (`MQ_kwDOSy66iM4ABdl1`, `MERGE`
+    commit method, `verify` sole required check).
+11. Done, November 29: sent PR #467 (`a502f72b`) through the queue (`merge_group` run
+    `46327037280`: 120 s; enqueue-to-merge: 164 s) and recorded the times in
+    `docs/qa/2026-11-29-ticket-350-org-transfer-and-merge-queue.md`.
 
 Not verified before the transfer: that GitHub serves the existing Pages site at the new
 origin, that Vercel's Git connection follows the repository, and that `gh` needs no
