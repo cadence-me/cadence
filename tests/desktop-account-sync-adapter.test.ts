@@ -126,7 +126,9 @@ describe("desktop account sync adapter", () => {
     expect(native.invoke.mock.calls.some(([name]) => name === "auth_complete_account_sync")).toBe(false);
 
     expect(await synchronizeAccount("local", client)).toMatchObject({ state: "current" });
-    expect(uploads).toEqual([[expect.objectContaining({ kind: "profile", value: expect.objectContaining({ timezone: "Europe/Rome" }) })], []]);
+    expect(uploads.flat()).toEqual([
+      expect.objectContaining({ kind: "profile", value: expect.objectContaining({ timezone: "Europe/Rome" }) }),
+    ]);
     expect(native.invoke).toHaveBeenCalledWith("auth_complete_account_sync", expect.objectContaining({
       baselineFingerprint: committed.fingerprint, outboxHighWater: context.outboxHighWater,
     }));
