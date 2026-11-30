@@ -63,8 +63,11 @@ localDescribe("Behavior Where against local Supabase", () => {
 
     const events = (await listBehaviorConfigurationEvents(client, userId))
       .sort((left, right) => left.recorded_at.localeCompare(right.recorded_at));
-    // D33: an unanswered Behavior's baseline omits 'alongside' and lists every other configuration field.
-    const baselineFields = BEHAVIOR_CONFIGURATION_CHANGED_FIELDS.filter((field) => field !== "alongside");
+    // This standalone Behavior has no alongside answer or shared schedule.
+    const baselineFields = BEHAVIOR_CONFIGURATION_CHANGED_FIELDS.filter(
+      (field) => field !== "alongside" && field !== "routine_schedule",
+    );
+    expect(events[0]?.next_configuration).not.toHaveProperty("routine_schedule");
     expect(baselineFields).toEqual(expect.arrayContaining(["location_text", "where_kind"]));
     expect(events.map((event) => [(event.next_configuration as { where_kind?: unknown }).where_kind, event.changed_fields])).toEqual([
       ["home", baselineFields],
