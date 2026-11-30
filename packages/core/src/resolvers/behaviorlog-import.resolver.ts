@@ -2341,8 +2341,6 @@ function validateSupportedSchedules(input: {
     }
 
     const behavior = input.plan.behaviors.find((row) => row.externalId === schedule.behaviorExternalId);
-    const creationDate = behavior?.createdAtUtc
-      ? Temporal.Instant.from(behavior.createdAtUtc).toZonedDateTimeISO(schedule.timezone).toPlainDate().toString() : null;
     const subminute = [schedule.localTime, schedule.windowStartLocal, schedule.windowEndLocal].some((value) => {
       if (!value) return false;
       const time = Temporal.PlainTime.from(value);
@@ -2361,14 +2359,6 @@ function validateSupportedSchedules(input: {
         message:`Schedule ${schedule.externalId} has operating bounds Cadence cannot enforce. It will not become a current schedule; occurrence snapshots remain detached.`, file:JSONL_FILES.schedules});
       skip(schedule, "unsupported_schedule_effective_bounds"); markHistoricalOccurrenceSnapshots(input, schedule); continue;
     }
-    if (Number(schedule.recurrence.interval) > 1 && schedule.anchorLocalDate && schedule.anchorLocalDate !== creationDate) {
-      input.warnings.push({ severity: "warning", code: "unsupported_schedule_anchor",
-        message: `Schedule ${schedule.externalId} has an independent interval anchor. Cadence cannot operate that schedule; occurrence snapshots remain detached.`, file: JSONL_FILES.schedules });
-      skip(schedule, "unsupported_schedule_anchor");
-      markHistoricalOccurrenceSnapshots(input, schedule);
-      continue;
-    }
-
     if (!isSupportedScheduleSlot(schedule)) {
       input.warnings.push({
         severity: "warning",

@@ -27,9 +27,11 @@ PATHS=(
   lib/services/zip-format.ts
   packages/core/package.json
   packages/core/src/behavior-store.ts
+  packages/core/src/behaviorlog-routine-schedule.ts
   packages/core/src/behaviorlog.schema.json
   packages/core/src/data-store.ts
   packages/core/src/hash.ts
+  packages/core/src/resolvers/recurrence.resolver.ts
   packages/core/src/resolvers/behavior-configuration.resolver.ts
   packages/core/src/resolvers/behavior-run.resolver.ts
   packages/core/src/resolvers/day-note.resolver.ts

@@ -1,5 +1,6 @@
 import type { ExportPageData, ExportSummaryCounts } from "../types/export";
 import { sha256 } from "../hash";
+import { behaviorLogAnchorDate } from "../behaviorlog-routine-schedule";
 
 import { Temporal } from "@js-temporal/polyfill";
 
@@ -1685,6 +1686,8 @@ function toHistoricalBehaviorLogSchedules(input: {
               scheduleId,
               behavior,
               recurrenceRule: schedule.recurrence_rule,
+              parentCreatedAt: boundary.next_configuration.inherit_parent_schedule && boundary.next_configuration.parent_behavior_id
+                ? behaviorById.get(boundary.next_configuration.parent_behavior_id)?.created_at : undefined,
               localTime: entry.start_time,
               windowStartLocal:
                 entry.kind === "range" ? entry.start_time : null,
@@ -1805,6 +1808,7 @@ function toLegacyBehaviorLogSchedules(
           createBehaviorLogSchedule({
             scheduleId,
             behavior,
+            parentCreatedAt: behavior.inherit_parent_schedule && behavior.parent_behavior_id ? behaviorById.get(behavior.parent_behavior_id)?.created_at : undefined,
             recurrenceRule: schedule.recurrenceRule,
             localTime: slot.startTime,
             windowStartLocal: slot.kind === "range" ? slot.startTime : null,
@@ -2056,6 +2060,7 @@ function createBehaviorLogSchedule(input: {
   sourceConfidence: "high" | "medium";
   timezone?: string;
   activeFromLocalDate?: string;
+  parentCreatedAt?: string | null;
   activeUntilLocalDate?: string | null;
   configurationEventId?: string | null;
   effectiveFromUtc?: string;
@@ -2090,7 +2095,7 @@ function createBehaviorLogSchedule(input: {
               input.behavior.timezone,
             )
           : null,
-    anchor_local_date: instantToLocalDate(input.behavior.created_at, input.timezone ?? input.behavior.timezone),
+    anchor_local_date: behaviorLogAnchorDate(input.recurrenceRule, input.timezone ?? input.behavior.timezone, input.behavior.created_at, input.parentCreatedAt),
     effective_from_utc: input.effectiveFromUtc,
     effective_until_utc: input.effectiveUntilUtc,
     schedule_role: input.importRole === "historical_reference_only" ? "historical_reference" : "generating",
@@ -2414,7 +2419,8 @@ function toBehaviorLogConfigurationEvents(input: {
       active: value.active, timezone: value.timezone,
       schedules: value.schedule_graph.map((schedule) => ({
         recurrence_profile: "behaviorlog.calendar_simple.v1", recurrence: toBehaviorLogRecurrence(schedule.recurrence_rule),
-        anchor_local_date: instantToLocalDate(behavior.created_at, value.timezone),
+        anchor_local_date: behaviorLogAnchorDate(schedule.recurrence_rule, value.timezone, behavior.created_at,
+          value.inherit_parent_schedule && value.parent_behavior_id ? behaviors.get(value.parent_behavior_id)?.created_at : undefined),
         time_entries: schedule.time_entries.map((entry) => ({ local_time: entry.start_time,
           window_start_local: entry.kind === "range" ? entry.start_time : null,
           window_end_local: entry.kind === "range" ? entry.end_time : null,

@@ -14,8 +14,8 @@ fixtures, not declarations of the current writer version.
   occurrence lineage use standard fields. Unknown lineage remains unknown.
 - Export preserves stored seconds and fractional seconds. Import retains
   precise history but skips unsupported subminute schedule execution with a
-  warning. Unsupported independent interval anchors and generating bounds
-  also produce explicit skips instead of silent schedule changes.
+  warning. Cadence retains interval anchors on import and restore. Unsupported
+  generating bounds produce an explicit skip.
 - All-time archives read every saved occurrence, including future dates and
   already-recorded decisions, notes, and selected time sessions. Export does
   not generate a new future horizon. Date-limited exports remain bounded.
@@ -1257,6 +1257,11 @@ unchanged: the new keys are Cadence extensions.
 - **BehaviorLog:** `behaviors.jsonl` stores the same three keys under
   `extensions.app.cadence`; configuration events carry the link there too.
   `BEHAVIORLOG_SCHEMA_VERSION` is unchanged: the keys are Cadence extensions.
+- **Parent schedules (Ticket 390):** Full JSON and the BehaviorLog Cadence extension
+  carry `routine_schedule`. Named times refer to the parent’s slot IDs. Import and
+  restore map each selection to the new local slot. Empty parents retain their
+  timezone and zero schedules. Restoring a legacy bundle preserves existing
+  named times and selections when it omits this extension.
 - **Counts:** overall counts and Markdown use leaf Occurrences. A parent's own
   Occurrence on a day its sub-behaviors cover is left out.
 - **Markdown:** "By behavior" lists a routine as

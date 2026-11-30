@@ -1515,13 +1515,15 @@ export function toCadenceRecurrenceRule(
   schedule: BehaviorLogImportSchedulePlan,
 ): Json {
   const recurrence = schedule.recurrence;
+  const anchor = Number(recurrence.interval) > 1 && schedule.anchorLocalDate ? { anchorDate: schedule.anchorLocalDate } : {};
 
   switch (recurrence.type) {
     case "daily":
-      return { frequency: "daily", interval: readPositiveInt(recurrence.interval) ?? 1 };
+      return { frequency: "daily", ...anchor, interval: readPositiveInt(recurrence.interval) ?? 1 };
     case "every_n_days":
       return {
         frequency: "interval_days",
+        ...anchor,
         intervalDays: readPositiveInt(recurrence.interval) ?? 1,
       };
     case "weekly_on_weekdays":
@@ -1532,6 +1534,7 @@ export function toCadenceRecurrenceRule(
       };
     case "every_n_weeks_on_weekdays":
       return {
+        ...anchor,
         frequency: "weekly",
         interval: readPositiveInt(recurrence.interval) ?? 1,
         daysOfWeek: readWeekdays(recurrence.weekdays),
@@ -1539,6 +1542,7 @@ export function toCadenceRecurrenceRule(
     case "monthly_on_day":
       return {
         frequency: "monthly",
+        ...anchor,
         interval: readPositiveInt(recurrence.interval) ?? 1,
         dayOfMonth: readPositiveInt(recurrence.day) ?? 1,
       };

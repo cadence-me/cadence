@@ -133,12 +133,12 @@ describe("bounded BehaviorLog preservation", () => {
       expect(result.status, result.stdout + result.stderr).toBe(0);
     } finally {await rm(directory, {recursive:true,force:true});}
   });
-  it("does not operate independently anchored interval schedules", () => {
+  it("imports an interval schedule with its own anchor and keeps its Occurrence attached", () => {
     const input = files(); update(input, "data/schedules.jsonl", (value) => {value.recurrence = {type:"every_n_days",interval:2}; value.anchor_local_date = "2026-05-02";});
     const preview = resolveBehaviorLogImportPreview({files: input});
-    expect(preview.plan.schedules[0].action).toBe("skip");
-    expect(preview.plan.occurrences[0].importWithDetachedScheduleSnapshot).toBe(true);
-    expect(preview.warnings.some((issue) => issue.code === "unsupported_schedule_anchor")).toBe(true);
+    expect(preview.errors).toEqual([]);
+    expect(preview.plan.schedules[0]).toMatchObject({ action: "create", anchorLocalDate: "2026-05-02" });
+    expect(preview.plan.occurrences[0].importWithDetachedScheduleSnapshot).not.toBe(true);
   });
   it("requires an interval anchor in 0.3", () => {
     const input = files(); update(input, "data/schedules.jsonl", (value) => {value.recurrence = {type:"every_n_days",interval:2}; delete value.anchor_local_date;});

@@ -132,6 +132,35 @@ function byTitle(snapshot: PortabilitySnapshot) {
 }
 
 describe("sub-behavior export", () => {
+  it("keeps the parent's interval phase when a later-created follower is exported and imported", () => {
+    const input = exportInput();
+    const child = input.behaviors.find(row => row.id === CERAVE)!;
+    child.created_at = "2026-05-02T12:00:00Z";
+    input.occurrences = [];
+    for (const id of [PARENT, CERAVE, SOLO]) {
+      const rule = { frequency: "interval_days", intervalDays: 2, ...(id === SOLO ? { anchorDate: "2026-04-30" } : {}) };
+      input.behaviors.find(row => row.id === id)!.recurrence_rule = rule;
+      const baseline = configuration(id, LINKS[id]);
+      input.behaviorConfigurationEvents.find(row => row.behavior_id === id)!.next_configuration = {
+        ...baseline.next_configuration,
+        schedule_graph: baseline.next_configuration.schedule_graph.map(schedule => ({ ...schedule, recurrence_rule: rule })),
+      };
+    }
+    const files = assembleExportBundle(input).behaviorLog.files;
+    const schedules = jsonl(files, "data/schedules.jsonl").filter(row => row.behavior_id === CERAVE);
+    expect(schedules.map(row => row.anchor_local_date)).toEqual(["2026-05-01"]);
+    const standalone = jsonl(files, "data/schedules.jsonl").find(row => row.behavior_id === SOLO);
+    expect(standalone?.anchor_local_date).toBe("2026-04-30");
+    const { snapshot } = importedSnapshot(files);
+    const imported = snapshot.graphs.find(row => row.behavior.title === "Cerave")!;
+    expect(imported.behavior.recurrence_rule).toMatchObject({ intervalDays: 2, anchorDate: "2026-05-01" });
+    expect(imported.schedules[0]?.recurrence_rule).toEqual(imported.behavior.recurrence_rule);
+    const independent = snapshot.graphs.find(row => row.behavior.title === "Brush teeth")!;
+    expect(independent.behavior.recurrence_rule).toMatchObject({ anchorDate: "2026-04-30" });
+    const records = existingRecords(snapshot);
+    expect(records.schedules?.find(row => row.behaviorId === imported.behavior.id)?.anchorLocalDate).toBe("2026-05-01");
+  });
+
   it("emits the link in Full JSON, BehaviorLog and configuration history, and groups routines in Markdown", () => {
     const bundle = assembleExportBundle(exportInput());
     const json = new Map(bundle.jsonBackup.behaviors.map((row) => [row.id, row]));
