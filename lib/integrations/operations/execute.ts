@@ -17,7 +17,7 @@ const handlers = { ...readOperationHandlers, ...writeOperationHandlers };
  * refused with `calendar_busy`, as the brief's apply path does, and an opportunity added at
  * a taken time is refused the same way. MCP passes none.
  */
-export type McpOperationOptions = Readonly<{ calendarBusy?: readonly MoveCalendarBusy[] }>;
+export type McpOperationOptions = Readonly<{ calendarBusy?: readonly MoveCalendarBusy[]; replayOnly?: boolean }>;
 
 export async function executeMcpOperation(name: IntegrationOperationName, context: IntegrationContext, input: unknown, options: McpOperationOptions = {}) {
   const operation = getIntegrationOperation(name);

@@ -540,6 +540,7 @@ function mapError(error: unknown): IntegrationError {
 export async function executeIntegrationWrite<N extends WriteOperationName>(
   name: N, context: IntegrationContext, raw: unknown,
   scopeError = checkOperationScope(name, context.actor.grantedScopes),
+  replayOnly = false,
 ): Promise<WriteOperationResult<N>> {
   let claim: { idempotencyKey: string; requestHash: string } | undefined;
   let committed = false;
@@ -566,6 +567,7 @@ export async function executeIntegrationWrite<N extends WriteOperationName>(
           targetIds: replayTargetIds(replay).slice(0, MAX_ACTIVITY_TARGETS), outcome: "success", errorCode: null });
       } else claim = key;
     }
+    if (!receipt && replayOnly) fail("conflict", "That item changed since chat asked.");
     if (!receipt && name === "update_day_note") {
       receipt = await applyDayNoteWrite(context, input as IntegrationOperationInput<"update_day_note">, requestHash);
       committed = true;

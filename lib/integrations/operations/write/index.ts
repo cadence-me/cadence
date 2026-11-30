@@ -1,25 +1,25 @@
 import { checkOperationScope } from "@cadence/core/integration";
 import type { IntegrationContext } from "@/lib/integrations/request-context";
-import type { MoveCalendarBusy } from "@cadence/core/resolvers/move.resolver";
+import type { McpOperationOptions } from "../execute";
 import { executeIntegrationWrite, type WriteOperationName } from "@/lib/services/integration-write.service";
 import { executeOccurrenceMoveWrite, type MoveOperationName } from "@/lib/services/occurrence-move-integration.service";
 import { executeOpportunityWrite, type OpportunityOperationName } from "@/lib/services/opportunity-integration.service";
 export type { WriteOperationName, WriteOperationResult } from "@/lib/services/integration-write.service";
 
 function handler<N extends WriteOperationName>(name: N) {
-  return (context: IntegrationContext, input: unknown) => executeIntegrationWrite(
-    name, context, input, checkOperationScope(name, context.actor.grantedScopes),
+  return (context: IntegrationContext, input: unknown, options: McpOperationOptions = {}) => executeIntegrationWrite(
+    name, context, input, checkOperationScope(name, context.actor.grantedScopes), options.replayOnly,
   );
 }
 
 function moveHandler<N extends MoveOperationName>(name: N) {
-  return (context: IntegrationContext, input: unknown, options: Readonly<{ calendarBusy?: readonly MoveCalendarBusy[] }> = {}) => executeOccurrenceMoveWrite(
-    name, context, input, checkOperationScope(name, context.actor.grantedScopes), options.calendarBusy,
+  return (context: IntegrationContext, input: unknown, options: McpOperationOptions = {}) => executeOccurrenceMoveWrite(
+    name, context, input, checkOperationScope(name, context.actor.grantedScopes), options.calendarBusy, options.replayOnly,
   );
 }
 
 function opportunityHandler<N extends OpportunityOperationName>(name: N) {
-  return (context: IntegrationContext, input: unknown, options: Readonly<{ calendarBusy?: readonly MoveCalendarBusy[] }> = {}) => executeOpportunityWrite(
+  return (context: IntegrationContext, input: unknown, options: McpOperationOptions = {}) => executeOpportunityWrite(
     name, context, input, checkOperationScope(name, context.actor.grantedScopes), options,
   );
 }

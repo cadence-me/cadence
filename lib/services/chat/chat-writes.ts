@@ -22,7 +22,7 @@ export type ChatToolResult =
  * decides whether a write may run, and sets every idempotency key.
  */
 export type ChatToolExecutor = (
-  name: ChatToolName, args: Readonly<Record<string, unknown>>, options: Readonly<{ idempotencyKey: string | null }>,
+  name: ChatToolName, args: Readonly<Record<string, unknown>>, options: Readonly<{ idempotencyKey: string | null; replayOnly?: boolean }>,
 ) => Promise<ChatToolResult>;
 
 /** A write that can be run again later (Undo) or after a Yes (confirm). */
@@ -41,7 +41,7 @@ export type ChatPendingWrite = Readonly<{
   item: ChatConfirmItem;
   /** The record and revision the confirm was shown against; a change expires the confirm (T13). */
   /** `day_note` uses the local date as id and "none" as the revision of a day with no note. */
-  guard: Readonly<{ kind: "occurrence" | "behavior" | "day_note" | "period"; id: string; revision: string }> | null;
+  guard: Readonly<{ kind: "occurrence" | "behavior" | "day_note" | "period" | "slot"; id: string; revision: string }> | null;
 }>;
 
 type Json = Record<string, unknown>;
@@ -558,6 +558,10 @@ function sameInstant(left: string | null, right: string): boolean {
 
 /** The record a confirm item depends on, for expiry when it changes (T13). */
 export function guardFrom(facts: ChatWriteFacts, call?: ChatWriteCall): ChatPendingWrite["guard"] {
+  if (call?.name === "set_parent_occurrence_status" && facts.slot?.length) {
+    const revision = slotRevision(facts.slot);
+    if (revision) return { kind: "slot", id: facts.slot.map((item) => String(item.id)).sort().join(","), revision };
+  }
   if (call?.name === "update_day_note" && facts.dayNote !== undefined && str(call.args.local_date)) {
     return { kind: "day_note", id: call.args.local_date as string, revision: facts.dayNoteRevision ?? "none" };
   }
@@ -570,18 +574,25 @@ export function guardFrom(facts: ChatWriteFacts, call?: ChatWriteCall): ChatPend
   return null;
 }
 
+/** A routine mark must still match every step that was shown in the confirmation. */
+export function slotRevision(slot: readonly Json[]): string | null {
+  if (!slot.length || slot.some((step) => typeof step.id !== "string" || typeof step.status !== "string")) return null;
+  return JSON.stringify(slot.map((step) => [step.id, step.revision ?? step.status]).sort(([a], [b]) => String(a).localeCompare(String(b))));
+}
+
 /** Fills the record's current revision into a write that needs one, read at run time. */
-export function withRevision(call: ChatWriteCall, facts: ChatWriteFacts): ChatWriteCall {
+export function withRevision(call: ChatWriteCall, facts: ChatWriteFacts, guard?: ChatPendingWrite["guard"]): ChatWriteCall {
   const occurrence = facts.occurrence ? obj(facts.occurrence) : null;
-  const revision = occurrence ? str(occurrence.revision) : null;
-  if (revision && (call.name === "move_occurrence_for_day" || call.name === "move_occurrence_to_date" || call.name === "revert_occurrence_move" || call.name === "remove_opportunity_occurrence")
+  const revision = guard?.kind === "occurrence" ? guard.revision : occurrence ? str(occurrence.revision) : null;
+  if (revision && ((guard && call.name === "update_occurrence_note") || call.name === "move_occurrence_for_day" || call.name === "move_occurrence_to_date" || call.name === "revert_occurrence_move" || call.name === "remove_opportunity_occurrence")
     && !str(call.args.expected_revision)) {
     return { ...call, args: { ...call.args, expected_revision: revision } };
   }
-  if (call.name === "update_day_note" && facts.dayNoteRevision && !str(call.args.expected_revision)) {
-    return { ...call, args: { ...call.args, expected_revision: facts.dayNoteRevision } };
+  const dayRevision = guard?.kind === "day_note" ? guard.revision : facts.dayNoteRevision;
+  if (call.name === "update_day_note" && dayRevision && dayRevision !== "none" && !str(call.args.expected_revision)) {
+    return { ...call, args: { ...call.args, expected_revision: dayRevision } };
   }
-  const periodRevision = facts.period ? str(obj(facts.period).revision) : null;
+  const periodRevision = guard?.kind === "period" ? guard.revision : facts.period ? str(obj(facts.period).revision) : null;
   if ((call.name === "update_period" || call.name === "end_period") && periodRevision && !str(call.args.expected_revision)) {
     return { ...call, args: { ...call.args, expected_revision: periodRevision } };
   }
