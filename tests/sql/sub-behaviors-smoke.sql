@@ -239,6 +239,12 @@ insert into public.occurrences (id, user_id, behavior_id, behavior_configuration
 select '14100000-0000-4000-8000-0000000000f0', b.user_id, b.id, b.current_configuration_event_id,
   '2026-11-02T02:00:00Z', '2026-11-01', 'exact', '21:00:00', 'unresolved'
 from public.behaviors b where b.id = '14100000-0000-4000-8000-0000000000b0';
+-- The same step also has its own earlier time on this local date.
+insert into public.occurrences (id, user_id, behavior_id, behavior_configuration_event_id, scheduled_for, local_date,
+  schedule_kind, schedule_start_time, status)
+select '14100000-0000-4000-8000-0000000000e3', b.user_id, b.id, b.current_configuration_event_id,
+  '2026-11-01T17:00:00Z', '2026-11-01', 'exact', '12:00:00', 'unresolved'
+from public.behaviors b where b.id = '14100000-0000-4000-8000-0000000000a2';
 insert into public.reminder_deliveries (user_id, occurrence_id, channel, scheduled_send_at, status)
 values ('14100000-0000-4000-8000-000000000001', '14100000-0000-4000-8000-0000000000e1', 'browser_push', '2026-11-02T02:00:00Z', 'pending');
 set local role authenticated;
@@ -257,6 +263,11 @@ as $$
     'planned_cancel_pending_reminders', true);
 $$;
 grant execute on function pg_temp.transition(uuid, text) to authenticated;
+
+select pg_temp.expect_failure($s$select public.apply_parent_slot_status_transition('14100000-0000-4000-8000-0000000000a0',
+  jsonb_build_array(pg_temp.transition('14100000-0000-4000-8000-0000000000e1', 'completed'),
+    pg_temp.transition('14100000-0000-4000-8000-0000000000e3', 'completed')))$s$,
+  'A parent slot covers one effective start.');
 
 -- A standalone Occurrence is not part of the parent slot.
 select pg_temp.expect_failure($s$select public.apply_parent_slot_status_transition('14100000-0000-4000-8000-0000000000a0',
@@ -296,6 +307,10 @@ begin
   if exists (select 1 from public.reminder_deliveries where occurrence_id = '14100000-0000-4000-8000-0000000000e1'
       and status = 'pending') then
     raise exception 'Slot change left a pending routine reminder.';
+  end if;
+  if not exists (select from public.occurrences where id = '14100000-0000-4000-8000-0000000000e3' and status = 'unresolved')
+     or exists (select from public.occurrence_status_events where occurrence_id = '14100000-0000-4000-8000-0000000000e3') then
+    raise exception 'Marking the evening group changed the noon step.';
   end if;
 end;
 $$;

@@ -3293,6 +3293,62 @@ fn parent_slot_marks_every_step_or_nothing() {
 }
 
 #[test]
+fn parent_slot_requires_the_same_effective_start_after_sync() {
+    use super::sync_apply::{AccountSyncEntityKind, AccountSyncOperation};
+    let mut fixture = Fixture::new();
+    create_routine(&mut fixture);
+    let profile = fixture.profile.clone();
+    let mut transitions = Vec::new();
+    for (behavior, occurrence) in [(40, 41), (50, 51)] {
+        let mut row = occurrence_row(&profile, occurrence, "exact", None);
+        row.behavior_id = id(behavior);
+        row.behavior_configuration_event_id = Some(id(behavior + 4));
+        row.behavior_schedule_slot_id = Some(id(behavior + 2));
+        fixture.run(json!({
+            "operation":"applyOccurrenceGeneration", "behaviorId":id(behavior),
+            "expectedConfigurationEventId":id(behavior + 4), "create":[row], "update":[], "delete":[]
+        }), 500 + behavior).unwrap();
+
+        let mut plan = status_request(&profile, "unresolved", None, "completed", 600 + occurrence, NOW);
+        plan.as_object_mut().unwrap().remove("operation");
+        plan["occurrenceId"] = json!(id(occurrence));
+        plan["event"]["occurrence_id"] = json!(id(occurrence));
+        plan["event"]["behavior_id"] = json!(id(behavior));
+        transitions.push(plan);
+    }
+    let mark = json!({"operation":"applyParentSlotStatusTransition","parentBehaviorId":id(60),"transitions":transitions});
+    let sync_move = |fixture: &mut Fixture, behavior: u32, occurrence: u32, start: &str, end: &str| {
+        let move_id = id(700 + occurrence);
+        let value = json!({
+            "id":move_id, "occurrence_id":id(occurrence), "behavior_id":id(behavior),
+            "local_date":"2026-08-31", "weekday":1, "timezone":"America/New_York", "kind":"move",
+            "from_start_at":"2026-08-31T13:00:00Z", "from_end_at":"2026-08-31T13:10:00Z", "from_planned":true,
+            "to_start_at":start, "to_end_at":end, "to_planned":false, "duration_source":"planned_length",
+            "revises_move_id":null, "chain_root_id":move_id, "chain_position":1, "reason":null,
+            "source":"person", "created_at":NOW
+        });
+        let write = AccountSyncWrite { kind: AccountSyncEntityKind::OccurrenceMove,
+            operation: AccountSyncOperation::Upsert, id: move_id, expected: None, value: Some(value) };
+        execute(&mut fixture.db, Request::ApplyAccountSync { profile_id: profile.clone(), writes: vec![write] }).unwrap();
+    };
+    sync_move(&mut fixture, 40, 41, "2026-08-31T13:30:00Z", "2026-08-31T13:40:00Z");
+    let outbox_before = fixture.count("mutation_outbox");
+    assert!(fixture.run(mark.clone(), 800).unwrap_err().contains("one effective start"));
+    for occurrence in [41, 51] {
+        assert_eq!(db::by_id::<Occurrence>(&fixture.db, &profile, &id(occurrence)).unwrap().status, "unresolved");
+    }
+    assert_eq!(fixture.count("occurrence_status_events"), 0);
+    assert_eq!(fixture.count("mutation_outbox"), outbox_before);
+
+    // Account sync accepts different fractional precision for the same UTC instant.
+    sync_move(&mut fixture, 50, 51, "2026-08-31T13:30:00.000000Z", "2026-08-31T13:40:00.000000Z");
+    let result = fixture.run(mark, 801).unwrap();
+    assert_eq!(result.as_array().unwrap().len(), 2);
+    assert!(result.as_array().unwrap().iter().all(|step| step["occurrence"]["status"] == "completed"));
+    assert_eq!(fixture.count("occurrence_status_events"), 2);
+}
+
+#[test]
 fn account_sync_round_trips_a_routine_child_first() {
     use super::sync_apply::{AccountSyncEntityKind as Kind, AccountSyncOperation as Op};
     let mut source = Fixture::new();
