@@ -770,6 +770,11 @@ pub fn execute(db: &mut Connection, request: Request) -> Result<Value> {
                 .map_err(|_| "The prior mutation result is invalid.".into());
         }
         let mut result = apply(&tx, &request)?;
+        if matches!(request, Request::CreateBehaviorGraph { .. } | Request::CreateBehaviorGroup { .. }
+            | Request::UpdateBehaviorGraph { .. } | Request::UpdateBehaviorGroup { .. }
+            | Request::ApplyBehaviorLogImport { .. }) {
+            behavior::validate_routine_members(&tx, profile_id)?;
+        }
         let operation = serde_json::to_value(&request)
             .map_err(|_| "The local request could not be encoded.")?["operation"]
             .as_str()

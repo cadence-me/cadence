@@ -61,7 +61,7 @@ pub fn create_group(
     let (parent, children) = items
         .split_first()
         .ok_or("A Behavior group needs a parent and 1 to 50 sub-behaviors.")?;
-    if children.is_empty() || items.len() > GROUP_LIMIT {
+    if (children.is_empty() && !parent.graph.behavior.is_routine_parent()) || items.len() > GROUP_LIMIT {
         return Err("A Behavior group needs a parent and 1 to 50 sub-behaviors.".into());
     }
     if parent.graph.behavior.parent_behavior_id.is_some() {

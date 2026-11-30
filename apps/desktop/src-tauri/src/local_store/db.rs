@@ -172,12 +172,13 @@ pub(super) const MIGRATIONS: &[(i64, &str, &str)] = &[
         "periods",
         include_str!("../../migrations/0031_periods.sql"),
     ),
+    (32, "routine_schedules", include_str!("../../migrations/0032_routine_schedules.sql")),
 ];
 
 /// Migrations that rebuild a table other tables reference. SQLite ignores the foreign-key
 /// pragma inside a transaction, so the runner turns it off before the transaction and
 /// checks every relationship before commit.
-const TABLE_REBUILD_VERSIONS: &[i64] = &[27];
+const TABLE_REBUILD_VERSIONS: &[i64] = &[27, 32];
 
 pub fn open(path: &Path) -> Result<Connection> {
     let mut db = connect(path)?;
@@ -868,13 +869,14 @@ pub fn validate_row<T: StoredRow>(profile_id: &str, row: &T) -> Result<()> {
             return Err("A Behavior default duration must be 1 through 1,440 minutes.".into());
         }
         validate_run_fields(&value)?;
-        // Behaviors of Opportunity: only an opportunity Behavior may have no legacy schedule.
-        if value["is_opportunity"] != true
+        // A routine parent can keep its children on independent schedules.
+        if value["is_opportunity"] != true && value["routine_schedule"]["kind"] != "parent"
             && (value["recurrence_rule"].is_null() || value["scheduled_time"].is_null())
         {
             return Err("A Behavior that is not an opportunity needs a schedule.".into());
         }
         validate_sub_behavior_link(&value)?;
+        validate_routine_schedule(&value)?;
         if !value["auto_archived_at"].is_null()
             && (value["active"] != false || value["archived_at"].is_null())
         {
@@ -982,6 +984,31 @@ fn validate_sub_behavior_link(value: &Value) -> Result<()> {
     }
     if value["is_opportunity"] == true && parent.is_some() {
         return Err("An opportunity Behavior can't be part of a routine.".into());
+    }
+    Ok(())
+}
+
+fn validate_routine_schedule(row: &Value) -> Result<()> {
+    let meta = &row["routine_schedule"];
+    if meta.is_null() { return Ok(()); }
+    let parent = meta["kind"] == "parent";
+    let entries = if parent { &meta["times"] } else { &meta["slotIds"] };
+    let entries = entries.as_array().ok_or("A routine schedule requires shared times.")?;
+    if row["is_opportunity"] == true || (parent && !row["parent_behavior_id"].is_null())
+        || (!parent && (meta["kind"] != "follow" || row["inherit_parent_schedule"] != true || entries.is_empty())) {
+        return Err("A routine schedule must match its Behavior's role.".into());
+    }
+    let mut seen = std::collections::HashSet::new();
+    for entry in entries {
+        let slot = if parent {
+            if entry["name"].as_str().is_none_or(|name| name.trim().is_empty()) {
+                return Err("A shared time needs a name.".into());
+            }
+            &entry["slotId"]
+        } else { entry };
+        let id = slot.as_str().ok_or("A shared time needs a slot ID.")?;
+        valid_id(id)?;
+        if !seen.insert(id) { return Err("A shared time cannot be listed twice.".into()); }
     }
     Ok(())
 }
