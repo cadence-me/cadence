@@ -366,21 +366,57 @@ Next.js 16.4.6), with `.next` removed before each cold run:
 
 | Build | Cold | Warm | Compile step | `.next` | `.next/cache` | `.next/server` |
 | --- | --- | --- | --- | --- | --- | --- |
-| `next build --webpack` (current `npm run build`) | 27 s | 23 s | 8.8 s | 524 MB (578 MB warm) | 504 MB (560 MB warm) | 12 MB |
-| `next build` (Turbopack) | 17 s | 16 s | 3.7 s | 282 MB | 159 MB | 118 MB |
+| `next build --webpack` (prior default) | 27 s | 23 s | 8.8 s | 524 MB (578 MB warm) | 504 MB (560 MB warm) | 12 MB |
+| `next build` (Turbopack, current `npm run build`) | 17 s | 16 s | 3.7 s | 282 MB | 159 MB | 118 MB |
 
-Turbopack built with zero errors and zero warnings and listed the same 102 route
-lines. The TypeScript step (about 12 s) is the same under both bundlers, so the gain is
-in compilation. The build stays on `--webpack` for now. Switching is its own pull
-request: a `[vercel preview app]` deployment, a runtime smoke of the timeline, auth,
-MCP and cron routes, and a check of the function sizes, because Turbopack's
-`.next/server` is about ten times larger. These times are local; Vercel's 4-vCPU
-machine will be slower in absolute terms.
+Turbopack built with zero errors and zero warnings and listed the same route
+table (103 route lines verified on 2026-11-29: 16.8 s cold / 3.6 s compile,
+14.8 s warm / 0.4 s compile; `.next` 284 MB, `.next/cache` 160 MB, `.next/server`
+120 MB). The TypeScript step (about 12 s) is the same under both bundlers, so the
+gain is in compilation. Most of Turbopack's larger `.next/server` directory is
+untraced source maps (92.4 MB across 727 `.map` files); unique files referenced by
+`.nft.json` function traces total 21.2 MB (19.6 MB `.next/server`, 0 MB `.map`,
+1.5 MB `node_modules/next`), well within Vercel's serverless function limits.
+These times are local; Vercel's 4-vCPU machine will be slower in absolute terms.
 
-`outputFileTracingExcludes` is not set. The webpack build's function traces reach
+`outputFileTracingExcludes` is not set. Under webpack, function traces reached
 7.7 MB of files in total (5.8 MB of it `.next/server`, 1.5 MB `next`), and the only
 repository files outside the source roots are the JSON files the bench and notices
 import. Excluding anything would save under 1 MB.
+
+Verified on Vercel (Standard 4-vCPU / 8 GB machine, `iad1`, Next.js 16.4.6) on
+2026-11-29 via Preview deployment `dpl_4o925ZCsn8CL4AuaZ3Wc6QMitry6` (commit
+`68b60d86`, `[vercel preview app]`, cold Turbopack cache) compared against the
+preceding Production webpack deployment `dpl_DxZGVN1msomNuQEH3GPnmYXZPnnt` (warm
+webpack cache):
+
+| Metric | Production webpack (`dpl_DxZGVN1msomNuQEH3GPnmYXZPnnt`) | Preview Turbopack (`dpl_4o925ZCsn8CL4AuaZ3Wc6QMitry6`) |
+| --- | --- | --- |
+| Build duration (total / `/vercel/output`) | 70 s / 58 s | 53 s / 44 s |
+| Compile step | 11.9 s (warm) | 14.0 s (cold) |
+| TypeScript step | 26.3 s | 25.7 s |
+| Static page generation (`37/37`) | 952 ms | 209 ms |
+| Outputs / unique lambda bundles | 220 / 7 | 220 / 7 |
+| Largest compressed lambda (`index`) | 2.13 MB | 3.20 MB |
+| `_middleware` compressed lambda | 0.34 MB | 0.31 MB |
+| Sum of unique compressed lambdas | 10.17 MB | 13.23 MB |
+| Build cache uploaded | 402.92 MiB | 547.67 MiB (carried prior webpack cache) |
+
+The Preview build completed with zero Next.js errors or warnings. Runtime smoke
+against `dpl_4o925ZCsn8CL4AuaZ3Wc6QMitry6` (authenticated via `vercel curl`
+protection bypass, with Preview lacking Production Supabase, cron, and MCP
+environment variables) verified:
+
+- `/login` returned HTTP 200 (`<title>Sign in | Cadence Tracker</title>`), and
+  public `/privacy`, `/terms`, and `/trust` returned HTTP 200.
+- `/timeline`, `/behaviors`, `/settings`, `/export`, and `/analytics` executed
+  `proxy.ts` and redirected HTTP 307 to `/login?next=...&error=missing_supabase_config`.
+- `GET` and `POST /api/reminders/process` failed closed with HTTP 503
+  (`Reminder processing is not configured.`) and emitted structured runtime logs.
+- `/.well-known/oauth-protected-resource`, `/.well-known/oauth-protected-resource/mcp`,
+  and `POST /mcp` failed closed with HTTP 503 (`temporarily_unavailable` /
+  JSON-RPC 2.0 `service_unavailable`, `contract_version: "1.8.0"`) with expected
+  CORS and cache headers, and zero unhandled runtime errors in Vercel logs.
 
 ### Build machines
 
