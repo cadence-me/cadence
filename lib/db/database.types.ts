@@ -3736,21 +3736,40 @@ export type Database = {
         }
         Returns: Json
       }
-      move_occurrence_for_day: {
-        Args: {
-          p_duration_source: string
-          p_expected_revision: string
-          p_idempotency_key?: string
-          p_occurrence_id: string
-          p_planned_seconds: number
-          p_proposal_id?: string
-          p_reason?: string
-          p_request_hash?: string
-          p_to_end_at: string
-          p_to_start_at: string
-        }
-        Returns: Json
-      }
+      move_occurrence_for_day:
+        | {
+            Args: {
+              p_duration_source: string
+              p_expected_revision: string
+              p_idempotency_key?: string
+              p_occurrence_id: string
+              p_planned_seconds: number
+              p_proposal_id?: string
+              p_reason?: string
+              p_request_hash?: string
+              p_to_end_at: string
+              p_to_start_at: string
+            }
+            Returns: Json
+          }
+        | {
+            Args: {
+              p_duration_source: string
+              p_expected_revision: string
+              p_idempotency_key: string
+              p_occurrence_id: string
+              p_planned_seconds: number
+              p_proposal_id?: string
+              p_reason?: string
+              p_request_hash: string
+              p_routine_parent_id: string
+              p_routine_prefix: Json
+              p_routine_start_at: string
+              p_to_end_at: string
+              p_to_start_at: string
+            }
+            Returns: Json
+          }
       oauth_approve_consent: {
         Args: {
           p_client_id: string

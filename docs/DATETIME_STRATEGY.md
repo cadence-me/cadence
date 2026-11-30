@@ -189,6 +189,12 @@ from the Occurrence menu.
   five-minute grid for a refusal (`moveAlternatives`), and resyncs the item's
   reminders. The server keeps no calendar copy, so MCP moves check only other
   Occurrences.
+- **Routine moves.** The service submits every member, its revision and its duration
+  in one call to `move_occurrence_for_day`. PostgreSQL commits the whole routine,
+  including any proposal acceptance, in one transaction. A refusal or database
+  error leaves all members at their original times. After a lost response, the
+  service retries the same group and key. It checks every member's receipt
+  before rescheduling reminders.
 - **Scopes.** Outside MCP clients move with `cadence.occurrences.write`. Cadence's
   own agents hold `cadence.occurrences.move` (Daily Brief and chat); the coach
   stays read-only. The move scope is never on the consent screen.
