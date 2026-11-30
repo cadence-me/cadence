@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
 import type { ChatOutcome, ChatRefusal } from "@cadence/core/types/chat";
 import {
-  describeOutcome, moveRefusal, outcomeKind, outcomeTargets, readWriteFacts, undoPlanFor, withRevision,
-  type ChatPendingWrite, type ChatToolExecutor, type ChatUndoPlan, type ChatWriteCall, type ChatWriteFacts,
+  describeOutcome, moveRefusal, outcomeKind, outcomeTargets, readWriteFacts, slotRevision, undoPlanFor, withRevision,
+  type ChatPendingWrite, type ChatToolExecutor, type ChatToolResult, type ChatUndoPlan, type ChatWriteCall, type ChatWriteFacts,
 } from "./chat-writes";
 
 /**
@@ -27,8 +27,9 @@ export async function runChatConfirm(input: Readonly<{
   writes: readonly ChatPendingWrite[];
   executor: ChatToolExecutor;
   newId?: () => string;
-  /** A Yes resumed after a failed one: earlier writes may have run, so the guards are not checked again. */
+  /** An interrupted Yes may have already committed some of its writes. */
   resumed?: boolean;
+  replay?: (call: ChatWriteCall, key: string) => Promise<ChatToolResult>;
 }>): Promise<ChatConfirmRun> {
   const newId = input.newId ?? randomUUID;
   const read = (name: Parameters<ChatToolExecutor>[0], args: Readonly<Record<string, unknown>>) => input.executor(name, args, { idempotencyKey: null });
@@ -40,25 +41,54 @@ export async function runChatConfirm(input: Readonly<{
   }
   const writes: Array<ChatConfirmRun["writes"][number]> = [];
   const refusals: ChatRefusal[] = [];
+  const ownRevisions = new Map<string, string>();
   for (const [index, write] of input.writes.entries()) {
-    // Facts read before the first write: re-read for later writes on the same record.
+    const record = write.guard ? `${write.guard.kind}:${write.guard.id}` : "";
+    const guard = write.guard && { ...write.guard, revision: ownRevisions.get(record) ?? write.guard.revision };
     let current = facts[index]!;
-    if (index > 0 && sameRecordAsEarlier(input.writes, index)) {
+    if (index > 0) {
       current = await readWriteFacts(write.call, read);
     }
-    const call = withRevision(write.call, current);
-    const done = await input.executor(call.name, call.args, { idempotencyKey: `chat:${input.confirmId}:${index}` });
+    // Old routine confirmations did not retain the step revisions. Their receipts
+    // may replay, but a resumed write cannot prove which step statuses were shown.
+    const stale = guard ? revisionOf(current, guard.kind) !== guard.revision
+      : input.resumed && write.call.name !== "create_behavior" && write.call.name !== "create_period";
+    const call = withRevision(write.call, current, guard);
+    const key = `chat:${input.confirmId}:${index}`;
+    // Only this key's committed receipt can explain a changed record on resume.
+    // Looking up a missing receipt must never authorize a new write.
+    let done: ChatToolResult;
+    if (stale) {
+      done = input.resumed && input.replay ? await input.replay(call, key)
+        : { ok: false, error: { code: "conflict", message: "That item changed since chat asked." } };
+    } else {
+      done = await input.executor(call.name, call.args, { idempotencyKey: key });
+    }
+    // Older servers sent confirmed note edits without an expected revision.
+    // The old arguments may replay their receipt, but must never start a write.
+    if (!done.ok && done.error.code === "idempotency_key_reused" && input.resumed && input.replay
+      && call.name === "update_occurrence_note" && call !== write.call) {
+      done = await input.replay(write.call, key);
+    }
+    if (!done.ok && ["internal_error", "service_unavailable", "rate_limited"].includes(done.error.code)) {
+      throw new Error(done.error.message);
+    }
     const refused = done.ok ? moveRefusal(done.result) : null;
     if (!done.ok || refused) {
       const occurrenceId = typeof call.args.occurrence_id === "string" ? call.args.occurrence_id : undefined;
       refusals.push({
         id: newId(), kind: outcomeKind(call.name), reason: refused?.reason ?? (!done.ok ? done.error.code : "failed"),
-        text: refused?.message ?? "Cadence could not make that change.", ...(occurrenceId ? { occurrenceId } : {}),
+        text: refused?.message ?? (stale ? "That item changed since chat asked." : "Cadence could not make that change."), ...(occurrenceId ? { occurrenceId } : {}),
         alternatives: (refused?.alternatives ?? []).map((item) => ({ startAt: item.start_at, startTime: item.start_time })),
       });
       continue;
     }
-    const undo = undoPlanFor(call, done.result, current);
+    const after = guard && resultRevision(done.result, guard);
+    if (record && after) ownRevisions.set(record, after);
+    // A replay read the record after the change. Only receipt-backed Undo plans
+    // can safely use that result without the original note or step statuses.
+    const changedSinceReceipt = stale && (!guard || after !== revisionOf(current, guard.kind));
+    const undo = changedSinceReceipt ? null : undoPlanFor(call, done.result, stale ? {} : current);
     writes.push({ call, undo, facts: current, outcome: {
       id: newId(), kind: outcomeKind(call.name), text: describeOutcome(call, done.result, current), confirmed: true,
       undo: undo ? "available" : "unavailable", ...outcomeTargets(call, done.result),
@@ -67,12 +97,26 @@ export async function runChatConfirm(input: Readonly<{
   return { state: "accepted", writes, refusals };
 }
 
-function sameRecordAsEarlier(writes: readonly ChatPendingWrite[], index: number): boolean {
-  const target = writes[index]!.guard?.id;
-  return !!target && writes.slice(0, index).some((write) => write.guard?.id === target);
+function resultRevision(result: unknown, guard: NonNullable<ChatPendingWrite["guard"]>): string | null {
+  if (!result || typeof result !== "object") return null;
+  const output = result as Record<string, unknown>;
+  if (guard.kind === "slot") return Array.isArray(output.occurrences) ? slotRevision(output.occurrences) : null;
+  const target = output[guard.kind];
+  if (guard.kind === "day_note" && target === null) return "none";
+  if (!target || typeof target !== "object") return null;
+  const row = target as Record<string, unknown>;
+  if ((guard.kind === "day_note" ? row.local_date : row.id) !== guard.id) return null;
+  // The move receipt includes today's record; its creation time is the revision
+  // written by the move transaction, even if the person changed the record later.
+  if (output.move && typeof output.move === "object" && "created_at" in output.move && typeof output.move.created_at === "string") {
+    return output.move.created_at;
+  }
+  const revision = row.revision ?? row.updated_at;
+  return typeof revision === "string" ? revision : null;
 }
 
 function revisionOf(facts: ChatWriteFacts, kind: NonNullable<ChatPendingWrite["guard"]>["kind"]): string | null {
+  if (kind === "slot") return facts.slot ? slotRevision(facts.slot) : null;
   if (kind === "day_note") return facts.dayNote === undefined ? null : facts.dayNoteRevision ?? "none";
   if (kind === "period") {
     const period = facts.period as Record<string, unknown> | null | undefined;

@@ -453,7 +453,8 @@ export async function answerChatConfirm(session: ChatSession, body: Readonly<{ c
       timezone,
       onGoogleCalendarRead,
     });
-    run = await runChatConfirm({ confirmId: row.id, writes: row.writes as ChatPendingWrite[], executor, resumed: claim.resumed === true });
+    run = await runChatConfirm({ confirmId: row.id, writes: row.writes as ChatPendingWrite[], executor, resumed: claim.resumed === true,
+      replay: (call, key) => executor(call.name, call.args, { idempotencyKey: key, replayOnly: true }) });
     if (run.state !== "expired") {
       await saveChatActions(client, { userId: caller.user.id, conversationId: row.conversationId, messageId: row.messageId,
         actions: run.writes.map((write) => ({ outcome: write.outcome, operation: write.call.name, undoPlan: write.undo })) });
