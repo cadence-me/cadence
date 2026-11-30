@@ -1257,7 +1257,7 @@ unchanged: the new keys are Cadence extensions.
 - **BehaviorLog:** `behaviors.jsonl` stores the same three keys under
   `extensions.app.cadence`; configuration events carry the link there too.
   `BEHAVIORLOG_SCHEMA_VERSION` is unchanged: the keys are Cadence extensions.
-- **Parent schedules (Ticket 390):** Full JSON and the BehaviorLog Cadence extension
+- **Parent schedules (Ticket 391):** Full JSON and the BehaviorLog Cadence extension
   carry `routine_schedule`. Named times refer to the parent’s slot IDs. Import and
   restore map each selection to the new local slot. Empty parents retain their
   timezone and zero schedules. Restoring a legacy bundle preserves existing

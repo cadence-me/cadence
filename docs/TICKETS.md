@@ -21208,7 +21208,7 @@ Fable 5.2 verified the dependency fixes, the restored public copy and all 100 np
 | Future mobile | No mobile implementation or dependency manifest exists. |
 
 Messaging impact: P-099 records the stale public MCP SDK version for Ticket 246.
-## Ticket 390: Parent schedules and Timeline rows
+## Ticket 391: Parent schedules and Timeline rows
 
 Status: implemented and verified locally. Hosted migration and Mac distribution are pending.
 

@@ -104,14 +104,11 @@ Check the cited entry before acting on a row.
 
 ## Recent entries
 
-## Ticket 390 — November 30, 2026
-
-Web and Mac parent schedules passed the five-Occurrence acceptance case. Hosted migrations and Mac distribution are pending. See Ticket 390.
+Ticket 391: Parent schedules verified.
 
 ## Ticket 390 dependency audit review — November 30, 2026
 
 Fable verified the locks and logs. Dagger, hosted rehearsal and 190 macOS tests passed. See `dependency-audit/README.md`.
-
 
 ## Ticket 350 complete: cadence-me transfer and merge queue — November 29, 2026
 

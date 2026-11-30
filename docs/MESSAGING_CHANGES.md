@@ -2784,7 +2784,7 @@ cite has not changed.
 
 ## P-106 — Parent schedules and Timeline rows
 
-- Source: Ticket 390, November 30, 2026.
+- Source: Ticket 391, November 30, 2026.
 - Update needed: the user guide should describe named shared times, independent
   child schedules and reminders, empty parents, and direct controls for single steps.
 - Status: logged.
