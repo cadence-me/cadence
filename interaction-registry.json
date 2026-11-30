@@ -19536,7 +19536,7 @@
     },
     {
       "id": "INT-TIMELINE-018",
-      "name": "Say when a late item was done",
+      "name": "Say when an early or late item was done",
       "feature": "timeline",
       "user_guidance": {
         "audience": "user",
@@ -19554,15 +19554,15 @@
       "journeys": [
         "J09"
       ],
-      "intent": "Record the time an item was really done when it is marked Completed well after its set time.",
+      "intent": "Record the time an item was really done when it is marked Completed well before or well after its set time.",
       "triggers": [
         {
           "kind": "activate",
           "control": "Done at, Just now or Other time next to the name of a just-completed row"
         }
       ],
-      "availability": "Timeline on web and Mac, right after marking an item Completed more than two hours after its set time (or after a time range ends).",
-      "success_result": "Done at saves the set time and Other time saves a chosen time as when it was done; the tap time is kept. Just now closes the line and changes nothing.",
+      "availability": "Timeline on web and Mac, right after marking an item Completed at least 60 minutes before its set time (or range start) or at least two hours after its set time (or range end).",
+      "success_result": "Done at saves the set time, Just now confirms the tap time, and Other time saves a chosen time as a confirmed done_at event; the tap time stays in status_marked_at.",
       "failure_result": "A time after the tap or before the item's day, or a change on another device, is refused under Not changed. Nothing changes.",
       "effects": [
         "database_write",
@@ -19579,9 +19579,10 @@
       "test_coverage": {
         "level": "direct",
         "references": [
-          "tests/mark-details.test.ts"
+          "tests/mark-details.test.ts",
+          "tests/mark-details.dom.test.tsx"
         ],
-        "notes": "Covers the stored done-at and tap time, refusals, the late-mark rule, reasons, and sync of a reason web to Mac and back."
+        "notes": "Covers the stored done-at and tap time, early and late thresholds, Just now persistence, refusals, reasons, and sync of a reason web to Mac and back."
       },
       "platforms": {
         "web": {

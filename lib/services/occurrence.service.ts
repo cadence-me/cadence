@@ -44,6 +44,7 @@ import {
   recordOccurrenceNotDoneReason as recordSharedNotDoneReason,
   updateOccurrenceNote as updateSharedOccurrenceNote,
   normalizeOccurrenceStatus, parseOccurrenceId, parseOccurrenceStatus, parseOccurrenceNote,
+  type DoneAtInput,
 } from "@cadence/core/services/occurrence.service";
 import {
   normalizeRecurrenceRule,
@@ -747,7 +748,7 @@ function markDetailStore(supabase: AppSupabaseClient, userId: string): Pick<Occu
 export async function recordOccurrenceDoneAt(
   supabase: AppSupabaseClient,
   userId: string,
-  input: { occurrenceId: string; doneAt: Temporal.Instant; now: Temporal.Instant },
+  input: { occurrenceId: string; doneAt: DoneAtInput; now: Temporal.Instant },
 ) {
   return recordSharedDoneAt(markDetailStore(supabase, userId), input);
 }

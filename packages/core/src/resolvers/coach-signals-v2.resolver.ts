@@ -1,5 +1,11 @@
 import { Temporal } from "@js-temporal/polyfill";
 
+import {
+  BEHAVIOR_CHANGE_RULES,
+  summarizeCompletionTimes,
+  type CompletionTimeItem,
+} from "../services/behavior-change-proposal";
+import type { Weekday } from "../types/recurrence";
 import type {
   CoachSignal,
   CoachSignalBehavior,
@@ -108,6 +114,7 @@ export function resolveCoachSignalsV2(input: ResolveCoachSignalsInput, active: R
     ...movedVsUnmoved(ctx),
     ...opportunityReadyToSchedule(ctx),
     ...subBehaviorDropoff(ctx),
+    ...completionTimeShift(ctx),
   ];
 }
 
@@ -840,6 +847,87 @@ function opportunityReadyToSchedule(ctx: Ctx): CoachSignal[] {
     });
   }
   return signals;
+}
+
+const WEEKDAY_NUMBERS: Readonly<Record<Weekday, number>> = {
+  monday: 1,
+  tuesday: 2,
+  wednesday: 3,
+  thursday: 4,
+  friday: 5,
+  saturday: 6,
+  sunday: 7,
+};
+
+// ---------------------------------------------------------------------------
+// Completion-time shift: a Behavior consistently finished or marked early at a
+// different clock time than its set time (weighted evidence toward PROP-01).
+
+function completionTimeShift(ctx: Ctx): CoachSignal[] {
+  const items: CompletionTimeItem[] = [];
+  for (const row of ctx.recent) {
+    if (!row.id || !row.startTime || !row.scheduleKind) continue;
+    const behavior = ctx.active.get(row.behaviorId);
+    if (!behavior) continue;
+    items.push({
+      occurrenceId: row.id,
+      behaviorId: row.behaviorId,
+      localDate: row.localDate,
+      startTime: row.startTime,
+      kind: row.scheduleKind,
+      status: row.status,
+      completedAt: row.completedAt ?? null,
+      statusMarkedAt: row.statusMarkedAt ?? null,
+      timezone: behavior.timezone,
+      connectorCompleted: row.connectorCompleted === true,
+    });
+  }
+  if (items.length === 0) return [];
+  const patterns = summarizeCompletionTimes({
+    today: ctx.input.today,
+    items,
+    moves: ctx.input.moves,
+    doneAtEvents: ctx.input.doneAtEvents,
+  });
+  const seen = new Set<string>();
+  const signals: CoachSignal[] = [];
+  for (const pattern of patterns) {
+    if (seen.has(pattern.behaviorId)) continue;
+    if (pattern.weightedScore < BEHAVIOR_CHANGE_RULES.completionTimeMinScore) continue;
+    if (pattern.targetSpreadMinutes > BEHAVIOR_CHANGE_RULES.maxTargetSpreadMinutes) continue;
+    const fromMinute = clockMinute(pattern.fromTime);
+    const targetMinute = clockMinute(pattern.medianTargetTime);
+    const roundedTarget = Math.min(
+      Math.round(targetMinute / BEHAVIOR_CHANGE_RULES.roundToMinutes) * BEHAVIOR_CHANGE_RULES.roundToMinutes,
+      1440 - BEHAVIOR_CHANGE_RULES.roundToMinutes,
+    );
+    if (Math.abs(roundedTarget - fromMinute) < BEHAVIOR_CHANGE_RULES.minShiftMinutes) continue;
+    if ((roundedTarget > fromMinute ? "later" : "earlier") !== pattern.direction) continue;
+    seen.add(pattern.behaviorId);
+    signals.push({
+      kind: "completion_time_shift",
+      behaviorId: pattern.behaviorId,
+      facts: {
+        window_days: pattern.windowDays,
+        confirmed_days: pattern.confirmedDays,
+        unconfirmed_early_days: pattern.unconfirmedEarlyDays,
+        total_days: pattern.totalDays,
+        weighted_score: pattern.weightedScore,
+        basis: pattern.basis,
+        direction: pattern.direction,
+        median_shift_minutes: targetMinute - fromMinute,
+        median_target_time: pattern.medianTargetTime,
+        target_spread_minutes: pattern.targetSpreadMinutes,
+        weekdays: pattern.completedWeekdays.map((day) => WEEKDAY_NUMBERS[day]),
+      },
+    });
+  }
+  return signals;
+}
+
+function clockMinute(value: string): number {
+  const [hour, minute] = value.slice(0, 5).split(":").map(Number);
+  return hour! * 60 + minute!;
 }
 
 /** The largest run of sorted minutes that fits in `width` minutes; the earliest on a tie. */

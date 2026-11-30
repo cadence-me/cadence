@@ -294,13 +294,26 @@ function weekdayTimeDips(context: LaneContext): LaneOutput {
 function realisticTiming(context: LaneContext): LaneOutput {
   if (!context.periods) return unavailable(context.input.source.configurationPeriods);
   const timezone = context.input.source.timezone;
+  const doneAtByOccurrence = new Map<string, { recordedAt: string; effectiveAt: string }>();
+  if (context.input.source.statusEvents.state === "available") {
+    for (const event of context.input.source.statusEvents.records) {
+      if (event.reasonCode !== "done_at" || !event.effectiveAt) continue;
+      const current = doneAtByOccurrence.get(event.occurrenceRef);
+      if (!current || event.recordedAt >= current.recordedAt) {
+        doneAtByOccurrence.set(event.occurrenceRef, { recordedAt: event.recordedAt, effectiveAt: event.effectiveAt });
+      }
+    }
+  }
   const findings: BriefingFinding[] = [];
   let candidates = 0;
   for (const [behaviorRef, all] of byBehavior(context.occurrences)) {
     const periodStart = context.periods.get(behaviorRef) ?? context.lookback.start;
     const samples = all.flatMap((row) => {
       if (row.localDate < periodStart || row.status !== "completed" || !row.statusMarkedAt) return [];
-      const marked = Temporal.Instant.from(row.statusMarkedAt).toZonedDateTimeISO(timezone);
+      const doneAtEvent = doneAtByOccurrence.get(row.ref);
+      const confirmed = Boolean(doneAtEvent && doneAtEvent.recordedAt >= row.statusMarkedAt);
+      const instant = confirmed && doneAtEvent ? doneAtEvent.effectiveAt : row.statusMarkedAt;
+      const marked = Temporal.Instant.from(instant).toZonedDateTimeISO(timezone);
       // A mark on a later day measures logging delay, which logging-chronology covers.
       if (marked.toPlainDate().toString() !== row.localDate) return [];
       const markedMinute = marked.hour * 60 + marked.minute;
@@ -310,7 +323,7 @@ function realisticTiming(context: LaneContext): LaneOutput {
       const end = rangeEnd <= start && row.scheduleKind === "range" && row.endTime ? rangeEnd + 1440 : rangeEnd;
       // A mark inside a reserved range is on time; outside, measure from the nearer bound.
       const lag = markedMinute < start ? markedMinute - start : markedMinute > end ? markedMinute - end : 0;
-      return [{ row, lag, markedMinute }];
+      return [{ row, lag, markedMinute, confirmed }];
     });
     if (samples.length < T.timing.minSamples || new Set(samples.map(({ row }) => row.localDate)).size < T.timing.minDistinctDates) continue;
     candidates += 1;
@@ -318,13 +331,20 @@ function realisticTiming(context: LaneContext): LaneOutput {
     if (Math.abs(lag) < T.timing.minMedianLagMinutes) continue;
     const sameWay = samples.filter((sample) => lag > 0 ? sample.lag >= T.timing.consistentLagMinutes : sample.lag <= -T.timing.consistentLagMinutes).length;
     if (sameWay / samples.length < T.timing.minConsistentShare) continue;
+    const confirmedSamples = samples.filter((sample) => sample.confirmed).length;
+    const allConfirmed = confirmedSamples === samples.length;
     const scheduled = mode(samples.map(({ row }) => `${row.startTime}|${row.scheduleKind === "range" && row.endTime ? row.endTime : ""}`));
     const [scheduledStart, scheduledEnd] = scheduled.split("|") as [string, string];
     findings.push(finding(context, {
       laneId: "realistic-timing", behaviorRef, key: `mark:${lag > 0 ? "later" : "earlier"}`,
       evidenceBand: `hours:${Math.floor(Math.abs(lag) / 60)}`,
       startLocalDate: periodStart,
-      counts: { samples: samples.length, consistentSamples: sameWay, medianOffsetMinutes: Math.round(lag) },
+      counts: {
+        samples: samples.length,
+        consistentSamples: sameWay,
+        medianOffsetMinutes: Math.round(lag),
+        ...(confirmedSamples > 0 ? { confirmedSamples } : {}),
+      },
       rates: { consistentShare: round(sameWay / samples.length) },
       coverage: tallyCoverage(all.filter((row) => row.localDate >= periodStart)),
       rule: "timing", materiality: round(Math.abs(lag) / 60),
@@ -334,8 +354,9 @@ function realisticTiming(context: LaneContext): LaneOutput {
         typicalMarkedTime: clock(median(samples.map((sample) => sample.markedMinute))),
         scheduledTime: scheduledStart.slice(0, 5),
         ...(scheduledEnd ? { scheduledEndTime: scheduledEnd.slice(0, 5) } : {}),
+        ...(allConfirmed ? { timingBasis: "confirmed" } : {}),
       } },
-      limitations: ["marking_time_not_performance_time"],
+      limitations: allConfirmed ? [] : ["marking_time_not_performance_time"],
       evidenceRefs: samples.map(({ row }) => row.ref),
     }));
   }
@@ -468,7 +489,10 @@ function correctionPatterns(context: LaneContext): LaneOutput {
     const evidence: string[] = [];
     for (const row of resolved) {
       const chain = orderChain(chains.get(row.ref) ?? []);
-      const corrections = chain.filter((event) => event.semantics === "explicit_user_correction");
+      const corrections = chain.filter((event) =>
+        event.semantics === "explicit_user_correction"
+        && !(event.previousStatus === event.status && (event.reasonCode === "done_at" || event.reasonCode?.startsWith("not_done:"))),
+      );
       if (!corrections.length) continue;
       corrected += 1; evidence.push(row.ref);
       const first = chain[0]!, last = corrections[corrections.length - 1]!;

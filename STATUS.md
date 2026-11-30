@@ -104,6 +104,10 @@ Check the cited entry before acting on a row.
 
 ## Recent entries
 
+## Early completion prompt and weighted proposals — November 30, 2026
+
+Early `done_at` prompt (60 min), persisted **Just now**, `completion_time_shift` signal + cards, and `20261130120000_completion_time_shift_proposals.sql`. Web + Mac; messaging none.
+
 ## Ticket 390 dependency audit review — November 30, 2026
 
 Fable verified the locks and logs. Dagger, hosted rehearsal and 190 macOS tests passed. See `dependency-audit/README.md`.

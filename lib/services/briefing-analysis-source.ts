@@ -44,6 +44,7 @@ export function projectBriefingAnalysisSource(
       endTime: row.scheduleEndTime ? row.scheduleEndTime.slice(0, 5) : null,
       status: row.status as BriefingAnalysisOccurrence["status"],
       statusMarkedAt: row.statusMarkedAt,
+      ...(row.completedAt !== undefined ? { completedAt: row.completedAt } : {}),
       configurationRef: row.configurationEventId ? ref("configuration", row.configurationEventId) : null,
     };
   });
@@ -61,6 +62,8 @@ export function projectBriefingAnalysisSource(
           status: event.status as BriefingAnalysisStatusEvent["status"],
           semantics: event.semantics as BriefingAnalysisStatusEvent["semantics"],
           recordedAt: event.recordedAt,
+          ...(event.effectiveAt !== undefined ? { effectiveAt: event.effectiveAt } : {}),
+          ...(event.reasonCode !== undefined ? { reasonCode: event.reasonCode } : {}),
           revisesRef: event.revisesEventId ? ref("status_event", event.revisesEventId) : null,
         };
       }),

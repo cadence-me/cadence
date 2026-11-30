@@ -134,10 +134,11 @@ export async function markLocalParentSlot(profileId: string, input: {
   return (await applyParentSlotStatusTransition(createLocalOccurrenceStore(profileId, now), { ...input, now })).results;
 }
 
-/** Advisor plan 4G: "Done at" after a late Completed mark on the Mac. */
+/** Advisor plan 4G: "Done at" after an early or late Completed mark on the Mac. */
 export async function recordLocalDoneAt(profileId: string, input: { occurrenceId: string; doneAt: string }, now = Temporal.Now.instant()) {
+  const doneAt = input.doneAt === "just_now" ? "just_now" as const : Temporal.Instant.from(input.doneAt);
   return recordOccurrenceDoneAt(createLocalOccurrenceStore(profileId, now), {
-    occurrenceId: input.occurrenceId, doneAt: Temporal.Instant.from(input.doneAt), now,
+    occurrenceId: input.occurrenceId, doneAt, now,
   });
 }
 

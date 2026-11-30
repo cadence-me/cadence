@@ -343,9 +343,20 @@ export async function withOffers(port: Pick<TipVisitPort, "offers">, input: Read
     if (!tip.behaviorId || (offer?.kind !== "set_time" && offer?.kind !== "set_length")) return;
     const match = matchOf.get(`${tip.cardId}:${tip.behaviorId}`);
     const signalId = Number(match?.signal.id);
+    const signalKind = match?.signal.kind === "repeated_move"
+      || match?.signal.kind === "session_length"
+      || match?.signal.kind === "completion_time_shift"
+      ? match.signal.kind
+      : undefined;
     offers.push({
-      key: String(index), kind: offer.kind, behaviorId: tip.behaviorId, cardId: tip.cardId, tipText: tip.text,
-      signalIds: Number.isInteger(signalId) && signalId > 0 ? [signalId] : [], facts: match?.signal.facts ?? {},
+      key: String(index),
+      kind: offer.kind,
+      ...(signalKind ? { signalKind } : {}),
+      behaviorId: tip.behaviorId,
+      cardId: tip.cardId,
+      tipText: tip.text,
+      signalIds: Number.isInteger(signalId) && signalId > 0 ? [signalId] : [],
+      facts: match?.signal.facts ?? {},
     });
   });
   const outcomes = new Map<string, TipOfferOutcome>();
@@ -412,8 +423,8 @@ export function createHostedTipVisitPort(userId: string, options: Readonly<{ cli
       schemaName: TIP_SCHEMA_NAME, schema: TIP_SCHEMA, signal: AbortSignal.timeout(input.timeoutMs), onUsage: input.onUsage,
     }),
     async offers(runId, localDate, offers) {
-      const { occurrences, moves } = await readProposalInputs(reads, localDate);
-      return proposeTipOffers(client, { userId, runId, today: localDate, occurrences, moves, offers });
+      const { occurrences, moves, doneAtEvents } = await readProposalInputs(reads, localDate);
+      return proposeTipOffers(client, { userId, runId, today: localDate, occurrences, moves, doneAtEvents, offers });
     },
     write: (runId, tips) => writeTips(client, runId, tips),
     async storeContent(runId, input) {
@@ -480,8 +491,8 @@ export function hostedScheduleProposalHook(client: AppSupabaseClient, userId: st
   const reads = createCoachSignalReads(client, userId);
   return async ({ runId, localDate }) => {
     const moved = (async () => {
-      const { occurrences, moves } = await readProposalInputs(reads, localDate);
-      await proposeBehaviorChangesForVisit(client, { userId, runId, today: localDate, occurrences, moves });
+      const { occurrences, moves, doneAtEvents } = await readProposalInputs(reads, localDate);
+      await proposeBehaviorChangesForVisit(client, { userId, runId, today: localDate, occurrences, moves, doneAtEvents });
     })();
     if (!alongsideEnabled(env)) return await moved;
     const first = await moved.then(() => null, (error: unknown) => error);
@@ -492,9 +503,31 @@ export function hostedScheduleProposalHook(client: AppSupabaseClient, userId: st
 
 async function readProposalInputs(reads: ReturnType<typeof createCoachSignalReads>, localDate: string) {
   const since = addDays(localDate, -PROPOSAL_LOOKBACK_DAYS);
-  const [rows, moves] = await Promise.all([reads.occurrences(since, localDate), reads.moves(since)]);
-  const occurrences: CoachVisitOccurrence[] = rows.flatMap((row) => row.id && row.startTime && row.scheduleKind
-    ? [{ id: row.id, behaviorId: row.behaviorId, localDate: row.localDate, scheduleKind: row.scheduleKind, startTime: row.startTime }]
-    : []);
-  return { occurrences, moves };
+  const [rows, moves, completionDetails] = await Promise.all([
+    reads.occurrences(since, localDate),
+    reads.moves(since),
+    reads.completionDetails ? reads.completionDetails(since, localDate) : Promise.resolve(null),
+  ]);
+  const connectorByOccurrence = new Map<string, string>();
+  for (const item of completionDetails?.connectorCompletions ?? []) {
+    const prev = connectorByOccurrence.get(item.occurrenceId);
+    if (!prev || item.recordedAt > prev) connectorByOccurrence.set(item.occurrenceId, item.recordedAt);
+  }
+  const occurrences: CoachVisitOccurrence[] = rows.flatMap((row) => {
+    if (!row.id || !row.startTime || !row.scheduleKind) return [];
+    const connectorAt = connectorByOccurrence.get(row.id);
+    const connectorCompleted = Boolean(connectorAt && row.statusMarkedAt && connectorAt >= row.statusMarkedAt);
+    return [{
+      id: row.id,
+      behaviorId: row.behaviorId,
+      localDate: row.localDate,
+      scheduleKind: row.scheduleKind,
+      startTime: row.startTime,
+      status: row.status,
+      completedAt: row.completedAt ?? null,
+      statusMarkedAt: row.statusMarkedAt ?? null,
+      ...(connectorCompleted ? { connectorCompleted: true } : {}),
+    }];
+  });
+  return { occurrences, moves, doneAtEvents: completionDetails?.doneAtEvents ?? [] };
 }

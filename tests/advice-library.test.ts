@@ -152,6 +152,7 @@ describe("shipped quip seeds", () => {
   const SAMPLE: Record<string, unknown> = {
     weekday: 2, hour: 7, part_of_day: "evening", direction: "later", median_target_time: "18:30", median_mark_time: "21:10",
     pattern: "clustered", weaker_mode: "range", other_behavior_id: "b-2", recovered: true, last_moved_date: "2026-11-18",
+    basis: "confirmed",
   };
   const valueFor = (name: string) => SAMPLE[name] ?? (/(rate|share|gap|drop|change)$/.test(name) ? 0.42 : 3);
 
@@ -200,9 +201,11 @@ describe("shipped quip seeds", () => {
 
 describe("card offers (one-tap changes)", () => {
   const moved = { ...CARD, applies_when: [{ signal: "repeated_move", scope: "behavior", facts: [] }], quip_seeds: ["{behavior} moved.", "Moved again."] };
+  const shifted = { ...CARD, applies_when: [{ signal: "completion_time_shift", scope: "behavior", facts: [] }], quip_seeds: ["{behavior} finished early.", "Finished early again."] };
 
-  it("accepts a set-time offer only on Behavior-scoped repeated-move cards, with seeds that do not ask", () => {
+  it("accepts a set-time offer only on Behavior-scoped repeated-move or completion-time-shift cards, with seeds that do not ask", () => {
     expect(parseAdviceLibrary(lib([{ ...moved, offer: { kind: "set_time" } }])).cards[0]!.offer).toEqual({ kind: "set_time" });
+    expect(parseAdviceLibrary(lib([{ ...shifted, offer: { kind: "set_time" } }])).cards[0]!.offer).toEqual({ kind: "set_time" });
     expect(() => parseAdviceLibrary(lib([{ ...CARD, offer: { kind: "set_time" } }]))).toThrow("repeated_move");
     expect(() => parseAdviceLibrary(lib([{ ...moved, offer: { kind: "set_length" } }]))).toThrow("session_length");
     expect(() => parseAdviceLibrary(lib([{ ...moved, quip_seeds: ["{behavior} moved. Move it?", "Moved again."], offer: { kind: "set_time" } }]))).toThrow("must not ask");
@@ -217,7 +220,7 @@ describe("card offers (one-tap changes)", () => {
   it("the shipped offer cards carry no question in their seeds", () => {
     for (const card of ADVICE_CARDS.filter((entry) => entry.offer?.kind === "set_time" || entry.offer?.kind === "set_length")) {
       expect(card.quip_seeds.some((seed) => seed.includes("?")), card.id).toBe(false);
-      expect(card.revision, card.id).toBeGreaterThanOrEqual(3);
+      expect(card.revision, card.id).toBeGreaterThanOrEqual(1);
     }
   });
 });

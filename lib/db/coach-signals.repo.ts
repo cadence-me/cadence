@@ -1,4 +1,5 @@
 import type {
+  CoachSignalDoneAtEvent,
   CoachSignalReminder,
   CoachSignalSession,
   CoachBriefAnswerKind,
@@ -9,6 +10,7 @@ import type {
   CoachSignalOccurrence,
   ResolveCoachSignalsInput,
 } from "@cadence/core/resolvers/coach-signals.resolver";
+import { DONE_AT_REASON_CODE, isConnectorStatusEvent } from "@cadence/core/resolvers/status.resolver";
 import type { PeriodDates } from "@cadence/core/resolvers/period.resolver";
 
 import type { AppSupabaseClient } from "@/lib/db/behaviors.repo";
@@ -53,6 +55,11 @@ export async function recordCoachSignals(client: AppSupabaseClient, input: Reado
 
 export type CoachAnswersSource = "answers" | "proposals";
 
+export type CoachCompletionDetails = Readonly<{
+  doneAtEvents: CoachSignalDoneAtEvent[];
+  connectorCompletions: ReadonlyArray<Readonly<{ occurrenceId: string; recordedAt: string }>>;
+}>;
+
 export type CoachSignalReads = Readonly<{
   behaviors(): Promise<ResolveCoachSignalsInput["behaviors"]>;
   occurrences(since: string, before: string): Promise<CoachSignalOccurrence[]>;
@@ -69,6 +76,11 @@ export type CoachSignalReads = Readonly<{
    * port written before Periods still satisfies the type; the visit then counts none.
    */
   periods?(from: string, to: string): Promise<PeriodDates[]>;
+  /**
+   * Confirmed `done_at` detail events and connector completion events for Occurrences dated
+   * in [since, before). Optional so existing test ports remain valid.
+   */
+  completionDetails?(since: string, before: string): Promise<CoachCompletionDetails>;
 }>;
 
 const PROPOSAL_STATUS_ANSWERS: Readonly<Record<string, CoachBriefAnswerKind>> = {
@@ -107,7 +119,7 @@ export function createCoachSignalReads(client: AppSupabaseClient, userId: string
     },
     async occurrences(since, before) {
       const rows = await pages("read_occurrences_failed", (from, to) => client.from("occurrences")
-        .select("id,behavior_id,local_date,status,schedule_kind,schedule_start_time,scheduled_for,origin").eq("user_id", userId)
+        .select("id,behavior_id,local_date,status,schedule_kind,schedule_start_time,scheduled_for,origin,completed_at,status_marked_at").eq("user_id", userId)
         .gte("local_date", since).lt("local_date", before).order("id").range(from, to));
       return rows.flatMap((row) => isStatus(row.status)
         ? [{
@@ -115,6 +127,8 @@ export function createCoachSignalReads(client: AppSupabaseClient, userId: string
           scheduleKind: row.schedule_kind === "range" ? "range" as const : "exact" as const,
           startTime: row.schedule_start_time, plannedStartAt: row.scheduled_for,
           origin: row.origin === "opportunity" ? "opportunity" as const : "scheduled" as const,
+          completedAt: row.completed_at ?? null,
+          statusMarkedAt: row.status_marked_at ?? null,
         }] : []);
     },
     async decisions(since, before) {
@@ -165,6 +179,35 @@ export function createCoachSignalReads(client: AppSupabaseClient, userId: string
         .select("id,start_on,end_on").eq("user_id", userId)
         .lte("start_on", to).or(`end_on.is.null,end_on.gte.${from}`).order("id").range(start, end), isMissingRelation);
       return (rows ?? []).map((row) => ({ start_on: row.start_on, end_on: row.end_on }));
+    },
+    async completionDetails(since, before) {
+      const rows = await pages("read_completion_details_failed", (from, to) => client.from("occurrence_status_events")
+        .select("id,occurrence_id,behavior_id,local_date,status,status_semantics,source_capture_method,recorded_at,effective_at,timezone,reason_code")
+        .eq("user_id", userId)
+        .eq("status", "completed")
+        .or(`reason_code.eq.${DONE_AT_REASON_CODE},status_semantics.eq.system_rule_declared`)
+        .gte("local_date", since).lt("local_date", before).order("id").range(from, to));
+      const doneAtEvents: CoachSignalDoneAtEvent[] = [];
+      const connectorCompletions: Array<{ occurrenceId: string; recordedAt: string }> = [];
+      for (const row of rows) {
+        if (row.reason_code === DONE_AT_REASON_CODE && row.effective_at) {
+          doneAtEvents.push({
+            occurrenceId: row.occurrence_id,
+            behaviorId: row.behavior_id,
+            localDate: row.local_date,
+            recordedAt: row.recorded_at,
+            effectiveAt: row.effective_at,
+            timezone: row.timezone,
+          });
+        } else if (isConnectorStatusEvent({
+          statusSemantics: row.status_semantics,
+          sourceCaptureMethod: row.source_capture_method,
+          reasonCode: row.reason_code,
+        })) {
+          connectorCompletions.push({ occurrenceId: row.occurrence_id, recordedAt: row.recorded_at });
+        }
+      }
+      return { doneAtEvents, connectorCompletions };
     },
     async answers(since) {
       // Workstream 3A1 records every answer in move_proposal_answers. Until that table

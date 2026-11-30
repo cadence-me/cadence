@@ -968,6 +968,89 @@
       },
       "reviewed_at": "2026-11-28",
       "reviewer": "Emi"
+    },
+    {
+      "id": "set-it-when-you-actually-do-it",
+      "revision": 1,
+      "status": "active",
+      "advice": "A routine sticks when it is repeated at the same cue, so set the time where you actually finish it.",
+      "applies_when": [
+        {
+          "signal": "completion_time_shift",
+          "scope": "behavior",
+          "facts": [
+            {
+              "fact": "basis",
+              "op": "in",
+              "value": [
+                "confirmed",
+                "mixed"
+              ]
+            }
+          ]
+        }
+      ],
+      "does_not_apply_when": [],
+      "action": "Change the Behavior's set time to when you usually finish it.",
+      "evidence": {
+        "source_id": "keller-2021",
+        "kind": "randomized_trial",
+        "strength": "moderate",
+        "claim": "In a trial with 192 adults, carrying out the plan again and again at its planned cue was a key predictor of the routine becoming automatic.",
+        "quote": "Repeated plan enactment was a key predictor for automaticity.",
+        "locator": "Abstract, results"
+      },
+      "limitation": "The trial studied one everyday eating habit over 84 days; schedules with a fixed external constraint may not move.",
+      "quip_seeds": [
+        "You finished {behavior} around {median_target_time_clock} on {total_days|day|days} of the last {window_days}.",
+        "{behavior} keeps getting finished around {median_target_time_clock}. Setting it there may stick better."
+      ],
+      "audience": "any_account",
+      "offer": {
+        "kind": "set_time"
+      },
+      "reviewed_at": "2026-11-30",
+      "reviewer": "Emi"
+    },
+    {
+      "id": "set-it-where-you-mark-it-early",
+      "revision": 1,
+      "status": "active",
+      "advice": "A routine sticks when it is repeated at the same cue, so moving a Behavior closer to when you already mark it early can keep your plan realistic.",
+      "applies_when": [
+        {
+          "signal": "completion_time_shift",
+          "scope": "behavior",
+          "facts": [
+            {
+              "fact": "basis",
+              "op": "eq",
+              "value": "unconfirmed_early"
+            }
+          ]
+        }
+      ],
+      "does_not_apply_when": [],
+      "action": "Change the Behavior's set time to when you usually mark it Completed.",
+      "evidence": {
+        "source_id": "keller-2021",
+        "kind": "randomized_trial",
+        "strength": "moderate",
+        "claim": "In a trial with 192 adults, carrying out the plan again and again at its planned cue was a key predictor of the routine becoming automatic.",
+        "quote": "Repeated plan enactment was a key predictor for automaticity.",
+        "locator": "Abstract, results"
+      },
+      "limitation": "Early marks show when you tapped Completed rather than a confirmed finish time, and schedules with a fixed external constraint may not move.",
+      "quip_seeds": [
+        "You marked {behavior} Completed around {median_target_time_clock} on {unconfirmed_early_days|day|days} of the last {window_days}.",
+        "{behavior} keeps getting marked Completed around {median_target_time_clock}. Setting it there may fit better."
+      ],
+      "audience": "any_account",
+      "offer": {
+        "kind": "set_time"
+      },
+      "reviewed_at": "2026-11-30",
+      "reviewer": "Emi"
     }
   ]
 }

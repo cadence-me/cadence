@@ -4148,8 +4148,18 @@ Migration `20261119220000_mark_details_and_day_load.sql`. Rules that need no dat
   Counters of marks must skip these events.
 - Done at: the event's `effective_at` is the done time and the Occurrence's
   `completed_at` becomes that time. `status_marked_at` keeps the tap time. The done time
-  must fall on the item's local day and not after the tap. A reason keeps
-  `effective_at` at the tap and does not change the Occurrence.
+  must fall on the item's local day and not after the tap. Both late (120+ minutes after)
+  and early (60+ minutes before) Completed marks offer the line; tapping **Just now**
+  writes a `done_at` event at the stored `status_marked_at` (floored to seconds) so
+  confirmed tap times are distinct from unconfirmed taps. A reason keeps `effective_at`
+  at the tap and does not change the Occurrence.
+- Migration `20261130120000_completion_time_shift_proposals.sql`: widens
+  `cadence_advisor_private.coach_signals` to accept `completion_time_shift`, widens
+  `cadence_advisor_private.behavior_change_proposals` to accept evidence source
+  `completion_time` (with `change_kind = 'time'` and `basis` in `'confirmed'`, `'mixed'`,
+  `'unconfirmed_early'`), and extends `cadence_advisor_private.advisor_analysis_payload`
+  to include `completedAt` on occurrences and `effectiveAt` / `reasonCode` on status
+  events for `realistic-timing` and `correction-patterns`.
 - `apply_occurrence_mark_detail(occurrence, expected_latest_event_id, completed_at,
   recorded_at, effective_at, reason_code)`: `authenticated`, security invoker (the
   person's own RLS). Checks the expected latest event and the current status, then

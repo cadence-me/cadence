@@ -400,6 +400,50 @@ describe("tip offers", () => {
     expect(result[0]?.proposalId).toBe("00000000-0000-4000-8000-0000000000ac");
     expect(mocks.coachPropose.mock.calls[0]![2]).toMatchObject({ change_kind: "length", from_minutes: 60, to_minutes: 45 });
   });
+
+  it("proposes a schedule change from completion-time shift patterns (both tip offer and standalone visit)", async () => {
+    const maskBehavior = gym(["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"], "22:30:00");
+    mocks.listBehaviors.mockResolvedValue([maskBehavior]);
+    mocks.coachPropose.mockResolvedValue({ id: "00000000-0000-4000-8000-0000000000ad" });
+    const est = (d: string, t: string) => new Date(`${d}T${t}:00-05:00`).toISOString();
+    const dates = ["2026-11-16", "2026-11-17", "2026-11-18"];
+    const completionVisit = {
+      userId: USER,
+      runId: "00000000-0000-4000-8000-0000000000bb",
+      today: "2026-11-19",
+      moves: [],
+      occurrences: dates.map((d) => ({
+        id: `occ-${d}`, behaviorId: GYM, localDate: d, scheduleKind: "exact" as const, startTime: "22:30:00",
+        status: "completed" as const, completedAt: est(d, "08:30"), statusMarkedAt: est(d, "08:30"),
+      })),
+      doneAtEvents: dates.map((d) => ({
+        occurrenceId: `occ-${d}`, recordedAt: est(d, "08:30"), effectiveAt: est(d, "08:30"),
+      })),
+    };
+    const tipResult = await proposeTipOffers({} as never, {
+      ...completionVisit,
+      offers: [{
+        key: "0", kind: "set_time", signalKind: "completion_time_shift", behaviorId: GYM,
+        cardId: "set-it-when-you-actually-do-it",
+        tipText: "You finished Gym around 8:30 AM on 3 days of the last 28.",
+        facts: { basis: "confirmed", median_target_time: "08:30" },
+      }],
+    });
+    expect(tipResult).toEqual([{ key: "0", proposalId: "00000000-0000-4000-8000-0000000000ad", reason: null }]);
+    expect(mocks.coachPropose.mock.calls[0]![2]).toMatchObject({
+      change_kind: "time", from_time: "22:30", to_time: "08:30",
+      evidence: { source: "tip", signal_kind: "completion_time_shift" },
+    });
+
+    mocks.coachPropose.mockClear();
+    const visitResult = await proposeBehaviorChangesForVisit({} as never, completionVisit);
+    expect(visitResult).toEqual({ proposed: true, proposalId: "00000000-0000-4000-8000-0000000000ad", behaviorId: GYM });
+    expect(mocks.coachPropose.mock.calls[0]![2]).toMatchObject({
+      change_kind: "time", from_time: "22:30", to_time: "08:30",
+      reason: "You finished it around 8:30 AM on 3 of the last 28 days.",
+      evidence: { source: "completion_time", basis: "confirmed", confirmed_days: 3, weighted_score: 3 },
+    });
+  });
 });
 
 describe("the check-in day", () => {

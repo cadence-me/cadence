@@ -156,6 +156,16 @@ Every counting period ends yesterday. The session-length values are rows TIP-01 
 | SIG-18 | Moved against unmoved | one Behavior: 5 of each; the account: 8 of each; gap of 15 points | `movedVsUnmoved` | Advisor plan, Phase 4 | Rates for moved Occurrences |
 | SIG-19 | An Opportunity is ready | 3 completions; within 60 minutes | `opportunityReady` | Advisor plan, Phase 4 | Completions of Opportunity Behaviors by time of day |
 | SIG-20 | One step of a routine is done less | 6 resolved; siblings 8 resolved at 70% or more; gap of 30 points | `subBehaviorDropoff` | Coach signals version 3; an implementation default | Routines whose steps differ by 30 points |
+| SIG-21 | A Behavior is consistently finished or marked early at another time | weighted score 3.0 in 28 days (confirmed `done_at` = 1.0, unconfirmed early tap `>= 60 min` early = 0.5, unconfirmed late tap = 0); 2/3 of shifted weight the same way; spread within 60 min; rounded shift at least 30 min | `completionTimeShift`, `summarizeCompletionTimes` | Owner, 2026-11-30 | Confirmed vs unconfirmed early patterns and accepted proposals |
+
+## Mark-detail prompts
+
+When the Timeline row offers the optional "Done at" / "Done early?" line after a Completed mark. Values live in `MARK_DETAIL_PROMPTS` in `packages/core/src/resolvers/status.resolver.ts`.
+
+| ID | Rule | Value | Where | Decided | What to look at |
+|---|---|---|---|---|---|
+| MRK-01 | Late mark threshold | 120 minutes after set time (or after a time range ends) | `MARK_DETAIL_PROMPTS.doneAt.lateAfterMinutes`, `LATE_MARK_THRESHOLD_MINUTES` | Advisor plan, Phase 4G | Late marks where the person taps Done at, Just now, or Other time |
+| MRK-02 | Early mark threshold | 60 minutes before set time (or before a time range starts) | `MARK_DETAIL_PROMPTS.doneAt.earlyBeforeMinutes`, `EARLY_MARK_THRESHOLD_MINUTES` | Owner, 2026-11-30 | Early marks confirmed via Just now or Other time vs ignored |
 
 ## Schedule-change proposals
 
@@ -173,6 +183,7 @@ The offered length is row TIP-05.
 | PROP-06 | An unanswered proposal closes | after 7 days | `proposalOpenDays` | Advisor plan, Phase 4C | Proposals that closed with no answer |
 | PROP-07 | The trial, and its check-in | 14 days; no answer within 7 days keeps the change | `trialDays`, `checkInAnswerDays` | Advisor plan, Phase 4C | Check-ins answered; rate during the trial against the 14 days before |
 | PROP-08 | Limits on one proposal | 6 schedules; a reason of 200 characters | `maxSchedules`, `maxReasonLength` | Implementation default | Behaviors with more than 6 schedules |
+| PROP-09 | Completion-time evidence toward the 3-day bar | score >= 3.0 distinct days in 28 days: confirmed `done_at` (early or late) = 1.0, unconfirmed early tap (>= 60 min early) = 0.5, unconfirmed late tap = 0; 2/3 of shifted weight the same way; PROP-02 spread guard (<= 60 min); confirmed times preferred (>= 2 confirmed uses confirmed median, else weighted median) | `completionTimeConfirmedWeight`, `completionTimeUnconfirmedEarlyWeight`, `completionTimeMinScore`, `completionTimeMinDirectionShare`, `completionTimeEarlyMinutes`, `summarizeCompletionTimes` | Owner, 2026-11-30 | Proposals from confirmed vs mixed vs unconfirmed early patterns and acceptance rates |
 
 ## Free time for a move
 

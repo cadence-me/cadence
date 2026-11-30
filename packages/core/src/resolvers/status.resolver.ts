@@ -243,12 +243,14 @@ export type NotDoneReason = (typeof NOT_DONE_REASONS)[number];
  *
  * - `lateAfterMinutes`: a Completed mark this long after the set time (or after a time
  *   range ends) offers "Done at". Raise it to ask less often.
+ * - `earlyBeforeMinutes`: a Completed mark this long before the set time (or before a
+ *   time range starts) offers "Done early?". Defaults to 60 minutes.
  * - `share`: the part of eligible marks that show the line, from 0 (never) to 1 (every
  *   time). The pick is fixed per item and day, so the same mark never flickers between
  *   showing and not.
  */
 export type MarkDetailPromptSettings = Readonly<{
-  doneAt: Readonly<{ lateAfterMinutes: number; share: number }>;
+  doneAt: Readonly<{ lateAfterMinutes: number; earlyBeforeMinutes?: number; share: number }>;
   notDoneReason: Readonly<{ share: number }>;
   /**
    * Ticket 360 (D33): "Done alongside other things? Yes · No" after a Completed mark,
@@ -259,16 +261,66 @@ export type MarkDetailPromptSettings = Readonly<{
   alongside?: Readonly<{ share: number }>;
 }>;
 
-export const MARK_DETAIL_PROMPTS: MarkDetailPromptSettings & Readonly<{ alongside: Readonly<{ share: number }> }> = Object.freeze({
-  doneAt: Object.freeze({ lateAfterMinutes: 120, share: 1 }),
+export const MARK_DETAIL_PROMPTS: MarkDetailPromptSettings & Readonly<{
+  doneAt: Readonly<{ lateAfterMinutes: number; earlyBeforeMinutes: number; share: number }>;
+  alongside: Readonly<{ share: number }>;
+}> = Object.freeze({
+  doneAt: Object.freeze({ lateAfterMinutes: 120, earlyBeforeMinutes: 60, share: 1 }),
   notDoneReason: Object.freeze({ share: 1 }),
   // Half of eligible marks: the question stays open until answered, so asking on
   // every Completed mark of a daily Behavior would repeat it daily.
   alongside: Object.freeze({ share: 0.5 }),
 });
 
-/** Kept for callers that read the late threshold directly. */
+/** Kept for callers that read the late or early thresholds directly. */
 export const LATE_MARK_THRESHOLD_MINUTES = MARK_DETAIL_PROMPTS.doneAt.lateAfterMinutes;
+export const EARLY_MARK_THRESHOLD_MINUTES = MARK_DETAIL_PROMPTS.doneAt.earlyBeforeMinutes;
+
+export type DoneAtPromptOffer =
+  | Readonly<{ kind: "late"; setTime: string | null; setTimeLabel: string | null }>
+  | Readonly<{ kind: "early"; setTime: null; setTimeLabel: null }>;
+
+/**
+ * Whether a Completed mark should offer the "Done at" / "Done early?" line.
+ *
+ * - Early: marked at least `earlyBeforeMinutes` before `startAt` (the item's effective
+ *   set time, or the start of a time range). Offers no set time because that time has not
+ *   happened.
+ * - Late: marked at least `lateAfterMinutes` after `startAt` (or after `scheduleEndTime`
+ *   for a time range). Exact-time items offer their set time.
+ */
+export function resolveDoneAtOffer(
+  occurrence: Readonly<{
+    startAt: string;
+    startTimeLabel: string;
+    scheduleKind?: "exact" | "range";
+    scheduleEndTime?: string | null;
+    localDate: string;
+  }>,
+  markedAt: string,
+  timezone: string,
+  thresholds?: Readonly<{ lateAfterMinutes?: number; earlyBeforeMinutes?: number }>,
+): DoneAtPromptOffer | null {
+  const lateAfterMinutes = thresholds?.lateAfterMinutes ?? MARK_DETAIL_PROMPTS.doneAt.lateAfterMinutes;
+  const earlyBeforeMinutes = thresholds?.earlyBeforeMinutes ?? MARK_DETAIL_PROMPTS.doneAt.earlyBeforeMinutes;
+  const marked = Temporal.Instant.from(markedAt);
+  const start = Temporal.Instant.from(occurrence.startAt);
+  if (Temporal.Instant.compare(marked, start.subtract({ minutes: earlyBeforeMinutes })) <= 0) {
+    return { kind: "early", setTime: null, setTimeLabel: null };
+  }
+  const range = occurrence.scheduleKind === "range";
+  let due = start;
+  if (range && occurrence.scheduleEndTime) {
+    try {
+      due = Temporal.PlainDate.from(occurrence.localDate)
+        .toZonedDateTime({ timeZone: timezone, plainTime: Temporal.PlainTime.from(occurrence.scheduleEndTime) }).toInstant();
+    } catch { /* keep the start */ }
+  }
+  if (Temporal.Instant.compare(marked, due.add({ minutes: lateAfterMinutes })) < 0) return null;
+  return range
+    ? { kind: "late", setTime: null, setTimeLabel: null }
+    : { kind: "late", setTime: occurrence.startAt, setTimeLabel: occurrence.startTimeLabel };
+}
 
 /**
  * Whether this item's line is in the shown share: a stable number in [0, 1) from the
