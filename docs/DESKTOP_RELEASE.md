@@ -933,7 +933,11 @@ local helper does not publish or satisfy Ticket 115.
 
 Signed builds use the stable feed
 `https://github.com/cadence-me/cadence/releases/download/desktop-stable/latest.json`,
-chosen by the owner on October 19, 2026. Supply it as `CADENCE_UPDATER_ENDPOINT`.
+chosen by the owner on October 19, 2026. Supply it as `CADENCE_UPDATER_ENDPOINT`
+(both `"$HOME/Library/Application Support/Cadence Release/release-env.sh"` and
+`"dev-signed-env.sh"` resolve it automatically from `STABLE_ENDPOINT` in
+`apps/desktop/scripts/release-config.mjs`, and `validateReleaseConfiguration`
+rejects retired `emixd12/` URLs).
 Previews keep the `desktop-preview` feed. At publication, that feed also names the
 signed release, so preview users can move to it. `0.1.5` is the published stable
 release, from October 24, 2026: Behavior Where (SQLite schema 18), the 0.1.4
