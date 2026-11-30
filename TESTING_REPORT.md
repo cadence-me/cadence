@@ -122,3 +122,15 @@ An initial concurrent run hit timing failures. The full Vitest rerun used six wo
 All 11 Dagger checks passed when run separately.
 The 19 files containing the original 20 regressions match `9422865c` byte for byte.
 Five migrations await hosted rollout before the service deploys.
+
+### Independent review of the final fixes
+
+Fable 5.2 verified all three follow-up fixes at `0e39db99` and found no blocking bug.
+It passed 17 focused Vitest tests and the native Mac effective-start regression.
+It also reran the PostgreSQL routine Undo fixture and confirmed that the fixture rolled back.
+
+Fable recorded three non-blocking observations from code inspection. It did not reproduce them.
+
+- If the server refuses a Daily Brief Yes and its response is lost, the next tap can omit the refusal message.
+- A very long existing Occurrence note could exceed the 65,536-byte limit when Chat saves a pending confirmation.
+- An abandoned retry key stays in the tab until it closes. Each key applies only to the same proposal and revision.
