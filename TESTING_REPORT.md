@@ -86,3 +86,21 @@ The November 30 fixes address all nine defects in the ranking. Each fix has its 
 For rank 7, an authenticated call to `move_occurrence_for_day` moved one child to a different start. Before the fix, a parent mark completed both children. After the fix, both remained Unresolved and PostgreSQL recorded zero status events.
 
 For rank 8, PostgreSQL now moves the whole routine in one transaction. The database fixture forces a refusal after an earlier member moves. It also raises a database error during the final proposal update. In both cases the original times and proposal states survive, with no move receipts. A successful retry returns the original receipts. [Database test](tests/sql/atomic-routine-move.sql)
+
+## Follow-up to the Fable 5.2 review
+
+The follow-up keeps the 20 ranked regression tests intact. It adds coverage for five findings from the review of `9422865c`.
+
+| Finding | Change and verification |
+| --- | --- |
+| Daily Brief first tap | “Already did it” checks the displayed revision and the saved proposal. Tests cover an edited note, an older screen, and a retry after a manual reset to Unresolved. A stale screen gets the documented `revision_changed` response. [Revision tests](tests/brief-move-answer-revision.test.ts) |
+| Chat confirmation | Chat tracks the revisions its own routine and step writes produced. It saves each success and its Undo before the next write. Tests exercise both write orders, a concurrent note edit, rate limits, ambiguous failures, and recovery without duplicate actions. An authenticated PostgreSQL check also confirmed that the note writer refuses a stale revision even when the expected text still matches. [Recovery tests](tests/chat-confirm-recovery.test.ts) |
+| Routine move replay | A retry returns the original move receipts alongside the current Occurrences. Marking or moving a step later no longer blocks reminder repair. Tests also recover a Daily Brief Yes after its move committed and before its answer was recorded. [Service tests](tests/routine-move-transaction.test.ts) · [PostgreSQL fixture](tests/sql/atomic-routine-move.sql) |
+| Routine Undo | PostgreSQL restores all eligible original members in one transaction. A later move or status change can refuse the whole Undo. The fixture injects an error after one member reverts, checks both times, and exercises retries from the older step-by-step service. [PostgreSQL fixture](tests/sql/atomic-routine-undo.sql) |
+| Mac routine status | The native SQLite test applies synced moves, refuses a mark across different effective starts, and checks both statuses, history, and the outbox. It then accepts equal UTC starts expressed with different fractional precision. [Native test](apps/desktop/src-tauri/src/local_store/tests.rs) |
+
+The final Node 24 Vitest run passed 8,626 tests and skipped 214. The Chrome suite
+passed 84 tests. Rust passed 191 tests. SQLite passed 27 contract tests and skipped
+one that requires a private database. PostgreSQL 17.6 applied all 179 migrations
+from a clean database and passed all 77 SQL fixtures. All 11 Dagger checks passed.
+Four migrations on this branch await hosted rollout.
