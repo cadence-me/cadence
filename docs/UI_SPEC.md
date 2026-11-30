@@ -719,7 +719,10 @@ state) and `/design-system?preview=advisor&state=pairing`.
 
 ### Routine rows and Semantic Zoom (Ticket 349)
 
-- A routine slot renders as one `ParentOccurrenceRow`: disclosure triangle, routine
+- A slot with one child shows its title and “Part of [parent]” in both zoom layers.
+  Its own controls mark only that Occurrence. On phones, the controls sit below the title.
+- A slot with two or more scheduled children counts all of today's children, including
+  marked ones. It renders as one `ParentOccurrenceRow`: disclosure triangle, routine
   title, slot time, derived state (progress "2/3", or Completed / Not Completed with
   the status fill) and, on today and in Needs decision, bulk **Completed** and **Not
   Completed**. Future days show no bulk actions.

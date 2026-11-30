@@ -21208,3 +21208,23 @@ Fable 5.2 verified the dependency fixes, the restored public copy and all 100 np
 | Future mobile | No mobile implementation or dependency manifest exists. |
 
 Messaging impact: P-099 records the stale public MCP SDK version for Ticket 246.
+## Ticket 390: Parent schedules and Timeline rows
+
+Status: in progress.
+
+A parent can define named shared times or have no schedule. A child follows selected
+times or uses its own schedule. Removing a parent schedule or detaching a child keeps
+the child's effective times. Empty parents generate no Occurrences or reminders.
+
+The acceptance day has Supplement A and Medication B together at 08:00, Supplement C
+alone under its parent at noon, Lunch walk standalone at 13:00, and Medication B alone
+under its parent at 20:00. Completing the morning Medication B leaves the group at 1/2
+and the evening Occurrence Unresolved.
+
+Platform impact:
+- Web: shared Behaviors editor and Timeline, hosted schedule storage and reminders.
+- Desktop: the same editor and Timeline, SQLite persistence, native reminders and account sync.
+- Marketing: no public site changes.
+- Future mobile: no native app in scope. Verify the shared Timeline at phone width.
+
+Messaging impact: P-106.
