@@ -61,10 +61,10 @@ function timeline(rows: readonly Row[] = ROWS): TimelineView {
   return resolveTimeline({ timezone: "America/New_York", now: Temporal.Instant.from(NOW), futureDays: 1, occurrences: rows.map(input) });
 }
 
-async function renderDay(options: Readonly<{ view?: TimelineView; withParentAction?: boolean }> = {}) {
+async function renderDay(options: Readonly<{ view?: TimelineView; withParentAction?: boolean; statusAction?: OccurrenceFormAction }> = {}) {
   const view = options.view ?? timeline();
   await act(() => root.render(<RefreshProvider onRefresh={() => {}}>
-    <DayProgressTimeline timeline={view} context={{ now: NOW, events: [] }} statusAction={idle} noteAction={idle}
+    <DayProgressTimeline timeline={view} context={{ now: NOW, events: [] }} statusAction={options.statusAction ?? idle} noteAction={idle}
       startTimeTrackingAction={idle} stopTimeTrackingAction={idle} resetTimeTrackingAction={idle}
       parentSlotStatusAction={options.withParentAction === false ? undefined : parentAction} />
   </RefreshProvider>));
@@ -138,7 +138,7 @@ describe("Timeline sub-behavior rows", () => {
 
     const mobility = routine("2026-11-20", "Morning mobility");
     expect(mobility.querySelector('[data-status-region="label"]')!.textContent).toBe("Completed");
-    expect(mobility.querySelector("[data-parent-progress]")).toBeNull();
+    expect(mobility.querySelector("[data-parent-progress]")!.textContent).toContain("2/2");
     expect(mobility.querySelector("[data-parent-status-action]")).toBeNull();
 
     const stretch = routine("2026-11-20", "Lunch stretch");
@@ -151,6 +151,61 @@ describe("Timeline sub-behavior rows", () => {
     expect(container.querySelector("[data-semantic-zoom-toggle]")).not.toBeNull();
     await renderDay({ view: timeline(ROWS.filter((row) => !row[6])) });
     expect(container.querySelector("[data-semantic-zoom-toggle]")).toBeNull();
+    await renderDay({ view: timeline(ROWS.filter((row) => row[0] === "t-neck")) });
+    expect(container.querySelector("[data-semantic-zoom-toggle]")).toBeNull();
+    expect(container.querySelector('[data-single-sub-behavior] summary')!.textContent).toContain("Part of Lunch stretch");
+  });
+
+  it("keeps a two-step morning group and gives the noon and evening steps their own controls", async () => {
+    const date = "2026-11-20";
+    const parent = ["supplements", "Supplements and medications"] as const;
+    const rows: Row[] = [
+      ["m-supplement-a", "Supplement A", "2026-11-20T13:00:00Z", date, "8:00 AM", "unresolved", [...parent, 0]],
+      ["m-medication-b", "Medication B", "2026-11-20T08:00:00-05:00", date, "8:00 AM", "unresolved", [...parent, 1]],
+      ["n-supplement-c", "Supplement C", "2026-11-20T17:00:00Z", date, "12:00 PM", "unresolved", [...parent, 2]],
+      ["l-lunch-walk", "Lunch walk", "2026-11-20T18:00:00Z", date, "1:00 PM"],
+      ["e-medication-b", "Medication B", "2026-11-21T01:00:00Z", date, "8:00 PM", "unresolved", [...parent, 1]],
+    ];
+    const statusAction = vi.fn<OccurrenceFormAction>(async (_state, form) => {
+      const index = rows.findIndex(([id]) => id === form.get("occurrence_id"));
+      const [id, title, at, localDate, label, , group] = rows[index]!;
+      rows[index] = [id, title, at, localDate, label, "completed", group];
+      return { status: "success", message: "", nextStatus: "completed" };
+    });
+    const render = () => renderDay({ view: timeline(rows), statusAction });
+    const topRows = () => [...day(date).querySelectorAll("article")].filter((article) => !article.parentElement!.closest("article"));
+    const byId = (id: string) => day(date).querySelector<HTMLElement>(`article[data-occurrence-id="${id}"]`)!;
+    const complete = (id: string) => byId(id).querySelector<HTMLButtonElement>('[data-status-region="actions"] button')!;
+    const assertRows = () => {
+      expect(topRows().map((row) => row.querySelector(".timeline-occurrence-title")!.textContent)).toEqual([
+        parent[1], "Supplement C", "Lunch walk", "Medication B",
+      ]);
+      for (const id of ["n-supplement-c", "e-medication-b"]) {
+        expect(byId(id).querySelector("summary")!.textContent).toContain(`Part of ${parent[1]}`);
+        expect(byId(id).querySelector("details")!.open).toBe(false);
+      }
+      expect(byId("l-lunch-walk").querySelector("summary")!.textContent).not.toContain("Part of");
+    };
+    await render();
+    assertRows();
+    await pressToggle("All steps");
+    assertRows();
+    await act(async () => { complete("m-medication-b").click(); });
+    await render();
+    await pressToggle("Routines");
+    expect(routine(date, parent[1]).querySelector("[data-parent-progress]")!.textContent).toContain("1/2");
+    expect(complete("e-medication-b")).toBeTruthy();
+    const bulkForm = routine(date, parent[1]).querySelector("form")!;
+    expect(new FormData(bulkForm).getAll("occurrence_id")).toEqual(["m-supplement-a", "m-medication-b"]);
+    expect(Temporal.Instant.from(String(new FormData(bulkForm).get("slot_start"))).toString()).toBe("2026-11-20T13:00:00Z");
+    const noonMark = complete("n-supplement-c");
+    noonMark.focus();
+    expect(document.activeElement).toBe(noonMark);
+    await act(async () => { noonMark.click(); });
+    expect(statusAction.mock.calls.map(([, form]) => form.get("occurrence_id"))).toEqual(["m-medication-b", "n-supplement-c"]);
+    expect(byId("n-supplement-c").querySelector("details")!.open).toBe(false);
+    await act(() => byId("e-medication-b").querySelector("summary")!.click());
+    expect(byId("e-medication-b").querySelector("details")!.open).toBe(true);
   });
 
   it("opens every routine inline on All steps, children in sibling order", async () => {

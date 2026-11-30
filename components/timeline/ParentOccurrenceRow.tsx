@@ -136,12 +136,10 @@ export function ParentOccurrenceRow({
                 <span className="timeline-occurrence-title timeline-parent-title min-w-0 truncate text-base font-bold leading-tight sm:text-lg">
                   {group.title}
                 </span>
-                {!isResolved ? (
-                  <span className={["shrink-0 text-sm font-bold leading-5 tabular-nums", MUTED_TONE[group.visualTone]].join(" ")} data-parent-progress>
-                    <span aria-hidden="true">{rollup.progressLabel}</span>
-                    <span className="sr-only">, {progressText}</span>
-                  </span>
-                ) : null}
+                <span className={["shrink-0 text-sm font-bold leading-5 tabular-nums", MUTED_TONE[group.visualTone]].join(" ")} data-parent-progress>
+                  <span aria-hidden="true">{rollup.progressLabel}</span>
+                  <span className="sr-only">, {progressText}</span>
+                </span>
               </span>
             </span>
           </button>

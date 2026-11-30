@@ -37,6 +37,8 @@ import type {
 
 type OccurrenceRowProps = Readonly<{
   occurrence: TimelineOccurrenceView;
+  /** Shown when this is the only sub-behavior at this time. */
+  parentTitle?: string;
   statusAction: OccurrenceFormAction;
   noteAction: OccurrenceFormAction;
   startTimeTrackingAction: TimeTrackingFormAction;
@@ -99,6 +101,7 @@ type LabelDensity = "normal" | "compact";
 
 export function OccurrenceRow({
   occurrence,
+  parentTitle,
   statusAction,
   noteAction,
   startTimeTrackingAction,
@@ -206,6 +209,7 @@ export function OccurrenceRow({
       aria-busy={optimisticView.isPending ? "true" : undefined}
       data-optimistic-status={optimisticStatus.pendingStatus ?? undefined}
       data-visual-tone={visibleOccurrence.visualTone}
+      data-single-sub-behavior={parentTitle ? "true" : undefined}
       data-surface={ROW_SURFACE[visibleOccurrence.visualTone]}
       className={[
         "timeline-occurrence-row transition-colors",
@@ -260,6 +264,11 @@ export function OccurrenceRow({
                   {visibleOccurrence.title}
                 </h3>
               )}
+              {parentTitle ? (
+                <p className={["col-start-2 min-w-0 break-words text-xs font-normal leading-5", TIME_TONE_CLASSES[visibleOccurrence.visualTone]].join(" ")}>
+                  Part of {parentTitle}
+                </p>
+              ) : null}
               <OccurrenceMovedLine occurrence={visibleOccurrence} toneClass={visibleOccurrence.visualTone === "default" ? "text-muted-readable" : TIME_TONE_CLASSES[visibleOccurrence.visualTone]} />
               {sourceLine ? <p className={["timeline-occurrence-source col-start-2 min-w-0 text-xs font-normal leading-5", TIME_TONE_CLASSES[visibleOccurrence.visualTone]].join(" ")} data-source-completion={occurrence.sourceEvidence?.source}>
                 {sourceLine}
