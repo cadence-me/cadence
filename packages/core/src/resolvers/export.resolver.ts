@@ -525,6 +525,7 @@ function toJsonBehavior(
       sub_behavior_sort_order: behavior.parentBehaviorId ? behavior.subBehaviorSortOrder ?? 0 : 0,
       inherit_parent_schedule: behavior.parentBehaviorId ? behavior.inheritParentSchedule ?? true : false,
     }),
+    ...(behavior.routineSchedule === undefined ? {} : { routine_schedule: behavior.routineSchedule }),
     created_at: behavior.createdAt,
     updated_at: behavior.updatedAt,
   };
@@ -646,6 +647,7 @@ function toJsonBehaviorConfigurationSnapshot(
       parent_behavior_id: snapshot.parentBehaviorId,
       inherit_parent_schedule: snapshot.inheritParentSchedule ?? true,
     } : {}),
+    ...(snapshot.routineSchedule === undefined ? {} : { routine_schedule: snapshot.routineSchedule }),
     ...(includeAlongside ? { alongside: snapshot.alongside ?? null } : {}),
   };
 }
@@ -1580,6 +1582,8 @@ function toBehaviorLogBehavior(
         ...(behavior.alongside !== undefined
           ? { alongside: behavior.alongside }
           : {}),
+        ...(behavior.routine_schedule === undefined ? {} : { routine_schedule: behavior.routine_schedule }),
+        ...(behavior.routine_schedule?.kind === "parent" && behavior.scheduled_time === null ? { timezone: behavior.timezone } : {}),
         ...(behavior.parent_behavior_id !== undefined ? {
           parent_behavior_id: behavior.parent_behavior_id,
           sub_behavior_sort_order: behavior.sub_behavior_sort_order ?? 0,
@@ -1685,7 +1689,12 @@ function toHistoricalBehaviorLogSchedules(input: {
               windowStartLocal:
                 entry.kind === "range" ? entry.start_time : null,
               windowEndLocal: entry.kind === "range" ? entry.end_time : null,
-              slotId: null,
+              // A named time refers to the current parent's actual slot, even when
+              // the portable schedule ID identifies a configuration period.
+              slotId: boundary.id === importBoundaryId && behavior.routine_schedule?.kind === "parent"
+                ? behavior.schedules[scheduleIndex]?.timeEntries.find(slot =>
+                    slot.startTime === entry.start_time && slot.kind === entry.kind)?.id ?? null
+                : null,
               scheduleKind: entry.kind,
               schedulePreset: entry.preset,
               scheduleLabel: entry.start_time,
@@ -2423,6 +2432,7 @@ function toBehaviorLogConfigurationEvents(input: {
           parent_behavior_id: value.parent_behavior_id,
           inherit_parent_schedule: value.inherit_parent_schedule ?? false,
         } : {}),
+        ...(value.routine_schedule === undefined ? {} : { routine_schedule: value.routine_schedule }),
         // D33: present only when the export includes alongside and the event carries it.
         ...(value.alongside === undefined ? {} : { alongside: value.alongside }),
       } },

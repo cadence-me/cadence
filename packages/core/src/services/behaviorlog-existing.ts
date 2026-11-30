@@ -1,3 +1,4 @@
+import { readRoutineSchedule } from "../resolvers/sub-behavior.resolver";
 import type { OpportunityAddedBy } from "../types/database";
 import { Temporal } from "@js-temporal/polyfill";
 import { isBehaviorLogScheduleBoundary } from "../resolvers/behavior-configuration.resolver";
@@ -126,6 +127,7 @@ function toExistingBehavior(behavior: BehaviorGraphRecord, schedules: BehaviorLo
     inheritParentSchedule: behavior.inherit_parent_schedule ?? false,
     sourceOriginalId: behavior.id,
     schedules,
+    ...(behavior.routine_schedule == null ? {} : { routineSchedule: readRoutineSchedule(behavior.routine_schedule) }),
     configurationSnapshot: toExistingBehaviorConfiguration(behavior),
   };
 }
@@ -147,7 +149,7 @@ function toExistingBehaviorConfiguration(behavior: BehaviorGraphRecord) {
             sortOrder: slot.sort_order,
           })),
         }))
-      : [
+      : behavior.recurrence_rule === null ? [] : [
           {
             recurrenceRule: behavior.recurrence_rule,
             sortOrder: 0,
@@ -165,6 +167,8 @@ function toExistingBehaviorConfiguration(behavior: BehaviorGraphRecord) {
   return {
     categoryId: behavior.category_id,
     scheduleGraph,
+    ...(behavior.routine_schedule == null ? {} : { routineSchedule: readRoutineSchedule(behavior.routine_schedule) }),
+    ...(behavior.parent_behavior_id ? { parentBehaviorId: behavior.parent_behavior_id, inheritParentSchedule: behavior.inherit_parent_schedule } : {}),
     browserReminderEnabled: behavior.browser_reminder_enabled,
     emailReminderEnabled: behavior.email_reminder_enabled,
     reminderOffsetMinutes: behavior.reminder_offset_minutes,

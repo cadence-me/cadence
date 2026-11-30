@@ -1,3 +1,4 @@
+import { localRoutineSchedule } from "../behaviorlog-routine-schedule";
 import { storedRunColumns } from "./behavior-run-fields";
 import { Temporal } from "@js-temporal/polyfill";
 import type { BehaviorLogImportBehaviorPlan, BehaviorLogImportIssue, BehaviorLogImportMergePreviewResult, BehaviorLogImportSchedulePlan } from "../types/behaviorlog-import";
@@ -39,8 +40,8 @@ export function planBehaviorLogImportWrite(context: PortabilityPlanContext & {
       continue;
     }
     const schedules = preview.plan.schedules.filter((schedule) => schedule.behaviorExternalId === row.externalId && schedule.action === "create" && schedule.cadenceImportRole !== "historical_reference_only" && scheduleShape(schedule)).sort(byExternal);
-    // An opportunity Behavior may have no schedule (Behaviors of Opportunity).
-    const unscheduled = !schedules.length && row.cadenceIsOpportunity === true;
+    const unscheduled = !schedules.length
+      && (row.cadenceIsOpportunity === true || row.cadenceRoutineSchedule?.kind === "parent");
     if (!creates("behaviors", row) || (!schedules.length && !unscheduled)) { result.skipped.behaviors++; continue; }
     const behaviorId = context.newId();
     const rules = (preview.plan.interventionRules ?? []).filter((rule) => rule.behaviorExternalId === row.externalId && rule.action === "create" && rule.enabled && rule.interventionType === "reminder");
@@ -49,7 +50,7 @@ export function planBehaviorLogImportWrite(context: PortabilityPlanContext & {
     const category = [...snapshot.categories].sort((left, right) => categoryNames.indexOf(normalizedName(left.name)) - categoryNames.indexOf(normalizedName(right.name)) || left.id.localeCompare(right.id)).find(({ name }) => categoryNames.includes(normalizedName(name)));
     const graph: PortabilityGraph = { behavior: { id: behaviorId, user_id, category_id: category?.id ?? null, title: row.title, description: row.description,
       recurrence_rule: primary?.recurrence_rule ?? null, scheduled_time: primary?.start_time ?? null,
-      timezone: schedules[0]?.timezone ?? preview.plan.occurrences.find((occurrence) => occurrence.behaviorExternalId === row.externalId)?.timezone ?? snapshot.profile.timezone,
+      timezone: schedules[0]?.timezone ?? row.cadenceTimezone ?? preview.plan.occurrences.find((occurrence) => occurrence.behaviorExternalId === row.externalId)?.timezone ?? snapshot.profile.timezone,
       is_opportunity: row.cadenceIsOpportunity === true,
       // Ticket 363: the bundle's alongside answer, when the Mac reads it.
       ...(context.includeAlongside && row.cadenceAlongside !== undefined ? { alongside: row.cadenceAlongside } : {}),
@@ -101,6 +102,14 @@ export function planBehaviorLogImportWrite(context: PortabilityPlanContext & {
       if (!snapshot.graphs.some((graph) => graph.slots.some(({ id }) => id === merge.localId))) throw new Error("Mapped BehaviorLog schedule no longer exists.");
       ids.schedules.set(row.externalId, merge.localId); mapping("schedules", "schedule", row.externalId, merge.localId, merge.action === "map_to_existing" ? "mapped" : "skipped");
     } else result.skipped.schedules++;
+  }
+  // Approved merges can map the parent's slots after the child graph was created.
+  for (const row of preview.plan.behaviors) {
+    if (!row.cadenceRoutineSchedule || !creates("behaviors", row)) continue;
+    const id = ids.behaviors.get(row.externalId);
+    const graph = id && graphById.get(id);
+    if (!graph || (row.cadenceRoutineSchedule.kind === "follow" && !graph.behavior.parent_behavior_id)) continue;
+    graph.behavior.routine_schedule = localRoutineSchedule(row.cadenceRoutineSchedule, ids.schedules);
   }
   for (const graph of graphById.values()) {
     const previous = snapshot.graphs.find(({ behavior }) => behavior.id === graph.behavior.id);
