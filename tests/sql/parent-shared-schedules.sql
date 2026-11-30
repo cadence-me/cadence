@@ -49,28 +49,36 @@ begin
 end $$;
 
 -- Read the current fixture's private predecessor graph as the graph RPC itself would.
-create function pg_temp.change(id uuid, parent_id uuid, inherits boolean, metadata jsonb, remove_graph boolean default false)
+create function pg_temp.change(id uuid, parent_id uuid, inherits boolean, metadata jsonb,
+                               remove_graph boolean default false, first_time time default null)
 returns jsonb language plpgsql security definer set search_path = '' as $$
 declare
   b public.behaviors;
   old_config jsonb;
   next_config jsonb;
   old_graph jsonb;
+  next_graph jsonb;
   patch jsonb;
 begin
   select * into strict b from public.behaviors where user_id = auth.uid() and public.behaviors.id = change.id;
   old_graph := cadence_private.current_behavior_schedule_graph(b.user_id, b.id);
+  next_graph := old_graph;
   old_config := cadence_private.current_behavior_configuration_snapshot(b.user_id, b.id);
   next_config := (old_config - 'routine_schedule') || jsonb_build_object('parent_behavior_id',parent_id,'inherit_parent_schedule',inherits);
   if metadata is not null then next_config := next_config || jsonb_build_object('routine_schedule',metadata); end if;
   patch := jsonb_build_object('routine_schedule',metadata, 'parent_behavior_id',parent_id, 'inherit_parent_schedule',inherits);
   if remove_graph then
+    next_graph := '[]';
     next_config := next_config || '{"schedule_graph":[]}'::jsonb;
     patch := patch || '{"recurrence_rule":null,"scheduled_time":null}'::jsonb;
+  elsif first_time is not null then
+    next_graph := jsonb_set(old_graph, '{0,time_entries,0,start_time}', to_jsonb(first_time));
+    next_config := jsonb_set(next_config, '{schedule_graph,0,time_entries,0,start_time}', to_jsonb(first_time));
+    patch := patch || jsonb_build_object('scheduled_time',first_time);
   end if;
   return jsonb_build_object('target_behavior_id',b.id,'behavior_payload',to_jsonb(b) || patch,
     'expected_updated_at',b.updated_at,'expected_definition',jsonb_build_object('stored_title',b.title,'stored_description',b.description),
-    'expected_schedule_graph',old_graph,'schedule_graph',case when remove_graph then '[]'::jsonb else old_graph end,
+    'expected_schedule_graph',old_graph,'schedule_graph',next_graph,
     'configuration_event_plan',jsonb_build_object('event_kind','revision','previous_configuration',old_config,
       'next_configuration',next_config,'changed_fields',cadence_private.behavior_configuration_changed_fields(old_config,next_config),
       'recorded_at',now(),'effective_at',now(),'effective_local_date',(now() at time zone 'UTC')::date,
@@ -85,6 +93,7 @@ declare
   p uuid := gen_random_uuid();
   a uuid := gen_random_uuid();
   b uuid := gen_random_uuid();
+  c uuid := gen_random_uuid();
   morning uuid := gen_random_uuid();
   evening uuid := gen_random_uuid();
   parent_metadata jsonb := jsonb_build_object('kind','parent','times',jsonb_build_array(
@@ -97,7 +106,8 @@ begin
   perform public.create_behavior_group_with_schedule_graphs(jsonb_build_array(
     pg_temp.item(p,'Supplements and medications',null,false,parent_metadata,array['08:00','20:00']::time[],array[morning,evening]),
     pg_temp.item(a,'Supplement A',p,true,step_a,array['08:00']::time[]),
-    pg_temp.item(b,'Medication B',p,true,step_b,array['08:00','20:00']::time[])));
+    pg_temp.item(b,'Medication B',p,true,step_b,array['08:00','20:00']::time[]),
+    pg_temp.item(c,'Supplement C',p,false,null,array['12:00']::time[])));
   set constraints all immediate;
   if (select count(*) from public.behavior_schedule_slots where behavior_id = p and id in (morning,evening)) <> 2
      or (select routine_schedule from public.behaviors where id = b) is distinct from step_b
@@ -128,6 +138,20 @@ begin
   exception when check_violation then null;
   end;
 
+  set constraints all deferred;
+  perform public.update_behavior_group_with_schedule_graphs(jsonb_build_array(
+    pg_temp.change(p,null,false,parent_metadata,false,'09:15'),
+    pg_temp.change(a,p,true,step_a,false,'09:15'),pg_temp.change(b,p,true,step_b,false,'09:15')));
+  set constraints all immediate;
+  if (select array_agg(start_time order by start_time) from public.behavior_schedule_slots where behavior_id = a)
+       is distinct from array['09:15']::time[]
+     or (select array_agg(start_time order by start_time) from public.behavior_schedule_slots where behavior_id = b)
+       is distinct from array['09:15','20:00']::time[]
+     or (select array_agg(start_time order by start_time) from public.behavior_schedule_slots where behavior_id = c)
+       is distinct from array['12:00']::time[] then
+    raise exception 'Editing Morning lost a selected time or changed the independent schedule';
+  end if;
+
   empty_item := pg_temp.item(empty_parent,'Independent routine',null,false,'{"kind":"parent","times":[]}',array[]::time[]);
   perform public.create_behavior_with_schedule_graph(empty_item->'behavior_payload',empty_item->'definition_event_plan',
     empty_item->'configuration_event_plan',empty_item->'schedule_graph');
@@ -151,12 +175,12 @@ begin
     pg_temp.change(p,null,false,'{"kind":"parent","times":[]}',true),
     pg_temp.change(a,p,false,null),pg_temp.change(b,p,false,null)));
   perform public.update_behavior_group_with_schedule_graphs(jsonb_build_array(
-    pg_temp.change(a,null,false,null),pg_temp.change(b,null,false,null)));
+    pg_temp.change(a,null,false,null),pg_temp.change(b,null,false,null),pg_temp.change(c,null,false,null)));
   set constraints all immediate;
   if not exists (select from public.behaviors where id = p and routine_schedule->>'kind' = 'parent')
      or not exists (select from public.behaviors where id = b and parent_behavior_id is null and not inherit_parent_schedule)
      or (select array_agg(start_time order by start_time) from public.behavior_schedule_slots where behavior_id = b)
-       is distinct from array['08:00','20:00']::time[] then
+       is distinct from array['09:15','20:00']::time[] then
     raise exception 'Removing the parent schedule or detaching its last child lost the stored schedule';
   end if;
 end $$;
