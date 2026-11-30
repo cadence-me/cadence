@@ -43,6 +43,26 @@ describe("chat past calendar drill-down, coalescing & ephemeral cache (Ticket 35
     expect(fetchSpan).toHaveBeenCalledTimes(1);
   });
 
+  it("drops an all-day Outlook event from a cached read on its exclusive end date", async () => {
+    const offsite: ChatCalendarEvent = {
+      ...makeEvent("2026-11-02", "Team offsite"),
+      source: "outlookCalendar",
+      start: "2026-11-02",
+      end: "2026-11-04",
+      all_day: true,
+    };
+    const fetchSpan = vi.fn(async () => ({
+      events: [offsite],
+      sources: [{ source: "outlookCalendar" as const, state: "read" as const }],
+    }));
+    const cache = createEphemeralCalendarSessionCache(fetchSpan, "America/New_York");
+    await cache.readSpan("2026-11-02", "2026-11-05");
+
+    expect((await cache.readDates(["2026-11-03"])).events).toEqual([offsite]);
+    expect((await cache.readDates(["2026-11-04"])).events).toEqual([]);
+    expect(fetchSpan).toHaveBeenCalledOnce();
+  });
+
   it("filters cached evening events using the person's local timezone rather than UTC date", async () => {
     const eveningEst: ChatCalendarEvent = {
       title: "Late Dinner",

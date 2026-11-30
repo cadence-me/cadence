@@ -1,9 +1,10 @@
 import { integrationWriteHash } from "@/lib/services/integration-write.service";
+import { revalidatePath } from "next/cache";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { integrationBehaviorInput } from "@/lib/services/integration-behavior-input";
 import { writeOperationHandlers } from "@/lib/integrations/operations/write";
 import type { IntegrationContext } from "@/lib/integrations/request-context";
-import { recordIntegrationActivity, beginIdempotentWrite } from "@/lib/db/integration.repo";
+import { recordIntegrationActivity, beginIdempotentWrite, releaseIdempotentWrite } from "@/lib/db/integration.repo";
 import { getBehaviorById, listUserBehaviors } from "@/lib/db/behaviors.repo";
 import { serializeIntegrationBehavior } from "@/lib/services/integration-read-serialization";
 import type { BehaviorWithCategory } from "@/lib/db/behaviors.repo";
@@ -56,6 +57,28 @@ describe("integration write boundary", () => {
     await writeOperationHandlers.update_day_note({ ...context, supabase: { rpc: cleared } } as unknown as IntegrationContext, { local_date: "2026-10-18", note: "" });
     expect(cleared).toHaveBeenCalledWith("integration_apply_day_note_write", expect.objectContaining({ p_note: null }));
   });
+  it("replays a saved day note after cache revalidation interrupts the original response", async () => {
+    const input = { local_date: "2026-10-18", note: "Travel", idempotency_key: "day-note-retry" };
+    const output = { local_date: input.local_date, changed: true, day_note: {
+      id, local_date: input.local_date, note: input.note,
+      revision: "2026-10-18T12:00:00Z", updated_at: "2026-10-18T12:00:00Z",
+    } };
+    const receipt = { version: 2, output_json: JSON.stringify(output) };
+    vi.mocked(beginIdempotentWrite)
+      .mockResolvedValueOnce({ state: "started" })
+      .mockResolvedValueOnce({ state: "replay", result: receipt });
+    const rpc = vi.fn().mockResolvedValue({ data: { receipt }, error: null });
+    vi.mocked(revalidatePath).mockImplementationOnce(() => { throw new Error("cache unavailable"); });
+    const caller = { ...context, supabase: { rpc } } as unknown as IntegrationContext;
+
+    expect(await writeOperationHandlers.update_day_note(caller, input))
+      .toMatchObject({ ok: false, error: { code: "internal_error" } });
+    expect(releaseIdempotentWrite).not.toHaveBeenCalled();
+    expect(await writeOperationHandlers.update_day_note(caller, input)).toEqual({ ok: true, value: output });
+    expect(rpc).toHaveBeenCalledTimes(1);
+    expect(rpc).toHaveBeenCalledWith("integration_apply_day_note_write", expect.objectContaining({ p_key: input.idempotency_key }));
+  });
+
   it("maps a day note compare-and-set failure to conflict", async () => {
     const rpc = vi.fn().mockResolvedValue({ data: null, error: { message: "integration_conflict" } });
     expect(await writeOperationHandlers.update_day_note({ ...context, supabase: { rpc } } as unknown as IntegrationContext,

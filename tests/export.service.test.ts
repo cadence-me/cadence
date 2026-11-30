@@ -192,6 +192,29 @@ describe("getUserExportBundle", () => {
     expect(withNotes.behaviorLog.files.find((file) => file.path === "data/reviews.jsonl")?.content).toContain('"period":true');
   });
 
+  it("includes Occurrences generated while preparing the download", async () => {
+    const beforeGeneration = {
+      profile: null, syncState: null, categories: [], behaviors: [storedExportPageBehavior()],
+      occurrences: [], statusEvents: [], reminderDeliveries: [],
+    };
+    const generated = storedExportOccurrence();
+    let generationFinished = false;
+    mocks.ensureUserOccurrencesFresh.mockImplementation(async () => {
+      generationFinished = true;
+      return { synced: true };
+    });
+    mocks.readExportPageBundle.mockImplementation(async () => ({
+      ...beforeGeneration, occurrences: generationFinished ? [generated] : [],
+    }));
+    const { getUserExportBundle } = await import("../lib/services/export.service");
+
+    const bundle = await getUserExportBundle({ now: Temporal.Instant.from("2026-06-08T16:00:00Z"), range: "all" });
+
+    expect(bundle.jsonBackup.occurrences).toEqual([expect.objectContaining({ id: generated.id, status: "unresolved" })]);
+    const rows = bundle.behaviorLog.files.find(({ path }) => path === "data/occurrences.jsonl")!.content;
+    expect(JSON.parse(rows)).toMatchObject({ occurrence_id: generated.id });
+  });
+
   it("uses complete materialized standard histories above the Data API cap", async () => {
     const recordedAt = Temporal.Instant.from("2026-05-01T12:00:00Z");
     const definitionEvents = Array.from({ length: 1_001 }, (_, index) => ({

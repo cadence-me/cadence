@@ -280,6 +280,52 @@ describe.skipIf(!process.env.CADENCE_SQLITE_CONTRACT)("BehaviorLog clients again
     expect(final.definitionEvents).toHaveLength(1);
   });
 
+  it("recovers a committed restore after restart without overwriting a later Period note", async () => {
+    const profile = await localCommand("readProfile", {});
+    const { exportBundle, period } = await import("./helpers/period-portability-fixture");
+    const existing = period({ note: "Note in the backup" });
+    const missing = period({ id: "70000000-0000-4000-8000-000000000002", label: "Travel", note: "Second note" });
+    const zip = createDesktopZip(exportBundle([existing, missing]).behaviorLog.files);
+    const mutation = () => ({ profileId: profile.id, mutationId: crypto.randomUUID(), now: NOW.toString() });
+    const fields = { label: existing.label, startOn: existing.start_on, endOn: existing.end_on };
+    const saved = await localCommand("createPeriod", { ...mutation(), ...fields, newId: crypto.randomUUID(), note: "Existing note" });
+    const preview = await previewLocalBehaviorLogRestore(profile, upload(zip, "restore_behaviorlog_file"), NOW);
+    expect(preview.preview?.valid, preview.message ?? "").toBe(true);
+    const form = accepted(zip, preview, "restore");
+    form.set("confirm_sensitive_notes", "yes");
+
+    // Deliver every command to SQLite, then lose the reply to the committed main transaction.
+    const send = transport.send;
+    transport.send = async (request) => {
+      const result = await send(request);
+      if ((request as { operation?: string }).operation === "applyBehaviorLogImport" &&
+          (result as { status?: string }).status === "applied") {
+        throw new Error("Lost the committed restore response");
+      }
+      return result;
+    };
+    const interrupted = await applyLocalBehaviorLogRestore(profile, form, NOW);
+    expect(interrupted.message).toContain("Lost the committed restore response");
+    await stop();
+    await start();
+
+    const read = () => localCommand("readImportSnapshot", { profileId: profile.id });
+    const mainRuns = (await read()).importRuns.filter((row) => row.import_mode === "restore_apply" && row.status === "applied");
+    expect(mainRuns).toHaveLength(1);
+    expect(await localCommand("updatePeriod", {
+      ...mutation(), ...fields, periodId: saved.id, expectedRevision: saved.revision, note: "Edited after restart",
+    })).not.toBeNull();
+    const retry = await applyLocalBehaviorLogRestore(profile, form, NOW.add({ seconds: 1 }));
+
+    expect(retry.status, retry.message ?? "").toBe("applied");
+    expect(retry.applyResult?.importRun.id).toBe(mainRuns[0].id);
+    const after = await read();
+    expect(after.importRuns.filter((row) => row.import_mode === "restore_apply" && row.status === "applied")).toHaveLength(1);
+    expect(after.periods?.map(({ label, note }) => [label, note]).sort()).toEqual([
+      ["Sick", "Edited after restart"], ["Travel", "Second note"],
+    ]);
+  });
+
   it("restores exported category descriptions into new categories", async () => {
     const profile = await localCommand("readProfile", {});
     const category = { id: "33333333-3333-4333-8333-333333333333", name: "Travel context", description: "Routines while away", sort_order: 0, created_at: NOW.toString(), updated_at: NOW.toString() };
@@ -333,6 +379,44 @@ describe.skipIf(!process.env.CADENCE_SQLITE_CONTRACT)("BehaviorLog clients again
     expect(after.graphs.find((graph) => graph.behavior.id === behavior.id)?.behavior.title).toBe("Brush teeth");
     expect(after.graphs.find((graph) => graph.behavior.id === extra.id)?.behavior.active).toBe(false);
     expect(after.definitionEvents.filter((event) => event.behavior_id === behavior.id)).toHaveLength(3);
+  });
+
+  it("refuses the whole destructive restore when a Behavior changes after SQLite prepares its plan", async () => {
+    const profile = await localCommand("readProfile", {});
+    const { values: base } = await import("./helpers/behavior-graph-fixture");
+    const values = {
+      ...base, title: "Local reading",
+      schedules: [{ ...base.schedules[0], id: undefined, timeEntries: [{ ...base.schedules[0].timeEntries[0], id: undefined }] }],
+    };
+    const extra = await createBehavior(createLocalBehaviorStore(profile.id, NOW), {
+      userId: profile.id, timezone: profile.timezone, values, recordedAt: NOW.toString(),
+    });
+    const zip = createDesktopZip(portabilityFiles());
+    const preview = await previewLocalBehaviorLogRestore(profile, upload(zip, "restore_behaviorlog_file"), NOW);
+    expect(preview.preview?.actions.behaviors).toContainEqual(expect.objectContaining({ action: "archive", localId: extra.id }));
+
+    const send = transport.send;
+    transport.send = async (request) => {
+      const result = await send(request);
+      const stage = request as { operation?: string; plan?: unknown };
+      if (stage.operation === "prepareBehaviorLogImport" && stage.plan) {
+        const editedAt = NOW.add({ seconds: 1 });
+        await updateBehavior(createLocalBehaviorStore(profile.id, editedAt), {
+          behaviorId: extra.id, expectedUpdatedAt: extra.updated_at,
+          recordedAt: editedAt.toString(), values: { ...values, title: "Edited during restore" },
+        });
+      }
+      return result;
+    };
+
+    const result = await applyLocalBehaviorLogRestore(profile, accepted(zip, preview, "restore"), NOW.add({ seconds: 2 }));
+    expect(result.status).toBe("error");
+    expect(result.message).toContain("Local data changed");
+    const after = await localCommand("readImportSnapshot", { profileId: profile.id });
+    expect(after.graphs.map(({ behavior }) => [behavior.id, behavior.title, behavior.active]))
+      .toEqual([[extra.id, "Edited during restore", true]]);
+    expect(after.occurrences).toEqual([]);
+    expect(after.importRuns.filter((run) => run.import_mode === "restore_apply").map((run) => run.status)).toEqual(["failed"]);
   });
 
   it("imports explicit status history, note and timing without creating operational reminders", async () => {

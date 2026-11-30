@@ -250,7 +250,11 @@ export function addAlertAfterOutcome(state: ChatThreadState, outcomeId: string, 
  * follows it in the same reply, in order.
  */
 export function applyConfirmResponse(state: ChatThreadState, response: ChatConfirmResponse): ChatThreadState {
+  const outcomeIds = new Set(response.outcomes.map((outcome) => outcome.id));
+  const refusalIds = new Set(response.refusals.map((refusal) => refusal.id));
   return mapParts(state, (part) => {
+    if (part.type === "outcome" && outcomeIds.has(part.outcome.id)) return [];
+    if (part.type === "refusal" && refusalIds.has(part.refusal.id)) return [];
     if (part.type !== "confirm" || part.confirm.id !== response.confirm.id) return [part];
     const followUps: ChatPart[] = [
       ...response.outcomes.map((outcome) => ({ type: "outcome", outcome }) as const),

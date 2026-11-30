@@ -151,6 +151,25 @@ describe("time tracking service", () => {
     });
   });
 
+  it("preserves a replacement timer when another device stops and restarts during Stop", async () => {
+    const running = session({ started_at: "2026-08-02T14:00:00Z", stopped_at: null });
+    const stopped = { ...running, stopped_at: "2026-08-02T14:10:00Z" };
+    const replacement = session({ id: "session-new", started_at: "2026-08-02T14:15:00Z", stopped_at: null });
+    vi.mocked(listTimeSessionsForOccurrence)
+      .mockResolvedValueOnce([running])
+      .mockResolvedValueOnce([stopped, replacement]);
+    vi.mocked(stopRunningTimeSession).mockResolvedValueOnce(null);
+
+    const result = await stopOccurrenceTimeTracking("occurrence-1", { now: NOW });
+
+    expect(stopRunningTimeSession).toHaveBeenCalledExactlyOnceWith(SUPABASE, {
+      userId: "user-1", occurrenceId: "occurrence-1", sessionId: running.id, stoppedAt: NOW.toString(),
+    });
+    expect(result).toMatchObject({
+      changed: false, tracking: { runningSession: { id: replacement.id }, recordedSeconds: 600 },
+    });
+  });
+
   it("stops and resets idempotently, including after midnight", async () => {
     const stopped = session({ stopped_at: "2026-08-02T14:10:00Z" });
     vi.mocked(listTimeSessionsForOccurrence).mockResolvedValue([stopped]);

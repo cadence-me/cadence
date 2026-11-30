@@ -95,6 +95,45 @@ describe("desktop account sync adapter", () => {
     expect(native.invoke.mock.calls.some(([name, args]) => name === "auth_complete_account_sync" || args?.request.operation === "applyAccountSync")).toBe(false);
   });
 
+  it("replans after losing the hosted commit response without uploading the local edit twice", async () => {
+    const local = emptyPortabilitySnapshot();
+    local.profile.timezone = "Europe/Rome";
+    const expected = portabilityEntities(local);
+    const committed = { ...hosted, entities: expected, fingerprint: accountSyncFingerprint({ entities: expected }) };
+    let committedOnServer = false;
+    const uploads: unknown[][] = [];
+    const rpc = vi.fn((name, args) => {
+      if (name === "read_account_sync_snapshot") {
+        return { abortSignal: async () => ({ data: committedOnServer ? committed : hosted, error: null }) };
+      }
+      if (name !== "apply_account_sync_plan") throw new Error("Unexpected RPC");
+      uploads.push(args.sync_payload.plan.writes);
+      if (!committedOnServer) {
+        committedOnServer = true;
+        return Promise.reject(new TypeError("Network connection lost after commit"));
+      }
+      return Promise.resolve({ data: { status: "applied", fingerprint: committed.fingerprint, snapshot: committed }, error: null });
+    });
+    native.invoke.mockImplementation(async (command, args) => {
+      if (command === "auth_account_sync_context") return context;
+      if (command === "auth_complete_account_sync") return;
+      if (args.request.operation === "readImportSnapshot") return local;
+      if (["validateAccountSyncSnapshot", "applyAccountSync"].includes(args.request.operation)) return;
+      throw new Error("Unexpected native command");
+    });
+    const client = { rpc } as unknown as SupabaseClient;
+    expect(await synchronizeAccount("local", client)).toEqual({ state: "offline" });
+    expect(native.invoke.mock.calls.some(([name]) => name === "auth_complete_account_sync")).toBe(false);
+
+    expect(await synchronizeAccount("local", client)).toMatchObject({ state: "current" });
+    expect(uploads.flat()).toEqual([
+      expect.objectContaining({ kind: "profile", value: expect.objectContaining({ timezone: "Europe/Rome" }) }),
+    ]);
+    expect(native.invoke).toHaveBeenCalledWith("auth_complete_account_sync", expect.objectContaining({
+      baselineFingerprint: committed.fingerprint, outboxHighWater: context.outboxHighWater,
+    }));
+  });
+
   it("converts the legacy first-link portability baseline and produces a real planner result", async () => {
     const legacy = { ...context, baselineJson: JSON.stringify(emptyPortabilitySnapshot()) };
     const result = await planAccountSync("local", {} as never, { readContext: vi.fn(async () => legacy), readLocal: vi.fn(async () => emptyPortabilitySnapshot()), readHosted: vi.fn(async () => hosted) });

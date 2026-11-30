@@ -964,6 +964,30 @@ describe("processDueBrowserPushReminders", () => {
     });
   });
 
+  it("records provider acceptance even when cleanup fails for a different push subscription", async () => {
+    const validEndpoint = "https://push.example.com/subscription/2";
+    vi.mocked(listActivePushSubscriptionsForUser).mockResolvedValue([
+      BASE_PUSH_SUBSCRIPTION,
+      { ...BASE_PUSH_SUBSCRIPTION, id: "push-subscription-2", endpoint: validEndpoint },
+    ]);
+    vi.mocked(deactivatePushSubscriptionById).mockRejectedValueOnce(new Error("cleanup unavailable"));
+    const accepted: string[] = [];
+    const sendBrowserPush = async ({ endpoint }: { endpoint: string }) => {
+      if (endpoint === BASE_PUSH_SUBSCRIPTION.endpoint) throw new BrowserPushSubscriptionExpiredError("Gone");
+      accepted.push(endpoint);
+    };
+
+    const result = await processDueBrowserPushReminders({ supabase: SUPABASE, now: NOW, sendBrowserPush })
+      .catch((error: unknown) => error);
+
+    expect(accepted).toEqual([validEndpoint]);
+    expect(markReminderDeliverySent).toHaveBeenCalledWith(SUPABASE, {
+      id: BASE_BROWSER_DELIVERY.id, userId: BASE_BROWSER_DELIVERY.user_id, sentAt: NOW_STRING,
+    });
+    expect(markReminderDeliveryFailed).not.toHaveBeenCalled();
+    expect(result).toMatchObject({ sent: 1, failed: 0 });
+  });
+
   it("deactivates expired browser push subscriptions", async () => {
     const sendBrowserPush = vi
       .fn()

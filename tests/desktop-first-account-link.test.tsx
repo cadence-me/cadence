@@ -38,6 +38,13 @@ describe("first desktop account link", () => {
     expect(plan.hostedWrites).toEqual([]);
   });
 
+  it("requires a first-link choice for a description saved on an otherwise untouched default Category", () => {
+    const local = snapshot();
+    local.categories[0]!.description = "Activities my physical therapist prescribed";
+
+    expect(hasRecognizedLocalData(local)).toBe(true);
+  });
+
   it("offers the first-link choice for each saved travel preference", () => {
     const defaults = { enabled: false, baseLocationText: null, mode: null, navigationPreference: null,
       routingConsentAt: null, onboardingCompletedAt: null, updatedAt: "2026-09-22T00:00:00Z" } as const;

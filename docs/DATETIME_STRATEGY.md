@@ -189,6 +189,18 @@ from the Occurrence menu.
   five-minute grid for a refusal (`moveAlternatives`), and resyncs the item's
   reminders. The server keeps no calendar copy, so MCP moves check only other
   Occurrences.
+- **Routine moves.** The service submits every member, its revision and its duration
+  in one call to `move_occurrence_for_day`. PostgreSQL commits the whole routine,
+  including any proposal acceptance, in one transaction. A refusal or database
+  error leaves all members at their original times. After a lost response, the
+  service finds the original members by the caller's key. It returns their move
+  receipts even when someone has since marked or moved a member. Reminders follow
+  each member's current status and time.
+- **Routine Undo.** The selected step must still be Unresolved. Undo restores the
+  original moves of the remaining Unresolved steps in one transaction. A marked
+  sibling keeps its time. A later move on an Unresolved step refuses the whole Undo.
+  A retry returns the saved revert records. The server can also finish an interrupted
+  older Daily Brief Undo from its stored proposal and per-step receipts.
 - **Scopes.** Outside MCP clients move with `cadence.occurrences.write`. Cadence's
   own agents hold `cadence.occurrences.move` (Daily Brief and chat); the coach
   stays read-only. The move scope is never on the consent screen.

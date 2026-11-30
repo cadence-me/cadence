@@ -346,6 +346,9 @@ async function writeParentSlotStatus(
     if (dates.size > 1 || (input.local_date && !dates.has(input.local_date))) {
       fail("invalid_input", "A parent slot covers one local day. Send Occurrences from local_date only.");
     }
+    if (new Set(targets.map(slotOf)).size > 1) {
+      fail("invalid_input", "A parent slot covers one effective start.");
+    }
     if (input.slot_key && targets.some((row) => slotOf(row) !== integrationInstant(input.slot_key!))) {
       fail("invalid_input", "Every Occurrence must sit in the slot named by slot_key.");
     }
@@ -380,7 +383,9 @@ async function writeParentSlotStatus(
   const dayRows = (await readIntegrationOccurrences(supabase, userId, { startLocalDate: localDate, endLocalDate: localDate }))
     .filter((row) => childOrder.has(row.behavior_id));
   const byBehavior = new Map(behaviors.map((row) => [row.id, row]));
-  const marked = dayRows.filter((row) => targetIds.has(row.id)).sort((left, right) =>
+  // Receipt revisions must come from the locked status transition. The Timeline
+  // read may already include a person's later note edit.
+  const marked = results.map(({ occurrence }) => occurrence).sort((left, right) =>
     childOrder.get(left.behavior_id)! - childOrder.get(right.behavior_id)! || slotOf(left).localeCompare(slotOf(right)));
   const timeline = resolvePersistedTimeline({
     behaviors, occurrences: dayRows, timeSessions: [], now, timezone, startLocalDate: localDate, futureDays: 0,
@@ -540,6 +545,7 @@ function mapError(error: unknown): IntegrationError {
 export async function executeIntegrationWrite<N extends WriteOperationName>(
   name: N, context: IntegrationContext, raw: unknown,
   scopeError = checkOperationScope(name, context.actor.grantedScopes),
+  replayOnly = false,
 ): Promise<WriteOperationResult<N>> {
   let claim: { idempotencyKey: string; requestHash: string } | undefined;
   let committed = false;
@@ -566,6 +572,7 @@ export async function executeIntegrationWrite<N extends WriteOperationName>(
           targetIds: replayTargetIds(replay).slice(0, MAX_ACTIVITY_TARGETS), outcome: "success", errorCode: null });
       } else claim = key;
     }
+    if (!receipt && replayOnly) fail("conflict", "That item changed since chat asked.");
     if (!receipt && name === "update_day_note") {
       receipt = await applyDayNoteWrite(context, input as IntegrationOperationInput<"update_day_note">, requestHash);
       committed = true;

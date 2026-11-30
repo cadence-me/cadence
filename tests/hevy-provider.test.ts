@@ -147,6 +147,23 @@ describe("Hevy key verification", () => {
   });
 });
 
+it("backfills older and recent workouts together when a connected Hevy account has history", async () => {
+  const { readHevyLedgerBackfill } = await import("@/lib/services/hevy-provider");
+  const historical = workout(1, {
+    start_time: "2026-06-10T12:00:00Z", end_time: "2026-06-10T12:45:00Z", updated_at: "2026-06-10T13:00:00Z",
+  });
+  const recent = workout(2);
+  const fake = fakeHevy({ pages: pages([recent, historical]) });
+
+  const result = await readHevyLedgerBackfill({
+    apiKey: KEY, accountId: ACCOUNT, connectionGeneration: 3, accountDigest: "a".repeat(64),
+    timezone: RANGE.timezone, fetch: fake.fetch, clock: fake.clock, sleep: fake.sleep, random: fake.random,
+  });
+
+  expect(result.complete).toBe(true);
+  expect(result.activities.map((activity) => activity.localStartDate)).toEqual(["2026-06-10", "2026-10-01"]);
+});
+
 describe("Hevy workout reads", () => {
   it("reads an empty account as complete", async () => {
     const fake = fakeHevy({ counts: [0], pages: { 1: { page: 1, page_count: 0, workouts: [] } } });

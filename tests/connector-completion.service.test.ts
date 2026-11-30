@@ -159,6 +159,28 @@ describe("connector completion reconcile (Ticket 316)", () => {
     expect(source.calls).toBe(0);
   });
 
+  it("preserves a manual correction made between matching and applying a workout", async () => {
+    const seenEvent = "event-before-read";
+    const applyCompletion = vi.fn<ConnectorCompletionStore["applyCompletion"]>(async () => ({
+      ok: false, reason: "history_changed",
+    }));
+    const { value, writes } = store({
+      occurrences: [occurrence("o1", "2026-11-10", "2026-11-10T23:00:00Z")],
+      latestStatusEventIds: async () => new Map([["o1", seenEvent]]),
+      applyCompletion,
+    });
+
+    const result = await reconcileConnectorCompletions(caller, "hevy", {
+      env: ON, store: value, port: port(async () => evidence([activity(1, "2026-11-10T21:00:00Z")])), now: () => NOW,
+    });
+
+    expect(applyCompletion).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      occurrenceId: "o1", linkId: "link-1", expectedLatestEventId: seenEvent,
+    }));
+    expect(result).toMatchObject({ counts: { completed: 0, attached: 0, reverted: 0, refused: 1 }, codes: ["history_changed"] });
+    expect(writes).toEqual(["attempt", "success"]);
+  });
+
   it("repairs reminder coverage after a revert", async () => {
     const { value, writes } = store({
       occurrences: [{ ...occurrence("o1", "2026-11-10", "2026-11-10T23:00:00Z"), status: "completed" } as Occurrence],

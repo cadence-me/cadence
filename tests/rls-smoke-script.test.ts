@@ -80,9 +80,10 @@ describe("Supabase RLS smoke script helpers", () => {
       "occurrence_time_sessions",
       "periods",
     ]);
-    expect(smokeScript.PUBLIC_AUTHENTICATED_FUNCTIONS).toHaveLength(17);
+    expect(smokeScript.PUBLIC_AUTHENTICATED_FUNCTIONS).toHaveLength(19);
     expect(smokeScript.PUBLIC_AUTHENTICATED_FUNCTIONS).toEqual(
-      expect.arrayContaining(["create_period", "create_period_if_absent", "update_period", "delete_period", "integration_apply_period_write"]),
+      expect.arrayContaining(["create_period", "create_period_if_absent", "update_period", "delete_period", "integration_apply_period_write",
+        "replay_routine_move", "revert_routine_occurrence_move"]),
     );
   });
 

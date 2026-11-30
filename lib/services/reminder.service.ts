@@ -849,7 +849,7 @@ async function sendBrowserPushToSubscriptions(input: {
               subscriptionId: subscription.id,
             });
           } catch {
-            // A later delivery can retry cleanup. Keep any accepted sends from this one.
+            // Finish recording accepted sends. A later delivery can retry subscription cleanup.
           }
         }
 

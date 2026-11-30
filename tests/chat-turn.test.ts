@@ -396,6 +396,47 @@ describe("chat confirm and Undo (5A)", () => {
     expect(fake.dayNote.note).toBe("Person's newer text");
   });
 
+  it("preserves a manual note edit when a partially applied Yes is retried", async () => {
+    const fake = fakeExecutor();
+    const writes: Parameters<typeof runChatConfirm>[0]["writes"] = [
+      {
+        call: { name: "set_occurrence_status", args: { occurrence_id: "o1", status: "completed" } },
+        item: { text: "Mark Meds done", kind: "status" },
+        guard: { kind: "occurrence", id: "o1", revision: "r1" },
+      },
+      {
+        call: { name: "update_occurrence_note", args: { occurrence_id: "o2", note: "Chat's note" } },
+        item: { text: "Save a note on Walk", kind: "occurrence_note" },
+        guard: { kind: "occurrence", id: "o2", revision: "r1" },
+      },
+    ];
+    const receipts = new Map<string, ChatToolResult>();
+    let interrupt = true;
+    const executor: ChatToolExecutor = async (name, args, options) => {
+      const key = options.idempotencyKey;
+      if (!key) return fake.executor(name, args, options);
+      const receipt = receipts.get(key);
+      if (receipt) return receipt;
+      if (name === "update_occurrence_note" && interrupt) {
+        interrupt = false;
+        throw new Error("Connection interrupted");
+      }
+      const result = await fake.executor(name, args, options);
+      receipts.set(key, result);
+      return result;
+    };
+    const confirm = { confirmId: "c-interrupted", writes, executor };
+    await expect(runChatConfirm(confirm)).rejects.toThrow("Connection interrupted");
+    expect(fake.state.o1!.status).toBe("completed");
+    expect(fake.state.o2!.note).toBe("old note");
+
+    fake.state.o2 = { ...fake.state.o2!, note: "Saved from Timeline", revision: "r-timeline" };
+    await runChatConfirm({ ...confirm, resumed: true });
+
+    expect(fake.state.o2!.note).toBe("Saved from Timeline");
+    expect(fake.calls.filter((call) => call.name === "set_occurrence_status")).toHaveLength(1);
+  });
+
   it("a resumed Yes finishes without re-checking guards its own writes changed", async () => {
     const fake = fakeExecutor();
     fake.state.o1 = { ...fake.state.o1!, status: "completed", revision: "r5" }; // the first Yes already ran this write

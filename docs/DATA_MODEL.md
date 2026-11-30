@@ -1031,6 +1031,15 @@ The latest record of a chain decides effective time on the server and on every
 device: a `move` places the Occurrence at `to_start_at`; `revert` and
 `supersede` return it to the plan.
 
+**Routine move receipts.** A grouped move stores the original request hash and the
+ordered move IDs in `cadence_private.routine_move_receipts`. It commits this record
+with the moves. A retry looks up the caller's idempotency key and returns the original
+moves with the current Occurrences. Reminder repair uses each Occurrence's current
+status and time. Routine Undo stores only the revert IDs it applied. A sibling
+marked before Undo keeps its time, even if someone reopens it before retrying.
+The original move IDs identify the members even after a step leaves the slot. The Mac does not
+sync these private receipts.
+
 **Timezone change.** Changing a Behavior's timezone appends a `supersede` record
 to each unresolved moved Occurrence and clears its effective time. Resolved
 Occurrences keep their moved time as history. Changing back does not revive the
@@ -4030,12 +4039,16 @@ them; nothing else expires them.
   `archive_behavior`, `restore_behavior`, `opportunity` or `period` (a Period write,
   which has no Undo). `id` is the outcome id the
   client sends to Undo. `undo_plan` holds the exact write that reverses it;
-  `undo_state` is `available`, `undoing`, `done` or `unavailable`.
+  `undo_state` is `available`, `undoing`, `done` or `unavailable`. Each confirmed
+  write saves its action and Undo before the next write runs. Retries use the same
+  action ID and preserve the original Undo plan and any later Undo state.
 - `chat_confirms`: the writes waiting for one Yes. `state` is `pending`,
   `answering`, `accepted`, `declined` or `expired`; `expires_at` is 15 minutes
   after creation (the check allows at most an hour). A newer question in the
   conversation expires pending confirms, and a Yes re-reads every listed record
-  and expires the confirm if its revision changed.
+  and expires the confirm if its revision changed. A pending Occurrence note edit
+  keeps its previous text with the private write so a committed note can recover
+  its Undo if saving the action fails. Older confirms only kept a digest.
 
 Access: RLS on all four; `authenticated` has select, insert and update, no
 delete. The only policy admits the `chat` agent token for its own user

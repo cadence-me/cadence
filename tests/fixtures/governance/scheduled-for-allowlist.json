@@ -16,6 +16,7 @@
     "apps/desktop/src-tauri/src/local_store/note_shortcut.rs": 3,
     "apps/desktop/src-tauri/src/local_store/occurrence.rs": 2,
     "apps/desktop/src-tauri/src/local_store/rows.rs": 1,
+    "apps/desktop/src-tauri/src/local_store/sub_behavior.rs": 1,
     "apps/desktop/src-tauri/src/local_store/sync_apply.rs": 9,
     "apps/desktop/src/local-generation.service.ts": 1,
     "apps/desktop/src/local-opportunity.service.ts": 1,
@@ -102,6 +103,7 @@
     "packages/mcp-views/src/fixtures.ts": 1
   },
   "reasons": {
+    "apps/desktop/src-tauri/src/local_store/sub_behavior.rs": "SQLite uses the planned time for a parent slot only when the latest move reverted or the Occurrence has never moved.",
     "app/design-system/OpportunityBasketBench.tsx": "Bench fixture rows set TimelineOccurrenceView.scheduledFor, which already holds the effective time.",
     "app/design-system/TimelineSubBehaviorsBench.tsx": "Bench fixture rows set TimelineOccurrenceView.scheduledFor, which already holds the effective time.",
     "apps/desktop/src-tauri/src/local_store/sync_apply.rs": "The ninth line is a contract 8 sync fixture for an added opportunity Occurrence; scheduled_for is a synced field.",
