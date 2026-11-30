@@ -719,10 +719,11 @@ export async function answerBriefMove(callers: BriefMoveCallers, request: BriefM
       const { person } = callers;
       const prior = await priorAnswer(person, proposal.id, request.idempotencyKey, request.kind);
       if (!prior && proposal.status !== "proposed") throw new BriefMoveError("proposal_closed");
-      const expectedRevision = proposal.expected_revision ?? request.expectedRevision;
+      const expectedRevision = request.expectedRevision;
       const current = await lineResult(person, prior?.proposal ?? proposal, "applied", null, null);
       if (prior && current.occurrence?.status === "completed") return finish([current], true);
-      if (current.occurrence?.status !== "unresolved" || !Temporal.Instant.from(current.occurrence.revision).equals(expectedRevision)) {
+      if (current.occurrence?.status !== "unresolved" || !Temporal.Instant.from(current.occurrence.revision).equals(expectedRevision)
+        || (proposal.expected_revision && !Temporal.Instant.from(proposal.expected_revision).equals(expectedRevision))) {
         throw new BriefMoveError("revision_changed");
       }
       // Close the proposal before the status trigger can withdraw it. A retry must
