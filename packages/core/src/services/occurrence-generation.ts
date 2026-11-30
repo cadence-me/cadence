@@ -1,3 +1,4 @@
+import { isRoutineParent } from "../resolvers/sub-behavior.resolver";
 import type { Temporal } from "@js-temporal/polyfill";
 import type { BehaviorGraphRecord } from "../behavior-store";
 import type { OccurrenceRecord } from "../data-store";
@@ -32,7 +33,7 @@ export function planPersistedOccurrences(input: {
       schedules, scheduleSlots: schedules.flatMap((schedule) => schedule.timeEntries),
       timezone: behavior.timezone, active: behavior.active, ...generationRunFields(behavior),
       createdAt: behavior.created_at,
-      hasActiveSubBehaviors: input.hasActiveSubBehaviors === true,
+      hasActiveSubBehaviors: input.hasActiveSubBehaviors === true || isRoutineParent(behavior.routine_schedule),
     },
     existingOccurrences: input.occurrences.map((row) =>
       toExistingOccurrenceForGeneration(row, input.timeSessionOccurrenceIds)),
@@ -87,7 +88,7 @@ export function storedSchedulesForGeneration(behavior: BehaviorGraphRecord): Occ
     id: schedule.id, recurrenceRule: normalizeRecurrenceRule(schedule.recurrence_rule),
     timeEntries: slots(schedule.schedule_slots, schedule.id), sortOrder: schedule.sort_order,
   }));
-  if (!behavior.active) return persisted;
+  if (!behavior.active || isRoutineParent(behavior.routine_schedule)) return persisted;
   const compatibilityRule = storedRecurrenceRuleOrNull(behavior);
   const normalization = normalizeOccurrenceScheduleGraph({
     schedules: persisted,

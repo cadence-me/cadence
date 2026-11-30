@@ -2,6 +2,7 @@ import type { BehaviorFields, BehaviorScheduleGraphMutation } from "../behavior-
 import type { OccurrenceStatus } from "../types/database";
 import type { Json } from "../types/json";
 import type {
+  RoutineSchedule,
   ParentSlotRollup,
   ParentSlotStatus,
   SubBehaviorLinkFacts,
@@ -11,6 +12,26 @@ import type {
 } from "../types/sub-behavior";
 
 export { SUB_BEHAVIOR_MAX_DEPTH } from "../types/sub-behavior";
+
+export function isRoutineParent(value: unknown): value is Extract<RoutineSchedule, { kind: "parent" }> {
+  return readRoutineSchedule(value)?.kind === "parent";
+}
+
+/** The DB, old backups and Mac projections can all supply an absent value. */
+export function readRoutineSchedule(value: unknown): RoutineSchedule | null {
+  if (!value || typeof value !== "object" || !("kind" in value)) return null;
+  if (value.kind === "parent" && "times" in value && Array.isArray(value.times)) {
+    const times = value.times;
+    if (times.every(time => time && typeof time.slotId === "string" && typeof time.name === "string")) {
+      return { kind: "parent", times: times.map(time => ({ slotId: time.slotId, name: time.name })) };
+    }
+  }
+  if (value.kind === "follow" && "slotIds" in value && Array.isArray(value.slotIds)
+    && value.slotIds.every(id => typeof id === "string")) {
+    return { kind: "follow", slotIds: [...value.slotIds] };
+  }
+  return null;
+}
 
 const REJECTION_MESSAGES: Record<SubBehaviorLinkRejection, string> = {
   self_parent: "A Behavior can't be its own parent.",
@@ -48,7 +69,7 @@ export function resolveSubBehaviorRole(
   behaviors: readonly SubBehaviorLinkFacts[],
 ): SubBehaviorRole {
   if (behavior.parentBehaviorId) return "sub_behavior";
-  return listSubBehaviors(behavior.id, behaviors).length > 0 ? "parent" : "standalone";
+  return isRoutineParent(behavior.routineSchedule) || listSubBehaviors(behavior.id, behaviors).length > 0 ? "parent" : "standalone";
 }
 
 /**
@@ -69,7 +90,7 @@ export function validateSubBehaviorLink(input: {
   const parentId = input.nextParentBehaviorId;
   const subjectIsOpportunity = input.nextIsOpportunity
     ?? input.behaviors.find((behavior) => behavior.id === input.behaviorId)?.isOpportunity === true;
-  const hasChildren = input.behaviors.some((behavior) =>
+  const hasChildren = isRoutineParent(input.behaviors.find(behavior => behavior.id === input.behaviorId)?.routineSchedule) || input.behaviors.some((behavior) =>
     behavior.parentBehaviorId === input.behaviorId && behavior.id !== input.behaviorId);
   if (parentId === null) return subjectIsOpportunity && hasChildren ? reject("opportunity") : { ok: true };
   if (parentId === input.behaviorId) return reject("self_parent");
@@ -117,6 +138,7 @@ export function parentOwnsOccurrenceGeneration(
   behaviors: readonly SubBehaviorLinkFacts[],
 ): boolean {
   if (behavior.parentBehaviorId) return true;
+  if (isRoutineParent(behavior.routineSchedule)) return false;
   return !behaviors.some((candidate) =>
     candidate.parentBehaviorId === behavior.id &&
     candidate.id !== behavior.id &&
@@ -235,48 +257,54 @@ export type MirrorableBehavior = Readonly<{
   schedules: readonly BehaviorScheduleGraphMutation[];
 }>;
 
-/**
- * The schedule an inheriting sub-behavior stores: the parent's recurrence, times, timezone,
- * end and pause, on the child's own schedule rows. Existing child row ids are reused by
- * position so a mirror updates rows in place; parent ids are never copied.
- */
+/** Restrict the effective graph to named slots, preserving recurrence and local order. */
+export function selectedParentSchedule(parent: MirrorableBehavior, selected?: readonly string[]): MirrorableBehavior {
+  if (!selected) return parent;
+  const ids = new Set(selected);
+  const schedules = ordered(parent.schedules).flatMap(schedule => {
+    const slots = ordered(schedule.slots).filter(slot => slot.id && ids.has(slot.id));
+    return slots.length ? [{ ...schedule, slots: slots.map((slot, sort_order) => ({ ...slot, sort_order })) }] : [];
+  }).map((schedule, sort_order) => ({ ...schedule, sort_order }));
+  const first = schedules[0];
+  return {
+    fields: { ...parent.fields, recurrence_rule: first?.recurrence_rule ?? null,
+      scheduled_time: first?.slots[0]?.start_time ?? null },
+    schedules,
+  };
+}
+
+function ordered<T extends { sort_order: number }>(rows: readonly T[]): T[] {
+  return [...rows].sort((left, right) => left.sort_order - right.sort_order);
+}
+
+/** Map the old parent's stable IDs to the child's own rows before applying an edit.
+ * Legacy graphs without an ID keep the existing positional mapping. */
 export function mirrorParentSchedule(input: {
   parent: MirrorableBehavior;
   childSchedules?: readonly BehaviorScheduleGraphMutation[];
+  previousParent?: MirrorableBehavior;
 }): { fields: MirroredScheduleFields; schedules: BehaviorScheduleGraphMutation[] } {
-  const childSchedules = [...(input.childSchedules ?? [])].sort((left, right) => left.sort_order - right.sort_order);
-  const parentSchedules = [...input.parent.schedules].sort((left, right) => left.sort_order - right.sort_order);
-  return {
-    fields: {
-      recurrence_rule: input.parent.fields.recurrence_rule,
-      scheduled_time: input.parent.fields.scheduled_time,
-      timezone: input.parent.fields.timezone,
-      end_on: input.parent.fields.end_on ?? null,
-      end_time: input.parent.fields.end_time ?? null,
-      pause_from_on: input.parent.fields.pause_from_on ?? null,
-      pause_from_time: input.parent.fields.pause_from_time ?? null,
-      pause_back_on: input.parent.fields.pause_back_on ?? null,
-    },
-    schedules: parentSchedules.map((schedule, index) => {
-      const existing = childSchedules[index];
-      const existingSlots = [...(existing?.slots ?? [])].sort((left, right) => left.sort_order - right.sort_order);
-      return {
-        id: existing?.id ?? null,
-        recurrence_rule: schedule.recurrence_rule,
-        sort_order: schedule.sort_order,
-        slots: [...schedule.slots]
-          .sort((left, right) => left.sort_order - right.sort_order)
-          .map((slot, slotIndex) => ({
-            id: existingSlots[slotIndex]?.id ?? null,
-            kind: slot.kind,
-            preset: slot.preset,
-            start_time: slot.start_time,
-            end_time: slot.end_time,
-            sort_order: slot.sort_order,
-          })),
-      };
-    }),
-  };
+  const children = ordered(input.childSchedules ?? []);
+  const oldParent = ordered(input.previousParent?.schedules ?? []);
+  const schedules = ordered(input.parent.schedules).map((schedule, index) => {
+    const previousIndex = schedule.id && input.previousParent
+      ? oldParent.findIndex(item => item.id === schedule.id) : index;
+    const existing = children[previousIndex];
+    const childSlots = ordered(existing?.slots ?? []);
+    const previousSlots = ordered(oldParent[previousIndex]?.slots ?? []);
+    return {
+      id: existing?.id ?? null,
+      recurrence_rule: schedule.recurrence_rule,
+      sort_order: schedule.sort_order,
+      slots: ordered(schedule.slots).map((slot, slotIndex) => {
+        const oldIndex = slot.id && input.previousParent ? previousSlots.findIndex(item => item.id === slot.id) : slotIndex;
+        return { ...slot, id: childSlots[oldIndex]?.id ?? null };
+      }),
+    };
+  });
+  const { recurrence_rule, scheduled_time, timezone, end_on, end_time, pause_from_on, pause_from_time, pause_back_on } = input.parent.fields;
+  return { schedules, fields: { recurrence_rule, scheduled_time, timezone, end_on: end_on ?? null, end_time: end_time ?? null,
+    pause_from_on: pause_from_on ?? null, pause_from_time: pause_from_time ?? null, pause_back_on: pause_back_on ?? null } };
 }
 
 /** True when a child's stored schedule already matches its parent's, ignoring row ids. */
@@ -287,6 +315,12 @@ export function scheduleMatchesParent(input: {
   return mirrorKey(input.parent) === mirrorKey(input.child);
 }
 
+type ScheduleMirror = {
+  behaviorId: string;
+  fields: MirroredScheduleFields & Partial<Pick<BehaviorFields, "inherit_parent_schedule" | "routine_schedule">>;
+  schedules: BehaviorScheduleGraphMutation[];
+};
+
 /**
  * Children that inherit the parent's schedule and drift from it, with the mirror each one
  * should store. Custom-schedule children are left alone.
@@ -294,16 +328,33 @@ export function scheduleMatchesParent(input: {
 export function planInheritedScheduleMirrors<T extends MirrorableBehavior & {
   id: string;
   inheritParentSchedule: boolean;
+  routineSchedule?: RoutineSchedule | null;
 }>(input: {
   parent: MirrorableBehavior;
+  previousParent?: MirrorableBehavior;
   children: readonly T[];
-}): Array<{ behaviorId: string; fields: MirroredScheduleFields; schedules: BehaviorScheduleGraphMutation[] }> {
-  return input.children
-    .filter((child) => child.inheritParentSchedule && !scheduleMatchesParent({ parent: input.parent, child }))
-    .map((child) => ({
-      behaviorId: child.id,
-      ...mirrorParentSchedule({ parent: input.parent, childSchedules: child.schedules }),
-    }));
+}): ScheduleMirror[] {
+  const results: ScheduleMirror[] = [];
+  for (const child of input.children) {
+    if (!child.inheritParentSchedule) continue;
+    const selected = child.routineSchedule?.kind === "follow" ? child.routineSchedule.slotIds : undefined;
+    const parent = selectedParentSchedule(input.parent, selected);
+    const remaining = parent.schedules.flatMap(rule => rule.slots.flatMap(slot => slot.id ? [slot.id] : []));
+    if (!parent.schedules.length && parent.fields.scheduled_time === null) {
+      // The final shared time disappeared. Keep this child's graph and its history in place.
+      results.push({ behaviorId: child.id, fields: { ...mirrorParentSchedule({ parent: child }).fields, inherit_parent_schedule: false, routine_schedule: null },
+        schedules: [...child.schedules] });
+      continue;
+    }
+    const selectionShrank = selected !== undefined && remaining.length !== selected.length;
+    if (!selectionShrank && scheduleMatchesParent({ parent, child })) continue;
+    const previousParent = input.previousParent && selectedParentSchedule(input.previousParent, selected);
+    const mirror: ScheduleMirror = { behaviorId: child.id,
+      ...mirrorParentSchedule({ parent, previousParent, childSchedules: child.schedules }) };
+    if (selectionShrank) mirror.fields.routine_schedule = { kind: "follow", slotIds: remaining };
+    results.push(mirror);
+  }
+  return results;
 }
 
 function mirrorKey(behavior: MirrorableBehavior): string {

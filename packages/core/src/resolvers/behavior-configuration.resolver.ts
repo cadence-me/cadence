@@ -42,7 +42,7 @@ export function planInitialBehaviorConfigurationEvent(
     nextConfiguration: withHistoryAlongside(normalized, answered),
     // D33: an unanswered Behavior's baseline does not name the answer.
     changedFields: BEHAVIOR_CONFIGURATION_CHANGED_FIELDS.filter(
-      (field) => answered || field !== "alongside",
+      (field) => (answered || field !== "alongside") && (normalized.routineSchedule || field !== "routine_schedule"),
     ),
   });
 }
@@ -127,6 +127,7 @@ export function normalizeBehaviorConfiguration(
       : null,
     isOpportunity: configuration.isOpportunity === true,
     ...normalizeParentLink(configuration),
+    ...(configuration.routineSchedule ? { routineSchedule: configuration.routineSchedule } : {}),
     // D33: older snapshots have no answer and read as unanswered.
     alongside: typeof configuration.alongside === "boolean" ? configuration.alongside : null,
   };
@@ -224,6 +225,9 @@ function findChangedFields(
   }
   if ((previous.alongside ?? null) !== (next.alongside ?? null)) {
     changedFields.push("alongside");
+  }
+  if (JSON.stringify(previous.routineSchedule ?? null) !== JSON.stringify(next.routineSchedule ?? null)) {
+    changedFields.push("routine_schedule");
   }
 
   return changedFields;

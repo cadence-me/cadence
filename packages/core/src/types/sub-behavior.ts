@@ -1,5 +1,10 @@
 import type { OccurrenceStatus } from "./database";
 
+/** Named times use the parent's stable schedule-slot IDs across edits and sync. */
+export type RoutineSchedule =
+  | { kind: "parent"; times: Array<{ slotId: string; name: string }> }
+  | { kind: "follow"; slotIds: string[] };
+
 /** One level only: a Behavior is standalone, a parent, or a sub-behavior. */
 export const SUB_BEHAVIOR_MAX_DEPTH = 1;
 
@@ -25,6 +30,7 @@ export type SubBehaviorRole = "standalone" | "parent" | "sub_behavior";
 export type SubBehaviorLinkFacts = Readonly<{
   id: string;
   title?: string;
+  routineSchedule?: RoutineSchedule | null;
   parentBehaviorId: string | null;
   subBehaviorSortOrder?: number;
   inheritParentSchedule?: boolean;

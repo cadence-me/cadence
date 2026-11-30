@@ -1,3 +1,4 @@
+import { isRoutineParent } from "../resolvers/sub-behavior.resolver";
 import { noticeText } from "../notices";
 import { Temporal } from "@js-temporal/polyfill";
 import type { Json } from "../types/json";
@@ -32,9 +33,9 @@ const WEEKDAY_LABELS: Record<Weekday, string> = {
 
 /** Null only for an unscheduled opportunity Behavior, which stores no recurrence. */
 export function storedRecurrenceRuleOrNull(behavior: {
-  recurrence_rule: unknown; is_opportunity?: boolean | null;
+  recurrence_rule: unknown; is_opportunity?: boolean | null; routine_schedule?: unknown;
 }): RecurrenceRule | null {
-  if (behavior.is_opportunity === true && behavior.recurrence_rule == null) return null;
+  if ((behavior.is_opportunity === true || isRoutineParent(behavior.routine_schedule)) && behavior.recurrence_rule == null) return null;
   return normalizeRecurrenceRule(behavior.recurrence_rule);
 }
 
