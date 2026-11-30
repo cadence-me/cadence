@@ -488,6 +488,34 @@ describe("travel provider", () => {
     expect(results.every((result) => result.estimate)).toBe(true);
   });
 
+  it("shares one paid retry across simultaneous leg failures and waits for its reservation", async () => {
+    const retryRequested = Promise.withResolvers<void>();
+    const retryFunded = Promise.withResolvers<void>();
+    const amounts: number[] = [];
+    const reserve = async (amount: number) => {
+      amounts.push(amount);
+      if (amounts.length === 2) {
+        retryRequested.resolve();
+        await retryFunded.promise;
+      }
+    };
+    const fetch = vi.fn(async () => new Response(null, { status: 503 }));
+    const routes = ["first", "second", "third"].map((id) => ({ id, request: { ...REQUEST, mode: "driving" as const } }));
+
+    const batch = routeTravelLegs({ routes, provider: APPROVED, reserve, now: NOW, fetch });
+    await retryRequested.promise;
+    const callsBeforeFunding = fetch.mock.calls.length;
+    retryFunded.resolve();
+    const results = await batch;
+
+    expect(callsBeforeFunding).toBe(3);
+    expect(amounts).toEqual([30_000, 10_000]);
+    expect(fetch).toHaveBeenCalledTimes(4);
+    expect(results.map((result) => [result.id, result.failure?.code])).toEqual([
+      ["first", "provider_unavailable"], ["second", "provider_unavailable"], ["third", "provider_unavailable"],
+    ]);
+  });
+
   it("evaluates driving departures at the requested time rather than the ready time", async () => {
     const fetch = vi.fn<typeof globalThis.fetch>(async () => Response.json({ routes: [{ duration: "600s" }] }));
     await computeGoogleRoute({ ...REQUEST, mode: "driving" }, { config: APPROVED, now: NOW, fetch });
