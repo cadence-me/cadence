@@ -39,6 +39,7 @@ pub struct GroupUpdateItem {
 pub struct SlotStatusTransition {
     pub occurrence_id: String,
     pub expected_status: String,
+    pub expected_slot_start: Option<String>,
     pub expected_latest_event_id: Option<String>,
     pub status: String,
     pub completed_at: Option<String>,
@@ -205,7 +206,11 @@ pub fn parent_slot_status(
         ).map_err(error)?;
         let start = chrono::DateTime::parse_from_rfc3339(&start)
             .map_err(|_| "Invalid routine step time.".to_string())?;
-        if first_start.get_or_insert(start) != &start {
+        let displayed_start = transition.expected_slot_start.as_deref()
+            .map(chrono::DateTime::parse_from_rfc3339).transpose()
+            .map_err(|_| "Invalid routine step time.".to_string())?;
+        if first_start.get_or_insert(start) != &start
+            || displayed_start.is_some_and(|expected| expected != start) {
             return Err("A parent slot covers one effective start.".into());
         }
     }

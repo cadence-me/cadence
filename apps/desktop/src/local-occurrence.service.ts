@@ -53,11 +53,11 @@ export function createLocalOccurrenceStore(profileId: string, now: Temporal.Inst
       if (!context || context.occurrence.id !== plan.occurrenceId) throw new Error("Read the occurrence before changing its status.");
       return localCommand("applyStatusTransition", { ...localMutation(profileId, now.toString()), ...plan, event: statusEvent(plan, context) });
     },
-    async applyParentSlotStatusTransition({ parentBehaviorId, commits }) {
+    async applyParentSlotStatusTransition({ parentBehaviorId, commits, expectedSlotStart }) {
       const transitions = commits.map((plan) => {
         const read = contexts.get(plan.occurrenceId);
         if (!read) throw new Error("Read the occurrence before changing its status.");
-        return { ...plan, event: statusEvent(plan, read) };
+        return { ...plan, ...(expectedSlotStart ? { expectedSlotStart } : {}), event: statusEvent(plan, read) };
       });
       return localCommand("applyParentSlotStatusTransition", {
         ...localMutation(profileId, now.toString()), parentBehaviorId, transitions,
@@ -129,7 +129,7 @@ export async function markLocalOccurrence(profileId: string, input: {
 
 /** Sub-behaviors: marks every sub-behavior Occurrence of one routine slot on the Mac. */
 export async function markLocalParentSlot(profileId: string, input: {
-  parentBehaviorId: string; occurrenceIds: string[]; nextStatus: OccurrenceStatus;
+  parentBehaviorId: string; occurrenceIds: string[]; expectedSlotStart?: string; nextStatus: OccurrenceStatus;
 }, now = Temporal.Now.instant()) {
   return (await applyParentSlotStatusTransition(createLocalOccurrenceStore(profileId, now), { ...input, now })).results;
 }

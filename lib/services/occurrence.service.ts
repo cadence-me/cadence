@@ -674,6 +674,7 @@ export async function applyParentSlotStatusTransition(
   input: {
     parentBehaviorId: string;
     occurrenceIds: string[];
+    expectedSlotStart?: string;
     nextStatus: OccurrenceStatus;
     now: Temporal.Instant;
     expectedStatuses?: Record<string, OccurrenceStatus>;
@@ -692,8 +693,8 @@ export async function applyParentSlotStatusTransition(
         timezone: occurrence.behavior?.timezone ?? DEFAULT_TIMEZONE,
       } : null;
     },
-    applyParentSlotStatusTransition: ({ parentBehaviorId, commits }) => applyParentSlotStatusTransitionRpc(supabase, {
-      parentBehaviorId,
+    applyParentSlotStatusTransition: ({ parentBehaviorId, commits, expectedSlotStart }) => applyParentSlotStatusTransitionRpc(supabase, {
+      parentBehaviorId, expectedSlotStart,
       transitions: commits.map((commit) => ({
         ...commit,
         event: commit.event ? { ...commit.event, sourceCaptureMethod: input.sourceCaptureMethod ?? "manual_tap" } : null,
@@ -716,7 +717,7 @@ export async function markParentSlotStatusFromFormData(formData: FormData): Prom
   const parentBehaviorId = formData.get("parent_behavior_id");
   if (typeof parentBehaviorId !== "string" || !parentBehaviorId) throw new Error("Choose a routine to mark.");
   await applyParentSlotStatusTransition(supabase, userId, {
-    parentBehaviorId,
+    parentBehaviorId, expectedSlotStart: formData.get("slot_start")?.toString(),
     occurrenceIds: formData.getAll("occurrence_id").map((value) => parseOccurrenceId(value)),
     nextStatus: getStatusFromFormData(formData),
     now: Temporal.Now.instant(),

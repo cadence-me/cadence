@@ -215,6 +215,7 @@ function ParentBulkActions({
             onSubmit={() => { submitted.current = status; }}
           >
             <input type="hidden" name="parent_behavior_id" value={group.parentBehaviorId} />
+            <input type="hidden" name="slot_start" value={group.scheduledFor} />
             <input type="hidden" name="status" value={status} />
             {group.children.map((child) => (
               <input key={child.id} type="hidden" name="occurrence_id" value={child.id} />

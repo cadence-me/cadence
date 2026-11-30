@@ -100,12 +100,13 @@ export async function applyOccurrenceStatusTransitionRpc(
  */
 export async function applyParentSlotStatusTransitionRpc(
   supabase: AppSupabaseClient,
-  input: { parentBehaviorId: string; transitions: ApplyOccurrenceStatusTransitionRpcInput[] },
+  input: { parentBehaviorId: string; expectedSlotStart?: string; transitions: ApplyOccurrenceStatusTransitionRpcInput[] },
 ): Promise<ApplyOccurrenceStatusTransitionRpcResult[]> {
   const { data, error } = await supabase.rpc("apply_parent_slot_status_transition", {
     target_parent_behavior_id: input.parentBehaviorId,
     transitions: input.transitions.map((transition) => ({
       occurrence_id: transition.occurrenceId,
+      ...(input.expectedSlotStart ? { expected_slot_start: input.expectedSlotStart } : {}),
       expected_status: transition.expectedStatus,
       expected_latest_event_id: transition.expectedLatestEventId,
       planned_status: transition.status,

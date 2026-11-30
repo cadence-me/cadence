@@ -1,4 +1,4 @@
-import type { Temporal } from "@js-temporal/polyfill";
+import { Temporal } from "@js-temporal/polyfill";
 
 import type { OccurrenceDataStore, StatusTransitionCommit } from "../data-store";
 import { planParentSlotStatusChange } from "../resolvers/sub-behavior.resolver";
@@ -73,6 +73,7 @@ export async function applyParentSlotStatusTransition(
   input: {
     parentBehaviorId: string;
     occurrenceIds: readonly string[];
+    expectedSlotStart?: string;
     nextStatus: OccurrenceStatus;
     now: Temporal.Instant;
     /** Optional per-Occurrence status the caller last saw. */
@@ -129,7 +130,8 @@ export async function applyParentSlotStatusTransition(
       }),
     };
   });
-  const results = await store.applyParentSlotStatusTransition({ parentBehaviorId: input.parentBehaviorId, commits });
+  const results = await store.applyParentSlotStatusTransition({ parentBehaviorId: input.parentBehaviorId, commits,
+    ...(input.expectedSlotStart ? { expectedSlotStart: Temporal.Instant.from(input.expectedSlotStart).toString() } : {}) });
   return { results, timezone: contexts[0]!.timezone };
 }
 

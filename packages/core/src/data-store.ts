@@ -104,6 +104,7 @@ export type OccurrenceDataStore = {
    */
   applyParentSlotStatusTransition?(input: {
     parentBehaviorId: string;
+    expectedSlotStart?: string;
     commits: StatusTransitionCommit[];
   }): Promise<StatusTransitionResult[]>;
   /** Appends the detail event and sets `completed_at`, only while the latest event is still the expected one. */

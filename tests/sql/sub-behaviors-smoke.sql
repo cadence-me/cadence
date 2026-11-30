@@ -264,6 +264,12 @@ as $$
 $$;
 grant execute on function pg_temp.transition(uuid, text) to authenticated;
 
+-- Only the last Unresolved step would be written. A stale time still refuses it.
+select pg_temp.expect_failure($s$select public.apply_parent_slot_status_transition('14100000-0000-4000-8000-0000000000a0',
+  jsonb_build_array(pg_temp.transition('14100000-0000-4000-8000-0000000000e3', 'completed') ||
+    '{"expected_slot_start":"2026-11-02T02:00:00Z"}'))$s$,
+  'A parent slot covers one effective start.');
+
 select pg_temp.expect_failure($s$select public.apply_parent_slot_status_transition('14100000-0000-4000-8000-0000000000a0',
   jsonb_build_array(pg_temp.transition('14100000-0000-4000-8000-0000000000e1', 'completed'),
     pg_temp.transition('14100000-0000-4000-8000-0000000000e3', 'completed')))$s$,

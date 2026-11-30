@@ -3334,6 +3334,11 @@ fn parent_slot_requires_the_same_effective_start_after_sync() {
     sync_move(&mut fixture, 40, 41, "2026-08-31T13:30:00Z", "2026-08-31T13:40:00Z");
     let outbox_before = fixture.count("mutation_outbox");
     assert!(fixture.run(mark.clone(), 800).unwrap_err().contains("one effective start"));
+    // Only one child still needs marking, but sync moved it away from the displayed slot.
+    let mut stale = mark.clone();
+    stale["transitions"] = json!([mark["transitions"][0]]);
+    stale["transitions"][0]["expectedSlotStart"] = json!("2026-08-31T13:00:00Z");
+    assert!(fixture.run(stale, 802).unwrap_err().contains("one effective start"));
     for occurrence in [41, 51] {
         assert_eq!(db::by_id::<Occurrence>(&fixture.db, &profile, &id(occurrence)).unwrap().status, "unresolved");
     }
