@@ -56,6 +56,7 @@ export const PUBLIC_AUTHENTICATED_FUNCTIONS = [
   "list_my_occurrence_time_session_history",
   "list_my_occurrence_time_sessions",
   "mark_occurrence_sync_fresh_if_configuration_current",
+  "replay_routine_move",
   "update_behavior_with_schedule_graph",
   "update_period",
   "update_profile_and_behavior_timezones_with_config_events",

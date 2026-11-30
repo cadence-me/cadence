@@ -1031,6 +1031,12 @@ The latest record of a chain decides effective time on the server and on every
 device: a `move` places the Occurrence at `to_start_at`; `revert` and
 `supersede` return it to the plan.
 
+**Routine move receipts.** A grouped move stores the original request hash and the
+ordered move IDs in `cadence_private.routine_move_receipts`. It commits this record
+with the moves. A retry looks up the caller's idempotency key and returns the original
+moves with the current Occurrences. Reminder repair uses each Occurrence's current
+status and time. The Mac does not sync this private receipt.
+
 **Timezone change.** Changing a Behavior's timezone appends a `supersede` record
 to each unresolved moved Occurrence and clears its effective time. Resolved
 Occurrences keep their moved time as history. Changing back does not revive the

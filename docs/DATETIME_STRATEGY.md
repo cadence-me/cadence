@@ -193,8 +193,9 @@ from the Occurrence menu.
   in one call to `move_occurrence_for_day`. PostgreSQL commits the whole routine,
   including any proposal acceptance, in one transaction. A refusal or database
   error leaves all members at their original times. After a lost response, the
-  service retries the same group and key. It checks every member's receipt
-  before rescheduling reminders.
+  service finds the original members by the caller's key. It returns their move
+  receipts even when someone has since marked or moved a member. Reminders follow
+  each member's current status and time.
 - **Scopes.** Outside MCP clients move with `cadence.occurrences.write`. Cadence's
   own agents hold `cadence.occurrences.move` (Daily Brief and chat); the coach
   stays read-only. The move scope is never on the consent screen.

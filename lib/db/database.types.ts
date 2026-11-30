@@ -4001,6 +4001,14 @@ export type Database = {
         }
         Returns: Json
       }
+      replay_routine_move: {
+        Args: {
+          p_idempotency_key: string
+          p_occurrence_id: string
+          p_request_hash: string
+        }
+        Returns: Json
+      }
       reserve_agent_spend: {
         Args: {
           p_estimated_microdollars: number

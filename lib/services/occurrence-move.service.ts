@@ -140,6 +140,24 @@ const DETAIL_MESSAGES = Object.freeze({
 
 /** Move today's Occurrence to a new start. Refusals come back as values, not errors. */
 export async function moveOccurrenceForDay(caller: OccurrenceMoveCaller, request: OccurrenceMoveRequest): Promise<OccurrenceMoveResult> {
+  if (!request.routine || !request.idempotencyKey) return applyMove(caller, request);
+  const replay = await replayRoutineMove(caller, request);
+  if (replay) return replay;
+  // Another delivery can commit between this lookup and planning today's slot.
+  // A changed plan can refuse or collide with the committed group hash.
+  try {
+    const result = await applyMove(caller, request);
+    if (result.outcome !== "refused") return result;
+    return await replayRoutineMove(caller, request) ?? result;
+  } catch (error) {
+    if (!(error instanceof OccurrenceMoveKeyReusedError)) throw error;
+    const committed = await replayRoutineMove(caller, request);
+    if (committed) return committed;
+    throw error;
+  }
+}
+
+async function applyMove(caller: OccurrenceMoveCaller, request: OccurrenceMoveRequest): Promise<OccurrenceMoveResult> {
   const loaded = await loadTarget(caller, request.occurrenceId);
   if (!loaded) return refused("occurrence_not_found", null, null);
   const { occurrence, behavior } = loaded;
@@ -177,20 +195,15 @@ export async function moveOccurrenceForDay(caller: OccurrenceMoveCaller, request
   if (!steps.length) {
     const result = await callMoveFunction(caller, request, interval, duration);
     if (result.outcome === "refused") return refusalFor(result);
-    if (request.routine && result.outcome === "replayed" &&
-      (result.latestMoveId !== result.move?.id || result.occurrence?.status !== "unresolved")) {
-      return refused("revision_changed", occurrence, behavior);
-    }
     return finish(caller, result, behavior, "moved");
   }
 
   // All members must be ready before dispatching the one transaction.
-  const plans = [{ occurrenceId: occurrence.id, revision: request.expectedRevision, duration, behavior }];
+  const plans = [{ occurrenceId: occurrence.id, revision: request.expectedRevision, duration }];
   for (const step of steps) {
     const row = day.occurrences.get(step.occurrenceId);
-    const stepBehavior = row && await getBehaviorById(caller.supabase, caller.userId, row.behavior_id);
-    if (!row || !stepBehavior) return refused("revision_changed", occurrence, behavior);
-    plans.push({ occurrenceId: row.id, revision: row.updated_at, duration: moveDuration(row, day, null), behavior: stepBehavior });
+    if (!row) return refused("revision_changed", occurrence, behavior);
+    plans.push({ occurrenceId: row.id, revision: row.updated_at, duration: moveDuration(row, day, null) });
   }
 
   // The final member carries the top-level RPC fields, including the proposal it accepts.
@@ -221,24 +234,64 @@ export async function moveOccurrenceForDay(caller: OccurrenceMoveCaller, request
   if ((data.outcome !== "applied" && data.outcome !== "replayed") ||
       !Array.isArray(data.results) || data.results.length !== ordered.length) throw new Error("Incomplete routine move result");
 
-  const receipts = new Map<string, FunctionResult>();
-  for (const [index, value] of data.results.entries()) {
-    const result = readFunctionResult(value, caller.userId);
-    const expectedId = ordered[index]!.occurrenceId;
-    if (result.outcome !== data.outcome || result.occurrence?.id !== expectedId ||
-        !result.move?.id || result.move.kind !== "move" || result.move.occurrence_id !== expectedId) {
-      throw new Error("Invalid routine member receipt");
-    }
-    receipts.set(expectedId, result);
+  return finishRoutineReceipts(caller, data.results, occurrence.id, "moved", ordered.map((step) => step.occurrenceId), data.outcome);
+}
+
+/** Recover an earlier commit before reading today's membership or running any write. */
+export async function replayRoutineMove(caller: OccurrenceMoveCaller, request: OccurrenceMoveRequest): Promise<OccurrenceMoveResult | null> {
+  if (!request.idempotencyKey) return null;
+  const lookup = (hash: string) => caller.supabase.rpc("replay_routine_move", {
+    p_occurrence_id: request.occurrenceId, p_idempotency_key: request.idempotencyKey!, p_request_hash: hash,
+  });
+  const hash = moveRequestHash("move_occurrence_for_day", request);
+  let response = await lookup(hash);
+  // In-flight requests from older releases included the current calendar in their hash.
+  if (response.error?.message === "occurrence_move_idempotency_key_reused" && request.calendarBusy) {
+    const oldHash = moveRequestHash("move_occurrence_for_day", request, true);
+    if (oldHash !== hash) response = await lookup(oldHash);
   }
-  const movedSteps = [];
-  for (const plan of plans.slice(1)) {
-    const result = receipts.get(plan.occurrenceId)!;
-    await finish(caller, result, plan.behavior, "moved");
-    movedSteps.push({ occurrence: result.occurrence!, move: result.move! });
+  if (response.error) throw mapRpcError(response.error);
+  const data = response.data;
+  if (data === null) return null;
+  if (typeof data !== "object" || Array.isArray(data)) throw new Error("Invalid routine replay");
+  if (data.outcome === "refused" && data.reason === "revision_changed") {
+    const current = await loadTarget(caller, request.occurrenceId);
+    return refused("revision_changed", current?.occurrence ?? null, current?.behavior ?? null);
   }
-  const lead = await finish(caller, receipts.get(occurrence.id)!, behavior, "moved");
-  return lead.outcome === "refused" ? lead : { ...lead, replayed: data.outcome === "replayed", steps: movedSteps };
+  if (data.outcome !== "replayed" || !Array.isArray(data.results)) {
+    throw new Error("Invalid routine replay");
+  }
+  return finishRoutineReceipts(caller, data.results, request.occurrenceId, "moved", undefined, "replayed");
+}
+
+/** Check all receipts before repairing reminders for their current Occurrences. */
+async function finishRoutineReceipts(
+  caller: OccurrenceMoveCaller, values: readonly unknown[], leadId: string, outcome: "moved" | "undone",
+  expectedIds?: readonly string[], expectedOutcome?: "applied" | "replayed",
+): Promise<OccurrenceMoveResult> {
+  const receipts = values.map((value) => readFunctionResult(value, caller.userId));
+  const kind = outcome === "moved" ? "move" : "revert";
+  const firstOutcome = expectedOutcome ?? receipts[0]?.outcome;
+  const lead = receipts.find((r) => r.occurrence?.id === leadId);
+  if (!lead || (firstOutcome !== "applied" && firstOutcome !== "replayed") ||
+    new Set(receipts.map((r) => r.occurrence?.id)).size !== receipts.length ||
+    new Set(receipts.map((r) => r.move?.id)).size !== receipts.length ||
+    receipts.some((r, i) => r.outcome !== firstOutcome || !r.occurrence || !r.move?.id ||
+      r.move.kind !== kind || r.move.occurrence_id !== r.occurrence.id || (expectedIds && expectedIds[i] !== r.occurrence.id))) {
+    throw new Error("Invalid routine member receipt");
+  }
+  const finishMember = async (receipt: FunctionResult) => {
+    const behavior = await getBehaviorById(caller.supabase, caller.userId, receipt.occurrence!.behavior_id);
+    if (!behavior) throw new Error("Missing routine member Behavior");
+    return finish(caller, receipt, behavior, outcome);
+  };
+  const steps = [];
+  for (const receipt of receipts.filter((r) => r !== lead)) {
+    await finishMember(receipt);
+    steps.push({ occurrence: receipt.occurrence!, move: receipt.move! });
+  }
+  const result = await finishMember(lead);
+  return { ...result, steps };
 }
 
 /** A routine slot's summed length in seconds, as the one rule sees it. */
@@ -294,7 +347,7 @@ export async function revertOccurrenceMove(caller: OccurrenceMoveCaller, request
   }
   for (const item of undone) await finish(caller, item.result, item.behavior, "undone");
   const lead = await finish(caller, result, loaded.behavior, "undone");
-  return lead.outcome === "refused" ? lead : { ...lead, steps: undone.map((item) => ({ occurrence: item.result.occurrence!, move: item.result.move! })) };
+  return { ...lead, steps: undone.map((item) => ({ occurrence: item.result.occurrence!, move: item.result.move! })) };
 }
 
 /** The other moved steps of `occurrence`'s routine slot, read before its Undo. */
@@ -378,7 +431,6 @@ type FunctionResult = Readonly<{
   reason: string | null;
   occurrence: Occurrence | null;
   move: OccurrenceMoveRecord | null;
-  latestMoveId: string | null;
 }>;
 
 async function loadTarget(caller: OccurrenceMoveCaller, occurrenceId: string) {
@@ -524,9 +576,10 @@ function keyParams(operation: string, request: OccurrenceMoveRequest | Occurrenc
   return { p_idempotency_key: request.idempotencyKey, p_request_hash: moveRequestHash(operation, request) };
 }
 
-function moveRequestHash(operation: string, request: OccurrenceMoveRequest | OccurrenceRevertRequest): string {
-  // Signed travel times apply to this request only.
-  const details = { ...request, idempotencyKey: undefined, requestHash: undefined, travel: undefined };
+function moveRequestHash(operation: string, request: OccurrenceMoveRequest | OccurrenceRevertRequest, legacyCalendar = false): string {
+  // The caller can refresh calendar and travel blockers between two deliveries of the same routine request.
+  const details = { ...request, idempotencyKey: undefined, requestHash: undefined, travel: undefined,
+    ...(!legacyCalendar && request.routine ? { calendarBusy: undefined } : {}) };
   return request.requestHash ?? createHash("sha256").update(canonicalJson({ operation, request: details })).digest("hex");
 }
 
@@ -551,7 +604,7 @@ function canonicalJson(value: unknown): string {
 /** Reminders follow the item's new time; a time already passed gets none. */
 async function finish(
   caller: OccurrenceMoveCaller, result: FunctionResult, behavior: BehaviorWithCategory, outcome: "moved" | "undone",
-): Promise<OccurrenceMoveResult> {
+): Promise<Exclude<OccurrenceMoveResult, { outcome: "refused" }>> {
   if (!result.occurrence || !result.move) throw new Error("Invalid move result");
   await syncReminderDeliveriesForBehavior(caller.supabase, caller.userId, behavior, {
     scheduledFrom: caller.now.toString(), occurrences: [result.occurrence], now: caller.now,
@@ -577,13 +630,12 @@ function refused(
 
 function readFunctionResult(data: unknown, userId: string): FunctionResult {
   if (!data || typeof data !== "object" || Array.isArray(data) || !("outcome" in data)) throw new Error("Invalid move result");
-  const value = data as { outcome: FunctionResult["outcome"]; reason: string | null; occurrence: Omit<Occurrence, "user_id"> | null; move: OccurrenceMoveRecord | null; latest_move?: { id: string } | null };
+  const value = data as { outcome: FunctionResult["outcome"]; reason: string | null; occurrence: Omit<Occurrence, "user_id"> | null; move: OccurrenceMoveRecord | null };
   return {
     outcome: value.outcome,
     reason: value.reason,
     occurrence: value.occurrence ? { ...value.occurrence, user_id: userId } as Occurrence : null,
     move: value.move,
-    latestMoveId: value.latest_move?.id ?? null,
   };
 }
 
