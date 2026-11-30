@@ -5,14 +5,14 @@ import type { IntegrationContext } from "@/lib/integrations/request-context";
 import { listOccurrenceStatusEventsByOccurrenceIds } from "@/lib/db/occurrenceStatusEvents.repo";
 import { listSourceMatchesForOccurrences } from "@/lib/db/sourceMatches.repo";
 import { getIntegrationDay } from "@/lib/services/integration-day.service";
-import { getIntegrationTimeline, IntegrationReadError } from "@/lib/services/integration-read.service";
+import { readIntegrationDayTimeline, IntegrationReadError } from "@/lib/services/integration-read.service";
 
 vi.mock("@/lib/services/integration-read.service", () => {
   class IntegrationReadError extends Error {
     readonly error: { code: string; message: string };
     constructor(code: string, message: string) { super(message); this.error = { code, message }; }
   }
-  return { getIntegrationTimeline: vi.fn(), IntegrationReadError };
+  return { readIntegrationDayTimeline: vi.fn(), IntegrationReadError };
 });
 vi.mock("@/lib/db/sourceMatches.repo", () => ({ listSourceMatchesForOccurrences: vi.fn() }));
 vi.mock("@/lib/db/occurrenceStatusEvents.repo", () => ({ listOccurrenceStatusEventsByOccurrenceIds: vi.fn() }));
@@ -30,7 +30,7 @@ const occurrence = (n: number, status: "unresolved" | "completed" | "not_complet
 });
 const timeline = (overrides: Record<string, unknown> = {}) => ({
   timezone: "America/New_York", today_local_date: "2026-11-25",
-  needs_decision: { occurrences: [occurrence(7, "unresolved")], total_count: 4, truncated: false, lookback_start_local_date: "2026-08-27", parent_groups: [] },
+  unresolvedCount: 4,
   days: [{ local_date: "2026-11-25", is_today: true, day_note: "Rest day", occurrences: [occurrence(1, "completed"), occurrence(2, "completed"), occurrence(3, "unresolved")], parent_groups: [] }],
   freshness: { as_of: "2026-11-25T15:00:00Z", occurrences_generated_through: "2026-12-25" },
   ...overrides,
@@ -43,7 +43,7 @@ const statusEvent = (n: number, occurrenceId: string, recordedAt: string, connec
 
 beforeEach(() => {
   vi.stubEnv("CADENCE_CONNECTOR_COMPLETION", "on");
-  vi.mocked(getIntegrationTimeline).mockResolvedValue(timeline() as never);
+  vi.mocked(readIntegrationDayTimeline).mockResolvedValue(timeline() as never);
   vi.mocked(listSourceMatchesForOccurrences).mockResolvedValue([]);
   vi.mocked(listOccurrenceStatusEventsByOccurrenceIds).mockResolvedValue([]);
 });
@@ -52,10 +52,10 @@ afterEach(() => { vi.unstubAllEnvs(); vi.clearAllMocks(); });
 describe("getIntegrationDay (Ticket 376)", () => {
   it("reads exactly one day from the Timeline read and passes the date through", async () => {
     await getIntegrationDay(context, {});
-    expect(getIntegrationTimeline).toHaveBeenCalledExactlyOnceWith(context, { days: 1 });
-    vi.mocked(getIntegrationTimeline).mockClear();
+    expect(readIntegrationDayTimeline).toHaveBeenCalledExactlyOnceWith(context, undefined);
+    vi.mocked(readIntegrationDayTimeline).mockClear();
     await getIntegrationDay(context, { date: "2026-11-20" });
-    expect(getIntegrationTimeline).toHaveBeenCalledExactlyOnceWith(context, { start_local_date: "2026-11-20", days: 1 });
+    expect(readIntegrationDayTimeline).toHaveBeenCalledExactlyOnceWith(context, "2026-11-20");
   });
 
   it("returns the day, its note and parent groups, and Needs decision as a count only", async () => {
@@ -71,7 +71,7 @@ describe("getIntegrationDay (Ticket 376)", () => {
   });
 
   it("fills an absent day note and absent parent groups with null and an empty list", async () => {
-    vi.mocked(getIntegrationTimeline).mockResolvedValue(timeline({ needs_decision: null,
+    vi.mocked(readIntegrationDayTimeline).mockResolvedValue(timeline({ unresolvedCount: 0,
       days: [{ local_date: "2026-11-25", is_today: true, occurrences: [] }] }) as never);
     expect(await getIntegrationDay(context, {})).toMatchObject({ day_note: null, parent_groups: [], occurrences: [], needs_decision: { count: 0, truncated: false } });
   });
@@ -108,25 +108,23 @@ describe("getIntegrationDay (Ticket 376)", () => {
   });
 
   it("reports the cap and truncated when Needs decision is above get_timeline's limit", async () => {
-    vi.mocked(getIntegrationTimeline)
-      .mockRejectedValueOnce(new IntegrationReadError("limit_exceeded", "Needs decision exceeds 100 Occurrences."))
-      .mockResolvedValueOnce(timeline({ needs_decision: null }) as never);
+    vi.mocked(readIntegrationDayTimeline).mockResolvedValue(timeline({ unresolvedCount: 101 }) as never);
     const day = await getIntegrationDay(context, { date: "2026-11-25" });
     expect(day.needs_decision).toEqual({ count: 100, truncated: true });
     expect(day.occurrences).toHaveLength(3);
-    expect(getIntegrationTimeline).toHaveBeenLastCalledWith(context, { start_local_date: "2026-11-25", days: 1, include_needs_decision: false });
+    expect(readIntegrationDayTimeline).toHaveBeenCalledExactlyOnceWith(context, "2026-11-25");
   });
 
   it("passes other read failures to the caller", async () => {
-    vi.mocked(getIntegrationTimeline).mockRejectedValue(new IntegrationReadError("service_unavailable", "Retry."));
+    vi.mocked(readIntegrationDayTimeline).mockRejectedValue(new IntegrationReadError("service_unavailable", "Retry."));
     await expect(getIntegrationDay(context, {})).rejects.toMatchObject({ error: { code: "service_unavailable" } });
-    expect(getIntegrationTimeline).toHaveBeenCalledTimes(1);
-    vi.mocked(getIntegrationTimeline).mockResolvedValue(timeline({ days: [] }) as never);
+    expect(readIntegrationDayTimeline).toHaveBeenCalledTimes(1);
+    vi.mocked(readIntegrationDayTimeline).mockResolvedValue(timeline({ days: [] }) as never);
     await expect(getIntegrationDay(context, {})).rejects.toMatchObject({ error: { code: "service_unavailable" } });
   });
 
   it("copies named fields only, so Periods and any other Timeline addition stay out", async () => {
-    vi.mocked(getIntegrationTimeline).mockResolvedValue(timeline({ periods: [{ label: "Sick" }], calendar_events: [{ title: "Dentist" }],
+    vi.mocked(readIntegrationDayTimeline).mockResolvedValue(timeline({ periods: [{ label: "Sick" }], calendar_events: [{ title: "Dentist" }],
       days: [{ local_date: "2026-11-25", is_today: true, day_note: null, occurrences: [occurrence(1, "unresolved")], parent_groups: [],
         periods: [{ label: "Sick" }], leave_time: "08:10", travel: { minutes: 20 } }] }) as never);
     const text = JSON.stringify(await getIntegrationDay(context, {}));

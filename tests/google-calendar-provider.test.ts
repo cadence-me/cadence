@@ -17,6 +17,47 @@ const firstPageUrl = new URL("./fixtures/google-calendar/events-page-1.json", im
 const secondPageUrl = new URL("./fixtures/google-calendar/events-page-2.json", import.meta.url);
 
 describe("Google Calendar provider adapter", () => {
+  it("uses each field's timezone for a moved recurring event and its original start", () => {
+    const result = adaptGoogleCalendarItem({
+      id: "moved", recurringEventId: "series", iCalUID: "series@example.test",
+      originalStartTime: { dateTime: "2026-11-03T09:00:00", timeZone: "Europe/London" },
+      start: { dateTime: "2026-11-03T10:00:00", timeZone: "America/New_York" },
+      end: { dateTime: "2026-11-03T10:30:00", timeZone: "America/Chicago" },
+    }, {
+      calendar: readInput(fetch).calendars[0], requestTimezone: "UTC",
+    });
+    expect(result).toMatchObject({
+      kind: "event",
+      event: {
+        startAt: "2026-11-03T15:00:00Z", endAt: "2026-11-03T16:30:00Z",
+        recurrence: { originalStart: { kind: "timed", startAt: "2026-11-03T09:00:00Z" } },
+      },
+    });
+  });
+
+  it("rejects invalid calendar-list JSON without retrying the page", async () => {
+    const fetchPage = vi.fn(async () => new Response("{"));
+    await expect(readGoogleCalendarCalendars({
+      accessToken: "test-token", fetch: fetchPage, maxRetries: 1, sleep: async () => {},
+    })).rejects.toMatchObject({ failure: { code: "malformed_provider_response", retryable: false } });
+    expect(fetchPage).toHaveBeenCalledTimes(1);
+  });
+
+  it("honors caller cancellation while a response body is still pending", async () => {
+    const abort = new AbortController();
+    const reading = Promise.withResolvers<ReadableStreamDefaultController<Uint8Array>>();
+    const responseBody = new ReadableStream<Uint8Array>({
+      pull(controller) { reading.resolve(controller); },
+    }, { highWaterMark: 0 });
+    const fetchPage = vi.fn(async () => new Response(responseBody));
+    const pending = readGoogleCalendarEvents({ ...readInput(fetchPage), signal: abort.signal, maxRetries: 1 });
+    const controller = await reading.promise;
+    abort.abort();
+    await expect(pending).resolves.toMatchObject({ ok: false, error: { code: "timeout", retryable: false } });
+    controller.close();
+    expect(fetchPage).toHaveBeenCalledTimes(1);
+  });
+
   it("accepts empty presentation strings without treating coverage as incomplete", () => {
     expect(adaptGoogleCalendarItem({ id: "empty-details", summary: "", description: "", location: "",
       start: { dateTime: "2026-09-16T10:00:00Z" }, end: { dateTime: "2026-09-16T11:00:00Z" } }, {

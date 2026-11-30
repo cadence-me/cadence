@@ -1,6 +1,6 @@
 import { INTEGRATION_LIMITS as L, type IntegrationOperationOutput } from "@cadence/core/integration";
 import type { IntegrationContext } from "@/lib/integrations/request-context";
-import { getIntegrationTimeline, IntegrationReadError } from "./integration-read.service";
+import { readIntegrationDayTimeline, IntegrationReadError } from "./integration-read.service";
 import { readTimelineSourceEvidence } from "./timeline-source-evidence.service";
 
 type TimelineOutput = IntegrationOperationOutput<"get_timeline">;
@@ -23,25 +23,9 @@ export type IntegrationDay = {
   freshness: TimelineOutput["freshness"];
 };
 
-/**
- * Ticket 376: a one-day adapter over `getIntegrationTimeline`. It adds no rule of its
- * own: the day, its parent groups and the Needs decision count come from the Timeline
- * read, and the connector label from the reader the web Timeline uses. It copies named
- * fields only, so a field a later contract adds to a Timeline day (Periods, Ticket 370)
- * stays out until this projection names it.
- */
+/** The day view shares the Timeline read and exposes only the outstanding Needs decision count. */
 export async function getIntegrationDay(context: IntegrationContext, input: { date?: string }): Promise<IntegrationDay> {
-  const oneDay = { ...(input.date === undefined ? {} : { start_local_date: input.date }), days: 1 };
-  let truncated = false;
-  let timeline: TimelineOutput;
-  try {
-    timeline = await getIntegrationTimeline(context, oneDay);
-  } catch (error) {
-    // get_timeline refuses a Needs decision group above its item cap. The day still shows, with the cap as the count.
-    if (!(error instanceof IntegrationReadError) || error.error.code !== "limit_exceeded") throw error;
-    truncated = true;
-    timeline = await getIntegrationTimeline(context, { ...oneDay, include_needs_decision: false });
-  }
+  const timeline = await readIntegrationDayTimeline(context, input.date);
   const day = timeline.days[0];
   if (!day) throw new IntegrationReadError("service_unavailable", "Tracking data changed during this read. Retry the request.");
   const evidence = await readTimelineSourceEvidence(context.supabase, context.userId, day.occurrences, timeline.timezone);
@@ -54,7 +38,10 @@ export async function getIntegrationDay(context: IntegrationContext, input: { da
       return { ...occurrence, connector_completion: found?.fromConnector ? { source: found.source, source_label: found.sourceLabel } : null };
     }),
     parent_groups: day.parent_groups ?? [],
-    needs_decision: { count: truncated ? L.maxNeedsDecisionItems : timeline.needs_decision?.total_count ?? 0, truncated },
+    needs_decision: {
+      count: Math.min(timeline.unresolvedCount, L.maxNeedsDecisionItems),
+      truncated: timeline.unresolvedCount > L.maxNeedsDecisionItems,
+    },
     freshness: timeline.freshness,
   };
 }

@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { BehaviorsScreen } from "../apps/desktop/src/behaviors-screen";
 import { createLocalBehaviorActions, createLocalOccurrenceActions } from "../apps/desktop/src/local-actions";
+import { addLocalOpportunity } from "../apps/desktop/src/local-opportunity.service";
 import type { LocalCommandMap } from "../apps/desktop/src/local-store";
 import { TimelineScreen } from "../apps/desktop/src/timeline-screen";
 import type { Profile } from "../lib/types/database";
@@ -110,6 +111,22 @@ async function flush() {
 }
 
 describe("Mac Timeline, Behaviors of Opportunity", () => {
+  it("logs Done now in the current minute during the second fall-back hour", async () => {
+    const now = Temporal.Instant.from("2026-11-01T06:30:45Z");
+    const result = await addLocalOpportunity(profile.id, {
+      behaviorId: CALL, placement: { kind: "done_now" }, occurrenceId: ADDED,
+    }, now);
+
+    expect(result).toMatchObject({
+      outcome: "logged",
+      occurrence: {
+        schedule_start_time: "01:30:00",
+        scheduled_for: "2026-11-01T06:30:00Z",
+        completed_at: now.toString(),
+      },
+    });
+  });
+
   it("logs Done now from the basket into the local store and removes through it", async () => {
     const refresh = vi.fn();
     const actions = createLocalOccurrenceActions(profile.id, refresh);

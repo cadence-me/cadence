@@ -5,6 +5,7 @@ import { readOperationHandlers, type ReadOperationName } from "@/lib/integration
 import type { IntegrationContext } from "@/lib/integrations/request-context";
 import type { BehaviorWithCategory } from "@/lib/db/behaviors.repo";
 import type { Occurrence } from "@/lib/types/database";
+import { getIntegrationDay } from "@/lib/services/integration-day.service";
 import { periodsOverlappingRange, type PeriodRecord } from "@cadence/core/resolvers/period.resolver";
 
 const mocks = vi.hoisted(() => ({
@@ -95,6 +96,43 @@ function assertAllowed(value: unknown): void {
   }
 }
 
+describe("correctness audit", () => {
+  it("counts only outstanding decisions in the Cadence day view", async () => {
+    occurrences = [occurrence(31, {
+      local_date: "2026-03-07",
+      scheduled_for: "2026-03-07T14:00:00Z",
+      status: "completed",
+      completed_at: at,
+      status_marked_at: at,
+    })];
+
+    const day = await getIntegrationDay(context, {});
+    expect(day.needs_decision).toEqual({ count: 0, truncated: false });
+  });
+
+  it("counts routine steps once in the MCP adherence summary", async () => {
+    const parentId = id(10);
+    const childId = id(14);
+    behaviors = [
+      behavior({ id: parentId, title: "Morning routine" }),
+      behavior({ id: childId, parent_behavior_id: parentId, title: "Walk" }),
+    ];
+    occurrences = [
+      occurrence(30, { behavior_id: parentId, status: "completed", completed_at: at, status_marked_at: at }),
+      occurrence(31, { behavior_id: childId, status: "not_completed", status_marked_at: at }),
+    ];
+
+    const result = await readOperationHandlers.get_adherence_summary(context, range);
+    expect(result).toMatchObject({
+      ok: true,
+      value: {
+        overall: { completed: 0, not_completed: 1, adherence_rate: 0 },
+        period_split: { inside: { completed: 0, not_completed: 1, adherence_rate: 0 } },
+      },
+    });
+  });
+});
+
 describe("integration read handlers", () => {
   for (const name of Object.keys(inputs) as ReadOperationName[]) {
     it(`${name} returns a contract-valid allowlisted result`, async () => {
@@ -134,6 +172,31 @@ describe("integration read handlers", () => {
     expect(result).toMatchObject({ ok: true, value: { needs_decision: { occurrences: [
       { id: id(31), needs_decision: true }, { id: id(32), needs_decision: false },
     ], total_count: 2, truncated: false }, days: [{ local_date: "2026-03-07", is_today: false }, { local_date: "2026-03-08", is_today: true }] } });
+  });
+
+  it.each([[1, 100, false], [100, 1, false], [101, 0, true]])(
+    "counts %i outstanding rows when %i decisions from today remain visible",
+    async (unresolved, resolved, truncated) => {
+      occurrences = Array.from({ length: unresolved + resolved }, (_, index) => occurrence(100 + index, {
+        local_date: "2026-03-07", status: index < unresolved ? "unresolved" : "completed",
+        status_marked_at: index < unresolved ? null : at,
+      }));
+      const day = await getIntegrationDay(context, {});
+      expect(day.needs_decision).toEqual({ count: Math.min(unresolved, 100), truncated });
+    },
+  );
+
+  it("counts a filtered parent's standalone history only on days without a step", async () => {
+    behaviors.push(behavior({ id: id(14), parent_behavior_id: id(10) }));
+    occurrences = [
+      occurrence(30, { local_date: "2026-03-07", status: "completed" }),
+      occurrence(31, { status: "not_completed" }),
+      occurrence(32, { behavior_id: id(14), status: "completed" }),
+    ];
+    const summary = await readOperationHandlers.get_adherence_summary(context, { ...range, behavior_ids: [id(10)] });
+    expect(summary).toMatchObject({ ok: true, value: {
+      overall: { completed: 1, not_completed: 0 }, behaviors: [{ behavior_id: id(10), completed: 1, not_completed: 0 }],
+    } });
   });
 
   it("keeps archived definitions and history readable but hides them from Timeline", async () => {

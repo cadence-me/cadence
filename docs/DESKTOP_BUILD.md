@@ -187,7 +187,8 @@ portability snapshot, fingerprint, preview, conflict-action, and atomic-plan
 architecture. Ignore creates a protected local backup before replacement.
 
 Ticket 119 recognizes local data from the typed portability snapshot. It ignores
-only the untouched seeded profile and exact default-category set. Its native
+only the untouched seeded profile and exact default-category set. A description
+on a seeded Category counts as local data. Its native
 protected-backup command creates, validates, and returns the exact owner-only
 backup path without a save dialog. The account choice UI exposes import, ignore,
 and cancel separately. Desktop reads complete RLS-scoped hosted rows through the
@@ -422,6 +423,13 @@ retry the incomplete side and advance the baseline, cursor, and outbox
 acknowledgements only after both commits succeed. Failures use bounded backoff
 with jitter while the app runs; launch, resume, connectivity recovery, relevant
 mutation, and **Sync now** may retry. Offline writes remain available.
+Before combining independently created day notes for the same date, the Mac
+saves both source rows, the planned result, and the apply key in SQLite.
+If the merge changes day-note shortcut state, the checkpoint also keeps its
+original local value and its committed value.
+On retry, including after a restart, the Mac checks the hosted receipt against
+the saved result. A confirmed merge supplies the baseline for later note edits.
+Both devices can still edit the note, and conflicting edits go to review.
 Idle desktop sessions do not poll full snapshots.
 Native resume owns foreground synchronization; successful synchronization refreshes
 the displayed local copy directly. Tokens refresh on the next account request.

@@ -295,6 +295,20 @@ describe("timeline and analytics assembly", () => {
   ];
   const now = Temporal.Instant.from("2026-11-21T03:00:00Z");
 
+  it("shows the moved local time in Behavior date review", () => {
+    const moved = occurrence("moved", CHILD_A, {
+      effective_start_at: "2026-11-21T02:30:00Z",
+      effective_end_at: "2026-11-21T02:45:00Z",
+    });
+    const view = assembleAnalyticsView({
+      behaviors, occurrences: [moved], needsDecisionOccurrences: [], timeSessions: [],
+      now, timezone: "America/New_York", selectedBehaviorId: CHILD_A, selectedDayLocalDate: moved.local_date,
+    });
+    expect(view.selectedBehaviorDay?.occurrences[0]).toMatchObject({
+      scheduledFor: moved.effective_start_at, scheduledTimeLabel: "9:30 PM",
+    });
+  });
+
   it("drops a parent's own row on a day its sub-behaviors cover and labels child rows", () => {
     const timeline = resolvePersistedTimeline({ behaviors, occurrences, timeSessions: [], now, timezone: "America/New_York" });
     const rows = [...timeline.needsDecision.daySections, ...timeline.daySections].flatMap((day) => day.occurrences);

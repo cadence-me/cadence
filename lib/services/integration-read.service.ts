@@ -8,7 +8,7 @@ import {
   type OccurrenceDetailOutput,
 } from "@cadence/core/integration";
 import { resolvePersistedTimeline } from "@cadence/core/services/timeline.service";
-import { resolveAdherenceCounts } from "@cadence/core/resolvers/analytics.resolver";
+import { resolveAdherenceCounts, selectLeafOccurrences } from "@cadence/core/resolvers/analytics.resolver";
 import { resolveOccurrenceTimeTracking } from "@cadence/core/resolvers/time-tracking.resolver";
 import { normalizeOccurrenceStatus } from "@cadence/core/services/occurrence.service";
 import { notDoneReasonOf } from "@cadence/core/resolvers/status.resolver";
@@ -212,7 +212,7 @@ export async function listIntegrationCategories(context: IntegrationContext, inp
   })), next_cursor: selected.next_cursor };
 }
 
-export async function getIntegrationTimeline(context: IntegrationContext, input: IntegrationOperationInput<"get_timeline">): Promise<IntegrationOperationOutput<"get_timeline">> {
+async function readTimelineSections(context: IntegrationContext, input: IntegrationOperationInput<"get_timeline">) {
   const account = await readAccount(context, true);
   const start = input.start_local_date ?? account.today;
   const days = input.days ?? 1;
@@ -236,16 +236,8 @@ export async function getIntegrationTimeline(context: IntegrationContext, input:
   const serialized = new Map(serializeOccurrences(account, rows).map((row) => [row.id, row]));
   const dayPeriods = periodsByDate(periodRows, timeline.daySections.map((day) => day.localDate));
   const needsDays = timeline.needsDecision.daySections.filter((day) => day.localDate >= lookback);
-  const needs = needsDays.flatMap((day) => day.occurrences).filter((row) => row.localDate >= lookback).map((row) => serialized.get(row.id)!);
-  if (includeNeedsDecision && needs.length > L.maxNeedsDecisionItems) {
-    throw new IntegrationReadError("limit_exceeded", "Needs decision exceeds 100 Occurrences. Set include_needs_decision to false and use list_occurrences with needs_decision_only.");
-  }
-  return {
+  const page = {
     timezone: account.timezone, today_local_date: account.today,
-    needs_decision: includeNeedsDecision ? {
-      occurrences: needs, total_count: needs.length, truncated: false, lookback_start_local_date: lookback,
-      parent_groups: needsDays.flatMap((day) => day.parentGroups).map(serializeIntegrationParentGroup),
-    } : null,
     days: timeline.daySections.map((day) => {
       const covering = embeddedPeriods(dayPeriods[day.localDate] ?? [], L.maxTimelineDayPeriods);
       return {
@@ -257,6 +249,26 @@ export async function getIntegrationTimeline(context: IntegrationContext, input:
       };
     }), freshness: account.freshness,
   };
+  return { page, needsDays, lookback, serialized };
+}
+
+export async function readIntegrationDayTimeline(context: IntegrationContext, date?: string) {
+  const { page, needsDays } = await readTimelineSections(context, { start_local_date: date, days: 1 });
+  const unresolvedCount = needsDays.reduce((sum, day) => sum + day.unresolvedOccurrenceCount, 0);
+  return { ...page, unresolvedCount };
+}
+
+export async function getIntegrationTimeline(context: IntegrationContext, input: IntegrationOperationInput<"get_timeline">): Promise<IntegrationOperationOutput<"get_timeline">> {
+  const { page, needsDays, lookback, serialized } = await readTimelineSections(context, input);
+  if (input.include_needs_decision === false) return { ...page, needs_decision: null };
+  const needs = needsDays.flatMap((day) => day.occurrences);
+  if (needs.length > L.maxNeedsDecisionItems) {
+    throw new IntegrationReadError("limit_exceeded", "Needs decision exceeds 100 Occurrences. Set include_needs_decision to false and use list_occurrences with needs_decision_only.");
+  }
+  return { ...page, needs_decision: {
+    occurrences: needs.map((row) => serialized.get(row.id)!), total_count: needs.length, truncated: false,
+    lookback_start_local_date: lookback, parent_groups: needsDays.flatMap((day) => day.parentGroups).map(serializeIntegrationParentGroup),
+  } };
 }
 
 function serializeDayNote(row: { id: string; local_date: string; note: string | null; updated_at: string }) {
@@ -336,20 +348,21 @@ export async function getIntegrationOccurrence(context: IntegrationContext, inpu
 
 export async function getIntegrationAdherenceSummary(context: IntegrationContext, input: IntegrationOperationInput<"get_adherence_summary">): Promise<IntegrationOperationOutput<"get_adherence_summary">> {
   const account = await readAccount(context, true);
-  const rows = (await readIntegrationOccurrences(context.supabase, context.userId, { startLocalDate: input.start_local_date, endLocalDate: input.end_local_date }))
-    .filter((row) => !input.behavior_ids || input.behavior_ids.includes(row.behavior_id));
+  const stored = await readIntegrationOccurrences(context.supabase, context.userId, { startLocalDate: input.start_local_date, endLocalDate: input.end_local_date });
+  const parents = new Map(account.behaviors.map((behavior) => [behavior.id, behavior.parent_behavior_id]));
+  const rows = selectLeafOccurrences(stored.map((row) => ({
+    behaviorId: row.behavior_id, parentBehaviorId: parents.get(row.behavior_id), localDate: row.local_date,
+    status: normalizeOccurrenceStatus(row.status), origin: row.origin === "opportunity" ? "opportunity" as const : "scheduled" as const,
+  }))).filter((row) => !input.behavior_ids || input.behavior_ids.includes(row.behaviorId));
   const periodRows = await listPeriodsForUser(context.supabase, context.userId, { from: input.start_local_date, to: input.end_local_date });
-  const counts = (occurrences: Occurrence[]) => {
-    const summary = resolveAdherenceCounts({ todayLocalDate: account.today,
-      occurrences: occurrences.map((row) => ({ status: normalizeOccurrenceStatus(row.status), localDate: row.local_date,
-        origin: row.origin === "opportunity" ? "opportunity" as const : "scheduled" as const })),
-    });
+  const counts = (occurrences: typeof rows) => {
+    const summary = resolveAdherenceCounts({ todayLocalDate: account.today, occurrences });
     return { completed: summary.completedCount, not_completed: summary.notCompletedCount,
       unresolved: summary.unresolvedCount, needs_decision: summary.needsDecisionCount, adherence_rate: summary.rate,
       opportunity_completed_count: summary.opportunityCompletedCount ?? 0 };
   };
   // The same rows and the same counting as `overall`, split by the union of covered dates.
-  const split = splitByPeriods(rows, periodCoveredDates(periodRows, input.start_local_date, input.end_local_date), (row) => row.local_date);
+  const split = splitByPeriods(rows, periodCoveredDates(periodRows, input.start_local_date, input.end_local_date));
   const listed = embeddedPeriods(periodRows);
   const periodSplit = periodRows.length === 0 ? null
     : { periods: listed.periods, more_periods: listed.more, inside: counts(split.inside), outside: counts(split.outside) };
@@ -358,7 +371,7 @@ export async function getIntegrationAdherenceSummary(context: IntegrationContext
     timezone: account.timezone, adherence_definition: ADHERENCE_DEFINITION, overall: counts(rows),
     behaviors: account.behaviors.filter((row) => !input.behavior_ids || input.behavior_ids.includes(row.id)).map((behavior) => ({
       behavior_id: behavior.id, behavior_title: behavior.title, state: behavior.active ? "active" : "archived",
-      ...counts(rows.filter((row) => row.behavior_id === behavior.id)),
+      ...counts(rows.filter((row) => row.behaviorId === behavior.id)),
     })),
     period_split: periodSplit,
   };

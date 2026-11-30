@@ -1,3 +1,4 @@
+import { Temporal } from "@js-temporal/polyfill";
 import {
   PERIOD_LIMITS,
   normalizePeriodLabel,
@@ -159,9 +160,10 @@ export function planBehaviorLogPeriodWrites(input: Readonly<{
   const limit = input.limit ?? PERIOD_LIMITS.perAccount;
   // When two stored Periods share a key, the oldest is the match.
   const existingByKey = new Map<string, BehaviorLogExistingPeriod>();
-  for (const period of [...input.existing].sort(compareExisting)) {
+  for (const period of input.existing) {
     const key = periodNaturalKey(period);
-    if (!existingByKey.has(key)) existingByKey.set(key, period);
+    const previous = existingByKey.get(key);
+    if (!previous || compareExisting(period, previous) < 0) existingByKey.set(key, period);
   }
   let room = Math.max(0, limit - input.existing.length);
   const actions = input.read.periods.map((review): BehaviorLogPeriodAction => {
@@ -265,7 +267,10 @@ function compareReviews(a: BehaviorLogPeriodReview, b: BehaviorLogPeriodReview):
 }
 
 function compareExisting(a: BehaviorLogExistingPeriod, b: BehaviorLogExistingPeriod): number {
-  return compareText(a.created_at ?? "", b.created_at ?? "") || compareText(a.id, b.id);
+  const byCreation = a.created_at && b.created_at
+    ? Temporal.Instant.compare(a.created_at, b.created_at)
+    : Number(Boolean(a.created_at)) - Number(Boolean(b.created_at));
+  return byCreation || compareText(a.id, b.id);
 }
 
 function cadencePeriodExtension(record: Record<string, unknown>): Record<string, unknown> | null {

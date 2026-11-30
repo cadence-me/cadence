@@ -140,9 +140,8 @@ export async function readGoogleCalendarEvents(
         const response = await requestPage({
           fetcher,
           accessToken: input.accessToken,
-          calendar,
-          range: input.range,
-          pageToken,
+          url: providerUrl({ calendar, range: input.range, pageToken }),
+          calendarId: calendar.id,
           signal: input.signal,
           timeoutMs: input.timeoutMs,
           maxRetries,
@@ -250,10 +249,11 @@ export async function readGoogleCalendarCalendars(
       ));
     }
     if (pageToken) seenPageTokens.add(pageToken);
-    const body = await requestCalendarListPage({
+    const body = await requestPage({
       fetcher,
       accessToken: input.accessToken,
-      pageToken,
+      url: calendarListUrl(pageToken),
+      calendarId: null,
       signal: input.signal,
       timeoutMs: input.timeoutMs,
       maxRetries,
@@ -394,8 +394,8 @@ export function adaptGoogleCalendarItem(
   };
 
   if (timed) {
-    const startAt = instantString(start.dateTime, "event.start.dateTime");
-    const endAt = instantString(end.dateTime, "event.end.dateTime");
+    const startAt = eventInstant(start, "event.start");
+    const endAt = eventInstant(end, "event.end");
     const startInstant = Temporal.Instant.from(startAt);
     const endInstant = Temporal.Instant.from(endAt);
     if (Temporal.Instant.compare(endInstant, startInstant) <= 0) {
@@ -467,137 +467,73 @@ export function sanitizeGoogleCalendarText(
 async function requestPage(input: Readonly<{
   fetcher: GoogleCalendarFetch;
   accessToken: string;
-  calendar: GoogleCalendarReadCalendar;
-  range: ExternalEventRequestedRange;
-  pageToken: string | null;
+  url: URL;
+  calendarId: string | null;
   signal?: AbortSignal;
   timeoutMs?: number;
   maxRetries: number;
   sleep: (milliseconds: number, signal?: AbortSignal) => Promise<void>;
   random: () => number;
 }>): Promise<unknown> {
-  for (let attempt = 0; attempt <= input.maxRetries; attempt += 1) {
-    let response: Response;
-    const providerSignal = input.signal
-      ? AbortSignal.any([
-          input.signal,
-          AbortSignal.timeout(input.timeoutMs ?? PROVIDER_CALL_TIMEOUT_MS),
-        ])
+  const { calendarId } = input;
+  const request = calendarId === null ? "Google Calendar list request" : "Google Calendar request";
+  for (let attempt = 0; ; attempt += 1) {
+    const timeoutMs = input.timeoutMs ?? PROVIDER_CALL_TIMEOUT_MS;
+    const signal = input.signal
+      ? AbortSignal.any([input.signal, AbortSignal.timeout(timeoutMs)])
       : undefined;
+    let readFailure: GoogleCalendarReadError;
     try {
-      response = await runProviderCallWithTimeout(
-        (signal) => input.fetcher(providerUrl(input), {
+      const page = await runProviderCallWithTimeout(async (attemptSignal) => {
+        const response = await input.fetcher(input.url, {
           method: "GET",
           headers: { authorization: `Bearer ${input.accessToken}` },
-          signal,
-        }),
-        { timeoutMs: input.timeoutMs, signal: providerSignal },
-      );
+          signal: attemptSignal,
+        });
+        if (!response.ok) {
+          const retryAfter = retryAfterSeconds(response.headers.get("retry-after"));
+          void response.body?.cancel().catch(() => undefined);
+          return { ok: false as const, failure: httpFailure(response.status, calendarId, retryAfter) };
+        }
+        return { ok: true as const, text: await response.text() };
+      }, { timeoutMs, signal });
+      if (page.ok) {
+        try {
+          return JSON.parse(page.text);
+        } catch {
+          readFailure = failure("malformed_provider_response", calendarId, false, null,
+            calendarId === null ? "Google Calendar returned invalid calendar-list JSON." : "Google Calendar returned invalid JSON.");
+        }
+      } else {
+        readFailure = page.failure;
+      }
     } catch (error) {
-      const timedOut = error instanceof ProviderCallTimeoutError || input.signal?.aborted;
-      if (attempt < input.maxRetries && !input.signal?.aborted) {
-        await input.sleep(backoffMilliseconds(attempt, null, input.random), input.signal);
-        continue;
-      }
-      throw requestError(
-        timedOut ? "timeout" : "provider_unavailable",
-        input.calendar.id,
-        !input.signal?.aborted,
-        null,
-        timedOut ? "Google Calendar request timed out." : "Google Calendar request failed.",
-        0,
-      );
+      const timedOut = error instanceof ProviderCallTimeoutError || signal?.aborted;
+      readFailure = failure(timedOut ? "timeout" : "provider_unavailable", calendarId, !input.signal?.aborted, null,
+        timedOut ? `${request} timed out.` : `${request} failed.`);
     }
 
-    if (response.ok) {
+    if (readFailure.retryable && attempt < input.maxRetries && !input.signal?.aborted) {
       try {
-        return await response.json();
-      } catch {
-        throw requestError("malformed_provider_response", input.calendar.id, false, null, "Google Calendar returned invalid JSON.", 0);
+        await input.sleep(backoffMilliseconds(attempt, readFailure.retryAfterSeconds, input.random), input.signal);
+        continue;
+      } catch (error) {
+        if (!input.signal?.aborted) throw error;
+        readFailure = failure("timeout", calendarId, false, null, `${request} timed out.`);
       }
     }
-
-    const retryAfter = retryAfterSeconds(response.headers.get("retry-after"));
-    const failure = httpFailure(response.status, input.calendar.id, retryAfter);
-    if (failure.retryable && attempt < input.maxRetries) {
-      await input.sleep(backoffMilliseconds(attempt, retryAfter, input.random), input.signal);
-      continue;
-    }
-    throw new GoogleCalendarRequestError(failure, 0);
+    throw calendarId === null ? new GoogleCalendarProviderError(readFailure) : new GoogleCalendarRequestError(readFailure, 0);
   }
-  throw requestError("provider_unavailable", input.calendar.id, true, null, "Google Calendar retry budget ended.", 0);
 }
 
-async function requestCalendarListPage(input: Readonly<{
-  fetcher: GoogleCalendarFetch;
-  accessToken: string;
-  pageToken: string | null;
-  signal?: AbortSignal;
-  timeoutMs?: number;
-  maxRetries: number;
-  sleep: (milliseconds: number, signal?: AbortSignal) => Promise<void>;
-  random: () => number;
-}>): Promise<unknown> {
+function calendarListUrl(pageToken: string | null): URL {
   const url = new URL("https://www.googleapis.com/calendar/v3/users/me/calendarList");
   url.searchParams.set("maxResults", "250");
   url.searchParams.set("showHidden", "true");
   url.searchParams.set("minAccessRole", "reader");
   url.searchParams.set("fields", "nextPageToken,items(id,summary,summaryOverride,timeZone,primary,selected,accessRole)");
-  if (input.pageToken) url.searchParams.set("pageToken", input.pageToken);
-
-  for (let attempt = 0; attempt <= input.maxRetries; attempt += 1) {
-    let response: Response;
-    const providerSignal = input.signal
-      ? AbortSignal.any([
-          input.signal,
-          AbortSignal.timeout(input.timeoutMs ?? PROVIDER_CALL_TIMEOUT_MS),
-        ])
-      : undefined;
-    try {
-      response = await runProviderCallWithTimeout(
-        (signal) => input.fetcher(url, {
-          method: "GET",
-          headers: { authorization: `Bearer ${input.accessToken}` },
-          signal,
-        }),
-        { timeoutMs: input.timeoutMs, signal: providerSignal },
-      );
-    } catch (error) {
-      const timedOut = error instanceof ProviderCallTimeoutError || input.signal?.aborted;
-      if (attempt < input.maxRetries && !input.signal?.aborted) {
-        await input.sleep(backoffMilliseconds(attempt, null, input.random), input.signal);
-        continue;
-      }
-      throw new GoogleCalendarProviderError(failure(
-        timedOut ? "timeout" : "provider_unavailable",
-        null,
-        !input.signal?.aborted,
-        null,
-        timedOut ? "Google Calendar list request timed out." : "Google Calendar list request failed.",
-      ));
-    }
-    if (response.ok) {
-      try {
-        return await response.json();
-      } catch {
-        throw new GoogleCalendarProviderError(failure(
-          "malformed_provider_response", null, false, null,
-          "Google Calendar returned invalid calendar-list JSON.",
-        ));
-      }
-    }
-    const retryAfter = retryAfterSeconds(response.headers.get("retry-after"));
-    const readFailure = httpFailure(response.status, null, retryAfter);
-    if (readFailure.retryable && attempt < input.maxRetries) {
-      await input.sleep(backoffMilliseconds(attempt, retryAfter, input.random), input.signal);
-      continue;
-    }
-    throw new GoogleCalendarProviderError(readFailure);
-  }
-  throw new GoogleCalendarProviderError(failure(
-    "provider_unavailable", null, true, null,
-    "Google Calendar calendar-list retry budget ended.",
-  ));
+  if (pageToken) url.searchParams.set("pageToken", pageToken);
+  return url;
 }
 
 function adaptGoogleCalendarListEntry(value: unknown, index: number): CalendarListEntry | null {
@@ -822,7 +758,7 @@ function adaptRecurrence(item: Record<string, unknown>): NormalizedExternalEvent
   const rawOriginal = record(item.originalStartTime, "event.originalStartTime");
   let originalStart: ExternalEventOriginalStart;
   if (rawOriginal.dateTime !== undefined) {
-    originalStart = { kind: "timed", startAt: instantString(rawOriginal.dateTime, "event.originalStartTime.dateTime") };
+    originalStart = { kind: "timed", startAt: eventInstant(rawOriginal, "event.originalStartTime") };
   } else if (rawOriginal.date !== undefined) {
     originalStart = { kind: "all_day", startLocalDate: dateString(rawOriginal.date, "event.originalStartTime.date") };
   } else {
@@ -948,7 +884,7 @@ function logicalId(
 
 function startIdentity(item: Record<string, unknown>): string {
   const start = record(item.start, "event.start");
-  if (start.dateTime !== undefined) return instantString(start.dateTime, "event.start.dateTime");
+  if (start.dateTime !== undefined) return eventInstant(start, "event.start");
   if (start.date !== undefined) return dateString(start.date, "event.start.date");
   throw new GoogleCalendarItemError("event.start requires dateTime or date");
 }
@@ -984,6 +920,19 @@ function requiredHttpsUrl(value: unknown, path: string): string {
 
 function optionalHttpsUrl(value: unknown, path: string): string | null {
   return value === undefined || value === null ? null : requiredHttpsUrl(value, path);
+}
+
+function eventInstant(field: Record<string, unknown>, path: string): string {
+  const dateTime = requiredString(field.dateTime, `${path}.dateTime`);
+  // Google permits a local date-time only when this same field names its time zone.
+  if (typeof field.timeZone === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?$/i.test(dateTime)) {
+    try {
+      return Temporal.PlainDateTime.from(dateTime).toZonedDateTime(field.timeZone).toInstant().toString();
+    } catch {
+      throw new GoogleCalendarItemError(`${path}.dateTime must be valid in its time zone`);
+    }
+  }
+  return instantString(dateTime, `${path}.dateTime`);
 }
 
 function instantString(value: unknown, path: string): string {

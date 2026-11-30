@@ -1,4 +1,5 @@
 import { Temporal } from "@js-temporal/polyfill";
+import { formatEffectiveOccurrenceScheduleLabel } from "@cadence/core/services/schedule";
 import { effectiveStartAt } from "@cadence/core/resolvers/time.resolver";
 import { behaviorRunState, runFieldsFromStored } from "@cadence/core/resolvers/behavior-run.resolver";
 
@@ -40,7 +41,6 @@ import {
   type ReminderResolverBehavior,
   type ReminderResolverOccurrence,
 } from "@/lib/resolvers/reminder.resolver";
-import { formatOccurrenceScheduleLabel } from "@/lib/services/schedule";
 import { measurePerformanceSpan } from "@/lib/services/performance-timing";
 import {
   readLaunchCircuitBreaker,
@@ -843,10 +843,14 @@ async function sendBrowserPushToSubscriptions(input: {
         sent += 1;
       } catch (sendError) {
         if (sendError instanceof BrowserPushSubscriptionExpiredError) {
-          await deactivatePushSubscriptionById(input.supabase, {
-            userId: input.userId,
-            subscriptionId: subscription.id,
-          });
+          try {
+            await deactivatePushSubscriptionById(input.supabase, {
+              userId: input.userId,
+              subscriptionId: subscription.id,
+            });
+          } catch {
+            // A later delivery can retry cleanup. Keep any accepted sends from this one.
+          }
         }
 
         error = errorToMessage(
@@ -887,14 +891,9 @@ function toSequenzyReminderEmailInput(input: {
       BEHAVIOR_DESCRIPTION: input.behavior.description ?? "",
       OCCURRENCE_ID: input.occurrence.id,
       OCCURRENCE_LOCAL_DATE: input.occurrence.local_date,
-      OCCURRENCE_SCHEDULED_FOR: input.occurrence.scheduled_for,
+      OCCURRENCE_SCHEDULED_FOR: effectiveStartAt(input.occurrence),
       REMINDER_SCHEDULED_SEND_AT: input.delivery.scheduled_send_at,
-      SCHEDULED_TIME: formatOccurrenceScheduleLabel({
-        scheduleKind: normalizeScheduleKind(input.occurrence.schedule_kind),
-        schedulePreset: normalizeSchedulePreset(input.occurrence.schedule_preset),
-        scheduleStartTime: input.occurrence.schedule_start_time,
-        scheduleEndTime: input.occurrence.schedule_end_time,
-      }),
+      SCHEDULED_TIME: formatEffectiveOccurrenceScheduleLabel(input.occurrence, input.behavior.timezone),
       TIMEZONE: input.behavior.timezone,
       TIMELINE_URL: buildTimelineUrl(),
     },
@@ -905,12 +904,7 @@ function toBrowserPushReminderPayload(input: {
   behavior: Behavior | BehaviorWithCategory;
   occurrence: Occurrence;
 }): BrowserPushReminderPayload {
-  const scheduleLabel = formatOccurrenceScheduleLabel({
-    scheduleKind: normalizeScheduleKind(input.occurrence.schedule_kind),
-    schedulePreset: normalizeSchedulePreset(input.occurrence.schedule_preset),
-    scheduleStartTime: input.occurrence.schedule_start_time,
-    scheduleEndTime: input.occurrence.schedule_end_time,
-  });
+  const scheduleLabel = formatEffectiveOccurrenceScheduleLabel(input.occurrence, input.behavior.timezone);
 
   return {
     title: formatBrowserPushReminderTitle(input.behavior.title),
@@ -1057,30 +1051,6 @@ function normalizeReminderDeliveryStatus(
   }
 
   throw new Error(`Unsupported reminder delivery status: ${value}.`);
-}
-
-function normalizeScheduleKind(value: string): "exact" | "range" {
-  if (value === "exact" || value === "range") {
-    return value;
-  }
-
-  throw new Error(`Unsupported schedule kind: ${value}.`);
-}
-
-function normalizeSchedulePreset(
-  value: string | null,
-): "morning" | "afternoon" | "evening" | "night" | null {
-  if (
-    value === null ||
-    value === "morning" ||
-    value === "afternoon" ||
-    value === "evening" ||
-    value === "night"
-  ) {
-    return value;
-  }
-
-  throw new Error(`Unsupported schedule preset: ${value}.`);
 }
 
 function normalizeProcessLimit(value: number | undefined): number {

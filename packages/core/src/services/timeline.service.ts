@@ -1,4 +1,4 @@
-import { Temporal } from "@js-temporal/polyfill";
+import type { Temporal } from "@js-temporal/polyfill";
 import { resolveBehaviorDurationEstimate } from "../resolvers/timeline-context.resolver";
 import type { BehaviorDurationHistoryOccurrence } from "../types/day-progress";
 import type { BehaviorGraphRecord } from "../behavior-store";
@@ -9,7 +9,7 @@ import { resolveTimeline, resolveTimelineOccurrence } from "../resolvers/timelin
 import { resolveOccurrenceTimeTracking } from "../resolvers/time-tracking.resolver";
 import { normalizeScheduledTime, storedRecurrenceRuleOrNull, summarizeRecurrenceRule } from "./behavior-values";
 import { resolveOpportunityPool } from "./opportunity-pool";
-import { formatClockTimeLabel, formatCompactOccurrenceScheduleLabel } from "./schedule";
+import { formatEffectiveOccurrenceScheduleLabel, formatCompactOccurrenceScheduleLabel } from "./schedule";
 import { effectiveStartAt, isMoved } from "../resolvers/time.resolver";
 import { normalizeScheduleKind, normalizeSchedulePreset } from "./occurrence-generation";
 import { normalizeOccurrenceStatus } from "./occurrence.service";
@@ -202,8 +202,7 @@ function occurrenceTimeLabels(occurrence: OccurrenceRecord, timezone: string) {
   const start = effectiveStartAt(occurrence);
   const time: { scheduledFor: string; scheduledTimeLabel: string; movedFromLabel?: string } = { scheduledFor: start, scheduledTimeLabel: planned };
   if (!isMoved(occurrence)) return time;
-  const wall = Temporal.Instant.from(start).toZonedDateTimeISO(timezone).toPlainTime().toString({ smallestUnit: "minute" });
-  return { ...time, scheduledTimeLabel: formatClockTimeLabel(wall), movedFromLabel: planned };
+  return { ...time, scheduledTimeLabel: formatEffectiveOccurrenceScheduleLabel(occurrence, timezone), movedFromLabel: planned };
 }
 
 /**

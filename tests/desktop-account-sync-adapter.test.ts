@@ -102,6 +102,48 @@ describe("desktop account sync adapter", () => {
     expect(result.plan.idempotencyKey).toHaveLength(64);
   });
 
+  it.each([false, true])("recovers a saved day-note merge after restart only with its hosted receipt (using a shortcut: %s)", async (shortcut) => {
+    const snapshot = emptyPortabilitySnapshot();
+    const makeNote = (id: string, note: string) => ({ id, note, local_date: "2026-06-08",
+      user_id: snapshot.profile.id, created_at: snapshot.profile.created_at, updated_at: snapshot.profile.created_at, revision: 1 });
+    const mac = "29200000-0000-4000-8000-000000000101";
+    const web = "29200000-0000-4000-8000-000000000102";
+    const local = { ...snapshot, dayNotes: [makeNote(mac, "Mac")], noteShortcutStates: shortcut ? [{
+      id: "day_notes", user_id: snapshot.profile.id, behavior_id: null, enabled: true, entries: [],
+      excluded_occurrence_ids: [mac], revision: 1, updated_at: snapshot.profile.created_at,
+    }] : [] };
+    const hostedEntities = portabilityEntities({ ...snapshot, dayNotes: [makeNote(web, "Web")] });
+    const envelope = (entities: typeof hostedEntities) => ({ ...hosted, entities, fingerprint: accountSyncFingerprint({ entities }) });
+    const first = await planAccountSync("local", {} as SupabaseClient, {
+      readContext: async () => context, readLocal: async () => local, readHosted: async () => envelope(hostedEntities),
+    });
+    const lostResponse = { rpc: vi.fn(async () => { throw new TypeError("Network disconnected"); }) } as unknown as SupabaseClient;
+    await expect(applyHostedAccountSync(lostResponse, first.inputs, first.plan)).rejects.toThrow("Network disconnected");
+    const checkpoint = native.invoke.mock.calls.find(([name]) => name === "auth_stage_day_note_checkpoint")![1].checkpoint;
+    expect(checkpoint.idempotencyKey).toBe(first.plan.idempotencyKey);
+
+    const maybeSingle = vi.fn();
+    const query = { eq: vi.fn().mockReturnThis(), select: vi.fn().mockReturnThis(), abortSignal: vi.fn().mockReturnThis(), maybeSingle };
+    const client = { from: vi.fn(() => query) } as unknown as SupabaseClient;
+    const restart = (rows: typeof hostedEntities) => planAccountSync("local", client, {
+      readContext: async () => ({ ...context, dayNoteCheckpoints: [JSON.parse(JSON.stringify(checkpoint))] }),
+      readLocal: async () => local, readHosted: async () => envelope(rows),
+    });
+    maybeSingle.mockResolvedValue({ data: null });
+    expect((await restart(hostedEntities)).plan.hostedWrites).toEqual(first.plan.hostedWrites);
+    maybeSingle.mockResolvedValue({ data: { result_fingerprint: checkpoint.resultFingerprint, created_at: "2026-06-08T17:00:00Z" } });
+    const recovered = await restart([...first.plan.mergedEntities]);
+    expect(recovered.plan.hostedWrites).toEqual([]);
+    expect(recovered.plan.conflicts).toEqual([]);
+    expect(recovered.plan.localWrites.filter((row) => row.kind === "day_note")).toMatchObject([
+      { id: mac, operation: "delete" }, { id: web, value: { note: "Web\n\nMac" } },
+    ]);
+    const poolWrites = recovered.plan.localWrites.filter((row) => row.kind === "note_shortcut_state");
+    expect(poolWrites).toMatchObject(shortcut ? [{ id: "day_notes", value: { excluded_occurrence_ids: [mac, web] } }] : []);
+    expect(query.eq).toHaveBeenCalledWith("user_id", context.hostedUserId);
+    expect(query.eq).toHaveBeenCalledWith("idempotency_key", checkpoint.idempotencyKey);
+  });
+
   it("normalizes a first-link portability snapshot before fingerprinting it", () => {
     const normalized = normalizeAccountSyncBaseline(emptyPortabilitySnapshot());
     expect(normalized).toEqual({ entities: [{ kind: "profile", id: "profile", value: {

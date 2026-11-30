@@ -233,6 +233,9 @@ function validateSnapshotBody(
   const requestedRange = object(snapshot.requestedRange, "requestedRange");
   exactKeys(requestedRange, "requestedRange", ["startLocalDate", "endLocalDate", "timezone"]);
   const range = rangeBounds(requestedRange);
+  if (range.startDate.until(range.endDate).days + 1 > RECORDED_ACTIVITY_MAX_RANGE_DAYS) {
+    fail("requestedRange", `cannot exceed ${RECORDED_ACTIVITY_MAX_RANGE_DAYS} days`);
+  }
 
   const fetchedAt = instant(snapshot.fetchedAt, "fetchedAt");
   if (Temporal.Instant.compare(fetchedAt, options.now) > 0) {
@@ -284,9 +287,6 @@ function rangeBounds(value: Record<string, unknown> | RecordedActivityRequestedR
   const endDate = date(value.endLocalDate, "requestedRange.endLocalDate");
   if (Temporal.PlainDate.compare(endDate, startDate) < 0) {
     fail("requestedRange.endLocalDate", "must be on or after startLocalDate");
-  }
-  if (startDate.until(endDate).days + 1 > RECORDED_ACTIVITY_MAX_RANGE_DAYS) {
-    fail("requestedRange", `cannot exceed ${RECORDED_ACTIVITY_MAX_RANGE_DAYS} days`);
   }
   const zone = timezone(value.timezone, "requestedRange.timezone");
   return {

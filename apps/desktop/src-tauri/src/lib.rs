@@ -72,6 +72,8 @@ pub fn run() {
             auth::auth_clear_account_metadata,
             auth::auth_first_link_baseline,
             auth::auth_account_sync_context,
+            auth::auth_read_day_note_checkpoints,
+            auth::auth_stage_day_note_checkpoint,
             auth::auth_complete_account_sync,
             auth::auth_begin_first_link,
             chatgpt::chatgpt_status,

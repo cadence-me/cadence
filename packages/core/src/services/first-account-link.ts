@@ -17,6 +17,9 @@ export function firstLinkIncludesTravel(snapshot: AccountSyncSnapshot): boolean 
     // A Period (Ticket 374) keeps its id, revision and note only on the private path.
     if (kind === "place_label_settings" || kind === "place_marker" || kind === "completion_place_label" || kind === "where_suggestion_dismissal" || kind === "day_note" || kind === "period") return true;
     const row = object(value);
+    // BehaviorLog import leaves existing category descriptions alone. The account
+    // merge can review a locally edited default Category instead of discarding it.
+    if (kind === "category" && row.description != null) return true;
     // Learned travel habits (Ticket 217) have a revision once anything was learned.
     if (kind === "profile") return !!(row.travel_enabled || row.base_location_text || row.travel_mode ||
       row.navigation_preference || row.routing_consent_at || row.onboarding_completed_at || row.travel_habits_updated_at);
@@ -71,11 +74,9 @@ export function hasRecognizedLocalData(snapshot: PortabilitySnapshot & { reminde
   const travel = snapshot.travelSettings;
   if (travel && (travel.enabled || travel.baseLocationText || travel.mode || travel.navigationPreference ||
     travel.routingConsentAt || travel.onboardingCompletedAt || travel.habits?.updatedAt)) return true;
-  const categories = [...snapshot.categories]
-    .sort((left, right) => left.sort_order - right.sort_order)
-    .map(({ name }) => name);
+  const categories = [...snapshot.categories].sort((left, right) => left.sort_order - right.sort_order);
   if (categories.length !== DEFAULT_CATEGORY_NAMES.length ||
-      categories.some((name, index) => name !== DEFAULT_CATEGORY_NAMES[index])) return true;
+      categories.some((category, index) => category.name !== DEFAULT_CATEGORY_NAMES[index] || category.description != null)) return true;
   return snapshot.graphs.length > 0 || snapshot.definitionEvents.length > 0 ||
     snapshot.configurationEvents.length > 0 || snapshot.occurrences.length > 0 ||
     snapshot.statusEvents.length > 0 || snapshot.timeSessions.length > 0 ||

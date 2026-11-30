@@ -14,7 +14,7 @@ import type { Profile } from "../../../../lib/types/database";
 import { getLocalExportPageData } from "../local-export.service";
 import { localCommand } from "../local-store";
 import { createProtectedLocalBackup } from "../local-database";
-import { applyHostedAccountSync, normalizeAccountSyncBaseline, portabilityEntities, readHostedAccountSyncEnvelope, type AccountSyncInputs, type HostedEnvelope } from "./account-sync";
+import { applyHostedAccountSync, dayNoteRecovery, normalizeAccountSyncBaseline, portabilityEntities, readHostedAccountSyncEnvelope, type AccountSyncInputs, type HostedEnvelope } from "./account-sync";
 import { canonicalJson } from "./canonical-json";
 
 type Choice = "import" | "ignore" | "hydrate";
@@ -87,6 +87,7 @@ export async function finishReviewedFirstAccountLink(input: { client: SupabaseCl
   const rawLocal = { entities: portabilityEntities(local) };
   const privateImport = input.reviewed.attempt.choice === "import" && firstLinkIncludesTravel(parseAccountSyncSnapshot(input.reviewed.attempt.preAttemptBaselineJson));
   const current: AccountSyncInputs = { ...input.reviewed.inputs, local: privateImport ? preparePrivateFirstLinkImport(rawLocal, hosted).local : rawLocal, hosted: { fingerprint: hosted.fingerprint, entities: hosted.entities },
+    ...(local.dayNotes?.length ? await dayNoteRecovery(input.client, hosted.userId) : {}),
     hostedFingerprint: hosted.fingerprint, outboxHighWater: local.revision };
   const plan = resolveReviewedAccountSync({ ...current, firstLink: true, reviewedFingerprints: {
     baseline: accountSyncFingerprint(input.reviewed.inputs.baseline), local: accountSyncFingerprint(input.reviewed.inputs.local), hosted: input.reviewed.inputs.hostedFingerprint,
@@ -218,6 +219,7 @@ export async function reconcileLocalFromHosted(client: SupabaseClient, profileId
   const prepared = privateImport ? preparePrivateFirstLinkImport(localSnapshot, hostedSnapshot) : null;
   const baseline = prepared?.baseline ?? firstLinkAccountSyncBaseline(original, choice);
   const { inputs, plan } = planFirstLinkReconciliation({ accountLinkId: hostedUserId, baseline, local: prepared?.local ?? localSnapshot, hosted: hostedSnapshot, choice,
+    ...(local.dayNotes?.length && choice !== "ignore" ? await dayNoteRecovery(client, hostedUserId) : {}),
     localUnchanged: !localChangedSinceFirstLinkAttempt(local, localFingerprint), outboxHighWater: local.revision });
   if (plan.conflicts.length) return { inputs, conflicts: plan.conflicts };
   const localWrites = privateImport ? resolveFirstLinkReplacement({ ...inputs, local: localSnapshot, hosted: { entities: plan.mergedEntities } }).localWrites : plan.localWrites;
@@ -230,12 +232,13 @@ export function firstLinkAccountSyncBaseline(baseline: AccountSyncSnapshot, choi
   return choice === "import" ? { entities: baseline.entities.filter(({ kind }) => kind !== "note_shortcut_state") } : baseline;
 }
 
-export function planFirstLinkReconciliation(input: { accountLinkId: string; baseline?: AccountSyncSnapshot; local: AccountSyncSnapshot; hosted: AccountSyncSnapshot; choice: Choice; localUnchanged: boolean; outboxHighWater: number }) {
+export function planFirstLinkReconciliation(input: { accountLinkId: string; baseline?: AccountSyncSnapshot; local: AccountSyncSnapshot; hosted: AccountSyncSnapshot; choice: Choice; localUnchanged: boolean; outboxHighWater: number } & Pick<AccountSyncInputs, "committedDayNoteCheckpoints" | "dayNoteCheckpointKeys">) {
   if (input.choice === "ignore" && !input.localUnchanged) {
     throw new Error("Local data changed after the first-link choice. Cancel the account link and start it again before replacing local data.");
   }
   const baseline = input.baseline ?? (input.localUnchanged ? input.local : { entities: [] });
   const inputs: AccountSyncInputs = { accountLinkId: input.accountLinkId, baseline, local: input.local, hosted: input.hosted,
+    committedDayNoteCheckpoints: input.committedDayNoteCheckpoints, dayNoteCheckpointKeys: input.dayNoteCheckpointKeys,
     baselineFingerprint: accountSyncFingerprint(baseline), hostedFingerprint: accountSyncFingerprint(input.hosted), outboxHighWater: input.outboxHighWater };
   const plan = input.choice === "ignore"
     ? resolveFirstLinkReplacement(inputs)
@@ -259,7 +262,7 @@ async function applyFirstLinkPlan(client: SupabaseClient, profileId: string, inp
   return applyVerifiedFirstLinkPlan(plan.fingerprints.merged, applyHosted, async (applied) => {
     const baseline = normalizeAccountSyncBaseline(applied.snapshot as AccountSyncSnapshot | PortabilitySnapshot);
     await localCommand("applyFirstLinkAccountSync", { profileId, ...guard, idempotencyKey: plan.idempotencyKey!, baselineFingerprint: accountSyncFingerprint(baseline),
-      baselineJson: canonicalJson(baseline), completedAt, writes: [...plan.localWrites] });
+      baselineJson: canonicalJson(baseline), dayNoteCheckpointKeys: inputs.dayNoteCheckpointKeys ?? [], completedAt, writes: [...plan.localWrites] });
   });
 }
 

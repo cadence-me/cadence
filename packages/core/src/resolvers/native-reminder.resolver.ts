@@ -1,8 +1,10 @@
 import { Temporal } from "@js-temporal/polyfill";
 import type { BehaviorRecord } from "../behavior-store";
 import type { OccurrenceRecord } from "../data-store";
-import { resolveReminderDeliveries } from "./reminder.resolver";
-import { effectiveStartAt, isMoved } from "./time.resolver";
+import {
+  resolveRoutineReminderDeliveries, type ReminderResolverBehavior, type ReminderResolverOccurrence, type RoutineReminderChild,
+} from "./reminder.resolver";
+import { effectiveStartAt, effectiveStartInstant, isMoved } from "./time.resolver";
 import { formatOccurrenceScheduleLabel } from "../services/schedule";
 import { normalizeScheduleKind, normalizeSchedulePreset } from "../services/occurrence-generation";
 import { normalizeOccurrenceStatus } from "../services/occurrence.service";
@@ -37,7 +39,7 @@ export function resolveNativeReminderGenerationHorizon(behaviors: BehaviorRecord
   let maxOffset = 0;
   let unsupportedOffset = false;
   for (const behavior of behaviors) {
-    if (!behavior.active || !behavior.browser_reminder_enabled) continue;
+    if (!behavior.active || !behavior.browser_reminder_enabled || (behavior.parent_behavior_id && behavior.inherit_parent_schedule)) continue;
     const offset = behavior.reminder_offset_minutes;
     if (!Number.isSafeInteger(offset) || offset < 0 || offset > 527_040) unsupportedOffset = true;
     else maxOffset = Math.max(maxOffset, offset);
@@ -52,29 +54,70 @@ export function planNativeReminderRequests(input: {
   now: Temporal.Instant; targetThrough: Temporal.Instant;
 }): NativeReminderRequest[] {
   const behaviors = new Map(input.behaviors.map((behavior) => [behavior.id, behavior]));
-  const requests: NativeReminderRequest[] = [];
+  const groups = new Map<BehaviorRecord, RoutineReminderChild[]>();
+  const children = new Map<string, RoutineReminderChild>();
+  for (const behavior of input.behaviors) {
+    if (!behavior.active) continue;
+    const parentId = behavior.inherit_parent_schedule ? behavior.parent_behavior_id : null;
+    const settings = parentId ? behaviors.get(parentId) : behavior;
+    if (!settings?.active) continue;
+    const child: RoutineReminderChild = {
+      behavior: nativeReminderSettings(behavior),
+      inheritParentSchedule: Boolean(parentId),
+      title: behavior.title,
+      subBehaviorSortOrder: behavior.sub_behavior_sort_order,
+      occurrences: [],
+    };
+    children.set(behavior.id, child);
+    const group = groups.get(settings) ?? [];
+    group.push(child);
+    groups.set(settings, group);
+  }
+  const byId = new Map<string, OccurrenceRecord>();
   for (const occurrence of input.occurrences) {
-    const behavior = behaviors.get(occurrence.behavior_id);
-    if (!behavior?.active) continue;
-    const deliveries = resolveReminderDeliveries({
-      behavior: { id: behavior.id, userId: behavior.user_id,
-        browserReminderEnabled: behavior.browser_reminder_enabled,
-        emailReminderEnabled: false, reminderOffsetMinutes: behavior.reminder_offset_minutes },
-      occurrence: { id: occurrence.id, userId: occurrence.user_id,
-        // Advisor plan, Phase 2: a moved Occurrence reminds at its moved time.
-        status: normalizeOccurrenceStatus(occurrence.status), scheduledFor: effectiveStartAt(occurrence) },
+    const child = children.get(occurrence.behavior_id);
+    if (!child) continue;
+    byId.set(occurrence.id, occurrence);
+    child.occurrences.push({
+      id: occurrence.id, userId: occurrence.user_id,
+      status: normalizeOccurrenceStatus(occurrence.status), scheduledFor: effectiveStartAt(occurrence),
     });
-    const delivery = deliveries[0];
-    if (!delivery) continue;
-    const schedule = formatOccurrenceScheduleLabel({
-      scheduleKind: normalizeScheduleKind(occurrence.schedule_kind),
-      schedulePreset: normalizeSchedulePreset(occurrence.schedule_preset),
-      scheduleStartTime: occurrence.schedule_start_time, scheduleEndTime: occurrence.schedule_end_time,
-    });
-    requests.push({ id: `cadence.local.${occurrence.id}`, title: behavior.title.trim() || "Behavior reminder",
-      body: isMoved(occurrence) ? `Moved for today. Planned for ${schedule}.` : `Scheduled for ${schedule}.`, fireAt: delivery.scheduledSendAt });
+  }
+
+  const requests: NativeReminderRequest[] = [];
+  for (const [settings, group] of groups) {
+    const parent = children.get(settings.id)!;
+    if (group.length > 1 && parent.occurrences.length > 0) {
+      // A note can keep a parent row after its children take over the slot.
+      const slotKey = (row: ReminderResolverOccurrence) => {
+        const occurrence = byId.get(row.id)!;
+        return `${occurrence.local_date}/${effectiveStartInstant(occurrence).epochNanoseconds}`;
+      };
+      const stepSlots = new Set(group.filter((step) => step.inheritParentSchedule)
+        .flatMap((step) => step.occurrences.map(slotKey)));
+      parent.occurrences = parent.occurrences.filter((row) => !stepSlots.has(slotKey(row)));
+    }
+    const { deliveries } = resolveRoutineReminderDeliveries({ parent: nativeReminderSettings(settings), children: group });
+    for (const delivery of deliveries) {
+      const occurrence = byId.get(delivery.occurrenceId)!;
+      const behavior = behaviors.get(occurrence.behavior_id)!;
+      const schedule = formatOccurrenceScheduleLabel({
+        scheduleKind: normalizeScheduleKind(occurrence.schedule_kind),
+        schedulePreset: normalizeSchedulePreset(occurrence.schedule_preset),
+        scheduleStartTime: occurrence.schedule_start_time, scheduleEndTime: occurrence.schedule_end_time,
+      });
+      requests.push({ id: `cadence.local.${occurrence.id}`, title: behavior.title.trim() || "Behavior reminder",
+        body: isMoved(occurrence) ? `Moved for today. Planned for ${schedule}.` : `Scheduled for ${schedule}.`, fireAt: delivery.scheduledSendAt });
+    }
   }
   return selectNativeReminderRequests({ ...input, requests, capacity: requests.length });
+}
+
+function nativeReminderSettings(behavior: BehaviorRecord): ReminderResolverBehavior {
+  return {
+    id: behavior.id, userId: behavior.user_id, browserReminderEnabled: behavior.browser_reminder_enabled,
+    emailReminderEnabled: false, reminderOffsetMinutes: behavior.reminder_offset_minutes,
+  };
 }
 
 export function selectNativeReminderRequests(

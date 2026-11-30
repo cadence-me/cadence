@@ -180,6 +180,71 @@ pub struct AccountSyncContext {
     baseline_json: String,
     outbox_high_water: i64,
     tombstones: Vec<AccountSyncTombstone>,
+    day_note_checkpoints: Vec<serde_json::Value>,
+}
+
+const DAY_NOTE_CURSOR: &str = "account-sync/day-notes/";
+
+fn day_note_checkpoints(
+    db: &rusqlite::Connection,
+    hosted_user_id: &str,
+) -> Result<Vec<serde_json::Value>, String> {
+    let prefix = format!("{DAY_NOTE_CURSOR}{hosted_user_id}/");
+    let mut query = db.prepare("SELECT c.value FROM sync_cursors c JOIN account_link_metadata l ON l.local_profile_id=c.user_id WHERE l.hosted_user_id=?1 AND instr(c.name,?2)=1 ORDER BY c.name")
+        .map_err(|_| "Day note synchronization state could not be read.")?;
+    let rows = query
+        .query_map(rusqlite::params![hosted_user_id, prefix], |row| {
+            row.get::<_, String>(0)
+        })
+        .map_err(|_| "Day note synchronization state could not be read.")?;
+    rows.map(|row| {
+        serde_json::from_str(&row.map_err(|_| "Day note synchronization state could not be read.")?)
+            .map_err(|_| "Day note synchronization state is invalid.".into())
+    })
+    .collect()
+}
+
+#[tauri::command]
+pub fn auth_read_day_note_checkpoints(
+    store: State<'_, LocalStore>,
+    hosted_user_id: String,
+) -> Result<Vec<serde_json::Value>, String> {
+    let db = store.0.lock().map_err(|_| "SQLite lock is unavailable.")?;
+    day_note_checkpoints(&db, &hosted_user_id)
+}
+
+#[tauri::command]
+pub fn auth_stage_day_note_checkpoint(
+    store: State<'_, LocalStore>,
+    hosted_user_id: String,
+    checkpoint: serde_json::Value,
+    attempted_at: String,
+) -> Result<(), String> {
+    let db = store.0.lock().map_err(|_| "SQLite lock is unavailable.")?;
+    stage_day_note_checkpoint(&db, &hosted_user_id, &checkpoint, &attempted_at)
+}
+
+fn stage_day_note_checkpoint(
+    db: &rusqlite::Connection,
+    hosted_user_id: &str,
+    checkpoint: &serde_json::Value,
+    attempted_at: &str,
+) -> Result<(), String> {
+    let key = checkpoint["idempotencyKey"]
+        .as_str()
+        .ok_or("Invalid day note synchronization key.")?;
+    if key.len() != 64 || !key.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return Err("Invalid day note synchronization key.".into());
+    }
+    let changed = db.execute("INSERT INTO sync_cursors(user_id,name,value,updated_at)
+        SELECT local_profile_id,?2,?3,?4 FROM account_link_metadata WHERE hosted_user_id=?1
+        ON CONFLICT(user_id,name) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at",
+        rusqlite::params![hosted_user_id,format!("{DAY_NOTE_CURSOR}{hosted_user_id}/{key}"),checkpoint.to_string(),attempted_at])
+        .map_err(|_| "Day note synchronization state could not be saved.")?;
+    if changed == 0 {
+        return Err("The linked account changed before synchronization.".into());
+    }
+    Ok(())
 }
 
 #[derive(serde::Serialize)]
@@ -305,12 +370,14 @@ pub fn auth_account_sync_context(
         .map_err(|_| "Account synchronization state could not be read.")?
         .collect::<rusqlite::Result<Vec<_>>>()
         .map_err(|_| "Account synchronization state could not be read.")?;
+    let day_note_checkpoints = day_note_checkpoints(&db, &hosted_user_id)?;
     Ok(Some(AccountSyncContext {
         hosted_user_id,
         baseline_fingerprint,
         baseline_json,
         outbox_high_water,
         tombstones,
+        day_note_checkpoints,
     }))
 }
 
@@ -325,6 +392,7 @@ pub fn auth_complete_account_sync(
     baseline_json: String,
     outbox_high_water: i64,
     completed_at: String,
+    day_note_checkpoint_keys: Option<Vec<String>>,
 ) -> Result<(), String> {
     let mut db = store.0.lock().map_err(|_| "SQLite lock is unavailable.")?;
     complete_account_sync(
@@ -336,6 +404,7 @@ pub fn auth_complete_account_sync(
         baseline_json,
         outbox_high_water,
         completed_at,
+        &day_note_checkpoint_keys.unwrap_or_default(),
     )
 }
 
@@ -349,6 +418,7 @@ fn complete_account_sync(
     baseline_json: String,
     outbox_high_water: i64,
     completed_at: String,
+    day_note_checkpoint_keys: &[String],
 ) -> Result<(), String> {
     if baseline_json.len() > 64 * 1024 * 1024
         || outbox_high_water < 0
@@ -382,8 +452,36 @@ fn complete_account_sync(
         .map_err(|_| "Account synchronization state could not be saved.")?;
     tx.execute("INSERT INTO sync_cursors(user_id,name,value,updated_at) VALUES(?1,'account-sync',?2,?3) ON CONFLICT(user_id,name) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at",
         rusqlite::params![profile,baseline_fingerprint,completed_at]).map_err(|_| "Account synchronization state could not be saved.")?;
+    clear_day_note_checkpoints(
+        &tx,
+        &profile,
+        &hosted_user_id,
+        &idempotency_key,
+        day_note_checkpoint_keys,
+    )?;
     tx.commit()
         .map_err(|_| "Account synchronization state could not be saved.".to_string())
+}
+
+pub(crate) fn clear_day_note_checkpoints(
+    db: &rusqlite::Connection,
+    profile: &str,
+    hosted_user_id: &str,
+    applied_key: &str,
+    observed_keys: &[String],
+) -> Result<(), String> {
+    let mut delete = db
+        .prepare_cached("DELETE FROM sync_cursors WHERE user_id=?1 AND name=?2")
+        .map_err(|_| "Day note synchronization state could not be cleared.")?;
+    for key in std::iter::once(applied_key).chain(observed_keys.iter().map(String::as_str)) {
+        delete
+            .execute(rusqlite::params![
+                profile,
+                format!("{DAY_NOTE_CURSOR}{hosted_user_id}/{key}")
+            ])
+            .map_err(|_| "Day note synchronization state could not be cleared.")?;
+    }
+    Ok(())
 }
 
 fn record_account_metadata(
@@ -440,6 +538,45 @@ mod tests {
             "2026-08-31T00:01:00Z".into()
         )
         .is_err());
+    }
+
+    #[test]
+    fn day_note_checkpoints_survive_reopen_and_only_the_observed_attempts_are_cleared() {
+        let path = std::env::temp_dir().join(format!(
+            "cadence-day-note-sync-{}.sqlite3",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_file(&path);
+        let first = serde_json::json!({"idempotencyKey": "a".repeat(64), "resultFingerprint": "c".repeat(64), "merges": []});
+        let second = serde_json::json!({"idempotencyKey": "b".repeat(64), "resultFingerprint": "d".repeat(64), "merges": []});
+        {
+            let db = rusqlite::Connection::open(&path).unwrap();
+            db.execute_batch("CREATE TABLE account_link_metadata(local_profile_id TEXT PRIMARY KEY,hosted_user_id TEXT UNIQUE);
+                INSERT INTO account_link_metadata VALUES ('local-profile','hosted-one');
+                CREATE TABLE sync_cursors(user_id TEXT,name TEXT,value TEXT,updated_at TEXT,PRIMARY KEY(user_id,name));").unwrap();
+            stage_day_note_checkpoint(&db, "hosted-one", &first, "2026-11-29T00:00:00Z").unwrap();
+        }
+        let db = rusqlite::Connection::open(&path).unwrap();
+        assert_eq!(
+            day_note_checkpoints(&db, "hosted-one").unwrap(),
+            vec![first]
+        );
+        assert!(day_note_checkpoints(&db, "hosted-two").unwrap().is_empty());
+        stage_day_note_checkpoint(&db, "hosted-one", &second, "2026-11-29T00:01:00Z").unwrap();
+        clear_day_note_checkpoints(
+            &db,
+            "local-profile",
+            "hosted-one",
+            &"e".repeat(64),
+            &["a".repeat(64)],
+        )
+        .unwrap();
+        assert_eq!(
+            day_note_checkpoints(&db, "hosted-one").unwrap(),
+            vec![second]
+        );
+        drop(db);
+        std::fs::remove_file(path).unwrap();
     }
 
     #[test]
@@ -511,6 +648,7 @@ mod tests {
             "{}".into(),
             1,
             "2026-09-01T00:02:00Z".into(),
+            &[],
         )
         .unwrap();
         assert_eq!(
@@ -542,7 +680,8 @@ mod tests {
             "e".repeat(64),
             "{}".into(),
             2,
-            "2026-09-01T00:03:00Z".into()
+            "2026-09-01T00:03:00Z".into(),
+            &[],
         )
         .is_err());
         assert_eq!(

@@ -24,6 +24,20 @@ describe("first desktop account link", () => {
     expect(hasRecognizedLocalData(snapshot())).toBe(false);
   });
 
+  it("reviews an edited default Category description during first-link import", () => {
+    const category = (id: string, description: string | null): AccountSyncEntity => ({
+      kind: "category", id, value: { id, name: DEFAULT_CATEGORY_NAMES[0], description, sort_order: 0, created_at: "2026-06-08T12:00:00Z" },
+    });
+    const local = graph([category("mac", "Appointments")]);
+    const hosted = graph([category("web", null)]);
+    expect(firstLinkIncludesTravel(hosted)).toBe(false);
+    expect(firstLinkIncludesTravel(local)).toBe(true);
+    const prepared = preparePrivateFirstLinkImport(local, hosted);
+    const { plan } = planFirstLinkReconciliation({ ...prepared, hosted, accountLinkId: "hosted", choice: "import", localUnchanged: true, outboxHighWater: 0 });
+    expect(plan.conflicts).toMatchObject([{ kind: "category", id: "web", local: { description: "Appointments" }, hosted: { description: null } }]);
+    expect(plan.hostedWrites).toEqual([]);
+  });
+
   it("offers the first-link choice for each saved travel preference", () => {
     const defaults = { enabled: false, baseLocationText: null, mode: null, navigationPreference: null,
       routingConsentAt: null, onboardingCompletedAt: null, updatedAt: "2026-09-22T00:00:00Z" } as const;

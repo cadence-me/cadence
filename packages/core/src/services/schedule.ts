@@ -1,6 +1,8 @@
+import { effectiveStartInstant, isMoved, type EffectiveTimeSource } from "../resolvers/time.resolver";
 import {
   TIME_RANGE_PRESETS,
   type OccurrenceScheduleSnapshot,
+  type ScheduleKind,
   type ScheduleSlotInput,
   type ScheduleSlotView,
   type TimeRangePreset,
@@ -111,6 +113,25 @@ export function formatOccurrenceScheduleLabel(
   });
 }
 
+/** A move changes the displayed wall time. Unmoved ranges retain their full slot label. */
+export function formatEffectiveOccurrenceScheduleLabel(
+  occurrence: EffectiveTimeSource & {
+    schedule_kind: string; schedule_preset: string | null; schedule_start_time: string; schedule_end_time: string | null;
+  },
+  timezone: string,
+): string {
+  if (isMoved(occurrence)) {
+    const wall = effectiveStartInstant(occurrence).toZonedDateTimeISO(timezone).toPlainTime();
+    return formatClockTimeLabel(wall.toString({ smallestUnit: "minute" }));
+  }
+  return formatOccurrenceScheduleLabel({
+    scheduleKind: normalizeScheduleKind(occurrence.schedule_kind),
+    schedulePreset: normalizeSchedulePreset(occurrence.schedule_preset),
+    scheduleStartTime: occurrence.schedule_start_time,
+    scheduleEndTime: occurrence.schedule_end_time,
+  });
+}
+
 export function formatCompactOccurrenceScheduleLabel(
   snapshot: Pick<
     OccurrenceScheduleSnapshot,
@@ -149,4 +170,14 @@ export function compareScheduleSlots(
   }
 
   return left.label.localeCompare(right.label);
+}
+
+export function normalizeScheduleKind(value: string): ScheduleKind {
+  if (value === "exact" || value === "range") return value;
+  throw new Error(`Unsupported schedule kind: ${value}.`);
+}
+
+export function normalizeSchedulePreset(value: string | null): TimeRangePreset | null {
+  if (value === null || value === "morning" || value === "afternoon" || value === "evening" || value === "night") return value;
+  throw new Error(`Unsupported schedule preset: ${value}.`);
 }

@@ -114,6 +114,30 @@ describe("leave reminder web push delivery", () => {
     expect(send).not.toHaveBeenCalled();
   });
 
+  it("reduces the lifetime for a device queued behind the four active sends", async () => {
+    vi.mocked(listActivePushSubscriptionsForUser).mockResolvedValue(
+      ["1", "2", "3", "4", "5"].map(subscription),
+    );
+    const active = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const lifetimes: (number | undefined)[] = [];
+    let current = NOW;
+    const deliver = createLeaveReminderWebPushDelivery({
+      now: () => current,
+      sendBrowserPush: async (_input, options) => {
+        lifetimes.push(options?.ttlSeconds);
+        if (lifetimes.length === 4) active.resolve();
+        await release.promise;
+      },
+    });
+    const sending = deliver(caller, message());
+    await active.promise;
+    current = new Date(NOW.getTime() + 3_000);
+    release.resolve();
+    await expect(sending).resolves.toEqual({ status: "sent" });
+    expect(lifetimes).toEqual([1500, 1500, 1500, 1500, 1497]);
+  });
+
   it("counts a send to any device and deactivates a subscription the push service reports gone", async () => {
     const send = vi.fn().mockRejectedValueOnce(new BrowserPushSubscriptionExpiredError("gone")).mockResolvedValueOnce(undefined);
     const deliver = createLeaveReminderWebPushDelivery({ sendBrowserPush: send, now: () => NOW });

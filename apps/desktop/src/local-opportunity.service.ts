@@ -48,8 +48,10 @@ export async function addLocalOpportunity(
   if (behavior.is_opportunity !== true || !behavior.active || behavior.archived_at !== null) return refuse("not_available");
 
   const localDate = today.toPlainDate().toString();
-  const startsAt = Temporal.PlainDate.from(localDate)
-    .toZonedDateTime({ timeZone: behavior.timezone, plainTime: Temporal.PlainTime.from(times.startTime) }).toInstant();
+  const doneNow = input.placement.kind === "done_now";
+  const startsAt = doneNow
+    ? now.round({ smallestUnit: "minute", roundingMode: "floor" })
+    : today.toPlainDate().toZonedDateTime({ timeZone: behavior.timezone, plainTime: times.startTime }).toInstant();
   const endsAt = times.endTime ? plannedRangeEnd(localDate, times.startTime, times.endTime, behavior.timezone) : null;
   const run = runFieldsFromStored(behavior);
   if (behaviorRunState(run, now).state !== "running" || isStoppedByRunFields(run, { startsAt, endsAt })) return refuse("not_running");
@@ -57,7 +59,6 @@ export async function addLocalOpportunity(
   const stamp = now.toString();
   const occurrenceId = input.occurrenceId ?? crypto.randomUUID();
   const addedBy = input.addedBy ?? "user";
-  const doneNow = input.placement.kind === "done_now";
   const occurrence: OccurrenceRecord = {
     id: occurrenceId, user_id: profileId, behavior_id: behavior.id,
     behavior_configuration_event_id: behavior.current_configuration_event_id, behavior_schedule_slot_id: null,
