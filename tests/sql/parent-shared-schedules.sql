@@ -7,10 +7,10 @@ values ('47700000-0000-4000-8000-000000000001', 'authenticated', 'authenticated'
 -- Build the same graph and separate configuration plan as the shared service.
 -- IDs belong to the physical graph. The configuration records what the schedule means.
 create function pg_temp.item(id uuid, title text, parent_id uuid, inherits boolean, metadata jsonb,
-                             slot_times time[], slot_ids uuid[] default '{}')
+                             slot_times time[], slot_ids uuid[] default '{}',
+                             rule jsonb default '{"frequency":"daily","interval":1}')
 returns jsonb language plpgsql as $$
 declare
-  rule jsonb := '{"frequency":"daily","interval":1}';
   graph jsonb := '[]';
   snapshot_graph jsonb := '[]';
   slots jsonb;
@@ -184,4 +184,36 @@ begin
     raise exception 'Removing the parent schedule or detaching its last child lost the stored schedule';
   end if;
 end $$;
+
+do $interval$
+declare
+  p uuid := gen_random_uuid();
+  s uuid := gen_random_uuid();
+  c uuid := gen_random_uuid();
+  parent_meta jsonb := jsonb_build_object('kind','parent','times',jsonb_build_array(jsonb_build_object('name','Morning','slotId',s)));
+  child_meta jsonb := jsonb_build_object('kind','follow','slotIds',array[s]);
+  rule jsonb := '{"frequency":"interval_days","intervalDays":2}';
+  parent_day date := (now() at time zone 'UTC')::date;
+  item jsonb;
+begin
+  set constraints all deferred;
+  perform public.create_behavior_group_with_schedule_graphs(jsonb_build_array(
+    pg_temp.item(p,'Every other day',null,false,parent_meta,array['08:00']::time[],array[s],rule),
+    pg_temp.item(c,'Same phase',p,true,child_meta,array['08:00']::time[],'{}',rule || jsonb_build_object('anchorDate',parent_day))));
+  set constraints all immediate;
+  if (select recurrence_rule->>'anchorDate' from public.behavior_schedules where behavior_id = c) is distinct from parent_day::text then
+    raise exception 'The hosted schedule lost the follower phase';
+  end if;
+  set constraints all deferred;
+  begin
+    item := pg_temp.item(gen_random_uuid(),'Different phase',p,true,child_meta,array['08:00']::time[],'{}',
+      rule || jsonb_build_object('anchorDate',parent_day + 1));
+    perform public.create_behavior_with_schedule_graph(item->'behavior_payload',item->'definition_event_plan',
+      item->'configuration_event_plan',item->'schedule_graph');
+    set constraints all immediate;
+    raise exception 'The server accepted a child that follows a different set of days';
+  exception when serialization_failure then null;
+  end;
+end;
+$interval$;
 rollback;

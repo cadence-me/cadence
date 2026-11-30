@@ -35,9 +35,9 @@ begin
       ],
       "schedules":[
         {"action":"create","externalId":"p1","behaviorExternalId":"routine","localTime":"08:00","timezone":"America/New_York",
-          "recurrenceProfile":"behaviorlog.calendar_simple.v1","recurrence":{"type":"daily","interval":1}},
+          "anchorLocalDate":"2026-09-04","recurrenceProfile":"behaviorlog.calendar_simple.v1","recurrence":{"type":"every_n_days","interval":3}},
         {"action":"create","externalId":"c1","behaviorExternalId":"step","localTime":"08:00","timezone":"America/New_York",
-          "recurrenceProfile":"behaviorlog.calendar_simple.v1","recurrence":{"type":"daily","interval":1}}
+          "anchorLocalDate":"2026-09-04","recurrenceProfile":"behaviorlog.calendar_simple.v1","recurrence":{"type":"every_n_days","interval":3}}
       ]
     }'::jsonb));
   result := public.apply_behaviorlog_import(request);
@@ -46,6 +46,11 @@ begin
   select * into strict child from public.behaviors where user_id = auth.uid() and title = 'Step';
   select * into strict empty_parent from public.behaviors where user_id = auth.uid() and title = 'Unscheduled';
   select id into strict slot_id from public.behavior_schedule_slots where user_id = auth.uid() and behavior_id = parent.id;
+  if parent.recurrence_rule->>'anchorDate' is distinct from '2026-09-04'
+    or child.recurrence_rule->>'anchorDate' is distinct from '2026-09-04'
+    or (select count(*) from public.behavior_schedules where behavior_id in (parent.id,child.id)
+      and recurrence_rule->>'anchorDate' = '2026-09-04') <> 2
+    then raise exception 'BehaviorLog import lost the interval recurrence phase'; end if;
   if parent.routine_schedule is distinct from jsonb_build_object('kind','parent','times',jsonb_build_array(jsonb_build_object('name','Morning','slotId',slot_id)))
     or child.parent_behavior_id is distinct from parent.id or not child.inherit_parent_schedule
     or child.routine_schedule is distinct from jsonb_build_object('kind','follow','slotIds',jsonb_build_array(slot_id))
