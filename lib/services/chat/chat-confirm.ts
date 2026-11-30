@@ -43,17 +43,6 @@ export async function runChatConfirm(input: Readonly<{
   const refusals: ChatRefusal[] = [];
   const ownRevisions = new Map<string, string>();
   for (const [index, write] of input.writes.entries()) {
-    const record = write.guard ? `${write.guard.kind}:${write.guard.id}` : "";
-    const guard = write.guard && { ...write.guard, revision: ownRevisions.get(record) ?? write.guard.revision };
-    let current = facts[index]!;
-    if (index > 0) {
-      current = await readWriteFacts(write.call, read);
-    }
-    // Old routine confirmations did not retain the step revisions. Their receipts
-    // may replay, but a resumed write cannot prove which step statuses were shown.
-    const stale = guard ? revisionOf(current, guard.kind) !== guard.revision
-      : input.resumed && write.call.name !== "create_behavior" && write.call.name !== "create_period";
-    const call = withRevision(write.call, current, guard);
     const key = `chat:${input.confirmId}:${index}`;
     // Only this key's committed receipt can explain a changed record on resume.
     // Looking up a missing receipt must never authorize a new write.
@@ -84,7 +73,7 @@ export async function runChatConfirm(input: Readonly<{
       continue;
     }
     const after = guard && resultRevision(done.result, guard);
-    if (record && after) ownRevisions.set(record, after);
+    if (guard) rememberRevisions(ownRevisions, done.result, guard);
     // A replay read the record after the change. Only receipt-backed Undo plans
     // can safely use that result without the original note or step statuses.
     const changedSinceReceipt = stale && (!guard || after !== revisionOf(current, guard.kind));
@@ -95,6 +84,30 @@ export async function runChatConfirm(input: Readonly<{
     } });
   }
   return { state: "accepted", writes, refusals };
+}
+
+type Guard = NonNullable<ChatPendingWrite["guard"]>;
+
+function advanceGuard(guard: Guard, revisions: ReadonlyMap<string, string>): Guard {
+  if (!revisions.size) return guard;
+  if (guard.kind !== "slot") return { ...guard, revision: revisions.get(`${guard.kind}:${guard.id}`) ?? guard.revision };
+  const steps: [string, string][] = JSON.parse(guard.revision);
+  return { ...guard, revision: JSON.stringify(steps.map(([id, revision]) => [id, revisions.get(`occurrence:${id}`) ?? revision])) };
+}
+
+function rememberRevisions(revisions: Map<string, string>, result: unknown, guard: Guard): void {
+  const revision = resultRevision(result, guard);
+  if (!revision || (result as { changed?: boolean }).changed === false) return;
+  if (guard.kind !== "slot") {
+    revisions.set(`${guard.kind}:${guard.id}`, revision);
+    return;
+  }
+  const output = result as { changed_occurrence_ids?: string[] };
+  const changed = new Set(output.changed_occurrence_ids ?? []);
+  const steps: [string, string][] = JSON.parse(revision);
+  for (const [id, after] of steps) {
+    if (changed.has(id)) revisions.set(`occurrence:${id}`, after);
+  }
 }
 
 function resultRevision(result: unknown, guard: NonNullable<ChatPendingWrite["guard"]>): string | null {
