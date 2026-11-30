@@ -186,6 +186,7 @@ function validateNativeConfiguration(base, overlay) {
   try { decodeUpdaterPublicKey(updater?.pubkey); } catch (error) { errors.push(error.message); }
   if (!["dangerousInsecureTransportProtocol", "dangerousAcceptInvalidCerts", "dangerousAcceptInvalidHostnames"].every((flag) => updater?.[flag] === undefined || updater[flag] === false)) errors.push("Updater transport and certificate validation cannot be disabled.");
   if (!Array.isArray(updater?.endpoints) || updater.endpoints.length !== 1 || !isReleaseUrl(updater.endpoints[0])) errors.push("CADENCE_UPDATER_ENDPOINT must be the owner's public HTTPS feed URL, without credentials or placeholders.");
+  else if (/^https:\/\/github\.com\/emixd12\/(?:cadence|habit-tracking-app)\//i.test(updater.endpoints[0])) errors.push(`CADENCE_UPDATER_ENDPOINT uses a retired emixd12 repository URL; use ${STABLE_ENDPOINT} (or the cadence-me preview feed for previews).`);
   return errors;
 }
 

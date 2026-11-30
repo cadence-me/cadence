@@ -136,10 +136,19 @@ describe("desktop release preparation", () => {
     expect(JSON.stringify(overlay)).not.toContain("private-");
     expect(validateReleaseConfiguration(base, overlay)).toEqual([]);
   });
-  it("rejects absent, placeholder, insecure and credential-bearing endpoints or invalid keys", () => {
-    for (const endpoint of ["", "http://updates.cadence-test.org/latest.json", "https://example.com/latest.json", "https://updates.invalid/latest.json", "https://user:secret@updates.cadence-test.org/latest.json"]) {
+  it("rejects absent, placeholder, insecure, credential-bearing and retired-repo endpoints or invalid keys", () => {
+    for (const endpoint of [
+      "",
+      "http://updates.cadence-test.org/latest.json",
+      "https://example.com/latest.json",
+      "https://updates.invalid/latest.json",
+      "https://user:secret@updates.cadence-test.org/latest.json",
+      "https://github.com/emixd12/cadence/releases/download/desktop-stable/latest.json",
+      "https://github.com/emixd12/habit-tracking-app/releases/download/desktop-stable/latest.json",
+    ]) {
       expect(validateReleaseConfiguration(base, createReleaseOverlay(base, { ...env, CADENCE_UPDATER_ENDPOINT: endpoint })).length).toBeGreaterThan(0);
     }
+    expect(validateReleaseConfiguration(base, createReleaseOverlay(base, { ...env, CADENCE_UPDATER_ENDPOINT: STABLE_ENDPOINT }))).toEqual([]);
     for (const key of ["", "placeholder", Buffer.from("private key data").toString("base64")]) {
       expect(() => decodeUpdaterPublicKey(key)).toThrow();
     }
