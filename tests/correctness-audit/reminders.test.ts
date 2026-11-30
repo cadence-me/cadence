@@ -112,11 +112,11 @@ it("skips an expired leave reminder when reading the subscriptions crosses depar
   });
 });
 
-it("schedules one Mac reminder at the parent's offset for two inheriting steps", () => {
+it("schedules Mac reminders with each inheriting step's own offset and preference", () => {
   const parent = { ...behavior, reminder_offset_minutes: 10 };
-  const steps = [0, 1].map((order) => ({
+  const steps = [0, 1, 2].map((order) => ({
     ...behavior, id: uuid(10 + order), parent_behavior_id: parent.id, sub_behavior_sort_order: order,
-    inherit_parent_schedule: true, reminder_offset_minutes: 0,
+    inherit_parent_schedule: true, reminder_offset_minutes: order * 5, browser_reminder_enabled: order !== 2,
   }));
   const occurrences = steps.map((step, i) => ({
     ...occurrence, id: uuid(20 + i), behavior_id: step.id, effective_start_at: null, effective_end_at: null,
@@ -127,6 +127,7 @@ it("schedules one Mac reminder at the parent's offset for two inheriting steps",
     now: Temporal.Instant.from("2026-05-01T17:00:00Z"), targetThrough: now,
   });
   expect(requests.map(({ id, fireAt }) => ({ id, fireAt }))).toEqual([
-    { id: `cadence.local.${occurrences[0]!.id}`, fireAt: "2026-05-01T17:50:00Z" },
+    { id: `cadence.local.${occurrences[1]!.id}`, fireAt: "2026-05-01T17:55:00Z" },
+    { id: `cadence.local.${occurrences[0]!.id}`, fireAt: "2026-05-01T18:00:00Z" },
   ]);
 });
