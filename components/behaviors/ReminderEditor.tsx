@@ -6,6 +6,7 @@ type ReminderEditorProps = Readonly<{
   reminderOffsetMinutes: number;
   error?: string;
   runtime?: "web" | "desktop";
+  prefix?: string;
   /** False for a Behavior with no fixed schedule: the offset is kept but not shown. */
   showOffset?: boolean;
 }>;
@@ -17,6 +18,7 @@ export function ReminderEditor({
   error,
   runtime = "web",
   showOffset = true,
+  prefix = "",
 }: ReminderEditorProps) {
   return (
     <fieldset className="grid gap-3 border-0 p-0">
@@ -33,7 +35,7 @@ export function ReminderEditor({
           <label className="flex min-h-11 items-center gap-2 py-1 text-sm">
             <input
               type="checkbox"
-              name="browser_reminder"
+              name={`${prefix}browser_reminder`}
               defaultChecked={browserReminderEnabled}
               className="h-4 w-4 accent-[var(--primary)]"
             />
@@ -45,14 +47,14 @@ export function ReminderEditor({
           {runtime === "desktop" ? (
             <input
               type="hidden"
-              name="email_reminder"
+              name={`${prefix}email_reminder`}
               value={emailReminderEnabled ? "on" : ""}
             />
           ) : (
             <label className="flex min-h-11 items-center gap-2 py-1 text-sm">
               <input
                 type="checkbox"
-                name="email_reminder"
+                name={`${prefix}email_reminder`}
                 defaultChecked={emailReminderEnabled}
                 className="h-4 w-4 accent-[var(--primary)]"
               />
@@ -64,7 +66,7 @@ export function ReminderEditor({
           <label className="grid gap-1 text-sm lg:ml-auto lg:flex lg:min-h-11 lg:w-full lg:items-center lg:gap-3">
             <span className="shrink-0">Reminder offset</span>
             <select
-              name="reminder_offset"
+              name={`${prefix}reminder_offset`}
               defaultValue={String(reminderOffsetMinutes)}
               className={`${COMPACT_UNDERLINED_FIELD_CONTROL_CLASS} lg:min-w-0 lg:flex-1`}
             >
@@ -76,7 +78,7 @@ export function ReminderEditor({
             </select>
           </label>
           ) : (
-            <input type="hidden" name="reminder_offset" value={String(reminderOffsetMinutes)} />
+            <input type="hidden" name={`${prefix}reminder_offset`} value={String(reminderOffsetMinutes)} />
           )}
         </div>
 

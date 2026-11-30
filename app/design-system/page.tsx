@@ -1,3 +1,4 @@
+import { routineBehaviorFixtures } from "./behavior-routine-fixtures";
 import { ConsentBench, ConnectedAppsBench } from "./OAuthBench";
 import { CalendarSettingsBench, CalendarDetailsBench, CalendarTimelineBench } from "./CalendarBench";
 import { ConnectorLibraryBench, HevyPanelBench, IcloudCalendarPanelBench, OutlookCalendarPanelBench } from "./ConnectorBench";
@@ -2132,6 +2133,7 @@ const previewFactories: Record<
         <BehaviorCreateSection
           action={behaviorAction}
           categories={categoryOptions}
+          parentOptions={[]}
           defaultTimezone="America/New_York"
           defaultOpen
         />
@@ -2155,10 +2157,11 @@ const previewFactories: Record<
         </div>
       </ProductPreview>
     ),
-  "module.behavior-list": () => (
+  "module.behavior-list": (state) => (
       <ProductPreview maxHeight="50rem">
         <BehaviorList
-          activeBehaviors={[activeBehavior]}
+          activeBehaviors={routineBehaviorFixtures(activeBehavior, state)}
+          createAction={behaviorAction}
           archivedBehaviors={[{ ...archivedBehavior, endOn: "2026-06-09", autoArchivedAt: "2026-06-10T04:00:00Z" }]}
           categories={categoryOptions}
           analytics={analyticsFixture}
