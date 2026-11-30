@@ -111,19 +111,21 @@ pub(super) fn validate_routine_members(db: &Connection, profile: &str) -> Result
     let differs: bool = db.query_row(
         "WITH selected AS (
             SELECT c.id AS child, c.parent_behavior_id AS parent, c.routine_schedule AS selection,
-              c.timezone AS child_zone, p.timezone AS parent_zone
+              c.timezone AS child_zone, p.timezone AS parent_zone, p.created_at AS parent_created
             FROM behaviors c JOIN behaviors p ON p.id=c.parent_behavior_id
             WHERE c.user_id=?1 AND json_extract(c.routine_schedule,'$.kind')='follow'
           ), members AS (
-            SELECT child, s.id AS slot, 1 AS side, child_zone AS zone FROM selected
+            SELECT child, s.id AS slot, 1 AS side, child_zone AS zone, parent_created, parent_zone FROM selected
               JOIN behavior_schedule_slots s ON s.behavior_id=child
             UNION ALL
-            SELECT child, f.value, -1, parent_zone FROM selected, json_each(selection,'$.slotIds') f
+            SELECT child, f.value, -1, parent_zone, parent_created, parent_zone FROM selected, json_each(selection,'$.slotIds') f
           )
           SELECT EXISTS (SELECT 1 FROM members m
             JOIN behavior_schedule_slots s ON s.id=m.slot
             LEFT JOIN behavior_schedules r ON r.id=s.behavior_schedule_id
-            GROUP BY m.child, m.zone, r.recurrence_rule, s.kind, s.preset, time(s.start_time), time(s.end_time)
+            GROUP BY m.child, m.zone, json_remove(r.recurrence_rule,'$.anchorDate'), s.kind, s.preset, time(s.start_time), time(s.end_time),
+              CASE WHEN coalesce(json_extract(r.recurrence_rule,'$.intervalDays'),json_extract(r.recurrence_rule,'$.interval'))>1
+                THEN coalesce(json_extract(r.recurrence_rule,'$.anchorDate'),cadence_local_date(m.parent_created,m.parent_zone)) END
             HAVING sum(m.side)<>0)", [profile], |row| row.get(0)).map_err(error)?;
     if differs { return Err("The shared time and its followers must be updated together.".into()); }
     Ok(())

@@ -3378,6 +3378,10 @@ fn account_sync_round_trips_a_routine_child_first() {
     all["graph"]["behavior"]["sub_behavior_sort_order"] = json!(1);
     let items = [group_item(parent), group_item(selected), group_item(all)];
     source.run(json!({"operation":"createBehaviorGroup","items":items}), 400).unwrap();
+    let mut detached = sub_behavior_create(&profile, 80, "Detached interval", None);
+    let phase = json!({"frequency":"interval_days","intervalDays":3,"anchorDate":"2026-08-29"});
+    routine_schedules::set_recurrence(&mut detached, phase.clone());
+    source.run(detached, 401).unwrap();
     let mut target = Fixture::new();
     let value = |row: Value| { let mut row = row; row.as_object_mut().unwrap().remove("user_id"); row };
     let write = |kind: Kind, row: Value| AccountSyncWrite { kind, id: row["id"].as_str().unwrap().into(), operation: Op::Upsert, expected: None, value: Some(value(row)) };
@@ -3399,6 +3403,10 @@ fn account_sync_round_trips_a_routine_child_first() {
     assert_eq!(link(&target, 60), (None, 0, false));
     assert_eq!(db::by_id::<Behavior>(&target.db, &target_profile, &id(60)).unwrap().routine_schedule, Some(named));
     assert_eq!(db::by_id::<Behavior>(&target.db, &target_profile, &id(40)).unwrap().routine_schedule, Some(selection));
+    let detached = behavior::graph(&target.db, &target_profile, &id(80)).unwrap();
+    assert!(detached.behavior.parent_behavior_id.is_none());
+    assert_eq!(detached.behavior.recurrence_rule, phase);
+    assert_eq!(detached.schedules[0].recurrence_rule, phase);
     // A contract 7 Behavior write without the link fields asks for an update.
     let mut legacy = value(serde_json::to_value(&behaviors[0]).unwrap());
     legacy.as_object_mut().unwrap().remove("parent_behavior_id");

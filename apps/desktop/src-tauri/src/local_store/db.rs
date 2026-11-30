@@ -529,6 +529,17 @@ pub(super) fn remove_sidecars(path: &Path) {
 }
 
 pub(super) fn migrate(db: &mut Connection, migrations: &[(i64, &str, &str)]) -> Result<()> {
+    // Every store connection passes here, including one already at the current schema.
+    // SQLite needs the Behavior's IANA timezone to compare recurrence phases.
+    db.create_scalar_function("cadence_local_date", 2,
+        rusqlite::functions::FunctionFlags::SQLITE_UTF8 | rusqlite::functions::FunctionFlags::SQLITE_DETERMINISTIC,
+        |args| {
+            let instant: String = args.get(0)?;
+            let timezone: String = args.get(1)?;
+            instant.parse::<jiff::Timestamp>().and_then(|ts| ts.in_tz(&timezone))
+                .map(|zoned| zoned.date().to_string())
+                .map_err(|error| rusqlite::Error::UserFunctionError(error.into()))
+        }).map_err(error)?;
     let latest = schema_version(db)?;
     let rebuild = migrations
         .iter()
@@ -856,6 +867,11 @@ pub fn validate_row<T: StoredRow>(profile_id: &str, row: &T) -> Result<()> {
             ) {
                 valid_time(text)?;
             }
+        }
+    }
+    if matches!(T::TABLE, "behaviors" | "behavior_schedules") {
+        if let Some(anchor) = value["recurrence_rule"].get("anchorDate") {
+            valid_date(anchor.as_str().ok_or("A recurrence anchor must be a local date.")?)?;
         }
     }
     if T::TABLE == "behaviors" {

@@ -56,3 +56,33 @@ fn migrating_routines_preserves_history_slots_and_an_empty_parent_after_detach()
     assert_eq!(behavior::graph(&fixture.db, &fixture.profile, &id(40)).unwrap().slots[0].id, id(42));
     assert_eq!(fixture.count("behavior_configuration_events"), history);
 }
+
+
+pub(super) fn set_recurrence(request: &mut Value, rule: Value) {
+    request["graph"]["behavior"]["recurrence_rule"] = rule.clone();
+    request["graph"]["schedules"][0]["recurrence_rule"] = rule.clone();
+    request["configurationEvent"]["next_configuration"]["scheduleGraph"][0]["recurrenceRule"] = rule;
+}
+
+#[test]
+fn native_interval_follower_uses_the_parent_creation_day_in_its_zone() {
+    let mut fixture = Fixture::new();
+    let mut parent = sub_behavior_create(&fixture.profile, 60, "Every third day", None);
+    parent["graph"]["behavior"]["created_at"] = json!("2026-08-30T00:30:00Z"); // Aug 29 in New York.
+    parent["definitionEvent"]["recorded_at"] = parent["graph"]["behavior"]["created_at"].clone();
+    set_recurrence(&mut parent, json!({"frequency":"interval_days","intervalDays":3}));
+    set_role(&mut parent, json!({"kind":"parent","times":[{"slotId":id(62),"name":"Morning"}]}));
+    let mut child = sub_behavior_create(&fixture.profile, 40, "Follow morning", Some(60));
+    set_recurrence(&mut child, json!({"frequency":"interval_days","intervalDays":3,"anchorDate":"2026-08-29"}));
+    set_role(&mut child, json!({"kind":"follow","slotIds":[id(62)]}));
+    fixture.run(json!({"operation":"createBehaviorGroup","items":[group_item(parent),group_item(child)]}), 120).unwrap();
+
+    let mut stale = sub_behavior_create(&fixture.profile, 50, "Wrong phase", Some(60));
+    set_role(&mut stale, json!({"kind":"follow","slotIds":[id(62)]}));
+    set_recurrence(&mut stale, json!({"frequency":"interval_days","intervalDays":3,"anchorDate":"2026-08-30"}));
+    assert!(fixture.run(stale, 121).unwrap_err().contains("updated together"));
+    let mut invalid = sub_behavior_create(&fixture.profile, 50, "Invalid date", None);
+    set_recurrence(&mut invalid, json!({"frequency":"interval_days","intervalDays":3,"anchorDate":"2026-02-30"}));
+    assert!(fixture.run(invalid, 122).is_err());
+    assert_eq!(fixture.count("behaviors"), 2);
+}
