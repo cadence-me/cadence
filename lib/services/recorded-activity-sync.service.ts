@@ -266,7 +266,6 @@ export async function syncHevyLedger(
         // so foreground Timeline/Brief/Chat reads never skip events for completion reconciliation.
         const cursor = parseCompletionCursor(stateRow?.ledger_cursor ?? null);
         const canIncremental = Boolean(cursor && cursor.generation === connection.generation && stateRow?.backfilled_at);
-        const today = Temporal.Instant.fromEpochMilliseconds(clock()).toZonedDateTimeISO(timezone).toPlainDate();
 
         let pagesFetched = 0;
         let upsertedCount = 0;
@@ -285,7 +284,7 @@ export async function syncHevyLedger(
             accountId: caller.user.id,
             connectionGeneration: connection.generation,
             accountDigest: connection.accountDigest,
-            range: { startLocalDate: "2000-01-01", endLocalDate: today.toString(), timezone },
+            timezone,
             since: cursor.since,
           });
           pagesFetched += changes.pagesFetched;
