@@ -16,7 +16,9 @@
 //
 // How it works:
 // 1. Reads the service-account token from the macOS Keychain (generic password,
-//    service "cadence-agent-1password", account "service-account-token").
+//    service "cadence-agent-1password", account "service-account-token") on macOS,
+//    or from an owner-only (0600) token file under
+//    ${XDG_CONFIG_HOME:-$HOME/.config}/cadence-agent/<service>.token on Linux.
 // 2. Runs `op read` once per item with only that token in op's environment and a
 //    private, temporary HOME and config folder, so op never reads the desktop app's
 //    settings, falls back to the desktop app or reaches Emi's owner vaults.
@@ -37,20 +39,22 @@
 // never relayed. What the child does with a value is the child's responsibility.
 //
 // --store-token (setup step 5) reads the service-account token from stdin,
-// checks its shape, writes it through `security -i` on stdin (never argv, and
-// not the password prompt, which keeps only 128 bytes), then reads it back and
-// compares lengths. It prints lengths only. `--check` verifies it with op.
+// checks its shape, writes it through `security -i` on stdin on macOS (never argv,
+// and not the password prompt, which keeps only 128 bytes) or to the mode-0600
+// token file on Linux, then reads it back and compares lengths. It prints lengths
+// only. `--check` verifies it with op.
 //
 // Exit codes: the child's code when it runs; 2 usage; 3 refused reference;
-// 4 token missing from the Keychain; 5 op could not read an item; 6 --check failed;
-// 7 --store-token input is not a plausible token; 8 --store-token write or
-// read-back failed; 127 command not found.
+// 4 token missing (or insecure permissions on Linux); 5 op could not read an item;
+// 6 --check failed; 7 --store-token input is not a plausible token; 8 --store-token
+// write or read-back failed; 127 command not found.
 //
 // Setup (Emi, once): docs/qa/agent-secrets.md.
 import { spawn } from 'node:child_process';
-import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
+import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { constants as osConstants, tmpdir } from 'node:os';
-import { basename, dirname, join, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { isCliEntry } from './cli-entry.mjs';
 import { assertSafe } from './ledger.mjs';
 
@@ -285,10 +289,33 @@ export function opEnv(env, token, home = privateOpHome()) {
   return { ...pick(env, ['PATH', 'TMPDIR']), HOME: home, OP_CONFIG_DIR: home, OP_SERVICE_ACCOUNT_TOKEN: token, OP_BIOMETRIC_UNLOCK_ENABLED: 'false' };
 }
 
-async function readToken(env) {
-  const result = await capture('security', ['find-generic-password', '-s', KEYCHAIN_SERVICE, '-a', KEYCHAIN_ACCOUNT, '-w'], { env: pick(env, ['PATH', 'HOME']), timeoutMs: 120_000 });
-  const token = result.code === 0 ? result.stdout.toString('utf8').replace(/\r?\n$/, '') : '';
-  return token.length > 0 ? token : null;
+function isMacKeychain(platform = process.platform) {
+  return platform === 'darwin';
+}
+
+export function tokenFilePath(service = KEYCHAIN_SERVICE, env = process.env) {
+  const { XDG_CONFIG_HOME: xdgRaw, HOME: homeRaw } = pick(env, ['XDG_CONFIG_HOME', 'HOME']);
+  const xdg = typeof xdgRaw === 'string' && isAbsolute(xdgRaw) ? xdgRaw : null;
+  const home = typeof homeRaw === 'string' && isAbsolute(homeRaw) ? homeRaw : null;
+  const base = xdg ?? (home ? join(home, '.config') : null);
+  return base ? join(base, 'cadence-agent', `${service}.token`) : null;
+}
+
+async function readToken(env, { platform = process.platform, service = KEYCHAIN_SERVICE } = {}) {
+  if (isMacKeychain(platform)) {
+    const result = await capture('security', ['find-generic-password', '-s', service, '-a', KEYCHAIN_ACCOUNT, '-w'], { env: pick(env, ['PATH', 'HOME']), timeoutMs: 120_000 });
+    const token = result.code === 0 ? result.stdout.toString('utf8').replace(/\r?\n$/, '') : '';
+    return token.length > 0 ? { token, reason: null, location: null } : { token: null, reason: 'missing', location: null };
+  }
+  const filePath = tokenFilePath(service, env);
+  if (!filePath || !existsSync(filePath)) return { token: null, reason: 'missing', location: filePath };
+  let st;
+  try { st = statSync(filePath); } catch { return { token: null, reason: 'missing', location: filePath }; }
+  if (!st.isFile() || (st.mode & 0o077) !== 0) return { token: null, reason: 'insecure_permissions', location: filePath };
+  let raw;
+  try { raw = readFileSync(filePath, 'utf8'); } catch { return { token: null, reason: 'missing', location: filePath }; }
+  const token = raw.replace(/\r?\n$/, '');
+  return token.length > 0 ? { token, reason: null, location: filePath } : { token: null, reason: 'missing', location: filePath };
 }
 
 async function readStdin(stream) {
@@ -298,12 +325,17 @@ async function readStdin(stream) {
 }
 
 /**
- * Setup step 5. The token arrives on stdin and leaves only through stdin of
- * `security -i`. Output names lengths, the service and the account, never the token.
+ * Setup step 5. On macOS, the token arrives on stdin and leaves only through stdin
+ * of `security -i`. On Linux, it is written atomically to a mode-0600 file under
+ * `${XDG_CONFIG_HOME:-$HOME/.config}/cadence-agent/<service>.token`. Output names
+ * lengths and the destination, never the token.
  */
-async function storeToken({ service, env, io, stdin }) {
+async function storeToken({ service, env, io, stdin, platform = process.platform }) {
   if (stdin.isTTY) {
-    writeLine(io.stderr, 'pipe the token in, for example: pbpaste | npm run agent:secret -- --store-token');
+    const example = isMacKeychain(platform)
+      ? 'pbpaste | npm run agent:secret -- --store-token'
+      : 'printf \'%s\' "$TOKEN" | npm run agent:secret -- --store-token';
+    writeLine(io.stderr, `pipe the token in, for example: ${example}`);
     return 2;
   }
   let token = (await readStdin(stdin)).trim();
@@ -311,6 +343,43 @@ async function storeToken({ service, env, io, stdin }) {
     token = '';
     writeLine(io.stderr, 'the input is not a plausible 1Password service-account token (ops_ and base64, 250 to 3,800 characters, no spaces or line breaks); nothing was stored');
     return 7;
+  }
+  if (!isMacKeychain(platform)) {
+    const filePath = tokenFilePath(service, env);
+    if (!filePath) {
+      token = '';
+      writeLine(io.stderr, 'cannot determine token file path (set HOME or XDG_CONFIG_HOME); nothing was stored');
+      return 8;
+    }
+    const dir = dirname(filePath);
+    const tmp = `${filePath}.${process.pid}.${randomBytes(6).toString('hex')}.tmp`;
+    try {
+      mkdirSync(dir, { recursive: true, mode: 0o700 });
+      chmodSync(dir, 0o700);
+      writeFileSync(tmp, `${token}\n`, { mode: 0o600 });
+      chmodSync(tmp, 0o600);
+      renameSync(tmp, filePath);
+    } catch {
+      token = '';
+      try { rmSync(tmp, { force: true }); } catch { /* best effort */ }
+      writeLine(io.stderr, `could not write the token file ("${filePath}")`);
+      return 8;
+    }
+    const read = await readToken(env, { platform, service });
+    const back = read.token ?? '';
+    const expected = token.length;
+    const matches = back === token;
+    token = '';
+    if (back.length !== expected) {
+      writeLine(io.stderr, `read back ${back.length} characters, expected ${expected} (file "${filePath}")`);
+      return 8;
+    }
+    if (!matches) {
+      writeLine(io.stderr, `read back ${back.length} characters, but they differ from the input`);
+      return 8;
+    }
+    writeLine(io.stdout, `stored ${expected} characters; read back ${back.length} (file "${filePath}"). Verify with: npm run agent:secret -- --check`);
+    return 0;
   }
   const line = `add-generic-password -U -s ${service} -a ${KEYCHAIN_ACCOUNT} -T /usr/bin/security -w ${token}`;
   if (Buffer.byteLength(line) > SECURITY_LINE_LIMIT) {
@@ -354,7 +423,7 @@ function writeLine(stream, text) {
  * Main entry. Returns the exit code. `io` lets tests capture stdout/stderr;
  * `env` and `cwd` default to the current process.
  */
-export async function runAgentSecret(argv, { env = process.env, cwd = process.cwd(), io = { stdout: process.stdout, stderr: process.stderr }, stdin = process.stdin } = {}) {
+export async function runAgentSecret(argv, { env = process.env, cwd = process.cwd(), io = { stdout: process.stdout, stderr: process.stderr }, stdin = process.stdin, platform = process.platform } = {}) {
   let parsed;
   try {
     parsed = parseCli(argv);
@@ -362,21 +431,21 @@ export async function runAgentSecret(argv, { env = process.env, cwd = process.cw
     writeLine(io.stderr, error instanceof AgentSecretError ? error.message : 'invalid arguments');
     return 2;
   }
-  if (parsed.storeToken) return storeToken({ service: parsed.keychainService ?? KEYCHAIN_SERVICE, env, io, stdin });
+  if (parsed.storeToken) return storeToken({ service: parsed.keychainService ?? KEYCHAIN_SERVICE, env, io, stdin, platform });
   const ledger = ledgerPathFor({ run: parsed.run, cwd });
   if (!parsed.run || existsSync(resolve(cwd, parsed.run))) {
     if (parsed.run) fileWaitingLines(pendingLedgerPathFor({ run: parsed.run, cwd }), ledger);
-    return accessAndRun(parsed, { ledger, env, cwd, io });
+    return accessAndRun(parsed, { ledger, env, cwd, io, platform });
   }
   const pending = pendingLedgerPathFor({ run: parsed.run, cwd });
   try {
-    return await accessAndRun(parsed, { ledger: pending, env, cwd, io });
+    return await accessAndRun(parsed, { ledger: pending, env, cwd, io, platform });
   } finally {
     fileWaitingLines(pending, ledger);
   }
 }
 
-async function accessAndRun(parsed, { ledger, env, cwd, io }) {
+async function accessAndRun(parsed, { ledger, env, cwd, io, platform }) {
   const caller = safeCaller(parsed.caller ?? (parsed.command ? basename(parsed.command) : 'check'));
   const log = (entry) => recordAccess(ledger, { caller, vault: AGENT_VAULT, ...entry });
 
@@ -388,14 +457,20 @@ async function accessAndRun(parsed, { ledger, env, cwd, io }) {
     return 3;
   }
 
-  const token = await readToken(env);
+  const { token, reason: tokenReason, location: tokenLocation } = await readToken(env, { platform });
   if (!token) {
     for (const spec of parsed.specs) log({ item: spec.item, field: spec.field, env: spec.env, outcome: 'failed', reason: 'token_missing' });
-    writeLine(io.stderr, `no service-account token in the Keychain (service "${KEYCHAIN_SERVICE}", account "${KEYCHAIN_ACCOUNT}"). See docs/qa/agent-secrets.md.`);
+    if (isMacKeychain(platform)) {
+      writeLine(io.stderr, `no service-account token in the Keychain (service "${KEYCHAIN_SERVICE}", account "${KEYCHAIN_ACCOUNT}"). See docs/qa/agent-secrets.md.`);
+    } else if (tokenReason === 'insecure_permissions') {
+      writeLine(io.stderr, `refused to read service-account token file "${tokenLocation}" because its permissions are too open (run chmod 600). See docs/qa/agent-secrets.md.`);
+    } else {
+      writeLine(io.stderr, `no service-account token file at "${tokenLocation ?? '~/.config/cadence-agent/cadence-agent-1password.token'}". See docs/qa/agent-secrets.md.`);
+    }
     return 4;
   }
 
-  if (parsed.check) return runCheck(parsed, token, env, io);
+  if (parsed.check) return runCheck(parsed, token, env, io, { platform, tokenLocation });
 
   const values = {};
   for (const spec of parsed.specs) {
@@ -435,9 +510,9 @@ async function accessAndRun(parsed, { ledger, env, cwd, io }) {
 }
 
 /** Verifies setup without reading any item value. Prints names only. */
-async function runCheck(parsed, token, env, io) {
+async function runCheck(parsed, token, env, io, { platform = process.platform, tokenLocation = null } = {}) {
   const say = (text) => io.stdout.write(`${text}\n`);
-  say('token: present in the Keychain');
+  say(isMacKeychain(platform) ? 'token: present in the Keychain' : `token: present in ${tokenLocation}`);
   const vaults = await capture('op', ['vault', 'list', '--format', 'json'], { env: opEnv(env, token) });
   if (vaults.code !== 0) {
     writeLine(io.stderr, `op vault list failed (${classifyOpError(vaults.stderr, vaults.code)})`);
