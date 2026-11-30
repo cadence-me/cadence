@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { BehaviorInput } from "@cadence/core/behavior-store";
 import { sha256 } from "@cadence/core/hash";
 import {
+  ACCOUNT_SYNC_CONTRACT,
   accountSyncFingerprint,
   resolveAccountSync,
   type AccountSyncEntity,
@@ -61,7 +62,7 @@ localDescribe("Completion place labels against local Supabase", () => {
   });
 
   async function snapshot(): Promise<Envelope> {
-    const { data, error } = await client.rpc("read_account_sync_snapshot", { contract: 2 });
+    const { data, error } = await client.rpc("read_account_sync_snapshot", { contract: ACCOUNT_SYNC_CONTRACT });
     if (error) throw error;
     return data as unknown as Envelope;
   }
@@ -71,7 +72,7 @@ localDescribe("Completion place labels against local Supabase", () => {
     expect(plan.conflicts).toEqual([]);
     const rpcPlan = { writes: plan.hostedWrites, mergedFingerprint: plan.fingerprints.merged, conflicts: [] };
     const { data, error } = await client.rpc("apply_account_sync_plan", { sync_payload: {
-      schemaVersion: 1, contract: 2, idempotencyKey: plan.idempotencyKey, baselineFingerprint: plan.fingerprints.baseline,
+      schemaVersion: 1, contract: ACCOUNT_SYNC_CONTRACT, idempotencyKey: plan.idempotencyKey, baselineFingerprint: plan.fingerprints.baseline,
       localFingerprint: plan.fingerprints.local, hostedFingerprint: plan.fingerprints.hosted,
       planFingerprint: sha256(canonicalJson(rpcPlan)), plan: rpcPlan, attemptedAt: new Date().toISOString(),
     } as never });
@@ -108,11 +109,20 @@ localDescribe("Completion place labels against local Supabase", () => {
     expect(uploaded.result.fingerprint).toBe(uploaded.plan.fingerprints.merged);
     expect(accountSyncFingerprint(uploaded.result)).toBe(uploaded.result.fingerprint);
 
-    // A desktop that turned labels off removes every location-derived row in one apply.
+    // A desktop that turned labels off removes every location-derived row and dismissal in one apply.
     const settings = uploaded.result.entities.find(({ kind }) => kind === "place_label_settings")!;
     const off = { ...settings, value: { ...(settings.value as object), enabled: false, enabled_at: null, updated_at: "2026-10-23T15:00:00.000000Z" } };
     const disabled = await apply(uploaded.result, { entities: [...uploaded.result.entities.filter((entity) => entity !== settings), off] });
     expect(disabled.result.entities.filter(({ kind }) => ["place_marker", "completion_place_label", "where_suggestion_dismissal"].includes(kind))).toEqual([]);
     expect(disabled.result.fingerprint).toBe(disabled.plan.fingerprints.merged);
+    expect(accountSyncFingerprint(disabled.result)).toBe(disabled.result.fingerprint);
+
+    // Ticket 383 (contract 11+): a guess dismissal made while labels are already off syncs and survives.
+    const guessDismissal: AccountSyncEntity = { kind: "where_suggestion_dismissal", id: behavior.id, value: {
+      id: behavior.id, suggestion: "anywhere", rule_version: "where-suggestion-rules@1", dismissed_at: "2026-10-23T16:00:00.000000Z" } };
+    const afterOff = await apply(disabled.result, { entities: [...disabled.result.entities, guessDismissal] });
+    expect(afterOff.result.entities.filter(({ kind }) => kind === "where_suggestion_dismissal")).toHaveLength(1);
+    expect(afterOff.result.fingerprint).toBe(afterOff.plan.fingerprints.merged);
+    expect(accountSyncFingerprint(afterOff.result)).toBe(afterOff.result.fingerprint);
   });
 });

@@ -121,7 +121,7 @@ export function resolveAccountSync(input: Readonly<{ accountLinkId?: string; bas
   if (conflicts.length) return { localWrites: [], hostedWrites: [], conflicts: uniqueConflicts(conflicts), mergedEntities: [], fingerprints: { ...fingerprints, merged: null }, idempotencyKey: null };
   const retained = retainPlaceLabelInvariants(reconcileOccurrenceReminders(
     retainReminderProcessingClaims(retainNoteShortcutExclusions(coalesceGeneratedOccurrences(mergedEntities, baseline, local, hosted), exclusionSources(input.noteShortcutExclusionPolicy, baseline, local, hosted)), baseline, local, hosted),
-  ));
+  ), local, hosted);
   const merged = prepare({ entities: withoutOrphanReadOnlyRows(retained) }), mergedRows = [...merged.values()].sort(compareEntity), mergedFingerprint = fingerprint(mergedRows);
   validateInputGraphs(false, merged);
   return { localWrites: writesBetween(local, merged), hostedWrites: writesBetween(hosted, merged).filter(({ kind }) => !READ_ONLY_KINDS.has(kind)), conflicts: [], mergedEntities: mergedRows, fingerprints: { ...fingerprints, merged: mergedFingerprint }, idempotencyKey: sha256(`contract:${ACCOUNT_SYNC_CONTRACT}:${accountLinkId}:${fingerprints.baseline}:${fingerprints.local}:${fingerprints.hosted}:${mergedFingerprint}`) };
@@ -177,10 +177,10 @@ export function resolveReviewedAccountSync(input: Readonly<{
   const resolved = resolveAccountSync({ ...input, local: { entities: [...local.values()] }, hosted: { entities: [...hosted.values()] } });
   if (resolved.conflicts.length) throw new Error("The synchronization conflict decisions do not produce a valid account state.");
   const actualBaseline = prepare(input.baseline), actualLocal = prepare(input.local), actualHosted = prepare(input.hosted);
-  const retained = retainReminderProcessingClaims(
+  const retained = retainPlaceLabelInvariants(retainReminderProcessingClaims(
     retainNoteShortcutExclusions(resolved.mergedEntities, exclusionSources(input.noteShortcutExclusionPolicy, actualBaseline, actualLocal, actualHosted)),
     actualBaseline, actualLocal, actualHosted,
-  );
+  ), actualLocal, actualHosted);
   const merged = prepare({ entities: retained }), mergedEntities = [...merged.values()].sort(compareEntity);
   validateInputGraphs(false, merged);
   const fingerprints = { baseline: initial.fingerprints.baseline, local: initial.fingerprints.local, hosted: initial.fingerprints.hosted, merged: fingerprint(merged.values()) };
@@ -634,20 +634,35 @@ function placeLabelConflictWinner(local: AccountSyncEntity | null, hosted: Accou
   return Temporal.Instant.compare(at(local), at(hosted)) > 0 ? local : hosted;
 }
 
+function placeLabelsEnabled(entities: Iterable<AccountSyncEntity>): boolean {
+  for (const entity of entities) {
+    if (entity.kind !== "place_label_settings") continue;
+    return Boolean(entity.value && typeof entity.value === "object" && !Array.isArray(entity.value) && entity.value.enabled === true);
+  }
+  return false;
+}
+
 /**
  * Matches the hosted and SQLite triggers: nothing location-derived survives while labels
  * are off, and a label needs a Completed occurrence of its Behavior and local date.
  * Ticket 383 (D37, contract 11): a dismissal of a model guess (`home`, `anywhere`,
- * `add_place`) is not location-derived and survives while labels are off. Turning labels
- * off still deletes it on the side that turned them off, and the merge carries that deletion.
+ * `add_place`) is not location-derived and survives while labels are already off. Turning
+ * labels off (`enabled: true -> false` on either live database) still clears every
+ * dismissal, matching Postgres's `clear_place_labels_on_disable` trigger and the Mac store.
  */
-function retainPlaceLabelInvariants(entities: readonly AccountSyncEntity[]): AccountSyncEntity[] {
-  const settings = entities.find(({ kind }) => kind === "place_label_settings");
-  const enabled = Boolean(settings && settings.value && typeof settings.value === "object" && !Array.isArray(settings.value) && settings.value.enabled === true);
+function retainPlaceLabelInvariants(
+  entities: readonly AccountSyncEntity[],
+  ...sources: readonly Map<string, AccountSyncEntity>[]
+): AccountSyncEntity[] {
+  const enabled = placeLabelsEnabled(entities);
+  const disabledDuringSync = !enabled && sources.some((source) => placeLabelsEnabled(source.values()));
   const occurrences = new Map(entities.filter(({ kind }) => kind === "occurrence").map((entity) => [entity.id, entity]));
   return entities.filter((entity) => {
     if (!PLACE_LABEL_KINDS.has(entity.kind) || entity.kind === "place_label_settings") return true;
-    if (!enabled) return entity.kind === "where_suggestion_dismissal" && WHERE_GUESS_DISMISSAL_KEYS.includes(field(entity.value, "suggestion") as WhereSuggestionKey);
+    if (!enabled) {
+      return !disabledDuringSync && entity.kind === "where_suggestion_dismissal"
+        && WHERE_GUESS_DISMISSAL_KEYS.includes(field(entity.value, "suggestion") as WhereSuggestionKey);
+    }
     if (entity.kind !== "completion_place_label") return true;
     const occurrence = occurrences.get(entity.id);
     return Boolean(occurrence) && field(occurrence!.value, "status") === "completed"

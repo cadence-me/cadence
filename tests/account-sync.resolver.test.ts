@@ -1148,6 +1148,31 @@ describe("Ticket 216 place label synchronization", () => {
       expect(result.conflicts).toEqual([]);
       expect(result.mergedEntities.some(({ kind }) => kind === "where_suggestion_dismissal")).toBe(false);
     });
+
+    it("clears a concurrent new guess dismissal when either side turns labels off (matches clear_place_labels_on_disable)", () => {
+      const on = settings(true, "2026-10-01T00:00:00Z");
+      const onBase = snapshot(completeRows([completed, on]));
+      const onWithNewDismissal = snapshot(completeRows([completed, on, dismissal("anywhere")]));
+      const offOnly = snapshot(completeRows([completed, off]));
+      // Mac turned labels off while web dismissed a guess before seeing the turn-off:
+      // Postgres's clear_place_labels_on_disable trigger deletes every dismissal on true -> false.
+      const macOff = plan(onBase, offOnly, onWithNewDismissal);
+      expect(macOff.conflicts).toEqual([]);
+      expect(macOff.mergedEntities.some(({ kind }) => kind === "where_suggestion_dismissal")).toBe(false);
+      expect(writes(macOff.hostedWrites)).toEqual(["place_label_settings:upsert", "where_suggestion_dismissal:delete"]);
+      expect(macOff.localWrites).toEqual([]);
+      // Web turned labels off while Mac concurrently dismissed a guess: local copy clears it too.
+      const webOff = plan(onBase, onWithNewDismissal, offOnly);
+      expect(webOff.conflicts).toEqual([]);
+      expect(webOff.mergedEntities.some(({ kind }) => kind === "where_suggestion_dismissal")).toBe(false);
+      expect(writes(webOff.localWrites)).toEqual(["place_label_settings:upsert", "where_suggestion_dismissal:delete"]);
+      expect(webOff.hostedWrites).toEqual([]);
+      // When both sides are already off (baseline was on), a post-turn-off guess dismissal survives.
+      const alreadyOff = plan(onBase, offOnly, snapshot(completeRows([completed, off, dismissal("anywhere", "2026-11-21T00:00:00Z")])));
+      expect(alreadyOff.conflicts).toEqual([]);
+      expect(writes(alreadyOff.localWrites)).toEqual(["where_suggestion_dismissal:upsert"]);
+      expect(alreadyOff.hostedWrites).toEqual([]);
+    });
   });
 
   it("carries learned habits and place labels in one plan in either direction (Tickets 216 and 217)", () => {
