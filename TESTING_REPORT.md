@@ -1,0 +1,72 @@
+# Cadence testing report
+
+**Nine of the 20 risk-ranked behaviors reproduced product bugs. The other 11 passed.** Vitest catches eight defects. A PostgreSQL fixture catches the ninth. All 20 additions have separate commits. The changes touch tests and this report only.
+
+## Verification
+
+| Check | Result |
+| --- | --- |
+| Baseline default suite on Node 24 | 8,544 passed, 0 failed, 212 skipped |
+| Default suite after every addition | 20 sequential full runs. The twentieth finished with 8,553 passed, 8 failed, 214 skipped. The two additional skips are SQLite tests that ran separately. |
+| Final default suite | A full rerun on the final base, `6aa6f579`, reproduced the same eight failures. It finished with 8,553 passed and 214 skipped. |
+| SQLite contracts | 27 passed, including both new restore tests. One existing test requires a private database copy and was skipped. |
+| PostgreSQL fixtures | The audit applied all 175 migrations in a fresh, network-disabled PostgreSQL 17.6 database. All 75 baseline fixtures passed. Adding the regression yielded 74 passes and one failure. |
+| Rust native suite | 189 passed |
+| Dagger | Ten of eleven checks passed. The test check reproduced the same eight Vitest failures. |
+| Repository checks | TypeScript, lint, governance, resolver checks, and the web, Mac, and marketing builds passed. Lint reported 27 warnings. |
+
+## Risk ranking
+
+I ranked gaps by the harm a regression could cause, how many records or accounts it could affect, and how easily someone could recover. An existing happy-path test counted as weak coverage when the failure occurred only during a retry, partial write, or concurrent edit.
+
+| Risk rank | Behavior and consequence | What the new test adds | Result | Full run¹ |
+| ---: | --- | --- | --- | --- |
+| 1 | Restoring a backup could archive a Behavior someone just edited. | Edits the Behavior in real SQLite after plan preparation. Checks the edit, archive state, Occurrence list, and failed restore receipt. [Test](tests/desktop-portability-contract.test.ts) | Pass | 15 · 8,551/6 |
+| 2 | Account deletion requires the admin lookup to identify the signed-in person. | Returns a successful lookup for a different account. Checks that deletion, provider cleanup, and sign-out never start. Earlier coverage supplied an admin error. [Test](tests/account-deletion.service.test.ts) | Pass | 01 · 8,545/0 |
+| 3 | A Mac with local data must offer a choice on first account link. | Changes only a default Category description. Earlier tests changed names or added other records. [Test](tests/desktop-first-account-link.test.tsx) | **Bug** | 02 · 8,545/1 |
+| 4 | A lost restore response must not repeat destructive work or erase later notes. | Restarts the SQLite process after commit, edits a Period, and retries. Checks one receipt, the newer note, and the missing Period. [Test](tests/desktop-portability-contract.test.ts) | Pass | 17 · 8,552/6 |
+| 5 | Retrying account sync after a lost response must preserve a committed edit. | Simulates a successful hosted commit followed by a lost response. Checks that the service uploads the edit once and acknowledges the correct baseline and outbox position. [Test](tests/desktop-account-sync-adapter.test.ts) | Pass | 04 · 8,546/2 |
+| 6 | Retrying a Chat confirmation must preserve an intervening manual edit. | Commits the first write, interrupts the second, simulates a manual note edit, and retries with an idempotency receipt. [Test](tests/chat-turn.test.ts) | **Bug** | 11 · 8,549/6 |
+| 7 | A routine status change must affect one effective start time. | Selects two steps from one parent and date with different effective starts. Reads both stored statuses and their history in PostgreSQL. Earlier SQL fixtures covered a shared start. [Test](tests/sql/sub-behaviors-smoke.sql) | **Bug** | 14 · 8,551/6 |
+| 8 | A routine move must keep its steps together after a partial write. | Fails the second database call and checks both start times. Planner tests alone cannot observe partial persistence. [Test](tests/routine-move-recovery.test.ts) | **Bug** | 09 · 8,548/5 |
+| 9 | A workout completion must preserve a manual correction made during matching. | Checks that reconcile passes the observed status-event ID and records a refused write without reporting completion. [Test](tests/connector-completion.service.test.ts) | Pass | 12 · 8,550/6 |
+| 10 | Daily Brief’s “Already did it” must complete the Occurrence across a retry. | Records the answer, fails the status write once, and repeats the same answer. Checks the returned and stored status. [Test](tests/brief-move-already-done-retry.test.ts) | **Bug** | 05 · 8,546/3 |
+| 11 | Push processing must record provider acceptance when another subscription expires. | Accepts one device’s push and fails cleanup for another. Prior tests handled successful sends and expired subscriptions separately. [Test](tests/reminder.service.test.ts) | **Bug** | 03 · 8,545/2 |
+| 12 | Connecting Hevy must import existing workouts across history. | Sends typical recent and historical workouts through the actual backfill normalizer using a local provider fixture. [Test](tests/hevy-provider.test.ts) | **Bug** | 08 · 8,547/5 |
+| 13 | Backups must include Occurrences generated while preparing the export. | Starts with an empty Occurrence list, generates one, and checks the generated JSON backup and BehaviorLog record. [Test](tests/export.service.test.ts) | Pass | 10 · 8,549/5 |
+| 14 | Background Hevy polling must stop after 21 days of inactivity for an account without a source link. | Runs the job for a newly inactive account. Checks the pause decision and whether the job requests a workout sync. [Test](tests/connector-completion-job.service.test.ts) | **Bug** | 18 · 8,552/7 |
+| 15 | One failing account must not interrupt scheduled generation for the next account. | Fails the first profile read. Checks the next account’s generation, reminder planning, freshness marker, and batch totals. [Test](tests/occurrence.service.test.ts) | Pass | 13 · 8,551/6 |
+| 16 | Retrying an MCP day-note write must not apply it twice. | Interrupts cache revalidation after commit, then replays the stored receipt. Checks the returned note and one database write. [Test](tests/integration-write.test.ts) | Pass | 07 · 8,548/3 |
+| 17 | Removing Google sign-in requires checking both Calendar grants. | Fails each grant lookup independently. Checks identity retention and a successful retry after both lookups recover. [Test](tests/sign-in-calendar-read-failure.test.ts) | Pass | 06 · 8,547/3 |
+| 18 | Stopping a timer from another device must preserve a replacement timer. | Stops and restarts between the original read and write. Checks the active session ID and ten minutes of recorded time. [Test](tests/time-tracking.service.test.ts) | Pass | 16 · 8,552/6 |
+| 19 | Several route failures must share one paid retry. | Holds the retry reservation open. Checks the number of provider calls before funding and after release. [Test](tests/travel-provider.test.ts) | Pass | 19 · 8,552/8 |
+| 20 | Chat must respect an all-day event’s exclusive end date when reusing Calendar results. | Reads a cached Outlook event on its last occupied day and on its exclusive end date. Prior cache tests used timed events. [Test](tests/chat-past-calendar-drilldown.test.ts) | **Bug** | 20 · 8,553/8 |
+
+¹ Each cell gives the addition number, then passing/failing **default Vitest** counts for that run. Failures carry forward. Ranks 1 and 4 also ran against SQLite. Rank 7 also ran against PostgreSQL. Two runs had unrelated failures. On run 08, an existing advisor evaluation exceeded five seconds. All 11 tests in its file passed on an isolated rerun. On run 19, Git failed to create a temporary file in an existing Vercel test. Both tests passed in runs 20 and 21.
+
+## Bugs exposed
+
+- **3 · First account link.** The desktop check reports no local data when only a default Category description changed. The Mac then enters automatic hydration. The test reproduces the missed choice. Data loss on an installed Mac remains unverified. [Recognition](packages/core/src/services/first-account-link.ts) · [First-link caller](apps/desktop/src/product.tsx)
+- **6 · Chat confirmation.** A retry replaced “Saved from Timeline” with the older proposed note. The resumed confirmation skips revision checks for pending writes as well as completed writes. [Confirmation](lib/services/chat/chat-confirm.ts)
+- **7 · Routine status.** Two explicit Occurrence IDs reached the status writer after one step moved from 21:00 to 22:00. PostgreSQL marked both Completed and wrote a status event for each. The verification transaction rolled back. [MCP write](lib/services/integration-write.service.ts) · [Database function](supabase/migrations/20261122010000_sub_behaviors.sql)
+- **8 · Routine move.** A timeout on the second step left the first at 14:00 and the second at 09:00. The service calls its rollback path for a refusal. A database error exits before rollback. [Move service](lib/services/occurrence-move.service.ts)
+- **10 · Daily Brief completion.** The retry returned “applied” while the Occurrence was still Unresolved. The service had saved the answer before the status write failed. [Daily Brief answers](lib/services/brief-moves.service.ts)
+- **11 · Browser reminders.** Cleanup of an expired subscription rejected the batch after the other provider submission succeeded. The processor never recorded the delivery as sent. Recovering the pending claim can submit it again. Device display was outside this test. [Reminder processor](lib/services/reminder.service.ts)
+- **12 · Hevy history.** A nonempty backfill returned `requestedRange: cannot exceed 31 days`. The history reader supplies a range starting in 2000 to a normalizer for bounded reads. This affects initial history import. [Backfill](lib/services/hevy-provider.ts) · [Range validation](packages/core/src/services/recorded-activity-validation.ts)
+- **14 · Inactive account polling.** The job requested an unlinked workout sync on day 22 before pausing. The inactivity rule only prevented the following visit. [Completion job](lib/services/connector-completion-job.service.ts)
+- **20 · Calendar date boundary.** Chat returned the cached Outlook offsite on November 4. Its exclusive end was November 4, so November 3 was its last occupied day. [Calendar cache](lib/services/chat/chat-calendar-cache.ts) · [Outlook normalization](lib/services/outlook-calendar-provider.ts)
+
+## Review scope and exclusions
+
+The audit inventoried all 2,852 tracked paths at `14fa515d`. A static scan read 2,191 source and test files across the web app, desktop, marketing, shared packages, migrations, plugins, scripts, and load tests. I compared documented behavior, implementation paths, and nearby tests for the shortlisted risks. I counted file-content assertions separately from tests that execute a write or inspect the resulting records. The audit did not measure line coverage.
+
+- **Already covered.** Recurrence tests exercise both daylight-saving transitions and month-end clamping. OAuth tests exercise refresh rotation, replay, expiry, and narrowed scopes. Native tests cover corrupt backups, WAL capture, and rollback. [Recurrence](tests/recurrence.resolver.test.ts) · [OAuth](tests/oauth-server.test.ts) · [SQLite](apps/desktop/src-tauri/src/local_store/db.rs)
+- **Lower-ranked candidates.** An exploratory test reproduced repeated Mac generation scans after a timezone change with only archived Behaviors. Two consecutive loads scanned twice. I left this performance case out of the committed 20. A second exploratory test passed for a pending hosted reminder whose slot the Mac removed offline. [Mac generation](apps/desktop/src/local-generation.service.ts) · [Sync planner](packages/core/src/resolvers/account-sync.resolver.ts)
+- **Other surfaces.** The audit included marketing routes, shared UI, MCP views, plugin manifests, CI, release scripts, and load drivers. Their remaining presentation and tooling gaps ranked below the selected writes and recovery paths. Binary assets, generated bundles, and historical ledgers received no new tests.
+- **Environment-dependent acceptance.** I used synthetic records, local provider doubles, native SQLite, and disposable PostgreSQL. Hosted accounts, real Hevy and Calendar connections, physical push display, paid model calls, notarization, and installed-device acceptance were outside this run. The default Vitest command also excludes the separate Chrome acceptance-runner suite.
+
+## Reproducing the results
+
+Use Node 24 and the repository dependencies. Run `npm test` for the default suite. Run `npm run desktop:contract:test` for the native SQLite contracts.
+
+For the PostgreSQL case, apply the repository migrations to a disposable Supabase-compatible database. Run `psql -X -v ON_ERROR_STOP=1 -f tests/sql/sub-behaviors-smoke.sql` against that database. The failure reports both stored statuses and the number of status events.
