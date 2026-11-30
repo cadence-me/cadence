@@ -17,7 +17,7 @@ import {
   listBehaviorOccurrencesFrom,
   updateOccurrenceNoteIfExpected,
 } from "@/lib/db/occurrences.repo";
-import { hasActiveSubBehaviors } from "@cadence/core/resolvers/sub-behavior.resolver";
+import { isRoutineParent, parentOwnsOccurrenceGeneration } from "@cadence/core/resolvers/sub-behavior.resolver";
 import { toSubBehaviorLinkFacts } from "@cadence/core/services/behavior.service";
 import {
   applyOccurrenceMarkDetailRpc,
@@ -247,8 +247,7 @@ export async function syncUserOccurrences(
                   active: behavior.active,
                   ...generationRunFields(behavior),
                   createdAt: behavior.created_at,
-                  // A parent's sub-behaviors own its slots while any is active.
-                  hasActiveSubBehaviors: !behavior.parent_behavior_id && hasActiveSubBehaviors(behavior.id, linkFacts),
+                  hasActiveSubBehaviors: !parentOwnsOccurrenceGeneration(toSubBehaviorLinkFacts(behavior), linkFacts),
                 },
                 existingOccurrences: behaviorOccurrences.map(
                   (occurrence) =>
@@ -1062,7 +1061,7 @@ async function resolveBehaviorSchedulesForGeneration(
         })
       : [];
 
-  if (!behavior.active) {
+  if (!behavior.active || isRoutineParent(behavior.routine_schedule)) {
     return persistedSchedules;
   }
 

@@ -187,6 +187,21 @@ describe("syncReminderDeliveriesForBehavior", () => {
     ).toEqual(["browser_push", "email"]);
   });
 
+  it("plans one reminder per enabled child at the same shared time and omits the parent", async () => {
+    const parent: Behavior = { ...BASE_BEHAVIOR, id: "parent", routine_schedule: { kind: "parent", times: [] } };
+    const child = { ...BASE_BEHAVIOR, parent_behavior_id: parent.id, inherit_parent_schedule: true };
+    const second = { ...child, id: "second", browser_reminder_enabled: false };
+    await syncReminderDeliveriesForBehaviors(SUPABASE, "user-1", [
+      { behavior: parent, occurrences: [{ ...BASE_OCCURRENCE, id: "old-parent-row", behavior_id: parent.id }] },
+      { behavior: child, occurrences: [BASE_OCCURRENCE] },
+      { behavior: second, occurrences: [{ ...BASE_OCCURRENCE, id: "second-row", behavior_id: second.id }] },
+    ], { now: PLANNING_NOW });
+    const planned = vi.mocked(createMissingReminderDeliveries).mock.calls[0]![1];
+    expect(planned.map(row => [row.occurrence_id, row.channel])).toEqual([
+      [BASE_OCCURRENCE.id, "browser_push"], [BASE_OCCURRENCE.id, "email"], ["second-row", "email"],
+    ]);
+  });
+
   it("batches active reminder creation and inactive cancellation", async () => {
     const inactiveBehavior: Behavior = {
       ...BASE_BEHAVIOR,
@@ -1206,12 +1221,10 @@ describe("processDueReminders", () => {
 
 describe("routine reminders at send time", () => {
   const ROUTINE_SEND_AT = "2026-06-08T13:30:00Z";
-  const PARENT = { ...BASE_BEHAVIOR, id: "parent-1", title: "Morning routine", browser_reminder_enabled: true,
-    email_reminder_enabled: true, reminder_offset_minutes: 30, category: null, schedule_slots: [] };
   const STEP = { ...BASE_BEHAVIOR, parent_behavior_id: "parent-1", inherit_parent_schedule: true,
-    browser_reminder_enabled: false, email_reminder_enabled: false, reminder_offset_minutes: 0, category: null, schedule_slots: [] };
+    reminder_offset_minutes: 30, category: null, schedule_slots: [] };
 
-  function arrange(parent: typeof PARENT | null) {
+  function arrange(step: Behavior | null) {
     const email = { ...BASE_DELIVERY, scheduled_send_at: ROUTINE_SEND_AT, processing_started_at: NOW_STRING };
     const push = { ...BASE_BROWSER_DELIVERY, scheduled_send_at: ROUTINE_SEND_AT, processing_started_at: NOW_STRING };
     vi.mocked(listDuePendingEmailReminderDeliveries).mockResolvedValue([email]);
@@ -1219,7 +1232,7 @@ describe("routine reminders at send time", () => {
     vi.mocked(listDuePendingBrowserPushReminderDeliveries).mockResolvedValue([push]);
     vi.mocked(claimPendingBrowserPushReminderDelivery).mockResolvedValue(push);
     vi.mocked(getBehaviorById).mockImplementation(async (_supabase, _userId, behaviorId) =>
-      behaviorId === "parent-1" ? parent : behaviorId === STEP.id ? STEP : null);
+      step && behaviorId === step.id ? { ...step, category: null, schedule_slots: [] } : null);
   }
 
   async function processBoth() {
@@ -1238,8 +1251,8 @@ describe("routine reminders at send time", () => {
     vi.mocked(listActivePushSubscriptionsForUser).mockResolvedValue([BASE_PUSH_SUBSCRIPTION]);
   });
 
-  it("sends both channels with the parent's settings when the step's own settings differ", async () => {
-    arrange(PARENT);
+  it("sends both channels from the inheriting step’s own reminder settings", async () => {
+    arrange(STEP);
     const result = await processBoth();
     expect(result.email).toMatchObject({ sent: 1, cancelled: 0 });
     expect(result.push).toMatchObject({ sent: 1, cancelled: 0 });
@@ -1249,18 +1262,19 @@ describe("routine reminders at send time", () => {
     expect(result.sendBrowserPush).toHaveBeenCalledWith(expect.objectContaining({
       payload: expect.objectContaining({ title: "Drink water" }),
     }), { signal: expect.anything() });
-    expect(getBehaviorById).toHaveBeenCalledWith(SUPABASE, "user-1", "parent-1");
+    expect(getBehaviorById).not.toHaveBeenCalledWith(SUPABASE, "user-1", "parent-1");
     expect(cancelPendingReminderDeliveryById).not.toHaveBeenCalled();
   });
 
   it.each([
-    ["the parent turns both reminders off", { ...PARENT, browser_reminder_enabled: false, email_reminder_enabled: false }],
-    ["the parent's offset changed again", { ...PARENT, reminder_offset_minutes: 60 }],
-    ["the parent is archived", { ...PARENT, active: false, archived_at: "2026-06-07T00:00:00Z" }],
-    ["the parent has ended", { ...PARENT, end_on: "2026-06-07" }],
-    ["the parent is missing", null],
-  ])("cancels both channels when %s", async (_case, parent) => {
-    arrange(parent);
+    ["the step disables reminders", { ...STEP, browser_reminder_enabled: false, email_reminder_enabled: false }],
+    ["the step changes its offset", { ...STEP, reminder_offset_minutes: 60 }],
+    ["the step is archived", { ...STEP, active: false, archived_at: "2026-06-07T00:00:00Z" }],
+    ["the step has ended", { ...STEP, end_on: "2026-06-07" }],
+    ["the Behavior became an empty parent", { ...BASE_BEHAVIOR, routine_schedule: { kind: "parent", times: [] as string[] } }],
+    ["the step is missing", null],
+  ] as const)("cancels both channels when %s", async (_case, step) => {
+    arrange(step);
     const result = await processBoth();
     expect(result.email).toMatchObject({ sent: 0, cancelled: 1 });
     expect(result.push).toMatchObject({ sent: 0, cancelled: 1 });
