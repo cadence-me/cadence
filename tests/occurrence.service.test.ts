@@ -630,6 +630,26 @@ describe("processOccurrenceSyncHorizons", () => {
     );
   });
 
+  it("generates the next account's horizon and reminders after an earlier account fails", async () => {
+    const behavior = buildBehavior({ id: "behavior-1", title: "Walk", scheduledTime: "10:00:00" });
+    vi.mocked(listProfileOccurrenceSyncTargets).mockResolvedValue([
+      { id: "broken", timezone: "America/New_York" },
+      { id: "user-1", timezone: "America/New_York" },
+    ]);
+    vi.mocked(listUserBehaviors)
+      .mockRejectedValueOnce(new Error("could not read behaviors"))
+      .mockResolvedValueOnce([behavior]);
+    vi.mocked(readOccurrenceSyncState).mockResolvedValue(null);
+    vi.mocked(listBehaviorOccurrencesFrom).mockResolvedValue([]);
+
+    expect(await processOccurrenceSyncHorizons({ supabase: SUPABASE, now: NOW, horizonDays: 1 }))
+      .toEqual({ checked: 2, failed: 1, synced: 1, skipped: 0 });
+    expect(applyOccurrenceGenerationPlan).toHaveBeenCalledTimes(1);
+    expect(markOccurrenceSyncFreshForPlans).toHaveBeenCalledWith(SUPABASE, expect.objectContaining({ userId: "user-1" }));
+    expect(syncReminderDeliveriesForBehaviors).toHaveBeenCalledWith(SUPABASE, "user-1",
+      [expect.objectContaining({ behavior })], { now: NOW });
+  });
+
   it("uses the background horizon process to plan reminder deliveries after occurrence sync", async () => {
     const behavior = buildBehavior({
       id: "behavior-1",
