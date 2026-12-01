@@ -162,6 +162,9 @@ const OPPORTUNITY_COLUMNS_DROP: &str = "ALTER TABLE behaviors DROP COLUMN is_opp
 const LINK_COLUMNS: [&str; 3] = ["parent_behavior_id TEXT", "sub_behavior_sort_order INTEGER NOT NULL DEFAULT 0", "inherit_parent_schedule INTEGER NOT NULL DEFAULT 0"];
 const RUN_COLUMNS: [&str; 5] = ["end_on", "end_time", "pause_from_on", "pause_from_time", "pause_back_on"];
 
+#[path = "tests/routine_schedules.rs"]
+mod routine_schedules;
+
 struct Fixture {
     directory: std::path::PathBuf,
     db: Connection,
@@ -225,7 +228,14 @@ impl Fixture {
         if before_alongside {
             self.db.execute_batch("ALTER TABLE behaviors ADD COLUMN alongside INTEGER;").unwrap();
         }
+        let before_routines = self.db.prepare("SELECT routine_schedule FROM behaviors").is_err();
+        if before_routines {
+            self.db.execute_batch("ALTER TABLE behaviors ADD COLUMN routine_schedule TEXT;").unwrap();
+        }
         let result = execute(&mut self.db, serde_json::from_value(request).unwrap());
+        if before_routines {
+            self.db.execute_batch("ALTER TABLE behaviors DROP COLUMN routine_schedule;").unwrap();
+        }
         if before_alongside {
             self.db.execute_batch("ALTER TABLE behaviors DROP COLUMN alongside;").unwrap();
         }
@@ -2640,7 +2650,7 @@ fn migration_0030_keeps_dismissals_and_relaxes_only_guess_keys() {
     fixture.db.execute("INSERT INTO place_label_settings(user_id,enabled,retention,enabled_at,updated_at) VALUES(?1,1,'90_days',?2,?2)", params![profile, NOW]).unwrap();
     insert(&fixture.db, "home").unwrap();
     db::migrate(&mut fixture.db, db::MIGRATIONS).unwrap();
-    assert_eq!(db::schema_version(&fixture.db).unwrap(), 31);
+    assert_eq!(db::schema_version(&fixture.db).unwrap(), 32);
     assert_eq!(fixture.count("where_suggestion_dismissals"), 1);
     fixture.db.execute("UPDATE place_label_settings SET enabled=0,enabled_at=NULL", []).unwrap();
     fixture.db.execute("UPDATE where_suggestion_dismissals SET suggestion='anywhere'", []).unwrap();
@@ -2896,7 +2906,7 @@ fn opportunity_migration_rebuilds_tables_and_keeps_every_row_and_child() {
     let before = ["behaviors", "behavior_schedules", "behavior_schedule_slots", "occurrences", "occurrence_status_events", "mutation_outbox", "behavior_configuration_events"]
         .map(|table| (table, fixture.count(table)));
     db::migrate(&mut fixture.db, db::MIGRATIONS).unwrap();
-    assert_eq!(db::schema_version(&fixture.db).unwrap(), 31);
+    assert_eq!(db::schema_version(&fixture.db).unwrap(), 32);
     for (table, count) in before {
         assert_eq!(fixture.count(table), count, "{table}");
     }
@@ -3113,7 +3123,7 @@ fn migration_0029_leaves_every_schema_28_behavior_unanswered() {
     let profile = fixture.profile.clone();
     fixture.db.execute("INSERT INTO behaviors(id,user_id,category_id,title,description,recurrence_rule,scheduled_time,timezone,browser_reminder_enabled,email_reminder_enabled,reminder_offset_minutes,active,created_at,updated_at,archived_at,current_configuration_event_id) VALUES(?1,?2,NULL,'Helmet',NULL,'{\"type\":\"daily\",\"interval\":1}','09:00:00','America/New_York',1,0,0,1,?3,?3,NULL,NULL)", params![id(1), profile, NOW]).unwrap();
     db::migrate(&mut fixture.db, db::MIGRATIONS).unwrap();
-    assert_eq!(db::schema_version(&fixture.db).unwrap(), 31);
+    assert_eq!(db::schema_version(&fixture.db).unwrap(), 32);
     let rows = db::owned::<Behavior>(&fixture.db, &profile).unwrap();
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].alongside, None);
@@ -3208,7 +3218,7 @@ fn sub_behavior_triggers_keep_opportunities_out_of_routines() {
     assert_eq!(flags, 1);
     // Once its steps leave, the former parent may become an opportunity.
     fixture.db.execute("UPDATE behaviors SET parent_behavior_id=NULL,inherit_parent_schedule=0 WHERE parent_behavior_id=?1", [id(60)]).unwrap();
-    fixture.db.execute("UPDATE behaviors SET is_opportunity=1 WHERE id=?1", [id(60)]).unwrap();
+    fixture.db.execute("UPDATE behaviors SET routine_schedule=NULL,is_opportunity=1 WHERE id=?1", [id(60)]).unwrap();
 }
 
 #[test]
@@ -3293,12 +3303,86 @@ fn parent_slot_marks_every_step_or_nothing() {
 }
 
 #[test]
+fn parent_slot_requires_the_same_effective_start_after_sync() {
+    use super::sync_apply::{AccountSyncEntityKind, AccountSyncOperation};
+    let mut fixture = Fixture::new();
+    create_routine(&mut fixture);
+    let profile = fixture.profile.clone();
+    let mut transitions = Vec::new();
+    for (behavior, occurrence) in [(40, 41), (50, 51)] {
+        let mut row = occurrence_row(&profile, occurrence, "exact", None);
+        row.behavior_id = id(behavior);
+        row.behavior_configuration_event_id = Some(id(behavior + 4));
+        row.behavior_schedule_slot_id = Some(id(behavior + 2));
+        fixture.run(json!({
+            "operation":"applyOccurrenceGeneration", "behaviorId":id(behavior),
+            "expectedConfigurationEventId":id(behavior + 4), "create":[row], "update":[], "delete":[]
+        }), 500 + behavior).unwrap();
+
+        let mut plan = status_request(&profile, "unresolved", None, "completed", 600 + occurrence, NOW);
+        plan.as_object_mut().unwrap().remove("operation");
+        plan["occurrenceId"] = json!(id(occurrence));
+        plan["event"]["occurrence_id"] = json!(id(occurrence));
+        plan["event"]["behavior_id"] = json!(id(behavior));
+        transitions.push(plan);
+    }
+    let mark = json!({"operation":"applyParentSlotStatusTransition","parentBehaviorId":id(60),"transitions":transitions});
+    let sync_move = |fixture: &mut Fixture, behavior: u32, occurrence: u32, start: &str, end: &str| {
+        let move_id = id(700 + occurrence);
+        let value = json!({
+            "id":move_id, "occurrence_id":id(occurrence), "behavior_id":id(behavior),
+            "local_date":"2026-08-31", "weekday":1, "timezone":"America/New_York", "kind":"move",
+            "from_start_at":"2026-08-31T13:00:00Z", "from_end_at":"2026-08-31T13:10:00Z", "from_planned":true,
+            "to_start_at":start, "to_end_at":end, "to_planned":false, "duration_source":"planned_length",
+            "revises_move_id":null, "chain_root_id":move_id, "chain_position":1, "reason":null,
+            "source":"person", "created_at":NOW
+        });
+        let write = AccountSyncWrite { kind: AccountSyncEntityKind::OccurrenceMove,
+            operation: AccountSyncOperation::Upsert, id: move_id, expected: None, value: Some(value) };
+        execute(&mut fixture.db, Request::ApplyAccountSync { profile_id: profile.clone(), writes: vec![write] }).unwrap();
+    };
+    sync_move(&mut fixture, 40, 41, "2026-08-31T13:30:00Z", "2026-08-31T13:40:00Z");
+    let outbox_before = fixture.count("mutation_outbox");
+    assert!(fixture.run(mark.clone(), 800).unwrap_err().contains("one effective start"));
+    // Only one child still needs marking, but sync moved it away from the displayed slot.
+    let mut stale = mark.clone();
+    stale["transitions"] = json!([mark["transitions"][0]]);
+    stale["transitions"][0]["expectedSlotStart"] = json!("2026-08-31T13:00:00Z");
+    assert!(fixture.run(stale, 802).unwrap_err().contains("one effective start"));
+    for occurrence in [41, 51] {
+        assert_eq!(db::by_id::<Occurrence>(&fixture.db, &profile, &id(occurrence)).unwrap().status, "unresolved");
+    }
+    assert_eq!(fixture.count("occurrence_status_events"), 0);
+    assert_eq!(fixture.count("mutation_outbox"), outbox_before);
+
+    // Account sync accepts different fractional precision for the same UTC instant.
+    sync_move(&mut fixture, 50, 51, "2026-08-31T13:30:00.000000Z", "2026-08-31T13:40:00.000000Z");
+    let result = fixture.run(mark, 801).unwrap();
+    assert_eq!(result.as_array().unwrap().len(), 2);
+    assert!(result.as_array().unwrap().iter().all(|step| step["occurrence"]["status"] == "completed"));
+    assert_eq!(fixture.count("occurrence_status_events"), 2);
+}
+
+#[test]
 fn account_sync_round_trips_a_routine_child_first() {
     use super::sync_apply::{AccountSyncEntityKind as Kind, AccountSyncOperation as Op};
     let mut source = Fixture::new();
-    create_routine(&mut source);
-    let mut target = Fixture::new();
     let profile = source.profile.clone();
+    let mut parent = sub_behavior_create(&profile, 60, "Routine", None);
+    let named = json!({"kind":"parent","times":[{"slotId":id(62),"name":"Morning"}]});
+    routine_schedules::set_role(&mut parent, named.clone());
+    let mut selected = sub_behavior_create(&profile, 40, "One selected time", Some(60));
+    let selection = json!({"kind":"follow","slotIds":[id(62)]});
+    routine_schedules::set_role(&mut selected, selection.clone());
+    let mut all = sub_behavior_create(&profile, 50, "All shared times", Some(60));
+    all["graph"]["behavior"]["sub_behavior_sort_order"] = json!(1);
+    let items = [group_item(parent), group_item(selected), group_item(all)];
+    source.run(json!({"operation":"createBehaviorGroup","items":items}), 400).unwrap();
+    let mut detached = sub_behavior_create(&profile, 80, "Detached interval", None);
+    let phase = json!({"frequency":"interval_days","intervalDays":3,"anchorDate":"2026-08-29"});
+    routine_schedules::set_recurrence(&mut detached, phase.clone());
+    source.run(detached, 401).unwrap();
+    let mut target = Fixture::new();
     let value = |row: Value| { let mut row = row; row.as_object_mut().unwrap().remove("user_id"); row };
     let write = |kind: Kind, row: Value| AccountSyncWrite { kind, id: row["id"].as_str().unwrap().into(), operation: Op::Upsert, expected: None, value: Some(value(row)) };
     let mut writes = Vec::new();
@@ -3317,6 +3401,12 @@ fn account_sync_round_trips_a_routine_child_first() {
     assert_eq!(link(&target, 40), (Some(id(60)), 0, true));
     assert_eq!(link(&target, 50), (Some(id(60)), 1, true));
     assert_eq!(link(&target, 60), (None, 0, false));
+    assert_eq!(db::by_id::<Behavior>(&target.db, &target_profile, &id(60)).unwrap().routine_schedule, Some(named));
+    assert_eq!(db::by_id::<Behavior>(&target.db, &target_profile, &id(40)).unwrap().routine_schedule, Some(selection));
+    let detached = behavior::graph(&target.db, &target_profile, &id(80)).unwrap();
+    assert!(detached.behavior.parent_behavior_id.is_none());
+    assert_eq!(detached.behavior.recurrence_rule, phase);
+    assert_eq!(detached.schedules[0].recurrence_rule, phase);
     // A contract 7 Behavior write without the link fields asks for an update.
     let mut legacy = value(serde_json::to_value(&behaviors[0]).unwrap());
     legacy.as_object_mut().unwrap().remove("parent_behavior_id");
@@ -3374,7 +3464,7 @@ fn periods_create_edit_delete_with_cap_revision_and_tombstone() {
     use super::sync_apply::{AccountSyncEntityKind as Kind, AccountSyncOperation as Op};
     let mut fixture = Fixture::new();
     let profile = fixture.profile.clone();
-    assert_eq!(db::schema_version(&fixture.db).unwrap(), 31);
+    assert_eq!(db::schema_version(&fixture.db).unwrap(), 32);
     let create = |operation: &str, new_id: u32, label: &str, start: &str, end: Option<&str>| {
         json!({"operation":operation,"newId":id(new_id),"label":label,"startOn":start,"endOn":end,"note":null})
     };
@@ -3475,7 +3565,7 @@ fn periods_migration_keeps_existing_rows_and_starts_empty() {
     assert!(fixture.db.prepare("SELECT 1 FROM periods").is_err());
     let behaviors = fixture.count("behaviors");
     db::migrate(&mut fixture.db, db::MIGRATIONS).unwrap();
-    assert_eq!(db::schema_version(&fixture.db).unwrap(), 31);
+    assert_eq!(db::schema_version(&fixture.db).unwrap(), 32);
     assert_eq!(fixture.count("behaviors"), behaviors);
     assert_eq!(fixture.count("periods"), 0);
 }

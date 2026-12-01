@@ -418,6 +418,7 @@ function toBehaviorPayload(
     // Sub-behaviors: each link column changes only when the payload carries it.
     ...("parent_behavior_id" in behavior ? { parent_behavior_id: behavior.parent_behavior_id ?? null } : {}),
     ...("sub_behavior_sort_order" in behavior ? { sub_behavior_sort_order: behavior.sub_behavior_sort_order ?? 0 } : {}),
+    ...("routine_schedule" in behavior ? { routine_schedule: behavior.routine_schedule ?? null } : {}),
     ...("inherit_parent_schedule" in behavior ? { inherit_parent_schedule: behavior.inherit_parent_schedule ?? false } : {}),
     ...("id" in behavior && behavior.id ? { id: behavior.id } : {}),
     created_at: "created_at" in behavior ? behavior.created_at ?? null : null,

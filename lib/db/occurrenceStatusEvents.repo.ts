@@ -100,12 +100,13 @@ export async function applyOccurrenceStatusTransitionRpc(
  */
 export async function applyParentSlotStatusTransitionRpc(
   supabase: AppSupabaseClient,
-  input: { parentBehaviorId: string; transitions: ApplyOccurrenceStatusTransitionRpcInput[] },
+  input: { parentBehaviorId: string; expectedSlotStart?: string; transitions: ApplyOccurrenceStatusTransitionRpcInput[] },
 ): Promise<ApplyOccurrenceStatusTransitionRpcResult[]> {
   const { data, error } = await supabase.rpc("apply_parent_slot_status_transition", {
     target_parent_behavior_id: input.parentBehaviorId,
     transitions: input.transitions.map((transition) => ({
       occurrence_id: transition.occurrenceId,
+      ...(input.expectedSlotStart ? { expected_slot_start: input.expectedSlotStart } : {}),
       expected_status: transition.expectedStatus,
       expected_latest_event_id: transition.expectedLatestEventId,
       planned_status: transition.status,
@@ -275,6 +276,11 @@ function normalizeStatusTransitionRpcError(error: unknown): Error {
     typeof error.message === "string" &&
     STALE_OCCURRENCE_STATUS_RPC_MESSAGES.has(error.message)
   ) {
+    return new Error(STALE_OCCURRENCE_STATUS_MESSAGE);
+  }
+
+  if (isRecord(error) && error.code === "22023" && error.message === "A parent slot covers one effective start.") {
+    // A move can change the grouping between the client read and the locked database check.
     return new Error(STALE_OCCURRENCE_STATUS_MESSAGE);
   }
 

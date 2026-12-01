@@ -1,4 +1,5 @@
 import type { AlongsideInputField, BehaviorOutput, IntegrationOperationInput, ScheduleInput } from "@cadence/core/integration";
+import { isRoutineParent } from "@cadence/core/resolvers/sub-behavior.resolver";
 import { parseBehaviorFormData } from "@/lib/services/behavior-form";
 
 type BehaviorWriteInput = Omit<IntegrationOperationInput<"create_behavior">, "sub_behaviors"> | IntegrationOperationInput<"update_behavior">;
@@ -11,7 +12,7 @@ type BehaviorWriteInput = Omit<IntegrationOperationInput<"create_behavior">, "su
  */
 export function integrationBehaviorInput(
   input: BehaviorWriteInput,
-  current?: BehaviorOutput,
+  current?: BehaviorOutput & { routine_schedule?: unknown },
   scheduleFallback: readonly (ScheduleInput | BehaviorOutput["schedules"][number])[] = [],
 ) {
   const form = new FormData();
@@ -44,13 +45,14 @@ export function integrationBehaviorInput(
   set("browser_reminder", reminders.browser_enabled);
   set("email_reminder", reminders.email_enabled);
   set("reminder_offset", reminders.offset_minutes);
-  // Empty schedules are valid only with the flag on, so an update always sends the flag it keeps.
+  // Updates retain the opportunity flag even when the current schedule is empty.
   const isOpportunity = input.is_opportunity ?? current?.is_opportunity;
   if (isOpportunity !== undefined) set("is_opportunity", isOpportunity);
   const withoutId = <T extends object>(value: T) => Object.fromEntries(Object.entries(value).filter(([key]) => key !== "id"));
   const schedules = input.schedules ?? current?.schedules ?? scheduleFallback.map((schedule) => ({
     recurrence: schedule.recurrence, time_entries: schedule.time_entries.map(withoutId),
   })) as unknown as readonly ScheduleInput[];
+  if (schedules.length === 0 && isRoutineParent(current?.routine_schedule)) set("routine_schedule_mode", "parent");
   set("behavior_schedule_count", schedules.length);
   schedules.forEach((schedule, i) => {
     set(`behavior_schedule_id_${i}`, schedule.id);

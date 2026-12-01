@@ -262,7 +262,11 @@ fn apply_mode(
             AccountSyncEntityKind::Period => row_write::<Period>(db, profile, write, false, false)?,
         }
     }
-    link_sub_behaviors(db, profile, writes)
+    link_sub_behaviors(db, profile, writes)?;
+    if writes.iter().any(|w| matches!(w.kind, AccountSyncEntityKind::Behavior | AccountSyncEntityKind::ScheduleSlot)) {
+        super::behavior::validate_routine_members(db, profile)?;
+    }
+    Ok(())
 }
 
 /// The stored sub-behaviors of this profile.
@@ -288,8 +292,9 @@ fn link_sub_behaviors(db: &Connection, profile: &str, writes: &[AccountSyncWrite
             continue;
         };
         db.execute(
-            "UPDATE behaviors SET parent_behavior_id=?3,inherit_parent_schedule=?4 WHERE user_id=?1 AND id=?2",
-            params![profile, write.id, parent, value["inherit_parent_schedule"] == true],
+            "UPDATE behaviors SET parent_behavior_id=?3,inherit_parent_schedule=?4,routine_schedule=?5 WHERE user_id=?1 AND id=?2",
+            params![profile, write.id, parent, value["inherit_parent_schedule"] == true,
+                value["routine_schedule"].as_object().map(|meta| json!(meta).to_string())],
         )
         .map_err(db::error)?;
     }
@@ -378,6 +383,9 @@ fn behavior_write(db: &Connection, profile: &str, write: &AccountSyncWrite) -> d
     let mut unlinked = write.clone();
     if let Some(value) = unlinked.value.as_mut().and_then(Value::as_object_mut) {
         if value.get("parent_behavior_id").is_some_and(|parent| !parent.is_null()) {
+            if value.get("routine_schedule").is_some_and(|meta| meta["kind"] == "follow") {
+                value.insert("routine_schedule".into(), Value::Null);
+            }
             value.insert("parent_behavior_id".into(), Value::Null);
             value.insert("inherit_parent_schedule".into(), Value::Bool(false));
         }
@@ -1162,6 +1170,7 @@ mod tests {
             parent_behavior_id: None,
             sub_behavior_sort_order: 0,
             inherit_parent_schedule: false,
+            routine_schedule: None,
             alongside: None,
             recurrence_rule: json!({"type":"daily","interval":1}),
             scheduled_time: Some("09:00:00".into()),
@@ -2236,6 +2245,7 @@ mod tests {
         // The parent's id sorts first, yet the stored step is detached before the flag turns on.
         let mut opportunity = current(&connection, parent_id);
         opportunity["is_opportunity"] = json!(true);
+        opportunity["routine_schedule"] = Value::Null;
         let mut detached = current(&connection, child_id);
         detached["parent_behavior_id"] = Value::Null;
         let writes = vec![
@@ -2367,6 +2377,7 @@ mod tests {
             parent_behavior_id: None,
             sub_behavior_sort_order: 0,
             inherit_parent_schedule: false,
+            routine_schedule: None,
             alongside: None,
             recurrence_rule: json!({"type":"daily","interval":1}),
             scheduled_time: Some("09:00:00".into()),

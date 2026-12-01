@@ -1,3 +1,4 @@
+import type { RoutineSchedule } from "./types/sub-behavior";
 import type { BehaviorWhereKind } from "./types/behavior";
 import type { BehaviorPause } from "./resolvers/behavior-run.resolver";
 import type { BehaviorConfigurationEventPlan } from "./types/behavior-configuration-event";
@@ -37,6 +38,7 @@ export type BehaviorInput = {
   parentBehaviorId?: string | null;
   subBehaviorSortOrder?: number;
   inheritParentSchedule?: boolean;
+  routineSchedule?: RoutineSchedule | null;
 };
 
 export type BehaviorFields = {
@@ -69,6 +71,7 @@ export type BehaviorFields = {
   parent_behavior_id?: string | null;
   sub_behavior_sort_order?: number;
   inherit_parent_schedule?: boolean;
+  routine_schedule?: Json;
 };
 
 export type BehaviorRecord = BehaviorFields & {

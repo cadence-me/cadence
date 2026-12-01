@@ -104,6 +104,8 @@ Check the cited entry before acting on a row.
 
 ## Recent entries
 
+Ticket 391: Parent schedules verified.
+
 ## Ticket 390 dependency audit review — November 30, 2026
 
 Fable verified the locks and logs. Dagger, hosted rehearsal and 190 macOS tests passed. See `dependency-audit/README.md`.

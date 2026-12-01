@@ -1,5 +1,6 @@
 import type { ExportPageData, ExportSummaryCounts } from "../types/export";
 import { sha256 } from "../hash";
+import { behaviorLogAnchorDate } from "../behaviorlog-routine-schedule";
 
 import { Temporal } from "@js-temporal/polyfill";
 
@@ -525,6 +526,7 @@ function toJsonBehavior(
       sub_behavior_sort_order: behavior.parentBehaviorId ? behavior.subBehaviorSortOrder ?? 0 : 0,
       inherit_parent_schedule: behavior.parentBehaviorId ? behavior.inheritParentSchedule ?? true : false,
     }),
+    ...(behavior.routineSchedule === undefined ? {} : { routine_schedule: behavior.routineSchedule }),
     created_at: behavior.createdAt,
     updated_at: behavior.updatedAt,
   };
@@ -646,6 +648,7 @@ function toJsonBehaviorConfigurationSnapshot(
       parent_behavior_id: snapshot.parentBehaviorId,
       inherit_parent_schedule: snapshot.inheritParentSchedule ?? true,
     } : {}),
+    ...(snapshot.routineSchedule === undefined ? {} : { routine_schedule: snapshot.routineSchedule }),
     ...(includeAlongside ? { alongside: snapshot.alongside ?? null } : {}),
   };
 }
@@ -1580,6 +1583,8 @@ function toBehaviorLogBehavior(
         ...(behavior.alongside !== undefined
           ? { alongside: behavior.alongside }
           : {}),
+        ...(behavior.routine_schedule === undefined ? {} : { routine_schedule: behavior.routine_schedule }),
+        ...(behavior.routine_schedule?.kind === "parent" && behavior.scheduled_time === null ? { timezone: behavior.timezone } : {}),
         ...(behavior.parent_behavior_id !== undefined ? {
           parent_behavior_id: behavior.parent_behavior_id,
           sub_behavior_sort_order: behavior.sub_behavior_sort_order ?? 0,
@@ -1681,11 +1686,18 @@ function toHistoricalBehaviorLogSchedules(input: {
               scheduleId,
               behavior,
               recurrenceRule: schedule.recurrence_rule,
+              parentCreatedAt: boundary.next_configuration.inherit_parent_schedule && boundary.next_configuration.parent_behavior_id
+                ? behaviorById.get(boundary.next_configuration.parent_behavior_id)?.created_at : undefined,
               localTime: entry.start_time,
               windowStartLocal:
                 entry.kind === "range" ? entry.start_time : null,
               windowEndLocal: entry.kind === "range" ? entry.end_time : null,
-              slotId: null,
+              // A named time refers to the current parent's actual slot, even when
+              // the portable schedule ID identifies a configuration period.
+              slotId: boundary.id === importBoundaryId && behavior.routine_schedule?.kind === "parent"
+                ? behavior.schedules[scheduleIndex]?.timeEntries.find(slot =>
+                    slot.startTime === entry.start_time && slot.kind === entry.kind)?.id ?? null
+                : null,
               scheduleKind: entry.kind,
               schedulePreset: entry.preset,
               scheduleLabel: entry.start_time,
@@ -1796,6 +1808,7 @@ function toLegacyBehaviorLogSchedules(
           createBehaviorLogSchedule({
             scheduleId,
             behavior,
+            parentCreatedAt: behavior.inherit_parent_schedule && behavior.parent_behavior_id ? behaviorById.get(behavior.parent_behavior_id)?.created_at : undefined,
             recurrenceRule: schedule.recurrenceRule,
             localTime: slot.startTime,
             windowStartLocal: slot.kind === "range" ? slot.startTime : null,
@@ -2047,6 +2060,7 @@ function createBehaviorLogSchedule(input: {
   sourceConfidence: "high" | "medium";
   timezone?: string;
   activeFromLocalDate?: string;
+  parentCreatedAt?: string | null;
   activeUntilLocalDate?: string | null;
   configurationEventId?: string | null;
   effectiveFromUtc?: string;
@@ -2081,7 +2095,7 @@ function createBehaviorLogSchedule(input: {
               input.behavior.timezone,
             )
           : null,
-    anchor_local_date: instantToLocalDate(input.behavior.created_at, input.timezone ?? input.behavior.timezone),
+    anchor_local_date: behaviorLogAnchorDate(input.recurrenceRule, input.timezone ?? input.behavior.timezone, input.behavior.created_at, input.parentCreatedAt),
     effective_from_utc: input.effectiveFromUtc,
     effective_until_utc: input.effectiveUntilUtc,
     schedule_role: input.importRole === "historical_reference_only" ? "historical_reference" : "generating",
@@ -2405,7 +2419,8 @@ function toBehaviorLogConfigurationEvents(input: {
       active: value.active, timezone: value.timezone,
       schedules: value.schedule_graph.map((schedule) => ({
         recurrence_profile: "behaviorlog.calendar_simple.v1", recurrence: toBehaviorLogRecurrence(schedule.recurrence_rule),
-        anchor_local_date: instantToLocalDate(behavior.created_at, value.timezone),
+        anchor_local_date: behaviorLogAnchorDate(schedule.recurrence_rule, value.timezone, behavior.created_at,
+          value.inherit_parent_schedule && value.parent_behavior_id ? behaviors.get(value.parent_behavior_id)?.created_at : undefined),
         time_entries: schedule.time_entries.map((entry) => ({ local_time: entry.start_time,
           window_start_local: entry.kind === "range" ? entry.start_time : null,
           window_end_local: entry.kind === "range" ? entry.end_time : null,
@@ -2423,6 +2438,7 @@ function toBehaviorLogConfigurationEvents(input: {
           parent_behavior_id: value.parent_behavior_id,
           inherit_parent_schedule: value.inherit_parent_schedule ?? false,
         } : {}),
+        ...(value.routine_schedule === undefined ? {} : { routine_schedule: value.routine_schedule }),
         // D33: present only when the export includes alongside and the event carries it.
         ...(value.alongside === undefined ? {} : { alongside: value.alongside }),
       } },

@@ -51,7 +51,7 @@ pub(super) fn graph(db: &Connection, profile_id: &str, behavior_id: &str) -> Res
 pub(super) fn validate_graph(profile_id: &str, graph: &GraphRows) -> Result<()> {
     db::validate_row(profile_id, &graph.behavior)?;
     // Behaviors of Opportunity: an opportunity Behavior may have no schedules.
-    if (graph.schedules.is_empty() && !graph.behavior.is_opportunity)
+    if (graph.schedules.is_empty() && !graph.behavior.is_opportunity && !graph.behavior.is_routine_parent())
         || graph.schedules.len() > 1000
         || graph.slots.len() > 10_000
     {
@@ -87,6 +87,47 @@ pub(super) fn validate_graph(profile_id: &str, graph: &GraphRows) -> Result<()> 
     if graph.behavior.current_configuration_event_id.is_none() {
         return Err("The Behavior must identify its current configuration event.".into());
     }
+    Ok(())
+}
+
+/// A nested graph or sync batch can replace a parent's slots and update several children.
+/// Check the committed relationships after every member has been written.
+pub(super) fn validate_routine_members(db: &Connection, profile: &str) -> Result<()> {
+    let invalid: bool = db.query_row(
+        "SELECT EXISTS (
+          SELECT 1 FROM behaviors p, json_each(p.routine_schedule,'$.times') t
+          WHERE p.user_id=?1 AND NOT EXISTS (SELECT 1 FROM behavior_schedule_slots s
+            WHERE s.behavior_id=p.id AND s.user_id=p.user_id AND s.id=json_extract(t.value,'$.slotId'))
+          UNION ALL
+          SELECT 1 FROM behaviors c JOIN behaviors p ON p.id=c.parent_behavior_id AND p.user_id=c.user_id
+          WHERE c.user_id=?1 AND c.inherit_parent_schedule AND (p.scheduled_time IS NULL OR EXISTS (
+            SELECT 1 FROM json_each(c.routine_schedule,'$.slotIds') f WHERE NOT EXISTS (
+              SELECT 1 FROM json_each(p.routine_schedule,'$.times') t WHERE json_extract(t.value,'$.slotId')=f.value
+            )))
+         )", [profile], |row| row.get(0)).map_err(error)?;
+    if invalid { return Err("A following sub-behavior needs a shared time on its parent schedule.".into()); }
+
+    // Compare the multisets of scheduled times. Mirrored slots have independent IDs.
+    let differs: bool = db.query_row(
+        "WITH selected AS (
+            SELECT c.id AS child, c.parent_behavior_id AS parent, c.routine_schedule AS selection,
+              c.timezone AS child_zone, p.timezone AS parent_zone, p.created_at AS parent_created
+            FROM behaviors c JOIN behaviors p ON p.id=c.parent_behavior_id
+            WHERE c.user_id=?1 AND json_extract(c.routine_schedule,'$.kind')='follow'
+          ), members AS (
+            SELECT child, s.id AS slot, 1 AS side, child_zone AS zone, parent_created, parent_zone FROM selected
+              JOIN behavior_schedule_slots s ON s.behavior_id=child
+            UNION ALL
+            SELECT child, f.value, -1, parent_zone, parent_created, parent_zone FROM selected, json_each(selection,'$.slotIds') f
+          )
+          SELECT EXISTS (SELECT 1 FROM members m
+            JOIN behavior_schedule_slots s ON s.id=m.slot
+            LEFT JOIN behavior_schedules r ON r.id=s.behavior_schedule_id
+            GROUP BY m.child, m.zone, json_remove(r.recurrence_rule,'$.anchorDate'), s.kind, s.preset, time(s.start_time), time(s.end_time),
+              CASE WHEN coalesce(json_extract(r.recurrence_rule,'$.intervalDays'),json_extract(r.recurrence_rule,'$.interval'))>1
+                THEN coalesce(json_extract(r.recurrence_rule,'$.anchorDate'),cadence_local_date(m.parent_created,m.parent_zone)) END
+            HAVING sum(m.side)<>0)", [profile], |row| row.get(0)).map_err(error)?;
+    if differs { return Err("The shared time and its followers must be updated together.".into()); }
     Ok(())
 }
 
@@ -133,7 +174,7 @@ fn snapshot(graph: &GraphRows) -> Value {
             schedule.to_string(),
         )
     });
-    json!({"categoryId":behavior.category_id,"locationText":behavior.location_text,"whereKind":behavior.where_kind,"scheduleGraph":schedules,"browserReminderEnabled":behavior.browser_reminder_enabled,"emailReminderEnabled":behavior.email_reminder_enabled,"reminderOffsetMinutes":behavior.reminder_offset_minutes,"active":behavior.active,"timezone":behavior.timezone,"end":run_end(behavior),"pause":run_pause(behavior),"isOpportunity":behavior.is_opportunity,"parentBehaviorId":behavior.parent_behavior_id,"inheritParentSchedule":behavior.parent_behavior_id.is_some() && behavior.inherit_parent_schedule,"alongside":behavior.alongside})
+    json!({"categoryId":behavior.category_id,"locationText":behavior.location_text,"whereKind":behavior.where_kind,"scheduleGraph":schedules,"browserReminderEnabled":behavior.browser_reminder_enabled,"emailReminderEnabled":behavior.email_reminder_enabled,"reminderOffsetMinutes":behavior.reminder_offset_minutes,"active":behavior.active,"timezone":behavior.timezone,"end":run_end(behavior),"pause":run_pause(behavior),"isOpportunity":behavior.is_opportunity,"parentBehaviorId":behavior.parent_behavior_id,"inheritParentSchedule":behavior.parent_behavior_id.is_some() && behavior.inherit_parent_schedule,"alongside":behavior.alongside,"routineSchedule":behavior.routine_schedule})
 }
 
 /// Ended and Paused: the snapshot's `end`, as core's toBehaviorConfigurationSnapshot writes it.
@@ -185,6 +226,7 @@ fn normalize_configuration_snapshot(value: &Value) -> Value {
         if !parent {
             *inherit = json!(false);
         }
+        object.entry("routineSchedule".to_string()).or_insert(Value::Null);
         // Snapshots written before configuration history carried the alongside answer are unanswered.
         object
             .entry("alongside".to_string())
@@ -269,6 +311,7 @@ fn validate_history(
             "parent_behavior_id",
             "inherit_parent_schedule",
             "alongside",
+            "routine_schedule",
         ];
         if event.changed_fields.is_empty()
             || event

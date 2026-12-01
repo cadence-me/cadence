@@ -62,11 +62,6 @@ export type TimelineOccurrenceInput = {
   parentBehaviorId?: string | null;
   parentTitle?: string;
   subBehaviorSortOrder?: number;
-  /**
-   * Groups sub-behavior rows into one parent slot. Defaults to `scheduledFor`, so rows that
-   * share the parent's time on a day form one group.
-   */
-  parentSlotKey?: string;
 };
 
 export type TimelineTimeTrackingView = Readonly<{
@@ -141,11 +136,6 @@ export type TimelineOccurrenceView = {
   parentBehaviorId?: string | null;
   parentTitle?: string;
   subBehaviorSortOrder?: number;
-  /**
-   * Groups sub-behavior rows into one parent slot. Defaults to `scheduledFor`, so rows that
-   * share the parent's time on a day form one group.
-   */
-  parentSlotKey?: string;
   /**
    * Ticket 358 (D33): set only while `CADENCE_ALONGSIDE` is on and the Behavior's
    * effective value is alongside. The row shows a small label, naming a guess as a guess,

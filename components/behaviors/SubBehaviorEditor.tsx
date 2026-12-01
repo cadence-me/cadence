@@ -8,17 +8,11 @@ import type { NoticeId, NoticeParams } from "@cadence/core/notices";
 import { SUB_BEHAVIOR_COUNT_FIELD, subBehaviorField } from "@/components/behaviors/sub-behavior-form-data";
 import type { ParentOption } from "@/components/behaviors/behavior-list-state";
 import type { BehaviorActionState, BehaviorView } from "@/lib/types/behavior";
-import type { Weekday } from "@/lib/types/recurrence";
+import { ScheduleEditor, defaultScheduleRow, type ScheduleFormRow } from "./ScheduleEditor";
+import { SharedTimeChoices } from "./SharedTimeChoices";
+import { ReminderEditor } from "./ReminderEditor";
+import { parentOption, effectiveScheduleLabel, type SharedTimeOption } from "./behavior-list-state";
 
-const WEEKDAYS: ReadonlyArray<{ value: Weekday; label: string }> = [
-  { value: "monday", label: "Mon" },
-  { value: "tuesday", label: "Tue" },
-  { value: "wednesday", label: "Wed" },
-  { value: "thursday", label: "Thu" },
-  { value: "friday", label: "Fri" },
-  { value: "saturday", label: "Sat" },
-  { value: "sunday", label: "Sun" },
-];
 const MAX_DRAFTS = 50;
 const LINE_INPUT = "min-h-8 min-w-0 border-0 border-b border-line bg-background px-0 py-1 text-sm text-foreground";
 const SMALL_ACTION = "product-action product-action-secondary min-h-11 text-xs sm:min-h-8";
@@ -28,9 +22,8 @@ export type SubBehaviorDraft = {
   title: string;
   description: string;
   inherit: boolean;
-  recurrenceKind: "daily" | "weekly";
-  weeklyDays: Weekday[];
-  time: string;
+  slotIds: string[] | null;
+  schedules: ScheduleFormRow[];
 };
 
 type Outcome = { id: NoticeId; params?: NoticeParams } | { error: string } | null;
@@ -44,9 +37,8 @@ export function newSubBehaviorDraft(): SubBehaviorDraft {
     title: "",
     description: "",
     inherit: true,
-    recurrenceKind: "weekly",
-    weeklyDays: ["monday", "wednesday", "friday"],
-    time: "09:00",
+    slotIds: null,
+    schedules: [defaultScheduleRow()],
   };
 }
 
@@ -56,9 +48,13 @@ export function newSubBehaviorDraft(): SubBehaviorDraft {
  */
 export function SubBehaviorDraftEditor({
   drafts,
+  sharedTimes,
+  runtime,
   onChange,
 }: Readonly<{
   drafts: readonly SubBehaviorDraft[];
+  sharedTimes?: readonly SharedTimeOption[];
+  runtime: "web" | "desktop";
   onChange: (drafts: SubBehaviorDraft[]) => void;
 }>) {
   const update = (key: string, patch: Partial<SubBehaviorDraft>) =>
@@ -82,6 +78,8 @@ export function SubBehaviorDraftEditor({
               key={draft.key}
               draft={draft}
               index={index}
+              sharedTimes={sharedTimes}
+              runtime={runtime}
               isFirst={index === 0}
               isLast={index === drafts.length - 1}
               onChange={(patch) => update(draft.key, patch)}
@@ -93,7 +91,7 @@ export function SubBehaviorDraftEditor({
       ) : null}
       <button
         type="button"
-        onClick={() => onChange([...drafts, newSubBehaviorDraft()])}
+        onClick={() => onChange([...drafts, { ...newSubBehaviorDraft(), inherit: sharedTimes?.length !== 0 }])}
         disabled={drafts.length >= MAX_DRAFTS}
         className="product-action product-action-primary justify-self-start text-sm"
       >
@@ -108,19 +106,23 @@ function SubBehaviorDraftRow({
   index,
   isFirst,
   isLast,
+  sharedTimes,
+  runtime,
   onChange,
   onMove,
   onRemove,
 }: Readonly<{
   draft: SubBehaviorDraft;
   index: number;
+  sharedTimes?: readonly SharedTimeOption[];
+  runtime: "web" | "desktop";
   isFirst: boolean;
   isLast: boolean;
   onChange: (patch: Partial<SubBehaviorDraft>) => void;
   onMove: (direction: -1 | 1) => void;
   onRemove: () => void;
 }>) {
-  const id = useId();
+  const inherits = draft.inherit && sharedTimes?.length !== 0;
   const name = (field: string) => subBehaviorField(index, field);
   const label = draft.title.trim() || `sub-behavior ${index + 1}`;
 
@@ -138,48 +140,28 @@ function SubBehaviorDraftRow({
             onChange={(event) => onChange({ description: event.target.value })} className={LINE_INPUT} />
         </label>
       </div>
-      <input type="hidden" name={name("inherit")} value={draft.inherit ? "true" : "false"} />
-      <label className="inline-flex min-h-11 items-center gap-2 text-sm sm:min-h-8">
-        <input type="checkbox" checked={draft.inherit} onChange={(event) => onChange({ inherit: event.target.checked })}
-          className="h-4 w-4 accent-[var(--primary)]" />
-        Follow parent schedule
-      </label>
-      {draft.inherit ? null : (
-        <div className="grid gap-2 text-sm sm:grid-cols-[minmax(8rem,10rem)_minmax(0,1fr)_minmax(6rem,8rem)] sm:items-center">
-          <label className="grid gap-1">
-            <span className="sr-only">Repeats</span>
-            <select name={name("recurrence_kind")} value={draft.recurrenceKind} aria-label={`${label} repeats`}
-              onChange={(event) => onChange({ recurrenceKind: event.target.value === "daily" ? "daily" : "weekly" })}
-              className={LINE_INPUT}>
-              <option value="daily">Daily</option>
-              <option value="weekly">Weekly</option>
-            </select>
-          </label>
-          {draft.recurrenceKind === "weekly" ? (
-            <div className="flex flex-wrap gap-x-3 gap-y-1" role="group" aria-label={`${label} days`}>
-              {WEEKDAYS.map((weekday) => (
-                <label key={weekday.value} className="inline-flex min-h-8 items-center gap-1.5 pr-1">
-                  <input type="checkbox" name={name("weekly_days")} value={weekday.value}
-                    checked={draft.weeklyDays.includes(weekday.value)}
-                    onChange={(event) => onChange({
-                      weeklyDays: event.target.checked
-                        ? WEEKDAYS.map((day) => day.value).filter((day) => day === weekday.value || draft.weeklyDays.includes(day))
-                        : draft.weeklyDays.filter((day) => day !== weekday.value),
-                    })}
-                    className="h-4 w-4 accent-[var(--primary)]" />
-                  {weekday.label}
-                </label>
-              ))}
-            </div>
-          ) : <span aria-hidden="true" />}
-          <label className="grid gap-1">
-            <span className="sr-only" id={`${id}-time`}>{`${label} time`}</span>
-            <input type="text" inputMode="numeric" pattern="[0-2][0-9]:[0-5][0-9]" placeholder="HH:MM"
-              name={name("time")} value={draft.time} required aria-labelledby={`${id}-time`}
-              onChange={(event) => onChange({ time: event.target.value })} className={LINE_INPUT} />
-          </label>
-        </div>
+      <input type="hidden" name={name("inherit")} value={inherits ? "true" : "false"} />
+      {sharedTimes?.length !== 0 && (
+        <label className="inline-flex min-h-11 items-center gap-2 text-sm sm:min-h-8">
+          <input type="checkbox" checked={inherits} onChange={(event) => onChange({ inherit: event.target.checked })}
+            className="h-4 w-4 accent-[var(--primary)]" />
+          Follow parent schedule
+        </label>
       )}
+      {inherits && sharedTimes ? (
+        <>
+          <input type="hidden" name={name("routine_schedule_mode")} value="follow" />
+          <SharedTimeChoices times={sharedTimes} selected={draft.slotIds} prefix={name("")}
+            onChange={(slotIds) => onChange({ slotIds })} />
+        </>
+      ) : null}
+      {!inherits && (
+        <ScheduleEditor rows={draft.schedules} prefix={name("")} onChange={(schedules) => onChange({ schedules })} />
+      )}
+      <details>
+        <summary className="product-disclosure-trigger min-h-8 text-sm">Reminder settings</summary>
+        <ReminderEditor prefix={name("")} runtime={runtime} browserReminderEnabled emailReminderEnabled={false} reminderOffsetMinutes={0} />
+      </details>
       <div className="flex flex-wrap gap-x-4">
         <button type="button" className={SMALL_ACTION} disabled={isFirst} onClick={() => onMove(-1)} aria-label={`Move ${label} up`}>Up</button>
         <button type="button" className={SMALL_ACTION} disabled={isLast} onClick={() => onMove(1)} aria-label={`Move ${label} down`}>Down</button>
@@ -195,7 +177,7 @@ export type SubBehaviorManageActions = Readonly<{
   /** Makes one sub-behavior its own Behavior again. */
   onDetach?: (subBehavior: BehaviorView) => Promise<BehaviorActionState>;
   /** Moves an existing standalone Behavior under this parent; it follows the parent's schedule. */
-  onAttach?: (behaviorId: string) => Promise<BehaviorActionState>;
+  onAttach?: (behaviorId: string, inherit: boolean, slotIds?: readonly string[]) => Promise<BehaviorActionState>;
   /** Creates a new sub-behavior that follows the parent's schedule. */
   onCreate?: (title: string) => Promise<BehaviorActionState>;
 }>;
@@ -221,6 +203,12 @@ export function SubBehaviorManager({
   const [outcome, setOutcome] = useState<Outcome>(null);
   const [newTitle, setNewTitle] = useState("");
   const [attachId, setAttachId] = useState("");
+  const [followOnAttach, setFollowOnAttach] = useState(false);
+  const [attachSlots, setAttachSlots] = useState<string[] | null>(null);
+  const [detachId, setDetachId] = useState("");
+  const toDetach = subBehaviors.find((child) => child.id === detachId);
+  const sharedTimes = parentOption(parent).sharedTimes;
+  const attachFollows = !sharedTimes || (sharedTimes.length > 0 && followOnAttach);
   const ids = subBehaviors.map((behavior) => behavior.id);
 
   function run(task: () => Promise<BehaviorActionState>, success: Exclude<Outcome, null | { error: string }>, after?: () => void) {
@@ -260,7 +248,7 @@ export function SubBehaviorManager({
             <li key={behavior.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-1 text-sm">
               <span className="min-w-0 break-words">
                 {behavior.title}
-                {behavior.inheritParentSchedule ? null : <span className="text-muted-readable"> · {behavior.scheduleSummary}</span>}
+                <span className="text-muted-readable"> · {effectiveScheduleLabel(behavior)}</span>
               </span>
               <span className="flex flex-wrap gap-x-4">
                 {actions.onReorder ? (
@@ -273,7 +261,7 @@ export function SubBehaviorManager({
                 ) : null}
                 {actions.onDetach ? (
                   <button type="button" className={SMALL_ACTION} disabled={pending}
-                    onClick={() => run(() => actions.onDetach!(behavior), { id: "sub-behaviors.detached", params: { title: behavior.title } })}
+                    onClick={() => setDetachId(behavior.id)}
                     aria-label={`Detach ${behavior.title}`}>Detach</button>
                 ) : null}
               </span>
@@ -282,6 +270,20 @@ export function SubBehaviorManager({
         </ol>
       ) : null}
 
+      {toDetach && actions.onDetach && (
+        <div className="grid gap-2 border-l border-line pl-3 text-sm" role="group" aria-label={`Detach ${toDetach.title}?`}>
+          <strong>Detach {toDetach.title}?</strong>
+          <p>{toDetach.title} will keep its schedule as a standalone Behavior.</p>
+          {subBehaviors.length === 1 && <p>{parent.title} will have no sub-behaviors or scheduled Occurrences.</p>}
+          <div className="flex gap-4">
+            <button type="button" disabled={pending} className={SMALL_ACTION}
+              onClick={() => run(() => actions.onDetach!(toDetach), { id: "sub-behaviors.detached", params: { title: toDetach.title } }, () => setDetachId(""))}>
+              Detach sub-behavior
+            </button>
+            <button type="button" disabled={pending} className={SMALL_ACTION} onClick={() => setDetachId("")}>Cancel</button>
+          </div>
+        </div>
+      )}
       {actions.onCreate ? (
         <form
           className="flex flex-wrap items-end gap-x-4 gap-y-2"
@@ -304,15 +306,24 @@ export function SubBehaviorManager({
         <div className="flex flex-wrap items-end gap-x-4 gap-y-2">
           <label className="grid min-w-0 flex-1 gap-1 text-sm sm:max-w-xs">
             <span>Add an existing behavior</span>
-            <select value={attachId} onChange={(event) => setAttachId(event.target.value)} className={LINE_INPUT}>
+            <select value={attachId} onChange={(event) => { setAttachId(event.target.value); setFollowOnAttach(false); setAttachSlots(null); }} className={LINE_INPUT}>
               <option value="">Choose a behavior</option>
               {candidates.map((candidate) => <option key={candidate.id} value={candidate.id}>{candidate.title}</option>)}
             </select>
           </label>
-          <button type="button" disabled={pending || !attachId} className="product-action product-action-primary min-h-11 text-sm sm:min-h-8"
+          {attachId && Boolean(sharedTimes?.length) && (
+            <label className="inline-flex min-h-8 items-center gap-2 text-sm">
+              <input type="checkbox" checked={followOnAttach} onChange={(event) => setFollowOnAttach(event.target.checked)} />
+              Follow parent schedule
+            </label>
+          )}
+          {attachId && attachFollows && sharedTimes && (
+            <SharedTimeChoices times={sharedTimes} selected={attachSlots} onChange={setAttachSlots} />
+          )}
+          <button type="button" disabled={pending || !attachId || (attachFollows && attachSlots?.length === 0)} className="product-action product-action-primary min-h-11 text-sm sm:min-h-8"
             onClick={() => {
               const title = candidates.find((candidate) => candidate.id === attachId)?.title ?? "";
-              run(() => actions.onAttach!(attachId), { id: "sub-behaviors.added", params: { title, parent: parent.title } }, () => setAttachId(""));
+              run(() => actions.onAttach!(attachId, attachFollows, attachFollows && sharedTimes ? attachSlots ?? sharedTimes.map((time) => time.slotId) : undefined), { id: "sub-behaviors.added", params: { title, parent: parent.title } }, () => setAttachId(""));
             }}>Add</button>
         </div>
       ) : null}

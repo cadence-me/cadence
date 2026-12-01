@@ -1,3 +1,4 @@
+import { readRoutineSchedule } from "../resolvers/sub-behavior.resolver";
 import { storedRunColumnsFromJson } from "./behavior-run-fields";
 import { Temporal } from "@js-temporal/polyfill";
 import type { BehaviorGraphRecord } from "../behavior-store";
@@ -83,7 +84,9 @@ export function planBehaviorLogRestoreWrite(context: PortabilityPlanContext & { 
         plan.categoryCreates.push(category);
       }
       graph.behavior = { ...graph.behavior, title: string(source.title), description: nullable(source.description), category_id: category?.id ?? null,
-        recurrence_rule: source.recurrence_rule as Json, scheduled_time: canonicalStoredTime(string(source.scheduled_time)), timezone: string(source.timezone),
+        recurrence_rule: source.recurrence_rule as Json, scheduled_time: source.scheduled_time === null ? null : canonicalStoredTime(string(source.scheduled_time)),
+        timezone: string(source.timezone),
+        ...(source.routine_schedule === undefined ? {} : { routine_schedule: readRoutineSchedule(source.routine_schedule) }),
         browser_reminder_enabled: source.browser_reminder_enabled === true, email_reminder_enabled: source.email_reminder_enabled === true,
         reminder_offset_minutes: Number(source.reminder_offset_minutes), active: source.active === true, archived_at: nullable(source.archived_at),
         ...(source.archive_notes === undefined ? {} : { archive_notes: source.archive_notes as Json }),

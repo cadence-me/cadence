@@ -1,3 +1,5 @@
+import { readRoutineSchedule } from "./sub-behavior.resolver";
+import { mapRoutineScheduleSlots } from "../behaviorlog-routine-schedule";
 import { sha256 } from "../hash";
 
 import { Temporal } from "@js-temporal/polyfill";
@@ -479,6 +481,7 @@ export function resolveBehaviorLogImportPreview(
   limitRunningTimeSessions(plan, warnings);
   validateNoteImportPolicy({ plan, warnings });
   validateSupportedSchedules({ plan, warnings, exportedAtUtc: typeof manifest?.exported_at_utc === "string" ? manifest.exported_at_utc : null });
+  resolveRoutineScheduleReferences(plan, scheduleRows, errors);
   markConflicts({ plan, existing: input.existing, conflicts, warnings });
   warnAboutSnapshotHistory({ plan, warnings });
   const portability = collectBehaviorLogPortability({ files: input.files, manifest, plan, errors, warnings });
@@ -1063,6 +1066,13 @@ function toBehaviorPlan(
     row,
     errors,
   );
+  const routine = cadence?.routine_schedule === undefined ? undefined : readRoutineSchedule(cadence.routine_schedule);
+  if (cadence?.routine_schedule != null && !routine) {
+    errors.push({ severity: "error", code: "cadence_routine_schedule_invalid", file: row.file, row: row.row,
+      message: "The routine schedule must contain named parent times or selected parent slot IDs." });
+  }
+  const cadenceTimezone = routine?.kind === "parent" && cadence
+    ? readOptionalTimezone({ ...row, record: cadence }, "timezone", errors) : null;
   const subBehaviorLink = readExtensionSubBehaviorLink(cadence, row, errors);
   const cadenceAlongside = readAlongside ? readExtensionAlongside(cadence, row, errors) : undefined;
 
@@ -1123,6 +1133,8 @@ function toBehaviorPlan(
     ...(cadenceIsOpportunity === null ? {} : { cadenceIsOpportunity }),
     ...(cadenceAlongside === undefined ? {} : { cadenceAlongside }),
     ...(subBehaviorLink ?? {}),
+    ...(routine === undefined ? {} : { cadenceRoutineSchedule: routine }),
+    ...(cadenceTimezone ? { cadenceTimezone } : {}),
     active: archivedAtUtc === null,
     cadenceActive,
     cadenceBrowserReminderEnabled: readExtensionBoolean(
@@ -2329,8 +2341,6 @@ function validateSupportedSchedules(input: {
     }
 
     const behavior = input.plan.behaviors.find((row) => row.externalId === schedule.behaviorExternalId);
-    const creationDate = behavior?.createdAtUtc
-      ? Temporal.Instant.from(behavior.createdAtUtc).toZonedDateTimeISO(schedule.timezone).toPlainDate().toString() : null;
     const subminute = [schedule.localTime, schedule.windowStartLocal, schedule.windowEndLocal].some((value) => {
       if (!value) return false;
       const time = Temporal.PlainTime.from(value);
@@ -2349,14 +2359,6 @@ function validateSupportedSchedules(input: {
         message:`Schedule ${schedule.externalId} has operating bounds Cadence cannot enforce. It will not become a current schedule; occurrence snapshots remain detached.`, file:JSONL_FILES.schedules});
       skip(schedule, "unsupported_schedule_effective_bounds"); markHistoricalOccurrenceSnapshots(input, schedule); continue;
     }
-    if (Number(schedule.recurrence.interval) > 1 && schedule.anchorLocalDate && schedule.anchorLocalDate !== creationDate) {
-      input.warnings.push({ severity: "warning", code: "unsupported_schedule_anchor",
-        message: `Schedule ${schedule.externalId} has an independent interval anchor. Cadence cannot operate that schedule; occurrence snapshots remain detached.`, file: JSONL_FILES.schedules });
-      skip(schedule, "unsupported_schedule_anchor");
-      markHistoricalOccurrenceSnapshots(input, schedule);
-      continue;
-    }
-
     if (!isSupportedScheduleSlot(schedule)) {
       input.warnings.push({
         severity: "warning",
@@ -5814,6 +5816,7 @@ function validateSubBehaviorLinks(input: {
         message: `Behavior ${behavior.externalId} names parent Behavior ${parentId}, which is not in this bundle. Cadence imports it on its own.`,
         file: JSONL_FILES.behaviors,
       });
+      if (behavior.cadenceRoutineSchedule?.kind === "follow") behavior.cadenceRoutineSchedule = null;
       behavior.cadenceParentBehaviorExternalId = null;
       behavior.cadenceSubBehaviorSortOrder = 0;
       behavior.cadenceInheritParentSchedule = false;
@@ -6104,4 +6107,43 @@ function normalizeIdentity(value: string): string {
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+/** Translate Cadence slot UUIDs only through generating schedules belonging to the named parent. */
+function resolveRoutineScheduleReferences(
+  plan: BehaviorLogImportPlan, rows: ParsedJsonlRecord[], errors: BehaviorLogImportIssue[],
+): void {
+  if (!plan.behaviors.some(behavior => behavior.cadenceRoutineSchedule)) return;
+  const generating = new Set(plan.schedules.filter(schedule => schedule.action === "create"
+    && schedule.cadenceImportRole !== "historical_reference_only").map(schedule => schedule.externalId));
+  const slots = new Map<string, string | null>();
+  for (const { record } of rows) {
+    const slot = readExtensionString(readCadenceExtension(record), "behavior_schedule_slot_id");
+    if (!slot || typeof record.schedule_id !== "string" || !generating.has(record.schedule_id)) continue;
+    const key = `${record.behavior_id}:${slot}`;
+    slots.set(key, slots.has(key) ? null : record.schedule_id);
+  }
+  const named = new Map<string, Set<string>>();
+  for (const behavior of plan.behaviors) {
+    const routine = behavior.cadenceRoutineSchedule;
+    if (routine?.kind === "parent") named.set(behavior.externalId, new Set(routine.times.map(time => time.slotId)));
+  }
+  for (const behavior of plan.behaviors) {
+    const routine = behavior.cadenceRoutineSchedule;
+    if (!routine) continue;
+    const parent = routine.kind === "parent" ? behavior.externalId : behavior.cadenceParentBehaviorExternalId;
+    const ids = routine.kind === "parent" ? routine.times.map(time => time.slotId) : routine.slotIds;
+    const names = routine.kind === "parent" ? routine.times.map(time => time.name.trim().toLowerCase()) : [];
+    const invalidRole = behavior.cadenceIsOpportunity || (routine.kind === "parent"
+      ? Boolean(behavior.cadenceParentBehaviorExternalId)
+      : !parent || !ids.length || behavior.cadenceInheritParentSchedule === false);
+    const invalidReference = ids.some(id => !slots.get(`${parent}:${id}`) || !named.get(parent ?? "")?.has(id));
+    if (invalidRole || invalidReference || ids.length > 48 || new Set(ids).size !== ids.length
+      || names.includes("") || new Set(names).size !== names.length) {
+      errors.push({ severity: "error", code: "cadence_routine_schedule_invalid", file: JSONL_FILES.behaviors,
+        message: `Behavior ${behavior.externalId} has an invalid shared time or parent slot reference.` });
+      continue;
+    }
+    behavior.cadenceRoutineSchedule = mapRoutineScheduleSlots(routine, id => slots.get(`${parent}:${id}`)!);
+  }
 }

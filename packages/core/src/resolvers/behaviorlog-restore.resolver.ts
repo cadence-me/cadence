@@ -1,3 +1,4 @@
+import { localRoutineSchedule } from "../behaviorlog-routine-schedule";
 import { sha256 } from "../hash";
 import { findSubBehaviorGraphViolations } from "./sub-behavior.resolver";
 
@@ -101,12 +102,20 @@ export function resolveBehaviorLogRestorePreview(
     }
   }
 
-  const behaviorActions = input.importPreview.plan.behaviors.map((behavior) =>
+  const identityActions = input.importPreview.plan.behaviors.map((behavior) =>
     actionForBehavior(behavior, context),
   );
   const scheduleActions = input.importPreview.plan.schedules.map((schedule) =>
     actionForSchedule(schedule, context),
   );
+  const behaviorActions = identityActions.map((entry, index) => {
+    const routine = input.importPreview.plan.behaviors[index].cadenceRoutineSchedule;
+    if (!input.importPreview.valid || entry.action !== "keep" || routine === undefined) return entry;
+    const existing = context.existing.behaviors?.find(behavior => behavior.id === entry.localId);
+    const incoming = localRoutineSchedule(routine, context.mapScheduleExternalToLocal);
+    if (stableStringify(incoming) === stableStringify(existing?.routineSchedule ?? null)) return entry;
+    return action({ ...entry, action: "replace", reasons: ["The Behavior's shared times or selection differ."] });
+  });
   const occurrenceActions = input.importPreview.plan.occurrences.map(
     (occurrence) => actionForOccurrence(occurrence, context),
   );
@@ -292,6 +301,7 @@ function actionForBehavior(
     normalizeNullableText(existing.category) ===
       normalizeNullableText(behavior.cadenceCategoryName ?? behavior.category) &&
     Boolean(existing.active ?? true) === importedActive &&
+    (!behavior.cadenceTimezone || behavior.cadenceTimezone === existing.configurationSnapshot?.timezone) &&
     sameSubBehaviorLink(behavior, existing, context) &&
     sameAlongside(behavior, existing);
 

@@ -78,6 +78,8 @@ pub struct Behavior {
     #[serde(default)]
     pub inherit_parent_schedule: bool,
     #[serde(default)]
+    pub routine_schedule: Option<Value>,
+    #[serde(default)]
     pub location_text: Option<String>,
     /// Sub-behaviors (migration 0028): the parent Behavior, one level deep.
     #[serde(default)]
@@ -97,9 +99,14 @@ pub struct Behavior {
     #[serde(default)]
     pub where_kind: Option<String>,
 }
+impl Behavior {
+    pub fn is_routine_parent(&self) -> bool {
+        self.routine_schedule.as_ref().is_some_and(|schedule| schedule["kind"] == "parent")
+    }
+}
 impl StoredRow for Behavior {
     const TABLE: &'static str = "behaviors";
-    const JSON_COLUMNS: &'static [&'static str] = &["archive_notes", "recurrence_rule"];
+    const JSON_COLUMNS: &'static [&'static str] = &["archive_notes", "recurrence_rule", "routine_schedule"];
     const BOOL_COLUMNS: &'static [&'static str] = &[
         "active",
         "alongside",

@@ -449,6 +449,19 @@ localDescribe("integration writes on isolated local Supabase", () => {
     expect(await writeOperationHandlers.create_behavior(a, input)).toEqual(created);
   });
 
+  it("edits an empty parent and replays its receipt without creating a schedule", async () => {
+    const parent = await createBehaviorForUser(a.supabase, a.userId, {
+      ...integrationBehaviorInput(createInput), title: "Empty routine", schedules: [], routineSchedule: { kind: "parent", times: [] },
+    });
+    const input = { behavior_id: parent.id, expected_revision: Temporal.Instant.from(parent.updated_at).toString(), title: "Renamed routine", idempotency_key: "rename-empty-parent" };
+    const renamed = await writeOperationHandlers.update_behavior(a, input);
+    expect(renamed).toMatchObject({ ok: true, value: { changed: true, behavior: { title: input.title, schedules: [] } } });
+    expect(await writeOperationHandlers.update_behavior(a, input)).toEqual(renamed);
+    expect(await getBehaviorById(a.supabase, a.userId, parent.id)).toMatchObject({
+      routine_schedule: { kind: "parent", times: [] }, scheduled_time: null, recurrence_rule: null,
+    });
+  });
+
   it("rechecks actual grant scope inside the atomic transaction", async () => {
     const consent = await approveOAuthConsent(b.supabase, { clientId, redirectUri: "https://client.example/callback",
       codeChallenge: "b".repeat(43), resource: "https://app.cadence-me.com/mcp", scopes: ["cadence.read"],

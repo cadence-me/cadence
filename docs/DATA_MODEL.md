@@ -2478,13 +2478,14 @@ accepts `opportunity_ready_to_schedule`. Migration:
 
 ## Sub-behaviors (depth 1, November 2026)
 
-A Behavior can sit under one parent Behavior. Three columns on `behaviors`:
+A Behavior can sit under one parent Behavior. The schedule and hierarchy columns on `behaviors` are:
 
 | Column | Type | Meaning |
 | --- | --- | --- |
 | `parent_behavior_id` | `uuid` | Parent Behavior, or null on standalone and parent Behaviors. |
 | `sub_behavior_sort_order` | `integer` | Display order among siblings, `>= 0`. Default 0. Not in configuration history. |
-| `inherit_parent_schedule` | `boolean` | True while the sub-behavior stores a mirror of its parent's schedule, end and pause. Default false. |
+| `inherit_parent_schedule` | `boolean` | True while a child follows shared times, end and pause. Default false. |
+| `routine_schedule` | `jsonb` | A parent stores named times and their slot IDs. A selective follower stores the IDs it follows. A null value on a following child means all times. |
 
 Rules:
 
@@ -2500,10 +2501,11 @@ Rules:
 4. `normalize_behavior_parent_link` clears inheritance and order when a link is
    removed. The `updated_at` trigger watches the three columns.
 
-While a parent has active sub-behaviors, they own its generated Occurrences; the
-parent keeps its past and marked rows. Inheriting sub-behaviors store a copy of the
-parent's recurrence, slots, timezone, end and pause on their own schedule rows. The
-service mirrors each parent change onto them in the same transaction.
+A parent's identity persists after its last child leaves. An empty schedule has no
+schedule rows, primary recurrence or scheduled time. Each following child stores its
+effective schedule graph on its own rows. Removing the parent's schedule converts its
+followers to independent schedules in the same transaction. Existing Occurrences and
+status history retain their identities.
 
 The configuration snapshot gains `parent_behavior_id` and `inherit_parent_schedule`;
 `changed_fields` accepts both and baselines list both. A plan without the keys (an

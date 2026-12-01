@@ -1,3 +1,5 @@
+import { localDateAt } from "../resolvers/time.resolver";
+import { recurrenceAnchorDate } from "../resolvers/recurrence.resolver";
 import { Temporal } from "@js-temporal/polyfill";
 import { validateBehaviorPlanningFields } from "./behavior-values";
 import {
@@ -22,10 +24,10 @@ import type { Json } from "../types/json";
 import type { BehaviorScheduleInput } from "../types/schedule";
 import { planBehaviorWhere, storedBehaviorWhere } from "./behavior-where";
 import {
-  listSubBehaviors, mirrorParentSchedule, nextSubBehaviorSortOrder, planInheritedScheduleMirrors,
-  planSubBehaviorReorder, validateSubBehaviorLink, type MirrorableBehavior,
+  isRoutineParent, readRoutineSchedule, selectedParentSchedule, listSubBehaviors, mirrorParentSchedule, nextSubBehaviorSortOrder, planInheritedScheduleMirrors,
+  planSubBehaviorReorder, validateSubBehaviorLink, withRecurrenceAnchor, withScheduleAnchor, type MirrorableBehavior,
 } from "../resolvers/sub-behavior.resolver";
-import type { SubBehaviorLinkFacts } from "../types/sub-behavior";
+import type { RoutineSchedule, SubBehaviorLinkFacts } from "../types/sub-behavior";
 import { BehaviorValidationError } from "./behavior-values";
 import type { BehaviorCreateCommit, BehaviorUpdateCommit } from "../behavior-store";
 
@@ -43,7 +45,7 @@ export async function createBehavior(
     const parent = behaviors.find((behavior) => behavior.id === parentId)!;
     link = {
       parentBehaviorId: parentId,
-      inheritParentSchedule: values.inheritParentSchedule ?? true,
+      inheritParentSchedule: values.inheritParentSchedule ?? Boolean(parent.scheduled_time),
       subBehaviorSortOrder: values.subBehaviorSortOrder
         ?? nextSubBehaviorSortOrder(listSubBehaviors(parentId, behaviors.map(toSubBehaviorLinkFacts), { includeArchived: true })),
       parent: storedMirrorable(parent),
@@ -75,6 +77,9 @@ export async function createBehaviorGroup(
 ): Promise<{ parent: BehaviorGraphRecord; subBehaviors: BehaviorGraphRecord[] }> {
   if (!store.createBehaviorGroupWithAtomicScheduleGraphs) throw new Error("Sub-behaviors are not available here.");
   if (input.parent.parentBehaviorId) throw subBehaviorError("A sub-behavior can't have sub-behaviors.");
+  if (!input.subBehaviors.length && isRoutineParent(input.parent.routineSchedule)) {
+    return { parent: await createBehavior(store, { ...input, values: input.parent }), subBehaviors: [] };
+  }
   if (input.subBehaviors.length < 1 || input.subBehaviors.length > 50) {
     throw subBehaviorError("Add 1 to 50 sub-behaviors.");
   }
@@ -85,7 +90,7 @@ export async function createBehaviorGroup(
   const commits = [parentCommit, ...input.subBehaviors.map((values, index) => planCreateCommit(values, {
     ...input, id: newId(), link: {
       parentBehaviorId: parentId,
-      inheritParentSchedule: values.inheritParentSchedule ?? true,
+      inheritParentSchedule: values.inheritParentSchedule ?? parent.schedules.length > 0,
       subBehaviorSortOrder: values.subBehaviorSortOrder ?? index,
       parent,
     },
@@ -123,7 +128,8 @@ function planCreateCommit(
     title: values.title,
     description: values.description,
     ...planBehaviorWhere(values),
-    ...storedRecurrence(values, values.isOpportunity === true),
+    ...storedRecurrence(values, values.isOpportunity === true || isRoutineParent(values.routineSchedule)),
+    ...(values.routineSchedule ? { routine_schedule: values.routineSchedule } : {}),
     is_opportunity: values.isOpportunity === true,
     ...(values.alongside === undefined ? {} : { alongside: values.alongside }),
     timezone: input.timezone,
@@ -141,10 +147,12 @@ function planCreateCommit(
   };
   let schedules = values.schedules.map(toBehaviorScheduleMutation);
   if (input.link?.inheritParentSchedule) {
-    const mirror = mirrorParentSchedule({ parent: input.link.parent });
+    const parent = followerSchedule(input.link.parent, values.routineSchedule);
+    const mirror = mirrorParentSchedule({ parent });
     behavior = { ...behavior, ...mirror.fields };
     schedules = mirror.schedules;
   }
+  validateRoutineGraph(behavior, schedules);
   const definitionEventPlan = planInitialBehaviorDefinitionEvent({
     definition: { title: behavior.title, description: behavior.description },
     recordedAt: input.recordedAt,
@@ -186,6 +194,8 @@ export async function updateBehavior(
     source: "manual",
   });
   const values = input.values;
+  const previousRoutine = readRoutineSchedule(existing.routine_schedule);
+  const routine = values.routineSchedule === undefined ? previousRoutine : values.routineSchedule;
   const current = storedRunValues(existing);
   const end = values.endOn === undefined
     ? { endOn: current.end_on, endTime: current.end_time }
@@ -211,7 +221,8 @@ export async function updateBehavior(
     title: definitionEventPlan?.nextTitle ?? existing.title,
     description: definitionEventPlan ? definitionEventPlan.nextDescription : existing.description,
     ...planBehaviorWhere(values, existing),
-    ...storedRecurrence(values, values.isOpportunity ?? existing.is_opportunity === true),
+    ...storedRecurrence(values, (values.isOpportunity ?? existing.is_opportunity === true) || isRoutineParent(routine)),
+    ...(routine || previousRoutine ? { routine_schedule: routine } : {}),
     is_opportunity: values.isOpportunity ?? existing.is_opportunity === true,
     // D33: an update without an answer keeps the stored one, so history compares like with like.
     ...(values.alongside !== undefined ? { alongside: values.alongside } : storedAlongside(existing)),
@@ -237,6 +248,16 @@ export async function updateBehavior(
   const nextParentId = values.parentBehaviorId === undefined ? previousParentId : values.parentBehaviorId;
   const linkChanged = nextParentId !== previousParentId;
   const behaviors = linkChanged && nextParentId ? await requireBehaviorList(store) : await listBehaviorsIfSupported(store);
+  const previousParent = existing.inherit_parent_schedule && previousParentId
+    ? behaviors?.find(row => row.id === previousParentId) : undefined;
+  const inheritedAnchor = previousParent ? localDateAt(previousParent.created_at, previousParent.timezone) : undefined;
+  // The form posts recurrence choices and stable schedule IDs. Preserve the phase of retained schedules.
+  const effectiveGraph = withScheduleAnchor(storedMirrorable(existing), inheritedAnchor);
+  const previousRules = new Map(effectiveGraph.schedules.map(row => [row.id, row.recurrence_rule]));
+  schedules = schedules.map(row => ({
+    ...row, recurrence_rule: withRecurrenceAnchor(row.recurrence_rule, row.id ? recurrenceAnchorDate(previousRules.get(row.id)) : undefined),
+  }));
+  if (schedules[0]) behavior.recurrence_rule = schedules[0].recurrence_rule;
   const nextIsOpportunity = values.isOpportunity ?? existing.is_opportunity === true;
   const opportunityTurnedOn = nextIsOpportunity && existing.is_opportunity !== true;
   if ((linkChanged && nextParentId) || opportunityTurnedOn) {
@@ -251,7 +272,7 @@ export async function updateBehavior(
       ...storedLinkFields({
         parent_behavior_id: nextParentId,
         inherit_parent_schedule: values.inheritParentSchedule
-          ?? (linkChanged ? true : existing.inherit_parent_schedule ?? false),
+          ?? (linkChanged ? Boolean(behaviors?.find(candidate => candidate.id === nextParentId)?.scheduled_time) : existing.inherit_parent_schedule ?? false),
         sub_behavior_sort_order: values.subBehaviorSortOrder ?? (linkChanged
           ? nextSubBehaviorSortOrder(listSubBehaviors(nextParentId, (behaviors ?? []).map(toSubBehaviorLinkFacts), { includeArchived: true }))
           : existing.sub_behavior_sort_order ?? 0),
@@ -259,13 +280,43 @@ export async function updateBehavior(
     };
     const parent = behaviors?.find((candidate) => candidate.id === nextParentId);
     if (behavior.inherit_parent_schedule && parent) {
-      const mirror = mirrorParentSchedule({ parent: storedMirrorable(parent), childSchedules: expectedScheduleGraph });
+      const currentParent = storedMirrorable(parent);
+      const selected = followerSchedule(currentParent, routine);
+      const oldSelection = previousRoutine?.kind === "follow" ? previousRoutine.slotIds : undefined;
+      const previousParent = !linkChanged && existing.inherit_parent_schedule ? selectedParentSchedule(currentParent, oldSelection) : undefined;
+      const mirror = mirrorParentSchedule({ parent: selected, childSchedules: expectedScheduleGraph, previousParent });
       behavior = { ...behavior, ...mirror.fields };
       schedules = mirror.schedules;
+    } else if (!behavior.inherit_parent_schedule && previousRoutine?.kind === "follow") {
+      behavior.routine_schedule = null;
     }
   } else {
     behavior = { ...behavior, ...storedLinkFields({}) };
+    if (previousParentId) {
+      // Detach is a link change. Keep the effective schedule even with an old form.
+      behavior = { ...behavior, ...mirrorParentSchedule({ parent: effectiveGraph }).fields, routine_schedule: null };
+      schedules = [...effectiveGraph.schedules];
+    }
   }
+  if (isRoutineParent(existing.routine_schedule) && !isRoutineParent(behavior.routine_schedule)) {
+    throw subBehaviorError("A parent stays a parent when its schedule is removed.");
+  }
+  if (values.routineSchedule === undefined && isRoutineParent(behavior.routine_schedule)) {
+    // Older clients edit schedules without sending labels. Keep names on surviving IDs.
+    const labels = new Map(behavior.routine_schedule.times.map(time => [time.slotId, time.name]));
+    const usedNames = new Set([...labels.values()].map(name => name.toLowerCase()));
+    behavior.routine_schedule = { kind: "parent", times: schedules.flatMap(schedule => schedule.slots.map(slot => {
+      slot.id ??= (input.newId ?? randomId)();
+      const existingName = labels.get(slot.id);
+      if (existingName) return { slotId: slot.id, name: existingName };
+      const time = slot.start_time.slice(0, 5);
+      let name = time;
+      for (let suffix = 2; usedNames.has(name); suffix++) name = `${time} (${suffix})`;
+      usedNames.add(name);
+      return { slotId: slot.id, name };
+    })) };
+  }
+  validateRoutineGraph(behavior, schedules, previousRoutine);
   const configurationEventPlan = planBehaviorConfigurationChangeEvent({
     previousConfiguration: toBehaviorConfigurationSnapshot(existing, expectedScheduleGraph),
     nextConfiguration: toBehaviorConfigurationSnapshot(behavior, schedules),
@@ -641,14 +692,15 @@ export function toStoredBehaviorScheduleGraph(behavior: BehaviorGraphRecord): Be
 }
 
 /** An opportunity Behavior with no schedule stores no recurrence (Behaviors of Opportunity). */
-function storedRecurrence(values: BehaviorInput, isOpportunity: boolean): Pick<BehaviorFields, "recurrence_rule" | "scheduled_time"> {
-  if (isOpportunity && values.schedules.length === 0) return { recurrence_rule: null, scheduled_time: null };
+function storedRecurrence(values: BehaviorInput, permitsEmpty: boolean): Pick<BehaviorFields, "recurrence_rule" | "scheduled_time"> {
+  if (permitsEmpty && values.schedules.length === 0) return { recurrence_rule: null, scheduled_time: null };
   return { recurrence_rule: values.recurrenceRule as Json, scheduled_time: values.scheduledTime };
 }
 
 export function toBehaviorConfigurationSnapshot(behavior: BehaviorFields, schedules: BehaviorScheduleGraphMutation[]) {
   return {
     categoryId: behavior.category_id,
+    ...(behavior.routine_schedule ? { routineSchedule: readRoutineSchedule(behavior.routine_schedule) } : {}),
     ...configurationWhere(behavior),
     scheduleGraph: schedules.map((schedule) => ({
       recurrenceRule: schedule.recurrence_rule,
@@ -711,6 +763,7 @@ export function storedBehaviorFields(existing: BehaviorGraphRecord): BehaviorFie
     archived_at: existing.archived_at,
     archive_notes: existing.archive_notes,
     ...storedLinkFields(existing),
+    ...(existing.routine_schedule ? { routine_schedule: existing.routine_schedule } : {}),
     ...storedAlongside(existing),
   };
 }
@@ -807,6 +860,7 @@ export function toSubBehaviorLinkFacts(behavior: BehaviorGraphRecord): SubBehavi
     parentBehaviorId: behavior.parent_behavior_id ?? null,
     subBehaviorSortOrder: behavior.sub_behavior_sort_order ?? 0,
     inheritParentSchedule: behavior.inherit_parent_schedule ?? false,
+    routineSchedule: readRoutineSchedule(behavior.routine_schedule),
     active: behavior.active,
     archivedAt: behavior.archived_at,
     isOpportunity: behavior.is_opportunity === true,
@@ -820,6 +874,34 @@ function storedLinkFields(behavior: Pick<BehaviorFields, "parent_behavior_id" | 
     sub_behavior_sort_order: parentId ? behavior.sub_behavior_sort_order ?? 0 : 0,
     inherit_parent_schedule: parentId ? behavior.inherit_parent_schedule ?? false : false,
   };
+}
+
+function followerSchedule(parent: MirrorableBehavior, routine?: RoutineSchedule | null): MirrorableBehavior {
+  if (!parent.fields.scheduled_time) throw subBehaviorError("Choose an independent schedule for this sub-behavior.");
+  if (routine?.kind !== "follow") return parent;
+  const selected = selectedParentSchedule(parent, routine.slotIds);
+  const count = selected.schedules.reduce((total, schedule) => total + schedule.slots.length, 0);
+  if (!count || count !== routine.slotIds.length) throw subBehaviorError("Choose times from this parent's current schedule.");
+  return selected;
+}
+
+function validateRoutineGraph(behavior: BehaviorFields, schedules: BehaviorScheduleGraphMutation[], previous?: RoutineSchedule | null) {
+  const routine = readRoutineSchedule(behavior.routine_schedule);
+  if (!routine) return;
+  if (routine.kind === "follow") {
+    if (!behavior.parent_behavior_id || !behavior.inherit_parent_schedule) throw subBehaviorError("Choose a parent to follow shared times.");
+    return;
+  }
+  if (behavior.is_opportunity || behavior.parent_behavior_id) throw subBehaviorError("A parent cannot be an opportunity or a sub-behavior.");
+  const slotIds = new Set(schedules.flatMap(schedule => schedule.slots.map(slot => slot.id)));
+  const ids = new Set(routine.times.map(time => time.slotId));
+  const names = routine.times.map(time => time.name.trim().toLowerCase());
+  const changedNames = previous?.kind !== "parent" || routine.times.some(time =>
+    !previous.times.some(old => old.slotId === time.slotId && old.name === time.name));
+  if (ids.size !== routine.times.length || slotIds.size !== ids.size || [...ids].some(id => !slotIds.has(id))
+    || names.includes("") || (changedNames && new Set(names).size !== names.length)) {
+    throw subBehaviorError("Give each shared time a distinct name and a place on the parent schedule.");
+  }
 }
 
 function storedMirrorable(behavior: BehaviorGraphRecord): MirrorableBehavior {
@@ -862,9 +944,11 @@ function planSubBehaviorGroupCommits(input: {
   const restoring = !input.parent.active && input.next.active;
   const mirrors = new Map(planInheritedScheduleMirrors({
     parent: { fields: input.next, schedules: input.schedules },
+    previousParent: storedMirrorable(input.parent),
+    parentAnchor: localDateAt(input.parent.created_at, input.parent.timezone),
     children: children
-      .filter((child) => !child.archived_at || (restoring && child.archived_at === input.parent.archived_at))
-      .map((child) => ({ ...storedMirrorable(child), id: child.id, inheritParentSchedule: child.inherit_parent_schedule ?? false })),
+      .filter((child) => !child.archived_at || isRoutineParent(input.next.routine_schedule) || (restoring && child.archived_at === input.parent.archived_at))
+      .map((child) => ({ ...storedMirrorable(child), id: child.id, routineSchedule: readRoutineSchedule(child.routine_schedule), inheritParentSchedule: child.inherit_parent_schedule ?? false })),
   }).map((mirror) => [mirror.behaviorId, mirror]));
   return children.flatMap((child) => {
     const mirror = mirrors.get(child.id);
@@ -915,11 +999,12 @@ async function commitBehaviorGroup(
   commit: BehaviorUpdateCommit,
   groupCommits: BehaviorUpdateCommit[],
 ) {
-  if (groupCommits.length === 0 || !store.updateBehaviorGroupWithAtomicScheduleGraphs) {
+  if (groupCommits.length === 0) {
     const updated = await store.updateBehaviorWithAtomicScheduleGraph(commit);
     if (!updated) throw new Error("Behavior not found.");
     return updated;
   }
+  if (!store.updateBehaviorGroupWithAtomicScheduleGraphs) throw subBehaviorError("Sub-behaviors are not available here.");
   const [updated] = await store.updateBehaviorGroupWithAtomicScheduleGraphs([commit, ...groupCommits]);
   if (!updated) throw new Error("Behavior not found.");
   return updated;

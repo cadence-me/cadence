@@ -1,3 +1,4 @@
+import type { RoutineSchedule } from "./sub-behavior";
 import type { BehaviorWhereKind } from "./behavior";
 import type { Json } from "./json";
 
@@ -17,6 +18,7 @@ export const BEHAVIOR_CONFIGURATION_CHANGED_FIELDS = [
   "parent_behavior_id",
   "inherit_parent_schedule",
   "alongside",
+  "routine_schedule",
 ] as const;
 
 export type BehaviorConfigurationChangedField =
@@ -61,6 +63,7 @@ export type BehaviorConfigurationSnapshot = {
   parentBehaviorId?: string | null;
   /** Absent in older snapshots. Normalized to false without a parent. */
   inheritParentSchedule?: boolean;
+  routineSchedule?: RoutineSchedule | null;
   /**
    * D33 (Ticket 363): the person's alongside answer. Null is unanswered. Absent in
    * snapshots written before configuration history carried it; read as unanswered.

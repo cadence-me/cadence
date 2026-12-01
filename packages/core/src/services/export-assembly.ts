@@ -1,3 +1,4 @@
+import { readRoutineSchedule } from "../resolvers/sub-behavior.resolver";
 import type { OpportunityAddedBy } from "../types/database";
 import { Temporal } from "@js-temporal/polyfill";
 import { sha256 } from "../hash";
@@ -64,6 +65,9 @@ export function assembleExportBundle(input: ExportAssemblyInput): ExportBundle {
   const exportRead = input;
   assertConfigurationHistoryStable({ behaviors: cachedBehaviors, configurationEvents: behaviorConfigurationEvents,
     finalBehaviors: input.finalBehaviors ?? cachedBehaviors, occurrences: input.occurrences });
+  // An explicit null clears a selection on restore. Accounts with no routine metadata keep their old bytes.
+  const carriesRoutineSchedules = cachedBehaviors.some((behavior) => behavior.routine_schedule != null)
+    || input.behaviorConfigurationEvents.some((event) => event.changed_fields.includes("routine_schedule"));
   return resolveExportBundle({
     profile: {
       timezone,
@@ -74,7 +78,7 @@ export function assembleExportBundle(input: ExportAssemblyInput): ExportBundle {
       reminderChannel: input.nativeReminders === undefined ? "browser_push" : "other",
     },
     categories: exportRead.categories.map(toExportCategoryInput),
-    behaviors: cachedBehaviors.map((behavior) => toExportBehaviorInput(behavior, input.includeAlongside === true)),
+    behaviors: cachedBehaviors.map((behavior) => toExportBehaviorInput(behavior, input.includeAlongside === true, carriesRoutineSchedules)),
     behaviorDefinitionEvents: behaviorDefinitionEvents.map(
       toExportBehaviorDefinitionEventInput,
     ),
@@ -276,6 +280,7 @@ function parseConfigurationSnapshot(
         ? false
         : requireBoolean(snapshot.inherit_parent_schedule, "configuration inherit_parent_schedule"),
     }),
+    ...(snapshot.routine_schedule === undefined ? {} : { routineSchedule: readRoutineSchedule(snapshot.routine_schedule) }),
     // D33: an event where either side has an answer carries it on both sides.
     ...(snapshot.alongside === undefined ? {} : {
       alongside: snapshot.alongside === null ? null : requireBoolean(snapshot.alongside, "configuration alongside"),
@@ -470,8 +475,9 @@ function toExportCategoryInput(
 function toExportBehaviorInput(
   behavior: BehaviorGraphRecord,
   includeAlongside: boolean,
+  carriesRoutineSchedules: boolean,
 ): ExportBehaviorInput {
-  // Null only on an unscheduled opportunity Behavior (Behaviors of Opportunity).
+  // An opportunity or a parent can have no recurrence or time.
   const recurrenceRule = storedRecurrenceRuleOrNull(behavior);
   const scheduledTime = behavior.scheduled_time === null ? null : normalizeExportTime(behavior.scheduled_time);
   const schedules = recurrenceRule === null || scheduledTime === null
@@ -506,6 +512,7 @@ function toExportBehaviorInput(
     parentBehaviorId: behavior.parent_behavior_id ?? null,
     subBehaviorSortOrder: behavior.sub_behavior_sort_order ?? 0,
     inheritParentSchedule: behavior.inherit_parent_schedule ?? false,
+    ...(carriesRoutineSchedules ? { routineSchedule: readRoutineSchedule(behavior.routine_schedule) } : {}),
     createdAt: behavior.created_at,
     updatedAt: behavior.updated_at,
   };

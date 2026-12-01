@@ -121,6 +121,21 @@ describe("update_behavior opportunity flag", () => {
 });
 
 describe("structured Behavior input", () => {
+  it("retains an empty parent schedule when updating its title", () => {
+    const current = {
+      id, title: "Supplements", description: null, location_text: null, category: null, active: true,
+      recurrence_rule: null, scheduled_time: null, timezone: "America/New_York",
+      browser_reminder_enabled: false, email_reminder_enabled: false, reminder_offset_minutes: 0,
+      created_at: "2026-10-18T12:00:00Z", updated_at: "2026-10-18T12:00:00Z", archived_at: null,
+      is_opportunity: false, archive_notes: [], schedule_slots: [], schedules: [],
+      routine_schedule: { kind: "parent", times: [] },
+    } as unknown as BehaviorWithCategory;
+    const values = integrationBehaviorInput({ behavior_id: id, expected_revision: current.updated_at, title: "Medication" }, {
+      ...serializeIntegrationBehavior(current, null), routine_schedule: current.routine_schedule,
+    });
+    expect(values).toMatchObject({ title: "Medication", schedules: [], isOpportunity: false,
+      routineSchedule: { kind: "parent", times: [] } });
+  });
   it("uses web defaults and normalizes fields", () => {
     expect(integrationBehaviorInput({ ...create, title: " Walk " })).toMatchObject({
       title: "Walk", browserReminderEnabled: true, emailReminderEnabled: false,

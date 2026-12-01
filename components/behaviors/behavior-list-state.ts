@@ -83,12 +83,27 @@ export function isUnscheduledOpportunity(behavior: Pick<BehaviorView, "isOpportu
   return behavior.isOpportunity === true && (behavior.schedules?.length ?? 0) === 0;
 }
 
-export type ParentOption = Readonly<{ id: string; title: string }>;
+export type SharedTimeOption = Readonly<{ slotId: string; name: string; label: string }>;
+export type ParentOption = Readonly<{ id: string; title: string; sharedTimes?: readonly SharedTimeOption[] }>;
+
+export function parentOption(behavior: BehaviorView): ParentOption {
+  const option = { id: behavior.id, title: behavior.title };
+  if (behavior.routineSchedule?.kind !== "parent") return option;
+  return { ...option, sharedTimes: behavior.routineSchedule.times.map((time) => ({
+    ...time, label: behavior.scheduleSlots.find((slot) => slot.id === time.slotId)?.label ?? "",
+  })) };
+}
+
+export function effectiveScheduleLabel(behavior: BehaviorView): string {
+  return behavior.schedules?.map((schedule) => `${schedule.recurrenceSummary} · ${schedule.timeSummary}`).join(" / ")
+    || [behavior.recurrenceSummary, behavior.scheduleSummary].filter(Boolean).join(" · ");
+}
 
 function linkFacts(behavior: BehaviorView): SubBehaviorLinkFacts {
   return {
     id: behavior.id,
     title: behavior.title,
+    routineSchedule: behavior.routineSchedule,
     parentBehaviorId: behavior.parentBehaviorId ?? null,
     subBehaviorSortOrder: behavior.subBehaviorSortOrder,
     inheritParentSchedule: behavior.inheritParentSchedule,
@@ -108,13 +123,14 @@ export function parentChoices(
 ): { options: ParentOption[]; locked: boolean } {
   const facts = behaviors.map(linkFacts);
   const subjectId = behaviorId ?? "";
-  const locked = behaviorId !== null && facts.some((behavior) => behavior.parentBehaviorId === behaviorId);
+  const locked = behaviorId !== null && (behaviors.some((behavior) => behavior.id === behaviorId && behavior.routineSchedule?.kind === "parent")
+    || facts.some((behavior) => behavior.parentBehaviorId === behaviorId));
   if (locked) return { options: [], locked };
   const options = behaviors
     .filter((candidate) => candidate.active && validateSubBehaviorLink({
       behaviorId: subjectId, nextParentBehaviorId: candidate.id, behaviors: facts,
     }).ok)
-    .map((candidate) => ({ id: candidate.id, title: candidate.title }))
+    .map(parentOption)
     .sort((left, right) => left.title.localeCompare(right.title) || left.id.localeCompare(right.id));
   return { options, locked };
 }

@@ -202,6 +202,27 @@ details[open] > .product-disclosure-trigger .product-disclosure-indicator {
   container-type: inline-size;
 }
 
+[data-single-sub-behavior] .timeline-occurrence-title {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 575px) {
+  .timeline-occurrence-row[data-single-sub-behavior] .timeline-occurrence-summary {
+    padding-right: 0.75rem;
+  }
+
+  [data-single-sub-behavior] .timeline-occurrence-status {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    min-height: 2.75rem;
+  }
+
+  [data-single-sub-behavior] .timeline-occurrence-main {
+    row-gap: 0.125rem;
+  }
+}
+
 .timeline-status-action[data-single-line="true"] {
   font-size: clamp(var(--text-sm), 3.6vw, var(--text-base));
   line-height: var(--text-base--line-height);

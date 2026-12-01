@@ -259,14 +259,13 @@ sub-behavior is a real Behavior row with `parent_behavior_id`.
 1. **Depth 1.** A sub-behavior cannot have sub-behaviors, a Behavior with
    sub-behaviors cannot become a sub-behavior, and a Behavior cannot be its own
    parent. A new link never points at an archived parent.
-2. **Schedule inheritance and override.** A new sub-behavior follows its parent's
-   schedule by default (`inherit_parent_schedule`). It stores a mirror of the
-   parent's recurrence, times, timezone, end and pause, and parent edits update the
-   mirror in the same write. Turning "Follow parent schedule" off gives it its own
-   schedule (for example Retinol on Monday and Friday only).
-3. **Leaf Occurrences.** While a parent has active sub-behaviors, the sub-behaviors
-   own the generated Occurrences. The parent generates no new Occurrences and keeps
-   its past, marked, noted, timed or moved rows. No Occurrence is counted twice.
+2. **Schedules.** A parent can have named shared times or no schedule. A child
+   follows one or more shared times or uses its own recurrence and times. Editing a
+   shared time updates its followers. Removing the parent schedule gives each
+   follower an independent copy of its effective schedule.
+3. **Leaf Occurrences.** Children own their Occurrences. An empty parent stays on
+   Behaviors and generates nothing. Detaching the last child preserves its schedule.
+   The parent keeps historical, marked, noted, timed and moved rows.
 4. **Derived routine status.** A routine slot (one parent, one local day, one
    effective start) shows Completed or Not Completed when every step has that status,
    Unresolved when none is marked, and progress such as "2/3" otherwise. Cadence
@@ -285,9 +284,9 @@ sub-behavior is a real Behavior row with `parent_behavior_id`.
    Routines / All steps control switch layers. Opening or closing one routine
    overrides the layer for that routine until the layer changes. The layer is stored
    on the device.
-9. **Reminders.** Following steps of one slot share one reminder per channel, sent
-   with the parent's reminder settings and anchored on the first Unresolved step.
-   Steps with their own schedule keep their own reminders.
+9. **Reminders.** Each child owns its reminder preferences and deliveries. A parent
+   generates no reminders. A singleton Timeline slot shows the child directly in
+   both layers, with its parent named beneath it.
 10. **Connector completion (D28).** A Hevy source link may sit on a parent or on a
     sub-behavior. A parent link completes every Unresolved sub-behavior Occurrence in
     the matched slot under the D28 rules, one source match per Occurrence. The

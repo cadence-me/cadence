@@ -39,6 +39,7 @@ pub struct GroupUpdateItem {
 pub struct SlotStatusTransition {
     pub occurrence_id: String,
     pub expected_status: String,
+    pub expected_slot_start: Option<String>,
     pub expected_latest_event_id: Option<String>,
     pub status: String,
     pub completed_at: Option<String>,
@@ -60,7 +61,7 @@ pub fn create_group(
     let (parent, children) = items
         .split_first()
         .ok_or("A Behavior group needs a parent and 1 to 50 sub-behaviors.")?;
-    if children.is_empty() || items.len() > GROUP_LIMIT {
+    if (children.is_empty() && !parent.graph.behavior.is_routine_parent()) || items.len() > GROUP_LIMIT {
         return Err("A Behavior group needs a parent and 1 to 50 sub-behaviors.".into());
     }
     if parent.graph.behavior.parent_behavior_id.is_some() {
@@ -164,7 +165,7 @@ pub fn reorder(
     Ok(json!(changed))
 }
 
-/// Marks every planned sub-behavior Occurrence of one parent slot: same parent, one local day.
+/// Verifies the slot's parent, local date and effective start inside the write transaction.
 pub fn parent_slot_status(
     db: &Connection,
     profile_id: &str,
@@ -179,6 +180,7 @@ pub fn parent_slot_status(
     }
     let mut seen = HashSet::new();
     let mut local_date: Option<String> = None;
+    let mut first_start = None;
     for transition in transitions {
         if !seen.insert(&transition.occurrence_id) {
             return Err("A routine mark lists an Occurrence twice.".into());
@@ -193,6 +195,23 @@ pub fn parent_slot_status(
                 return Err("A routine mark covers one local day.".into())
             }
             _ => local_date = Some(row.local_date.clone()),
+        }
+        // Both an untouched Occurrence and a reverted move use the planned time.
+        let start: String = db.query_row(
+            "SELECT COALESCE((SELECT CASE WHEN to_planned=0 THEN to_start_at END
+                FROM occurrence_moves WHERE user_id=?1 AND occurrence_id=?2
+                ORDER BY chain_position DESC LIMIT 1), ?3)",
+            params![profile_id, row.id, row.scheduled_for],
+            |record| record.get(0),
+        ).map_err(error)?;
+        let start = chrono::DateTime::parse_from_rfc3339(&start)
+            .map_err(|_| "Invalid routine step time.".to_string())?;
+        let displayed_start = transition.expected_slot_start.as_deref()
+            .map(chrono::DateTime::parse_from_rfc3339).transpose()
+            .map_err(|_| "Invalid routine step time.".to_string())?;
+        if first_start.get_or_insert(start) != &start
+            || displayed_start.is_some_and(|expected| expected != start) {
+            return Err("A parent slot covers one effective start.".into());
         }
     }
     let mut results = Vec::with_capacity(transitions.len());

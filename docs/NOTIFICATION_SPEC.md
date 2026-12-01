@@ -463,13 +463,10 @@ workout while Cadence for Mac is closed.
 
 ## Routine reminders (Ticket 349)
 
-Sub-behaviors that follow their parent's schedule share one reminder per slot and
-channel (`resolveRoutineReminderDeliveries`). The reminder uses the parent's browser
-and email settings and is anchored on the first Unresolved step of the slot.
-Reconciliation moves it to the next Unresolved step when that step is marked, and
-cancels it when every step is resolved. A sub-behavior with its own schedule keeps its
-own reminders. The reminder text still names the anchor step's title (follow-up: the
-routine title). Desktop native reminders follow the same plan.
+Each scheduled child uses its own reminder preferences. Marking one Occurrence cancels
+only its pending reminders. This also applies when siblings share a time. A parent
+creates no reminders, including when its last child leaves. The Mac uses the child's
+browser reminder preference for native delivery.
 
 ## Leave reminders
 
