@@ -170,6 +170,13 @@ Before implementing a task, read in this order:
 5. Product source-of-truth docs relevant to the task.
 6. Existing tests and implementation.
 
+For an audit or a change to a security boundary, read the private history for the
+affected paths before editing. This includes ordinary work on credentials, provider
+requests, dependency locks, authorization and model-driven writes. Use
+`node scripts/security.mjs context --path <repo-relative-path>`. Repeat `--path` as
+needed. Follow `docs/SECURITY_CONTEXT.md` for scope, access and recording evidence.
+Keep private results out of public issues, commits, pull requests and CI logs.
+
 `STATUS.md` is a current-state ledger. Update it when a ticket starts, completes, becomes blocked, is reopened, or materially changes scope. Do not use it to expand product scope.
 
 If a user prompt conflicts with the docs, report the conflict before editing. If the user intentionally changes product direction, update the relevant docs in the same task.
