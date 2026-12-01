@@ -1,11 +1,13 @@
-import { execFile, execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { execFile, execFileSync, spawnSync } from 'node:child_process';
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, expect, it } from 'vitest';
 
 const broker = fileURLToPath(new URL('../.agentic/security/broker.mjs', import.meta.url));
+const cli = fileURLToPath(new URL('../scripts/security.mjs', import.meta.url));
+const hook = fileURLToPath(new URL('../.agentic/security/pre-receive', import.meta.url));
 const tempDirs = [];
 const git = (cwd, ...args) => execFileSync('git', ['-c', 'core.hooksPath=/dev/null', '-C', cwd, ...args], {
   encoding: 'utf8', env: { PATH: process.env.PATH, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null' },
@@ -18,6 +20,11 @@ const batch = id => ({ op: 'record', batch: {
 } });
 const all = { op: 'context', paths: [] };
 
+function commit(work) {
+  git(work, 'add', '-A');
+  git(work, '-c', 'user.name=Synthetic', '-c', 'user.email=fixture@localhost', '-c', 'commit.gpgSign=false', 'commit', '-qm', 'Record fixture');
+}
+
 function fixture() {
   const root = mkdtempSync(join(tmpdir(), 'security-broker-test-'));
   tempDirs.push(root);
@@ -28,15 +35,14 @@ function fixture() {
   const history = { version: 1, issues: [issue('front', 'ui/'), issue('back', 'db/')], runs: [], observations: [] };
   writeFileSync(join(work, 'history.json'), JSON.stringify(history));
   writeFileSync(join(work, 'unrelated file'), 'Retain this sibling.\n');
-  git(work, 'add', '--', 'history.json', 'unrelated file');
-  git(work, '-c', 'user.name=Synthetic', '-c', 'user.email=fixture@localhost', '-c', 'commit.gpgSign=false', 'commit', '-qm', 'Initialize fixture');
+  commit(work);
   git(root, 'clone', '--bare', '-q', work, bare);
   return { root, work, bare, history };
 }
 
 function call(role, repo, request) {
   return new Promise(resolve => {
-    const child = execFile(process.execPath, [broker, role, repo], (error, stdout, stderr) => {
+    const child = execFile(process.execPath, [broker, role, repo, ...(role === 'record' ? ['fixture-worker'] : [])], (error, stdout, stderr) => {
       resolve({ code: error?.code ?? 0, stdout, stderr, result: stdout ? JSON.parse(stdout) : undefined });
     });
     child.stdin.on('error', () => {}); // An oversized stream can be rejected before the final chunk.
@@ -66,7 +72,8 @@ it('accepts a new audit once, keeps other files and refuses conflicting records'
   expect(saved.result).toEqual({ recorded: true, revision: git(bare, 'rev-parse', 'HEAD') });
   expect((await call('record', bare, request)).result).toEqual({ recorded: false, revision: saved.result.revision });
   request.batch.observations[0].evidence = 'Different fact.';
-  expect((await call('record', bare, request)).code).toBe(1);
+  expect((await call('record', bare, request)).stderr).toMatch(/audit.observations\[0\].*conflicting record/);
+  expect(git(bare, 'log', '-1', '--format=%s')).toContain('fixture-worker');
   expect(git(bare, 'rev-parse', 'HEAD')).toBe(saved.result.revision);
   expect(git(bare, 'rev-parse', 'HEAD:unrelated file')).toBe(before);
   const response = await call('read', bare, { op: 'context', paths: ['db/table.sql'] });
@@ -103,4 +110,65 @@ it('denies role escalation, malformed and oversized input, and paths outside the
     expect(result.stderr.trim().split('\n')).toHaveLength(1);
   }
   expect(git(bare, 'rev-parse', 'HEAD')).toBe(before);
+});
+
+it('refuses worktree writes, detached bare writes and indirect repository roots', async () => {
+  const { work, bare } = fixture();
+  expect((await call('record', work, batch('one'))).stderr).toContain('bare');
+  expect((await call('read', '.', all)).code).toBe(1);
+  const subdir = join(work, 'child');
+  mkdirSync(subdir);
+  expect((await call('read', subdir, all)).code).toBe(1);
+  git(bare, 'update-ref', '--no-deref', 'HEAD', git(bare, 'rev-parse', 'HEAD'));
+  expect((await call('record', bare, batch('one'))).code).toBe(1);
+});
+
+it('preserves executable file mode and sibling names byte for byte', async () => {
+  const { work, bare } = fixture();
+  chmodSync(join(work, 'history.json'), 0o755);
+  git(work, 'add', 'history.json');
+  // Git trees can contain a raw name that the local filesystem cannot represent.
+  const sibling = git(work, 'rev-parse', 'HEAD:unrelated file');
+  execFileSync('git', ['-C', work, 'update-index', '-z', '--index-info'], {
+    input: Buffer.concat([Buffer.from(`100644 ${sibling}\t`), Buffer.from([0xff, 0])]),
+  });
+  git(work, '-c', 'user.name=Synthetic', '-c', 'user.email=fixture@localhost', 'commit', '-qm', 'Add raw name');
+  git(work, 'push', '-q', bare, 'HEAD:refs/heads/audit');
+  expect((await call('record', bare, batch('one'))).code).toBe(0);
+  expect(git(bare, 'ls-tree', 'HEAD', 'history.json')).toMatch(/^100755 /);
+  expect(git(bare, 'diff', '--name-only', 'HEAD^', 'HEAD')).toBe('history.json');
+});
+
+it('refuses malformed owner pushes, including a symlink, missing history or branch deletion', async () => {
+  const { work, bare, history } = fixture();
+  const name = join(work, 'history.json');
+  const target = join(bare, 'hooks/pre-receive');
+  writeFileSync(target, '#!/bin/sh\nexec "$FIXTURE_HOOK" "$FIXTURE_NODE" "$FIXTURE_CLI"\n', { mode: 0o755 });
+  // Keep test paths as arguments or environment values even if the checkout contains spaces.
+  const push = ref => spawnSync('git', ['-C', work, '-c', 'core.hooksPath=' + join(bare, 'hooks'), 'push', bare, ref], {
+    encoding: 'utf8', env: { PATH: process.env.PATH, FIXTURE_HOOK: hook, FIXTURE_NODE: process.execPath, FIXTURE_CLI: cli,
+      GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null' },
+  });
+  const branch = 'refs/heads/audit';
+  const before = git(bare, 'rev-parse', 'HEAD');
+  writeFileSync(name, JSON.stringify({ ...history, runs: 'private fixture text' }));
+  commit(work);
+  expect((await call('read', work, all)).stderr.trim()).toBe('Private history failed validation.');
+  expect(push('HEAD:' + branch).status).not.toBe(0);
+  rmSync(name);
+  symlinkSync('unrelated file', name);
+  commit(work);
+  expect((await call('read', work, all)).stderr).toContain('regular history.json');
+  expect(push('HEAD:' + branch).status).not.toBe(0);
+  rmSync(name);
+  commit(work);
+  expect((await call('read', work, all)).stderr).toContain('regular history.json');
+  expect(push('HEAD:' + branch).status).not.toBe(0);
+  git(bare, 'config', 'receive.denyDeleteCurrent', 'ignore');
+  expect(push(':' + branch).status).not.toBe(0);
+  expect(git(bare, 'rev-parse', 'HEAD')).toBe(before);
+  writeFileSync(name, JSON.stringify(history));
+  commit(work);
+  expect(push('HEAD:' + branch).status).toBe(0);
+  expect(git(bare, 'rev-parse', 'HEAD')).toBe(git(work, 'rev-parse', 'HEAD'));
 });

@@ -1,13 +1,18 @@
 #!/usr/bin/env node
 import { spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
+import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { validateHistory } from "../.agentic/security/history.mjs";
-import { readBoundedJson } from "../.agentic/security/input.mjs";
+import { validateAuditBatch, validateHistory, validatePaths } from "../.agentic/security/history.mjs";
+import { MAX_HISTORY_BYTES, readBoundedJson } from "../.agentic/security/input.mjs";
 
+const checkout = fileURLToPath(new URL("../", import.meta.url));
 const usage = `Usage:
   node scripts/security.mjs context --path <repo-relative-path> [--path ...] [--json]
   node scripts/security.mjs context --all [--json]
   node scripts/security.mjs record < audit-batch.json
+  node scripts/security.mjs validate < history.json
 
 Context reads private security history. Record appends evidence to existing issues.
 Owners manage issues, dispositions and decisions. See docs/SECURITY_CONTEXT.md.`;
@@ -23,13 +28,18 @@ function request(alias, message) {
     timeout: 30_000,
     maxBuffer: 40 * 1024 * 1024,
   });
+  if (result.error?.code === "ENOBUFS") throw new Error("Security history response exceeds the size limit.");
   if (result.error || result.status === 255 || result.status === null) {
     throw new Error(`Cannot reach ${alias}. Check the SSH alias, host key and assigned identity. A timed-out recording can be retried unchanged.`);
   }
   if (result.status !== 0) {
     throw new Error(result.stderr.trim().slice(0, 500) || "Security history rejected the request.");
   }
-  return JSON.parse(result.stdout);
+  try {
+    return JSON.parse(result.stdout);
+  } catch {
+    throw new Error("Invalid JSON response from the security broker.");
+  }
 }
 
 function describe(history) {
@@ -61,9 +71,18 @@ function describe(history) {
 async function main(args) {
   if (args.length === 1 && ["--help", "-h"].includes(args[0])) return usage;
   const [operation, ...rest] = args;
+  if (operation === "validate" && !rest.length) {
+    validateHistory(await readBoundedJson(process.stdin, { maxBytes: MAX_HISTORY_BYTES }));
+    return "Security history is valid.";
+  }
   if (operation === "record" && !rest.length) {
-    const batch = await readBoundedJson(process.stdin);
-    return JSON.stringify(request("cadence-security-record", { op: "record", batch }));
+    const batch = validateAuditBatch(await readBoundedJson(process.stdin));
+    const reply = request("cadence-security-record", { op: "record", batch });
+    if (typeof reply?.recorded !== "boolean" || typeof reply.revision !== "string" ||
+        !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(reply.revision)) {
+      throw new Error("Invalid recording acknowledgement. Retry the same batch.");
+    }
+    return JSON.stringify({ recorded: reply.recorded, revision: reply.revision });
   }
   if (operation !== "context") throw new Error(usage);
   const { values } = parseArgs({ args: rest, options: {
@@ -71,6 +90,10 @@ async function main(args) {
     all: { type: "boolean" }, json: { type: "boolean" },
   } });
   if (Boolean(values.all) === Boolean(values.path.length)) throw new Error(usage);
+  validatePaths(values.path);
+  for (const path of values.path) {
+    if (!existsSync(resolve(checkout, path))) console.error(`Path absent from this checkout: ${path}. Querying historical paths.`);
+  }
   const history = validateHistory(request("cadence-security-read", { op: "context", paths: values.path }));
   return values.json ? JSON.stringify(history) : describe(history);
 }

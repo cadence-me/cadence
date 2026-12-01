@@ -7,9 +7,12 @@ const issueFields = ["id", "title", "paths", "control", "status", "authority", "
 const runFields = ["id", "source", "revision", "scope", "observedAt"];
 const observationFields = ["id", "runId", "issueId", "title", "originalSeverity", "severity", "verdict", "evidence", "recommendation"];
 const limits = { issues: 4096, runs: 4096, observations: 65536 };
+const batchLimits = { runs: 64, observations: 1024 };
+
+export class HistoryValidationError extends TypeError {}
 
 function invalid(location, reason) {
-  throw new TypeError(`${location}: ${reason}`);
+  throw new HistoryValidationError(`${location}: ${reason}`);
 }
 
 function fields(value, location, required, optional = []) {
@@ -50,7 +53,7 @@ function choice(value, location, allowed) {
 function repoPath(value, location) {
   text(value, location, 1024);
   const parts = value.split("/");
-  if (parts.at(-1) === "") parts.pop(); // A trailing slash denotes a literal directory prefix.
+  if (parts.at(-1) === "") parts.pop();
   if (value.startsWith("~") || /[\\:*?{}|<>"]|[!+@]\(/u.test(value) ||
       parts.some(part => !part || part === "." || part === "..")) {
     invalid(location, "expected a literal repository-relative path");
@@ -124,35 +127,45 @@ export function validateHistory(history) {
   const issues = validateRows(history.issues, "issues", validateIssue);
   const runs = validateRows(history.runs, "runs", validateRun);
   validateRows(history.observations, "observations", validateObservation);
-  for (const [index, row] of history.observations.entries()) {
-    if (!issues.has(row.issueId)) invalid(`observations[${index}].issueId`, "unknown issue");
-    if (!runs.has(row.runId)) invalid(`observations[${index}].runId`, "unknown run");
+  validateReferences(history.observations, "observations", issues, runs);
+  return history;
+}
+
+function validateReferences(observations, location, issues, runs) {
+  for (const [index, row] of observations.entries()) {
+    if (!issues.has(row.issueId)) invalid(`${location}[${index}].issueId`, "unknown issue");
+    if (!runs.has(row.runId)) invalid(`${location}[${index}].runId`, "unknown run");
     if (row.revalidationRunId && !runs.has(row.revalidationRunId)) {
-      invalid(`observations[${index}].revalidationRunId`, "unknown revalidation run");
+      invalid(`${location}[${index}].revalidationRunId`, "unknown revalidation run");
     }
   }
-  return history;
 }
 
 function* directoryPrefixes(path) {
   for (let slash = path.indexOf("/"); slash >= 0; slash = path.indexOf("/", slash + 1)) {
-    yield path.slice(0, slash + 1);
+    yield path.slice(0, slash);
   }
+}
+
+export function validatePaths(paths) {
+  list(paths, "paths", 1024);
+  for (const path of paths) repoPath(path, "paths");
 }
 
 /** Return issues whose literal path scopes intersect the query, with their observations and runs. */
 export function contextForPaths(history, paths = []) {
   validateHistory(history);
-  list(paths, "paths", 1024);
+  validatePaths(paths);
   if (!paths.length) return history;
   const selection = new Set();
   const ancestors = new Set();
-  for (const path of paths) {
-    repoPath(path, "paths");
+  for (const query of paths) {
+    const path = query.replace(/\/$/, "");
     selection.add(path);
     for (const directory of directoryPrefixes(path)) ancestors.add(directory);
   }
-  function intersects(path) {
+  function intersects(scope) {
+    const path = scope.replace(/\/$/, "");
     if (selection.has(path) || ancestors.has(path)) return true;
     for (const directory of directoryPrefixes(path)) {
       if (selection.has(directory)) return true;
@@ -170,25 +183,36 @@ export function contextForPaths(history, paths = []) {
   return { version: 1, issues, runs, observations };
 }
 
-function appendRows(existing, incoming, name, check) {
-  list(incoming, `audit.${name}`, limits[name]);
+export function validateAuditBatch(batch) {
+  fields(batch, "audit", ["runs", "observations"]);
+  for (const [name, check] of [["runs", validateRun], ["observations", validateObservation]]) {
+    list(batch[name], `audit.${name}`, batchLimits[name]);
+    for (const [index, row] of batch[name].entries()) check(row, `audit.${name}[${index}]`);
+  }
+  return batch;
+}
+
+function appendRows(existing, incoming, name) {
+  if (!incoming.length) return existing;
   const known = new Map(existing.map(row => [row.id, row]));
   for (const [index, row] of incoming.entries()) {
     const location = `audit.${name}[${index}]`;
-    check(row, location);
     const prior = known.get(row.id);
     if (prior && !isDeepStrictEqual({ ...prior }, { ...row })) invalid(location, "conflicting record with the same ID");
     known.set(row.id, prior ?? row);
   }
+  if (known.size > limits[name]) invalid(`audit.${name}`, "private history full for this record type");
   return known.size === existing.length ? existing : Array.from(known.values());
 }
 
 /** Append immutable run and observation rows. Issue fields belong to the owner. */
 export function appendAudit(history, batch) {
   validateHistory(history);
-  fields(batch, "audit", ["runs", "observations"]);
-  const runs = appendRows(history.runs, batch.runs, "runs", validateRun);
-  const observations = appendRows(history.observations, batch.observations, "observations", validateObservation);
+  validateAuditBatch(batch);
+  const runs = appendRows(history.runs, batch.runs, "runs");
+  const observations = appendRows(history.observations, batch.observations, "observations");
   if (runs === history.runs && observations === history.observations) return history;
-  return validateHistory({ ...history, runs, observations });
+  validateReferences(batch.observations, "audit.observations",
+    new Set(history.issues.map(issue => issue.id)), new Set(runs.map(run => run.id)));
+  return { ...history, runs, observations };
 }

@@ -14,13 +14,13 @@ const observations = [{
   title: 'Synthetic observation', originalSeverity: 'high', severity: 'medium', verdict: 'true-positive',
   evidence: 'The reviewer inspected the fixture.', recommendation: 'Enforce the control.',
 }];
-const issues = [issue('first', ['app/synthetic/[id]/route.ts', 'lib/check/']), issue('second', ['lib/checker/'])];
+const issues = [issue('first', ['app/synthetic/[id]/route.ts', 'lib/check/']), issue('second', ['lib/checker'])];
 const runs = [run('review'), run('recheck'), run('independent')];
 const history = { version: 1, issues, runs, observations };
 
 it('projects a literal file or overlapping directory and includes both provenance runs', () => {
   const firstOnly = { version: 1, issues: [issues[0]], runs: runs.slice(0, 2), observations };
-  for (const path of ['app/synthetic/[id]/route.ts', 'app/synthetic/', 'lib/check/child.ts']) {
+  for (const path of ['app/synthetic/[id]/route.ts', 'app/synthetic/', 'app/synthetic', 'lib/check', 'lib/check/', 'lib/check/child.ts']) {
     expect(contextForPaths(history, [path])).toEqual(firstOnly);
   }
   expect(contextForPaths(history, ['lib/checker/child.ts'])).toEqual({
@@ -64,4 +64,15 @@ it('requires an actual UTC timestamp at seconds or milliseconds precision', () =
   for (const date of ['2025-02-29T12:30:45Z', '2024-02-29T24:00:00Z', '2024-02-29T12:30:45-05:00', '2024-02-29']) {
     expect(() => validateHistory(withTime(date))).toThrow(/observedAt/);
   }
+});
+
+it('bounds individual batches and permits an identical replay at the history limit', () => {
+  const empty = { ...history, observations: [], runs: [] };
+  const full = { ...empty, runs: Array.from({ length: 4096 }, (_, i) => run(`r${i}`)) };
+  expect(() => appendAudit(empty, { runs: full.runs.slice(0, 65), observations: [] })).toThrow(/audit.runs.*64/);
+  expect(() => appendAudit(empty, { runs: [], observations: Array(1025).fill(observations[0]) }))
+    .toThrow(/audit.observations.*1024/);
+  expect(appendAudit(full, { runs: [full.runs[0]], observations: [] })).toBe(full);
+  expect(() => appendAudit(full, { runs: [run('new')], observations: [] })).toThrow(/history full/);
+  expect(() => appendAudit(empty, { runs: [], observations })).toThrow(/audit.observations\[0\].runId: unknown run/);
 });
