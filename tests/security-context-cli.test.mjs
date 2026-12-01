@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { PassThrough } from "node:stream";
-import { readBoundedJson } from "../.agentic/security/input.mjs";
+import { encodeHistory, MAX_REQUEST_BYTES, readBoundedJson } from "../.agentic/security/input.mjs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -99,4 +99,33 @@ it("closes an incomplete request when its input deadline expires", async () => {
   input.write("{");
   await expect(readBoundedJson(input, { timeoutMs: 25 })).rejects.toThrow("timed out");
   expect(input.destroyed).toBe(true);
+});
+
+it("uses compact UTF-8 only when indentation would exhaust the remaining history space", () => {
+  const history = { version: 1, issues: ["é"], runs: [], observations: [] };
+  const compact = JSON.stringify(history);
+  const bytes = Buffer.byteLength(compact);
+  expect(encodeHistory(history)).toBe(JSON.stringify(history, null, 2) + "\n");
+  expect(encodeHistory(history, bytes)).toBe(compact);
+  expect(encodeHistory(history, bytes - 1)).toBeNull();
+});
+
+it("rejects a valid batch whose request envelope would exceed the byte limit before SSH", () => {
+  const row = { id: "a", runId: "b", issueId: "c", title: "Note", originalSeverity: "low", severity: "low",
+    verdict: "uncertain", evidence: "e".repeat(4096), recommendation: "r".repeat(4096) };
+  const observations = Array.from({ length: 125 }, (_, i) => ({ ...row, id: "row" + i }));
+  const batch = { runs: [], observations };
+  const remaining = MAX_REQUEST_BYTES - Buffer.byteLength(JSON.stringify(batch));
+  // Use two variable-length fields in the final observation to fill the input exactly.
+  const last = { ...row, id: "last", evidence: "e", recommendation: "r" };
+  const padding = remaining - Buffer.byteLength(JSON.stringify(last)) - 1;
+  expect(padding).toBeGreaterThanOrEqual(0);
+  expect(padding).toBeLessThanOrEqual(8190);
+  last.evidence += "e".repeat(Math.min(4095, padding));
+  last.recommendation += "r".repeat(Math.max(0, padding - 4095));
+  observations.push(last);
+  const input = JSON.stringify(batch);
+  expect(Buffer.byteLength(input)).toBe(MAX_REQUEST_BYTES);
+  expect(invoke(["record"], input).stderr).toContain("including its envelope");
+  expect(existsSync(join(directory, "request"))).toBe(false);
 });

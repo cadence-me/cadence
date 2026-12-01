@@ -6,7 +6,7 @@ import { realpathSync } from "node:fs";
 import { isAbsolute } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { appendAudit, contextForPaths, HistoryValidationError } from "./history.mjs";
-import { MAX_HISTORY_BYTES, readBoundedJson } from "./input.mjs";
+import { encodeHistory, MAX_HISTORY_BYTES, readBoundedJson } from "./input.mjs";
 
 const MAX_ATTEMPTS = 12;
 const commitIdentity = "Cadence security broker";
@@ -71,8 +71,8 @@ async function record(repo, batch, label) {
     const { parent, entries, index, mode, history } = snapshot(repo, ref);
     const updated = appendAudit(history, batch);
     if (history === updated) return { recorded: false, revision: parent };
-    const data = Buffer.from(JSON.stringify(updated, null, 2) + "\n");
-    if (data.length > MAX_HISTORY_BYTES) throw new BrokerError("Private history full: serialized size exceeds 32 MiB.");
+    const data = encodeHistory(updated);
+    if (data === null) throw new BrokerError("Private history full: serialized size exceeds 32 MiB.");
     const blob = repo.text(["hash-object", "-w", "--stdin"], data);
     entries[index] = mode + " blob " + blob + "\thistory.json";
     const tree = repo.text(["mktree", "-z"], Buffer.from(entries.join("\0"), "latin1"));

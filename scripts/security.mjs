@@ -5,7 +5,7 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { validateAuditBatch, validateHistory, validatePaths } from "../.agentic/security/history.mjs";
-import { MAX_HISTORY_BYTES, readBoundedJson } from "../.agentic/security/input.mjs";
+import { MAX_HISTORY_BYTES, MAX_REQUEST_BYTES, readBoundedJson } from "../.agentic/security/input.mjs";
 
 const checkout = fileURLToPath(new URL("../", import.meta.url));
 const usage = `Usage:
@@ -18,12 +18,14 @@ Context reads private security history. Record appends evidence to existing issu
 Owners manage issues, dispositions and decisions. See docs/SECURITY_CONTEXT.md.`;
 
 function request(alias, message) {
+  const input = JSON.stringify(message);
+  if (Buffer.byteLength(input) > MAX_REQUEST_BYTES) throw new Error("Security request exceeds 1 MiB including its envelope.");
   const result = spawnSync("ssh", [
     "-T", "-oBatchMode=yes", "-oIdentitiesOnly=yes", "-oClearAllForwardings=yes",
     "-oForwardAgent=no", "-oControlPath=none", "-oStrictHostKeyChecking=yes",
     "-oConnectTimeout=8", "--", alias,
   ], {
-    input: JSON.stringify(message),
+    input,
     encoding: "utf8",
     timeout: 30_000,
     maxBuffer: 40 * 1024 * 1024,

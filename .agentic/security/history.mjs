@@ -86,7 +86,7 @@ function validateRun(row, location) {
   id(row.id, `${location}.id`);
   text(row.source, `${location}.source`, 256);
   text(row.scope, `${location}.scope`, 2048);
-  if (typeof row.revision !== "string" || !/^[a-f\d]{40}$/i.test(row.revision) || row.revision.length !== 40) {
+  if (typeof row.revision !== "string" || !/^[a-f\d]{40}$/i.test(row.revision)) {
     invalid(`${location}.revision`, "expected a 40-hex Git revision");
   }
   text(row.observedAt, `${location}.observedAt`, 24);

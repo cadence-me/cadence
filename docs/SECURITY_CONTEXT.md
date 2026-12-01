@@ -52,7 +52,7 @@ A batch contains two arrays, `runs` and `observations`. One batch accepts up to 
 
 Include `revalidationRunId` when an independent run supplied the verdict. Preserve uncertainty about deployment or reachability. Record a later assessment with a new ID. A scanner verdict describes its observation. Only the owner changes an issue's disposition, accepts risk or authorizes a product change. A scan that omits an issue leaves its history intact.
 
-The broker validates an entire batch before committing. Exact retries return `recorded: false`. Conflicting reuse of an ID fails with the row and reason. After an interrupted response, retry the same batch. The returned revision identifies the private Git commit. Confirm inclusion with a fresh path query. The broker accepts one UTF-8 JSON request of up to 1 MiB and a committed history of up to 32 MiB. The history holds up to 4,096 runs and 65,536 observations. When the history reaches a limit, the owner can archive the repository and provision a successor. Keep the archive accessible for earlier decisions. Keep secrets, real account data and raw scanner transcripts out of both.
+The broker validates an entire batch before committing. Exact retries return `recorded: false`. Conflicting reuse of an ID fails with the row and reason. After an interrupted response, retry the same batch. The returned revision identifies the private Git commit. Confirm inclusion with a fresh path query. The 1 MiB request limit includes the JSON envelope. The broker stores up to 32 MiB and uses compact JSON when indentation would exceed that limit. The history holds up to 4,096 runs and 65,536 observations. The batch limit applies to each request. If a recorder sends unwanted batches, the owner can revoke its key. When the history reaches a limit, the owner can archive the repository and provision a successor. Keep the archive accessible for earlier decisions. Keep secrets, real account data and raw scanner transcripts out of both.
 
 ## Provisioning and authority
 
@@ -64,7 +64,7 @@ The CLI uses Node 24 and OpenSSH. The operator provisions the SSH aliases outsid
 | Recorder, `cadence-security-record` | Read history and append audit evidence. |
 | Repository owner | Curate issues and decisions, verify remediation, install the broker and revoke identities. |
 
-Deploy the reviewed `.agentic/security/` modules on the trusted host. Initialize a private bare Git repository with a named HEAD and a regular root-level `history.json`. The initial document has `version: 1` and arrays named `issues`, `runs` and `observations`. Validate owner edits locally with `node scripts/security.mjs validate < history.json`. Install a trusted `hooks/pre-receive` launcher for owner pushes. It calls the shipped hook with fixed paths, for example:
+Deploy the reviewed `.agentic/security/` modules on the trusted host. Initialize a private bare Git repository with a named HEAD and a regular root-level `history.json`. Give the broker service account ownership of that repository. The initial document has `version: 1` and arrays named `issues`, `runs` and `observations`. Validate owner edits locally with `node scripts/security.mjs validate < history.json`. Install a trusted `hooks/pre-receive` launcher for owner pushes. It calls the shipped hook with fixed paths, for example:
 
 ```sh
 #!/bin/sh
