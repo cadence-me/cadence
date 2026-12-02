@@ -148,7 +148,7 @@ Out of scope on the watch:
 
 | Screen | Content | Primary action (Double Tap) |
 |---|---|---|
-| Today | Rows in day order: Behavior name, time, status. Routine rows show a summary ("3 of 5") and open the Routine | Completed on the focused row |
+| Today | Rows in day order: Behavior name, time, status. A slot with two or more children shows a Routine summary row ("3 of 5") that opens the Routine; a slot with one child shows that child's own row with "Part of [parent]" (Ticket 391) | Completed on the focused row |
 | Needs decision | Prior-day Unresolved rows, grouped by day, newest first | Completed on the focused row |
 | Occurrence detail | Name, time, status, Note preview; buttons Completed, Not Completed, Timer, Note | Completed |
 | Running timer | Elapsed time, Behavior name | Stop |

@@ -97,9 +97,9 @@ passes on the Mac (`.claude/skills/desktop-acceptance`).
 | `IOS-192` | Engine packaging (`npm run ios:prepare` builds the bundle, XCFramework, generated contracts and tokens outside Xcode; Xcode checks a stamp file); `ReadModelWriter` (atomic JSON in the App Group); offline store; foreground sync coordinator; restore detection; "Update Cadence" mode | P | L |
 | `IOS-193` | Five-tab SwiftUI shell (Timeline, Chat, Behaviors, Export & Import, Settings); generated `CadenceTokens.swift` from `packages/ui/tokens.css`; compact, standard and Pro Max widths; Dynamic Type | `IOS-192` | M |
 | `IOS-203` | Native Sign in with Apple (hashed nonce to Apple, raw nonce to `signInWithIdToken`), Google (PKCE in `ASWebAuthenticationSession`, `Callback.https` with an associated domain), email 6-digit code; Apple credential-state check and revocation observer; onboarding; first-launch sign-in required | `IOS-190f` | M |
-| `IOS-194a` | Timeline: statuses, Needs decision, collapsed auto-save Notes with inline shortcuts, Periods (chips, Add period, inline editor), Routines and Semantic Zoom, Opportunity Basket, Alongside (row label, mark question, brief question) | `IOS-193` | L |
+| `IOS-194a` | Timeline: statuses, Needs decision, collapsed auto-save Notes with inline shortcuts, Periods (chips, Add period, inline editor), Routines and Semantic Zoom (single-child slot rows, Ticket 391), Opportunity Basket, Alongside (row label, mark question, brief question, answered-elsewhere notice, pairing guess note) | `IOS-193` | L |
 | `IOS-194b` | Time tracking, auto-stop on Completed, the D34 duration line (intended vs. tracked from 3 completions) | `IOS-194a` | M |
-| `IOS-195a` | Behavior create and edit, Routines, Opportunity, Alongside, Geoapify place autocomplete | `IOS-193`, `IOS-190b` | M |
+| `IOS-195a` | Behavior create and edit, Routines with parent schedules (named shared times, child follows selected times or its own schedule, empty parents; Ticket 391), Opportunity, Alongside, Geoapify place autocomplete | `IOS-193`, `IOS-190b` | M |
 | `IOS-197` | Actionable notifications (Completed, Not Completed, Add Note); 64-pending horizon with reserve, readback and visible coverage; per-device "Reminders on this device" toggle | `IOS-192` | M |
 
 Exit: 7–14 days of real-device dogfooding across midnight; locked-phone actions;
@@ -286,7 +286,8 @@ now because accounts ship in v1.0. Scenarios 19–23 are new.
 20. Default-on upcoming Behavior Live Activity appears before its time; Completed
     and Not Completed from the Lock Screen after unlock write once; turning the
     Behavior's toggle off stops its activities; the global switch stops all; a
-    Routine card completes the routine and expands to steps.
+    Routine card completes the routine and expands to steps; a slot with one child
+    shows that child's own card with "Part of [parent]".
 21. Siri marks an Occurrence Completed, then Undo restores Unresolved; Siri reads
     the Daily Brief summary without applying moves; turning Spotlight off
     removes every indexed item.

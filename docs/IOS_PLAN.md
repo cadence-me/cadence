@@ -5,7 +5,7 @@ Covers the iPhone app, the Apple Watch app and the Mac App Store listing.
 - **Status:** Running blueprint. Not authorized for implementation. No iOS code, real
   ticket or ticket number exists. Mobile and Mac App Store work stay out of scope in
   `AGENTS.md` until the owner activates the track.
-- **Synced through:** `19d73443` (`origin/main`, November 27, 2026).
+- **Synced through:** `a91f32dd` (`origin/main`, December 1, 2026).
 - **Refresh schedule:** Every other day via `.claude/skills/ios-plan-sync/SKILL.md`
   (Claude Opus 5.5 High).
 
@@ -20,7 +20,7 @@ or deploys, and use plan-local `IOS-` step IDs (not real ticket numbers).
 
 | Module | What it covers |
 |---|---|
-| [01-port-map.md](ios-plan/01-port-map.md) | 1:1 mobile-web screen and flow port map (all 5 tabs, Onboarding/Login, every web feature through Nov 27, 2026), SwiftUI idioms, iPhone width sizing, standing port rules and co-development transition |
+| [01-port-map.md](ios-plan/01-port-map.md) | 1:1 mobile-web screen and flow port map (all 5 tabs, Onboarding/Login, every web feature through Dec 1, 2026), SwiftUI idioms, iPhone width sizing, standing port rules and co-development transition |
 | [02-iphone-native.md](ios-plan/02-iphone-native.md) | Pre-packaged v1.0 iPhone-only features: active-timer & default-on upcoming Live Activities (with Completed/Not Completed + Routine card), full Siri/Shortcuts/Spotlight, Widgets & Controls (Mac sharing off), Notifications & When-In-Use Location, plus the Future iPhone-Specific Roadmap |
 | [03-apple-watch.md](ios-plan/03-apple-watch.md) | What Watch gets automatically in v1.0 (mirrored notifications, Live Activities, iPhone Controls) and the v1.1 dedicated Watch app (Today, Needs decision, offline Completed/Not Completed, Timer, **voice-dictated quick Notes**, Complications, Smart Stack) |
 | [04-accounts-sync-offline.md](ios-plan/04-accounts-sync-offline.md) | Sign-in required on first launch + full offline non-AI tracking once signed in, Apple/Google/Email sign-in, shared TS core + Rust SQLite store, CloudKit/SwiftData evaluation gate, incremental sync-path architecture, command contract, in-app deletion and performance budgets |
@@ -134,10 +134,11 @@ Section 3.)*
 
 ## 5. Parity Snapshot
 
-Source: `interaction-registry.json`, updated `2026-11-26`. Total interaction intents:
-**244** (up from 232 on 2026-11-21). Mobile status: **199 deferred**, **45 not
-applicable**, **0 implemented**. New since the last sync: Periods (4), alongside answers
-(4) and the "Cadence day" MCP Apps view (4). The four `mcp_day_view` intents are rendered
+Source: `interaction-registry.json`, updated `2026-11-30`. Total interaction intents:
+**244** (unchanged since 2026-11-26). Mobile status: **199 deferred**, **45 not
+applicable**, **0 implemented**. Since the last sync, the Mac marked Periods and the
+alongside intents implemented, and `INT-BEHAVIOR-040` now covers parent schedules
+(Ticket 391); no intent was added or removed. The four `mcp_day_view` intents are rendered
 by Claude and ChatGPT mobile apps, not by the Cadence iPhone app
 (`ios-plan/01-port-map.md`, Section 11).
 
@@ -165,30 +166,30 @@ by Claude and ChatGPT mobile apps, not by the Cadence iPhone app
 Web work is never asked to close an iOS prerequisite; refreshes record progress when web
 or Mac work closes one naturally.
 
-| Prerequisite | State (2026-11-27) | Evidence |
+| Prerequisite | State (2026-12-01) | Evidence |
 |---|---|---|
-| Xcode 27 | Done (not rechecked Nov 27) | `xcodebuild -version`: 27.2 on owner's Mac (checked Nov 18; simulator runtimes not rechecked) |
-| CI exists for a later iOS job | Done | `.github/workflows/ci.yml` + 4 workflows (`merge_group` ready); rechecked Nov 27 |
+| Xcode 27 | Done (not rechecked Dec 1) | `xcodebuild -version`: 27.2 on owner's Mac (checked Nov 18; simulator runtimes not rechecked) |
+| CI exists for a later iOS job | Done | `.github/workflows/ci.yml` + 4 workflows; merge queue required on `main` since Nov 29 (Ticket 350); rechecked Dec 1 |
 | Sign in with Apple on web | Done | D31; live Nov 13, 2026 |
-| Sign in with Apple on Mac | Done (published) | Shipped in Cadence for Mac 0.1.11 (Nov 14); current release 0.1.17 (Nov 26); Ticket 337 Apple-linking check not rechecked |
+| Sign in with Apple on Mac | Done (published) | Shipped in Cadence for Mac 0.1.11 (Nov 14); current release 0.1.20 (Dec 1); Ticket 337 Apple-linking check not rechecked |
 | Native Sign in with Apple (iOS) | Open | Planned for v1.0 (`IOS-203`) |
-| Apple token revocation | Partly | `lib/services/apple-sign-in.service.ts` + migration `20261113200000` exist (rechecked Nov 27); not reviewed against iOS deletion flow; `L-025` open |
+| Apple token revocation | Partly | `lib/services/apple-sign-in.service.ts` + migration `20261113200000` exist (rechecked Dec 1); not reviewed against iOS deletion flow; `L-025` open |
 | Public AI disclosure | Appears done | `apps/marketing/src/data/routes.ts` names OpenAI; Privacy names the Calendar MCP grant and Model Armor (`P-090`, live); day notes and Periods in AI input still to disclose (`P-095`, `P-096`); full pass in Ticket 246 |
-| Command contract (`expectedStatus` / `expectedNote` / `commandId`) | Partly | `occurrence.service.ts` accepts `expectedStatus` and `expectedLatestEventId`, and `packages/core/src/data-store.ts:111–125` already supports `expectedNote`; `commandId` replay is pending (`IOS-190c`) |
-| Code-point comparisons in core | Open | **105** `localeCompare`/`toLocaleLowerCase` uses in `packages/core/src` (was 102 on Nov 25, 83 on Nov 18, 66 in Oct) |
-| Locale-aware time display | Open | `formatClockTimeLabel` still in `packages/core/src/services/schedule.ts` |
-| `history_branch` as reviewable conflict | Open | `packages/core/src/resolvers/account-sync.resolver.ts:1000–1002` still throws "branched status history" |
+| Command contract (`expectedStatus` / `expectedNote` / `commandId`) | Partly | `occurrence.service.ts` accepts `expectedStatus` and `expectedLatestEventId`, and `packages/core/src/data-store.ts:114–122` already supports `expectedNote` (rechecked Dec 1); `commandId` replay is pending (`IOS-190c`) |
+| Code-point comparisons in core | Open | **108** `localeCompare`/`toLocaleLowerCase` uses in `packages/core/src` (was 105 on Nov 27, 102 on Nov 25, 83 on Nov 18, 66 in Oct) |
+| Locale-aware time display | Open | `formatClockTimeLabel` still in `packages/core/src/services/schedule.ts:21` (rechecked Dec 1) |
+| `history_branch` as reviewable conflict | Open | `packages/core/src/resolvers/account-sync.resolver.ts:1239–1241` still throws "branched status history" |
 | Temporal polyfill on native BigInt | Not rechecked | Recheck in `IOS-189a` |
-| Shared store crate and C FFI | Open | No `crates/` directory; no `rust-toolchain.toml` (Mac SQLite still at schema 28, sync contract 9; Periods add a bump in Ticket 374) |
+| Shared store crate and C FFI | Open | No `crates/` directory; no `rust-toolchain.toml` (rechecked Dec 1). Mac SQLite now at schema 32, sync contract 13; Periods sync since contract 12 (Ticket 374) |
 | `packages/local-runtime` | Open | `packages/` holds `core`, `mcp-views` (MCP Apps view, Ticket 377) and `ui` |
-| `.gitignore` Xcode & signing patterns | Open | None of the Xcode/signing patterns are in `.gitignore` |
-| Desktop signing files out of repo | Open | Two files remain in `apps/desktop/signing/` in owner's checkout (rechecked Nov 27) |
-| Completion-chime provenance | Open | No record; the two Xbox sound files remain in `public/sounds/` in owner's checkout (rechecked Nov 27) |
-| Calendar identity decoupling | Open / needs review | `same_account_required` still enforced in `lib/services/google-calendar-oauth.ts:60` and `:122`; D31 linking may cover Apple users once verified |
+| `.gitignore` Xcode & signing patterns | Open | None of the Xcode/signing patterns are in `.gitignore` (rechecked Dec 1) |
+| Desktop signing files out of repo | Open | Two files remain in `apps/desktop/signing/` in owner's checkout (rechecked Dec 1) |
+| Completion-chime provenance | Open | No record; the two Xbox sound files remain in `public/sounds/` in owner's checkout (rechecked Dec 1) |
+| Calendar identity decoupling | Open / needs review | `same_account_required` still enforced in `lib/services/google-calendar-oauth.ts:60` and `:122` (rechecked Dec 1); D31 linking may cover Apple users once verified |
 | Organization membership & D-U-N-S | Unknown | No record on `main`; owner approved upgrade (see `06-app-store-readiness.md`) |
 | App Store title/subtitle & trademark | Unknown | Owner approved scoping subtitle + clearance (see `06-app-store-readiness.md`) |
 | Test hardware (iPhones & Watches) | Unknown | No record on `main` (see `06-app-store-readiness.md`) |
-| App Store Connect API key | Partly (not rechecked Nov 27) | D29.4 created one for notarization; Developer-role reuse for iOS/MAS not checked |
+| App Store Connect API key | Partly (not rechecked Dec 1) | D29.4 created one for notarization; Developer-role reuse for iOS/MAS not checked |
 | Age rating (18+) & state age signals | Open | Planned for v1.0 (`IOS-209`) |
 
 ---
@@ -213,6 +214,7 @@ re-read Apple docs. Recheck these at activation:
 
 | Date | Synced through | Changes |
 |---|---|---|
+| 2026-12-01 | `a91f32dd` | Reviewed 42 merged PRs. Parent schedules (Ticket 391) into the Timeline, Behavior editor, Live Activity routine card, Watch Today rows and offline list: named shared times, single-child slot rows, empty parents. Mac Periods (Ticket 374) and parent schedules move the sync baseline to SQLite schema 32 and contract 13. Alongside live in Production since Nov 28: answered-elsewhere notice, Ticket 384 overlap rule, pairing guess note, Ticket 383 guessed Where with labels off. D38 noted as host-rendered MCP views. Mac 0.1.20 facts; repository now `cadence-me/cadence`. Registry unchanged at 244 intents (199 deferred); `localeCompare` 108. No new Open Questions. |
 | 2026-11-27 | `19d73443` | Reviewed 31 merged PRs. Periods (D35) into Timeline, Behaviors, Chat, Export and offline (follows Ticket 374's sync shape). D34 intended-duration line and editor field. Alongside row label, mark and Daily Brief questions; D37 guessed-Where note. Google Calendar dual grant (Timeline & Travel, AI via Calendar MCP), Chat travel cards, longitudinal review opt-in. AI consent and privacy label list day notes, Periods and Model Armor. MCP Apps day view marked host-rendered. Mac 0.1.17 facts. Registry 244 intents (199 deferred); `localeCompare` 105. New Open Question Q3 (Periods on Siri and Spotlight). |
 | 2026-11-25 | `64b78b80` | **Modular blueprint launch (Owner planning pass, Rounds 1–3).** Replaced single-file October baseline with this hub + 7 focused modules under `docs/ios-plan/`. Folded in all web features merged Nov 18–25 (Advisor Coach/Chat/Avatar/Speech Pill, Routines & Semantic Zoom, Opportunity Basket, Alongside Behaviors D33, Ended/Paused Behaviors, Auto-stop Timer, Note Shortcuts revamp & Auto-save Closure, Geoapify Place Search, Persisted Connector Activity). Redrew v1.0 around accounts + offline tracking + Live Activities (Completed/Not Completed) + full Siri/Shortcuts/Spotlight, v1.1 around Watch (with voice Notes), dual Mac App Store + DMG distribution, US-first 18+ launch, and every-other-day refresh cadence. Recounted registry (232 intents; 187 deferred) and prerequisites (`localeCompare` now 102). |
 | 2026-11-18 | `1f80c1c3` | Owner answers recorded: accounts in the first release, CloudKit and SwiftData to be evaluated, every web addition in iOS scope, Mac App Store listing joins the plan, activation on owner's instruction with no feature list. Cursor unchanged. |
