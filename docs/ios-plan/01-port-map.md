@@ -4,7 +4,7 @@
 > implementation. No iOS code, real ticket or ticket number exists. Mobile work stays out
 > of scope in `AGENTS.md` until the owner activates the track.
 >
-> **Synced through:** `19d73443` (`origin/main`, November 27, 2026).
+> **Synced through:** `a91f32dd` (`origin/main`, December 1, 2026).
 >
 > **Not a source of truth.** Product behavior is owned by `docs/UI_SPEC.md`,
 > `docs/USER_FLOWS.md`, `docs/ROUTE_MAP.md`, `interaction-registry.json` and
@@ -25,9 +25,10 @@
    Onboarding sit in front of them.
 3. **Explicit sizing** across three iPhone width tiers and Dynamic Type through AX5
    (Section 4).
-4. **Every web feature shipped or decided through `19d73443`** is mapped (Sections 5–10).
-   Features behind a production-off flag on web (for example `CADENCE_ALONGSIDE`) port
-   behind the same server flag; iPhone never turns on a feature that web has off.
+4. **Every web feature shipped or decided through `a91f32dd`** is mapped (Sections 5–10).
+   Features behind a production-off flag on web port behind the same server flag; iPhone
+   never turns on a feature that web has off. `CADENCE_ALONGSIDE` is on in Production
+   since November 28, 2026.
 5. **Standing port rules** let the every-other-day refresh fold routine web changes in
    without asking (Section 12). **Co-development** replaces the refresh once iOS
    activates (Section 13).
@@ -245,8 +246,9 @@ no copy makes it read as a pause. Reference: `components/periods/PeriodControl.t
 - **Outcomes.** "Period saved.", "Period ended today." and "Period removed." as notices
   beside the control; a rule break shows the resolver's sentence and keeps the draft; a
   stale write shows `period.conflict` and reloads the latest version.
-- Offline: Periods follow the sync shape Ticket 374 defines for the Mac
-  (`04-accounts-sync-offline.md`, Section 2.1).
+- Offline: Periods follow the sync shape Ticket 374 defined for the Mac (account sync
+  kind `period` at contract 12, SQLite `0031_periods.sql`; Mac 0.1.19, November 28,
+  2026). See `04-accounts-sync-offline.md`, Section 2.1.
 
 ### 6.4 Time tracking and durations
 
@@ -296,9 +298,15 @@ no copy makes it read as a pause. Reference: `components/periods/PeriodControl.t
 - No "Recorded activity · Hevy" header or empty state above the Timeline (2026-11-24).
   Manual workout counting on rows stays.
 
-### 6.7 Routines and Semantic Zoom (Ticket 349)
+### 6.7 Routines and Semantic Zoom (Tickets 349 and 391)
 
-- A routine slot is one parent row: disclosure, title, slot time, derived state ("2/3",
+- **One child in a slot** (Ticket 391): the row shows the child's title and "Part of
+  [parent]" in both zoom layers. Its own Completed / Not Completed mark only that
+  Occurrence. On Compact and Standard widths the controls sit below the title.
+- **Two or more children in a slot:** the progress counts all of today's children in the
+  slot, marked ones included. An empty parent generates no Occurrences and no reminders,
+  so it has no row.
+- A slot with two or more children is one parent row: disclosure, title, slot time, derived state ("2/3",
   or Completed / Not Completed fill) and bulk **Completed** / **Not Completed** on today
   and Needs decision; none on future days. On Compact and Standard widths the bulk marks
   sit on a second, right-aligned line.
@@ -322,22 +330,29 @@ no copy makes it read as a pause. Reference: `components/periods/PeriodControl.t
 - Added rows show "Added", "Added from Daily Brief", "Added in Chat" or "Added by a
   connected app", and a clean added row offers **Remove**.
 
-### 6.9 Alongside Behaviors (D33, behind `CADENCE_ALONGSIDE`)
+### 6.9 Alongside Behaviors (D33; live on web and Mac 0.1.19 since November 28, 2026)
 
 - An alongside item keeps its row (no parallel lane) and shows one muted line under its
   title: "Alongside", or "Alongside · a guess" for Cadence's guess (`alongside.row-label`).
-- Allowed same-place overlaps show no Possible overlap line or Calendar highlight;
-  travel still shows.
+- Allowed same-place overlaps show no Possible overlap line or Calendar highlight: a
+  Calendar event at the same place or with an unknown place (Ticket 384). An event at
+  another known place still shows them, and travel still shows.
 - Right after a Completed mark with no Done at line, when the question is open (not
   answered, guessed yes), the row may show "Done alongside other things? Yes · No" on the
   fixed share in `MARK_DETAIL_PROMPTS.alongside` (0.5 per item and day). Done at keeps
   priority. One answer anywhere closes the question everywhere (`INT-TIMELINE-028`).
+  When another surface or device answered first, the row writes nothing and reads
+  `alongside.answer-already` with the stored answer. The brief question does the same.
 - The Daily Brief may carry one alongside question under its move lines ("Can Red light
   helmet be done alongside other things?" with Yes · No), at most one per brief, through
   `POST /api/advisor/brief/alongside` (`INT-BRIEF-011`). The app sends
   `alongside_question_v1`, as web does.
 - Pairing moves ("Do Red light helmet during Reading at 8:00 PM") arrive as ordinary
-  Daily Brief or Chat moves.
+  Daily Brief or Chat moves. A coach schedule proposal can pair a guest with its host
+  (Ticket 362, `pairing` on `/api/advisor/coach/schedule-proposal`).
+- When the guest's alongside value or either side's Where is Cadence's guess, a pairing
+  line or proposal shows one quiet `alongside.pairing-guess` note ("Alongside is a
+  guess", "Where is a guess" or "Alongside and Where are guesses"), with no action.
 
 ### 6.10 Advisor banner and panel
 
@@ -408,7 +423,8 @@ no copy makes it read as a pause. Reference: `components/periods/PeriodControl.t
   time, never an adherence percentage; a scheduled Behavior that is also an opportunity
   shows a muted "Opportunity" word.
 - **Routines:** "Sub-behaviors (n)" nested under the parent with rolled-up Adherence,
-  Completed, Not Completed and "Full routines x of y".
+  Completed, Not Completed and "Full routines x of y". The parent's record shows each
+  child's recurrence and times (Ticket 391).
 - **Periods** section (Ticket 369) below Category counts and above the archived
   disclosure, hidden when there is none: every Period newest first with label, dates,
   the note's first line and an **Edit** text action that opens the same inline editor.
@@ -426,15 +442,20 @@ Field order follows `components/behaviors/BehaviorForm.tsx`:
   no natural language), **Intended duration** (D34; the stored column stays
   `default_duration_minutes`), Ends after, reminders (browser reminders on by
   default become **device reminders**; email reminders off by default with offsets).
-- **Part of** and **Follow parent schedule**; **Add sub-behavior** drafts with Up, Down,
-  Remove; a saved routine's manager with Up / Down, Detach, New sub-behavior, Add an
-  existing behavior.
+- **Parent schedules** (Ticket 391): a parent has named shared times or no schedule.
+  A child follows selected shared times or uses the ordinary schedule editor, with
+  several recurrence rules and times. Removing a parent schedule asks for confirmation;
+  it and Detach keep each child's effective times. A parent never appears as a child,
+  even when empty. A saved routine's manager keeps Up / Down, Detach, New sub-behavior
+  and Add an existing behavior.
 - **Available as an opportunity** and **No fixed schedule**.
 - **Alongside** select "Can be done alongside other things" (Not answered, Yes, No). While
   Not answered and a guess exists: "Cadence guesses Yes. Planning uses the guess until you
   choose." with **Use the guess** (`INT-BEHAVIOR-046`, `INT-BEHAVIOR-047`). A guessed Where
-  for Where Not set shows with Review Where and Dismiss (behind `CADENCE_ALONGSIDE`). D37
-  (Ticket 383, not started) will show the guessed Where even with Completion places off.
+  for Where Not set shows with Review Where and Dismiss. Ticket 383 (D37, complete): on
+  web it shows, and Dismiss works, with Completion places on or off; with labels off it
+  is the only Completion places line. iPhone follows web, not the Mac, which still shows
+  it only while labels are on.
 - **Place autocomplete:** instant local saved-place matches first, then Geoapify results
   through the hosted route (never a direct provider call from the app); the safe
   auto-marker with **Undo**.
@@ -492,7 +513,7 @@ iPhone parity; desktop storage and updater controls; the Mac's local-mode contro
 | Daily Brief on ChatGPT plan (D27) | Mac-only by decision. |
 | `/design-system` bench, development login | Not shipped. |
 | Desktop updater, local-only mode | App Store updates; sign-in required. |
-| "Cadence day" MCP Apps view (D36, `INT-DAYVIEW-001`–`004`) | Claude and ChatGPT mobile apps render it from Cadence's MCP server; the Cadence iPhone app has no counterpart. The registry lists these intents as mobile `deferred`; settle that wording at activation (`IOS-188`). |
+| "Cadence day" MCP Apps view (D36, `INT-DAYVIEW-001`–`004`) | Claude and ChatGPT mobile apps render it from Cadence's MCP server (Claude on iPhone did on November 28, 2026, Ticket 378); the Cadence iPhone app has no counterpart. D38 adds more views before directory submission (Ticket 388); each is host-rendered the same way. The registry lists these intents as mobile `deferred`; settle that wording at activation (`IOS-188`). |
 
 ---
 

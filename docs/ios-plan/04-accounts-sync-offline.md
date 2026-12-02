@@ -42,9 +42,12 @@ and an outbox, and sync when connectivity returns.
 - Creating, editing, pausing and ending Behaviors; Categories.
 - Local reminders: planning, scheduling, readback and coverage.
 - Local Export and BehaviorLog Import, in the portability engine.
-- Periods (D35): add, edit, end and remove. Account sync does not carry Periods yet
-  (contract 9 on `19d73443`); the Mac's Ticket 374 adds them, and the iPhone uses the
-  contract and SQLite migration that ticket defines.
+- Periods (D35): add, edit, end and remove. Account sync carries Periods since contract
+  12 (Ticket 374, SQLite `0031_periods.sql`, Mac 0.1.19); the iPhone uses the same kind
+  and migration.
+- Parent schedules (Ticket 391): named shared times, children that follow selected times
+  or their own schedules, and empty parents. Contract 13, SQLite
+  `0032_routine_schedules.sql`, Mac 0.1.20.
 
 ### 2.2 Online-only, with an offline state
 
@@ -254,11 +257,15 @@ Hosted: Supabase, Next.js APIs
   iOS device, iOS simulator and macOS (host-side Swift tests). Release profile
   `debug = "line-tables-only"`, `strip = false`; upload symbols and keep every
   archive.
-- One schema and migration chain for desktop and iOS. On `19d73443` (unchanged since
-  `64b78b80`) the desktop
-  SQLite chain ends at `0028_sub_behaviors.sql` (schema 28), and
-  `ACCOUNT_SYNC_CONTRACT = 9` (`account-sync.resolver.ts:25`). CI compares
+- One schema and migration chain for desktop and iOS. On `a91f32dd` the desktop
+  SQLite chain ends at `0032_routine_schedules.sql` (schema 32), and
+  `ACCOUNT_SYNC_CONTRACT = 13` (`account-sync.resolver.ts:43`). Schemas 29–32 and
+  contracts 10–13 added alongside (Ticket 363), guess dismissals without labels
+  (Ticket 383), Periods (Ticket 374) and parent schedules (Ticket 391). CI compares
   migration hashes.
+- The shared merge drops a new, Unresolved, note-free Occurrence generated for a schedule
+  slot the account has removed (fix of November 28, 2026; `docs/DESKTOP_BUILD.md`,
+  "Generated Occurrences of a removed schedule slot"). The iPhone inherits it.
 
 ### 7.2 `0xDEAD10CC` protection
 
@@ -363,7 +370,7 @@ activation, inside `IOS-189`.
 
 | Layer | Baseline | Apple candidate |
 |---|---|---|
-| Local store | Rust `crates/cadence-local-store` over SQLite (desktop schema 28, sync contract 9) | SwiftData |
+| Local store | Rust `crates/cadence-local-store` over SQLite (desktop schema 32, sync contract 13) | SwiftData |
 | Sync | Supabase sync with the shared planner | CloudKit |
 
 ### 10.2 Known constraints going in
@@ -550,7 +557,6 @@ iOS track tickets them at activation.
 | Change | Web | Desktop |
 |---|---|---|
 | Incremental cursor or delta sync, with a sync contract bump | Yes | Yes |
-| Periods in account sync and SQLite (Ticket 374, blocked on Ticket 363) | Hosted functions exist | Yes |
 | `history_branch` as a reviewable conflict | Yes | Yes |
 | Uniqueness pre-pass in the planner | Yes | Yes |
 | Sync journal; `SyncCoordinator` into `packages/local-runtime` | — | Yes |
