@@ -150,6 +150,34 @@ describe("syncUserOccurrences", () => {
     vi.mocked(syncReminderDeliveriesForBehaviors).mockResolvedValue();
   });
 
+  it("keeps an empty parent out of generation after its last child detaches", async () => {
+    const parent = buildBehavior({ id: "parent", title: "Routine", scheduledTime: "08:00:00" });
+    const child = buildBehavior({ id: "child", title: "Walk", scheduledTime: "13:00:00" });
+    vi.mocked(listBehaviorOccurrencesFrom).mockResolvedValue([]);
+    await syncUserOccurrences(SUPABASE, "user-1", {
+      behaviors: [
+        { ...parent, routine_schedule: { kind: "parent", times: [] }, recurrence_rule: null, scheduled_time: null, schedule_slots: [] },
+        child,
+      ],
+      now: NOW, horizonDays: 0, timezone: "America/New_York",
+    });
+    const plans = new Map(vi.mocked(applyOccurrenceGenerationPlan).mock.calls.map(([, { behaviorId, plan }]) => [behaviorId, plan]));
+    expect(plans.get("parent")?.create).toEqual([]);
+    expect(plans.get("child")?.create).toHaveLength(1);
+  });
+
+  it("schedules interval followers created on different days on the parent's local calendar phase", async () => {
+    const rule = { frequency: "interval_days", intervalDays: 2 };
+    const parent = { ...buildBehavior({ id: "parent", title: "Routine", scheduledTime: "08:00:00" }),
+      recurrence_rule: rule, created_at: "2026-06-02T01:00:00Z" }; // June 1 in New York.
+    const child = { ...buildBehavior({ id: "child", title: "Step", scheduledTime: "08:00:00" }),
+      recurrence_rule: rule, created_at: "2026-06-02T13:00:00Z", parent_behavior_id: parent.id, inherit_parent_schedule: true };
+    vi.mocked(listBehaviorOccurrencesFrom).mockResolvedValue([]);
+    const [, plan] = await syncUserOccurrences(SUPABASE, "user-1", { behaviors: [parent, child],
+      now: Temporal.Instant.from("2026-06-03T10:00:00Z"), horizonDays: 2, timezone: "America/New_York" });
+    expect(plan!.create.map(row => row.localDate)).toEqual(["2026-06-03", "2026-06-05"]);
+  });
+
   it("uses parallel occurrence reads and one grouped reminder sync", async () => {
     const behaviors = [
       buildBehavior({

@@ -1,3 +1,4 @@
+import { localRoutineSchedule } from "../behaviorlog-routine-schedule";
 import { storedRunColumns } from "./behavior-run-fields";
 import type { Json } from "../types/json";
 import { sha256 } from "../hash";
@@ -353,12 +354,13 @@ export function buildRestorePayload(input: {
               shouldUpsert(actionIndex.schedule.get(schedule.externalId)),
           );
           const primarySchedule = schedules[0];
-          const opportunityBehaviorId = behaviorIdByExternal.get(behavior.externalId);
-          // Behaviors of Opportunity: an opportunity Behavior may have no schedule.
-          const isOpportunity = behavior.cadenceIsOpportunity
-            ?? (opportunityBehaviorId ? existingBehaviorById.get(opportunityBehaviorId)?.isOpportunity : undefined);
+          const behaviorId = requiredMapValue(behaviorIdByExternal, behavior.externalId, "restored behavior");
+          const existingBehavior = existingBehaviorById.get(behaviorId);
+          const isOpportunity = behavior.cadenceIsOpportunity ?? existingBehavior?.isOpportunity;
+          const routine = behavior.cadenceRoutineSchedule === undefined
+            ? existingBehavior?.routineSchedule : behavior.cadenceRoutineSchedule;
 
-          if (!primarySchedule && isOpportunity !== true) {
+          if (!primarySchedule && !isOpportunity && routine?.kind !== "parent") {
             throw new BehaviorLogRestoreUserError(
               `Behavior ${behavior.externalId} cannot be restored without a supported schedule.`,
             );
@@ -369,14 +371,8 @@ export function buildRestorePayload(input: {
             description: behavior.description,
           });
           const action = actionIndex.behavior.get(behavior.externalId);
-          const behaviorId = requiredMapValue(
-            behaviorIdByExternal,
-            behavior.externalId,
-            "restored behavior",
-          );
           const definitionEvent =
             behaviorDefinitionEventByBehaviorId.get(behaviorId);
-          const existingBehavior = existingBehaviorById.get(behaviorId);
           const reminderConfiguration = resolveRestoreReminderConfiguration(
             behavior,
             input.importPreview.plan.interventionRules,
@@ -408,13 +404,16 @@ export function buildRestorePayload(input: {
             scheduled_time: primarySchedule
               ? primarySchedule.localTime ?? primarySchedule.windowStartLocal
               : null,
-            timezone: primarySchedule?.timezone
+            timezone: primarySchedule?.timezone || behavior.cadenceTimezone
               || input.importPreview.plan.occurrences.find((occurrence) =>
                 occurrence.behaviorExternalId === behavior.externalId)?.timezone
               || DEFAULT_TIMEZONE,
             ...(behavior.cadenceIsOpportunity === undefined
               ? {}
               : { is_opportunity: behavior.cadenceIsOpportunity }),
+            ...(behavior.cadenceRoutineSchedule === undefined ? {} : {
+              routine_schedule: localRoutineSchedule(behavior.cadenceRoutineSchedule, scheduleIdByExternal),
+            }),
             // Ticket 364: only when the bundle carries it; restore apply keeps the stored answer otherwise.
             ...(behavior.cadenceAlongside === undefined
               ? {}
@@ -1056,7 +1055,10 @@ function buildRestoreBehaviorConfigurationPayloads(input: {
     const isOpportunity = behavior.cadenceIsOpportunity
       ?? existingById.get(behaviorId)?.isOpportunity ?? false;
 
-    if (!primarySchedule && !isOpportunity) {
+    const routineSchedule = behavior.cadenceRoutineSchedule === undefined
+      ? existingById.get(behaviorId)?.routineSchedule
+      : localRoutineSchedule(behavior.cadenceRoutineSchedule, input.scheduleIdByExternal);
+    if (!primarySchedule && !isOpportunity && routineSchedule?.kind !== "parent") {
       throw new BehaviorLogRestoreUserError(
         `Behavior ${behavior.externalId} cannot restore configuration history without a schedule.`,
       );
@@ -1090,8 +1092,16 @@ function buildRestoreBehaviorConfigurationPayloads(input: {
       emailReminderEnabled: reminderConfiguration.emailReminderEnabled,
       reminderOffsetMinutes: reminderConfiguration.reminderOffsetMinutes,
       active: behavior.archivedAtUtc === null,
-      timezone: primarySchedule?.timezone || input.behaviorTimezones.get(behavior.externalId) || DEFAULT_TIMEZONE,
+      timezone: primarySchedule?.timezone || behavior.cadenceTimezone || input.behaviorTimezones.get(behavior.externalId) || DEFAULT_TIMEZONE,
       isOpportunity,
+      ...(routineSchedule === undefined ? {} : { routineSchedule }),
+      ...(behavior.cadenceParentBehaviorExternalId === undefined ? {
+        parentBehaviorId: existingById.get(behaviorId)?.parentBehaviorId,
+        inheritParentSchedule: existingById.get(behaviorId)?.inheritParentSchedule,
+      } : {
+        parentBehaviorId: restoredSubBehaviorLink(behavior, input.behaviorIdByExternal).parent_behavior_id,
+        inheritParentSchedule: behavior.cadenceInheritParentSchedule,
+      }),
     };
     const previousConfiguration =
       existingById.get(behaviorId)?.configurationSnapshot ?? null;
@@ -1505,13 +1515,15 @@ export function toCadenceRecurrenceRule(
   schedule: BehaviorLogImportSchedulePlan,
 ): Json {
   const recurrence = schedule.recurrence;
+  const anchor = Number(recurrence.interval) > 1 && schedule.anchorLocalDate ? { anchorDate: schedule.anchorLocalDate } : {};
 
   switch (recurrence.type) {
     case "daily":
-      return { frequency: "daily", interval: readPositiveInt(recurrence.interval) ?? 1 };
+      return { frequency: "daily", ...anchor, interval: readPositiveInt(recurrence.interval) ?? 1 };
     case "every_n_days":
       return {
         frequency: "interval_days",
+        ...anchor,
         intervalDays: readPositiveInt(recurrence.interval) ?? 1,
       };
     case "weekly_on_weekdays":
@@ -1522,6 +1534,7 @@ export function toCadenceRecurrenceRule(
       };
     case "every_n_weeks_on_weekdays":
       return {
+        ...anchor,
         frequency: "weekly",
         interval: readPositiveInt(recurrence.interval) ?? 1,
         daysOfWeek: readWeekdays(recurrence.weekdays),
@@ -1529,6 +1542,7 @@ export function toCadenceRecurrenceRule(
     case "monthly_on_day":
       return {
         frequency: "monthly",
+        ...anchor,
         interval: readPositiveInt(recurrence.interval) ?? 1,
         dayOfMonth: readPositiveInt(recurrence.day) ?? 1,
       };

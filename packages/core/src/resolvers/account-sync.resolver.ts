@@ -1,3 +1,4 @@
+import { readRoutineSchedule } from "./sub-behavior.resolver";
 import { sha256 } from "../hash";
 import { parseArchiveNotes } from "./archive-note.resolver";
 import { NOTE_SHORTCUT_LIMITS, validateNoteShortcutState } from "./note-suggestion.resolver";
@@ -38,7 +39,8 @@ export const ACCOUNT_SYNC_ENTITY_KINDS = ["profile", "category", "behavior", "sc
  * server hides the kind from contracts 8 to 11 and keeps hosted Periods on their writes.
  * It is additive, so the minimum writer contract stays 8.
  */
-export const ACCOUNT_SYNC_CONTRACT = 12;
+/** Contract 13 adds named shared times, explicit followers and empty parent containers. */
+export const ACCOUNT_SYNC_CONTRACT = 13;
 export const ACCOUNT_SYNC_ROW_LIMIT = 100_000;
 export const ACCOUNT_SYNC_BYTE_LIMIT = 64 * 1024 * 1024;
 export const ACCOUNT_SYNC_TIME_LIMIT_MS = 30_000;
@@ -76,8 +78,12 @@ const SYNC_NOTE_SHORTCUT_OWNER_ID = "00000000-0000-4000-8000-000000000000";
 
 export function accountSyncFingerprint(snapshot: AccountSyncSnapshot): string { return fingerprint(prepare(snapshot).values()); }
 
+export function accountSyncBaselineFingerprint(snapshot: AccountSyncSnapshot): string {
+  return accountSyncFingerprint(upgradeRoutineBaseline(snapshot));
+}
+
 export function resolveFirstLinkReplacement(input: Readonly<{ accountLinkId: string; baseline: AccountSyncSnapshot; local: AccountSyncSnapshot; hosted: AccountSyncSnapshot }>): AccountSyncPlan {
-  const baseline = prepare(input.baseline), local = prepare(input.local), hosted = prepare(input.hosted);
+  const baseline = prepare(upgradeRoutineBaseline(input.baseline)), local = prepare(input.local), hosted = prepare(input.hosted);
   validateInputGraphs(true, baseline, local, hosted);
   const fingerprints = { baseline: fingerprint(baseline.values()), local: fingerprint(local.values()), hosted: fingerprint(hosted.values()) };
   const mergedEntities = [...hosted.values()].sort(compareEntity), merged = fingerprint(mergedEntities);
@@ -87,7 +93,7 @@ export function resolveFirstLinkReplacement(input: Readonly<{ accountLinkId: str
 
 export function resolveAccountSync(input: Readonly<{ accountLinkId?: string; baseline: AccountSyncSnapshot; local: AccountSyncSnapshot; hosted: AccountSyncSnapshot; firstLink?: boolean; firstHostedHydration?: boolean; noteShortcutExclusionPolicy?: NoteShortcutExclusionPolicy; committedDayNoteCheckpoints?: readonly AccountSyncDayNoteCheckpoint[] }>): AccountSyncPlan {
   const accountLinkId = input.accountLinkId ?? "account-link";
-  const baseline = prepare(input.baseline), local = prepare(input.local), hosted = prepare(input.hosted);
+  const baseline = prepare(upgradeRoutineBaseline(input.baseline)), local = prepare(input.local), hosted = prepare(input.hosted);
   validateInputGraphs(input.firstLink === true, baseline, local, hosted);
   validateOccurrenceOrigins(baseline, local, hosted);
   const compatibleMarks = compatibleInitialMarks(baseline, local, hosted);
@@ -157,7 +163,7 @@ export function resolveReviewedAccountSync(input: Readonly<{
     throw new Error("The synchronization conflict review is stale. Review the current changes again.");
   }
   const decisions = new Map(input.decisions.map((decision) => [`${decision.kind}:${decision.id}`, decision]));
-  const baseline = prepare(input.baseline), local = prepare(input.local), hosted = prepare(input.hosted);
+  const baseline = prepare(upgradeRoutineBaseline(input.baseline)), local = prepare(input.local), hosted = prepare(input.hosted);
   const recoveredAliases = recoverDayNoteCheckpoints(baseline, local, input.committedDayNoteCheckpoints);
   const protectedOccurrences = protectedOccurrenceIds(baseline, local, hosted);
   for (const conflict of initial.conflicts) {
@@ -189,7 +195,7 @@ export function resolveReviewedAccountSync(input: Readonly<{
   removeOrphanReminders(hosted);
   const resolved = resolveAccountSync({ ...input, committedDayNoteCheckpoints: undefined, baseline: { entities: [...baseline.values()] }, local: { entities: [...local.values()] }, hosted: { entities: [...hosted.values()] } });
   if (resolved.conflicts.length) throw new Error("The synchronization conflict decisions do not produce a valid account state.");
-  const actualBaseline = prepare(input.baseline), actualLocal = prepare(input.local), actualHosted = prepare(input.hosted);
+  const actualBaseline = prepare(upgradeRoutineBaseline(input.baseline)), actualLocal = prepare(input.local), actualHosted = prepare(input.hosted);
   const retained = retainPlaceLabelInvariants(retainReminderProcessingClaims(
     retainNoteShortcutExclusions(resolved.mergedEntities, exclusionSources(input.noteShortcutExclusionPolicy, actualBaseline, actualLocal, actualHosted), recoveredAliases),
     actualBaseline, actualLocal, actualHosted,
@@ -515,6 +521,47 @@ function dependencies(entity: AccountSyncEntity): readonly (readonly [string, Ac
   }
 }
 
+/**
+ * A Mac can hold a common baseline from before contract 13. Give each existing
+ * parent the same backfilled slot names as PostgreSQL and SQLite, so the first
+ * offline rename compares against the actual common state.
+ */
+function upgradeRoutineBaseline(snapshot: AccountSyncSnapshot): AccountSyncSnapshot {
+  const missing = new Set<string>();
+  const parents = new Set<string>();
+  for (const { kind, id, value } of snapshot.entities) {
+    if (kind !== "behavior" || !value || typeof value !== "object" || Array.isArray(value)) continue;
+    if (!("routine_schedule" in value) && !value.parent_behavior_id && value.is_opportunity !== true) missing.add(id);
+    if (typeof value.parent_behavior_id === "string") parents.add(value.parent_behavior_id);
+  }
+  const slots = new Map<string, { id: string; scheduleId: string | null; order: number; clock: string }[]>();
+  for (const id of parents) if (missing.has(id)) slots.set(id, []);
+  if (!slots.size) return snapshot;
+
+  const orders = new Map<string, number>();
+  for (const { kind, id, value } of snapshot.entities) {
+    if (!value || typeof value !== "object" || Array.isArray(value)) continue;
+    const order = typeof value.sort_order === "number" ? value.sort_order : Infinity;
+    if (kind === "schedule") orders.set(id, order);
+    if (kind === "schedule_slot" && typeof value.behavior_id === "string" && typeof value.start_time === "string") {
+      slots.get(value.behavior_id)?.push({ id, scheduleId: field(value, "behavior_schedule_id"), order, clock: value.start_time.slice(0, 5) });
+    }
+  }
+  return { entities: snapshot.entities.map(entity => {
+    const times = entity.kind === "behavior" ? slots.get(entity.id) : undefined;
+    if (!times) return entity;
+    const counts = new Map<string, number>();
+    const scheduleOrder = (id: string | null) => id === null ? Infinity : orders.get(id) ?? Infinity;
+    times.sort((a, b) => scheduleOrder(a.scheduleId) - scheduleOrder(b.scheduleId) || a.order - b.order || compareText(a.id, b.id));
+    const named = times.map(({ id, clock }) => {
+      const n = (counts.get(clock) ?? 0) + 1;
+      counts.set(clock, n);
+      return { slotId: id, name: n === 1 ? clock : `${clock} (${n})` };
+    });
+    return { ...entity, value: { ...(entity.value as Record<string, Json>), routine_schedule: { kind: "parent", times: named } } };
+  }) };
+}
+
 function prepare(snapshot: AccountSyncSnapshot): Map<string, AccountSyncEntity> {
   const counts = new Map<AccountSyncEntityKind, number>(), result = new Map<string, AccountSyncEntity>();
   for (const source of snapshot.entities) {
@@ -573,6 +620,7 @@ function normalize(entity: AccountSyncEntity): AccountSyncEntity {
       inherit_parent_schedule: false,
       // Contract 10: a row saved before the alongside answer synced is unanswered.
       alongside: null,
+      routine_schedule: null,
       ...value,
     };
     // A baseline saved before contract 7 holds end_date; it reads as the new fields.
@@ -931,7 +979,13 @@ function validateOccurrenceOrigins(...graphs: readonly Map<string, AccountSyncEn
 
 function validateBehaviorPersistenceFields(value: Record<string, Json | undefined>): void {
   if (typeof value.is_opportunity !== "boolean") throw new Error("The account Behavior opportunity flag is invalid.");
-  if (!value.is_opportunity && (value.recurrence_rule === null || value.scheduled_time === null)) {
+  const routine = readRoutineSchedule(value.routine_schedule);
+  if (value.routine_schedule != null && (!routine || value.is_opportunity
+      || (routine.kind === "parent" && value.parent_behavior_id !== null)
+      || (routine.kind === "follow" && (!value.parent_behavior_id || !value.inherit_parent_schedule || !routine.slotIds.length)))) {
+    throw new Error("The account Behavior routine schedule is invalid.");
+  }
+  if (!value.is_opportunity && routine?.kind !== "parent" && (value.recurrence_rule === null || value.scheduled_time === null)) {
     throw new Error("The account Behavior needs a schedule unless it is an opportunity Behavior.");
   }
   const duration = value.default_duration_minutes;

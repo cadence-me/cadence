@@ -229,7 +229,7 @@ it("generates beyond the reminder target for advance offsets while keeping track
   }
 });
 
-it("ignores a step's dormant reminder offset only while it inherits the parent schedule", async () => {
+it("uses the child's reminder offset even when it follows shared times", async () => {
   const { resolveNativeReminderGenerationHorizon } = await import("../lib/resolvers/native-reminder.resolver");
   const { storedBehavior } = await import("./helpers/export-row-fixture");
   const parent = { ...storedBehavior(), reminder_offset_minutes: 1_440 };
@@ -237,15 +237,15 @@ it("ignores a step's dormant reminder offset only while it inherits the parent s
     ...parent, id: "step", parent_behavior_id: parent.id,
     inherit_parent_schedule: true, reminder_offset_minutes: 600_000,
   };
-  expect(resolveNativeReminderGenerationHorizon([parent, step])).toEqual({ horizonDays: 32, unsupportedOffset: false });
+  expect(resolveNativeReminderGenerationHorizon([parent, step])).toEqual({ horizonDays: 31, unsupportedOffset: true });
   expect(resolveNativeReminderGenerationHorizon([parent, { ...step, inherit_parent_schedule: false }]).unsupportedOffset).toBe(true);
 });
 
-it.each(["unresolved", "completed"])("keeps a retained parent reminder only outside slots covered by %s steps", async (status) => {
+it.each(["unresolved", "completed"])("suppresses all parent reminders and schedules its %s child independently", async (status) => {
   const { planNativeReminderRequests } = await import("../lib/resolvers/native-reminder.resolver");
   const { storedBehavior, storedExportOccurrence } = await import("./helpers/export-row-fixture");
-  const parent = storedBehavior();
-  const step = { ...parent, id: "step", parent_behavior_id: parent.id, inherit_parent_schedule: true };
+  const parent = { ...storedBehavior(), browser_reminder_enabled: true };
+  const step = { ...parent, id: "step", browser_reminder_enabled: true, parent_behavior_id: parent.id, inherit_parent_schedule: true };
   const retained = {
     ...storedExportOccurrence(), id: "parent-overlap", behavior_id: parent.id, user_id: parent.user_id,
     local_date: "2026-08-30", scheduled_for: "2026-08-30T12:01:00Z", schedule_range_identity: -1,
@@ -261,6 +261,28 @@ it.each(["unresolved", "completed"])("keeps a retained parent reminder only outs
     now: NOW, targetThrough: THROUGH,
   });
   expect(requests.map(({ id }) => id)).toEqual(
-    status === "unresolved" ? ["cadence.local.step-1", "cadence.local.standalone"] : ["cadence.local.standalone"],
+    status === "unresolved" ? ["cadence.local.step-1"] : [],
   );
+});
+
+it("schedules each enabled child at its own offset and keeps an empty parent silent", async () => {
+  const { planNativeReminderRequests } = await import("../lib/resolvers/native-reminder.resolver");
+  const { storedBehavior, storedExportOccurrence } = await import("./helpers/export-row-fixture");
+  const parent = { ...storedBehavior(), routine_schedule: { kind: "parent", times: [] } };
+  const child = (id: string, offset: number) => ({
+    ...storedBehavior(), id, parent_behavior_id: parent.id, reminder_offset_minutes: offset,
+    inherit_parent_schedule: true,
+  });
+  const occurrence = (behavior_id: string) => ({
+    ...storedExportOccurrence(), id: behavior_id, behavior_id, user_id: parent.user_id,
+    scheduled_for: "2026-08-30T12:03:00Z", schedule_range_identity: -1,
+  });
+  const input = { now: NOW, targetThrough: THROUGH, behaviors: [parent], occurrences: [occurrence(parent.id)] };
+  expect(planNativeReminderRequests(input)).toEqual([]);
+  const children = [child("a", 2), child("b", 1), { ...child("c", 0), browser_reminder_enabled: false }];
+  const result = planNativeReminderRequests({ ...input, behaviors: [parent, ...children],
+    occurrences: [occurrence(parent.id), ...children.map(item => occurrence(item.id))] });
+  expect(result.map(({ id, fireAt }) => [id, fireAt])).toEqual([
+    ["cadence.local.a", "2026-08-30T12:01:00Z"], ["cadence.local.b", "2026-08-30T12:02:00Z"],
+  ]);
 });

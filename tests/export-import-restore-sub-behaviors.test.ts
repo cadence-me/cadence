@@ -4,7 +4,7 @@ import { resolveBehaviorLogImportMergePreview, resolveBehaviorLogImportPreview }
 import { resolveBehaviorLogRestorePreview } from "@cadence/core/resolvers/behaviorlog-restore.resolver";
 import { assembleExportBundle, type ExportAssemblyInput } from "@cadence/core/services/export-assembly";
 import { planBehaviorLogImportWrite } from "@cadence/core/services/behaviorlog-import-plan";
-import { existingRecords, planBehaviorLogRestoreWrite } from "@cadence/core/services/behaviorlog-write-plan";
+import { existingRecords, graphRecord, planBehaviorLogRestoreWrite } from "@cadence/core/services/behaviorlog-write-plan";
 import { buildRestorePayload } from "@cadence/core/services/behaviorlog-restore-plan";
 import type { PortabilitySnapshot } from "@cadence/core/types/portability-rows";
 import { sha256 } from "@cadence/core/hash";
@@ -132,6 +132,35 @@ function byTitle(snapshot: PortabilitySnapshot) {
 }
 
 describe("sub-behavior export", () => {
+  it("keeps the parent's interval phase when a later-created follower is exported and imported", () => {
+    const input = exportInput();
+    const child = input.behaviors.find(row => row.id === CERAVE)!;
+    child.created_at = "2026-05-02T12:00:00Z";
+    input.occurrences = [];
+    for (const id of [PARENT, CERAVE, SOLO]) {
+      const rule = { frequency: "interval_days", intervalDays: 2, ...(id === SOLO ? { anchorDate: "2026-04-30" } : {}) };
+      input.behaviors.find(row => row.id === id)!.recurrence_rule = rule;
+      const baseline = configuration(id, LINKS[id]);
+      input.behaviorConfigurationEvents.find(row => row.behavior_id === id)!.next_configuration = {
+        ...baseline.next_configuration,
+        schedule_graph: baseline.next_configuration.schedule_graph.map(schedule => ({ ...schedule, recurrence_rule: rule })),
+      };
+    }
+    const files = assembleExportBundle(input).behaviorLog.files;
+    const schedules = jsonl(files, "data/schedules.jsonl").filter(row => row.behavior_id === CERAVE);
+    expect(schedules.map(row => row.anchor_local_date)).toEqual(["2026-05-01"]);
+    const standalone = jsonl(files, "data/schedules.jsonl").find(row => row.behavior_id === SOLO);
+    expect(standalone?.anchor_local_date).toBe("2026-04-30");
+    const { snapshot } = importedSnapshot(files);
+    const imported = snapshot.graphs.find(row => row.behavior.title === "Cerave")!;
+    expect(imported.behavior.recurrence_rule).toMatchObject({ intervalDays: 2, anchorDate: "2026-05-01" });
+    expect(imported.schedules[0]?.recurrence_rule).toEqual(imported.behavior.recurrence_rule);
+    const independent = snapshot.graphs.find(row => row.behavior.title === "Brush teeth")!;
+    expect(independent.behavior.recurrence_rule).toMatchObject({ anchorDate: "2026-04-30" });
+    const records = existingRecords(snapshot);
+    expect(records.schedules?.find(row => row.behaviorId === imported.behavior.id)?.anchorLocalDate).toBe("2026-05-01");
+  });
+
   it("emits the link in Full JSON, BehaviorLog and configuration history, and groups routines in Markdown", () => {
     const bundle = assembleExportBundle(exportInput());
     const json = new Map(bundle.jsonBackup.behaviors.map((row) => [row.id, row]));
@@ -296,5 +325,105 @@ describe("sub-behavior restore", () => {
     const { payload } = buildRestorePayload({ userId: USER_ID, importRunId: portabilityApplyRun().id, now: PORTABILITY_NOW,
       importPreview: legacy.importPreview, preview: legacy.preview, existing: existingRecords(snapshot) });
     expect((payload.behaviors as Record<string, unknown>[]).every((row) => !("parent_behavior_id" in row))).toBe(true);
+  });
+});
+
+describe("parent schedule portability", () => {
+  const morning = "d0000000-0000-4000-8000-000000000001";
+  const evening = "d0000000-0000-4000-8000-000000000002";
+  const group = "d0000000-0000-4000-8000-000000000003";
+  const times = [{ slotId: morning, name: "Morning" }, { slotId: evening, name: "Evening" }];
+
+  function scheduledRoutine() {
+    const input = exportInput();
+    input.occurrences = [];
+    const parent = input.behaviors.find(row => row.id === PARENT)!;
+    const follower = input.behaviors.find(row => row.id === CERAVE)!;
+    const empty = input.behaviors.find(row => row.id === SOLO)!;
+    parent.routine_schedule = { kind: "parent", times };
+    follower.routine_schedule = { kind: "follow", slotIds: [evening] };
+    empty.routine_schedule = { kind: "parent", times: [] };
+    empty.recurrence_rule = null;
+    empty.scheduled_time = null;
+    empty.timezone = "Asia/Tokyo";
+    const slots = times.map((time, index) => ({
+      id: time.slotId, behavior_id: PARENT, behavior_schedule_id: group, user_id: USER_ID,
+      kind: "exact", start_time: index ? "22:00:00" : "08:00:00", end_time: null, preset: null,
+      sort_order: index, created_at: parent.created_at, updated_at: parent.updated_at,
+    }));
+    parent.schedule_slots = slots;
+    parent.scheduled_time = slots[0].start_time;
+    parent.schedules = [{ id: group, user_id: USER_ID, behavior_id: PARENT, sort_order: 0,
+      schedule_slots: slots, recurrence_rule: parent.recurrence_rule, created_at: parent.created_at, updated_at: parent.updated_at }];
+    for (const row of [parent, follower, empty]) {
+      const event = input.behaviorConfigurationEvents.find(event => event.behavior_id === row.id)!;
+      const { next_configuration: saved } = storedConfigurationEvent();
+      event.changed_fields = [...event.changed_fields, "routine_schedule"];
+      event.next_configuration = { ...saved,
+        schedule_graph: row.id === SOLO ? [] : row.id === CERAVE ? saved.schedule_graph
+          : [{ ...saved.schedule_graph[0], time_entries: slots.map(slot => ({
+              kind: "exact", start_time: slot.start_time, sort_order: slot.sort_order, end_time: null, preset: null })) }],
+        timezone: row.timezone, routine_schedule: row.routine_schedule,
+        ...(row.id === CERAVE ? { parent_behavior_id: PARENT, inherit_parent_schedule: true } : {}),
+      };
+    }
+    return input;
+  }
+
+  it("keeps empty parents and maps named times and selected parent slots through import and restore", () => {
+    const bundle = assembleExportBundle(scheduledRoutine());
+    const files = bundle.behaviorLog.files;
+    const empty = bundle.jsonBackup.behaviors.find(row => row.id === SOLO);
+    expect(empty).toMatchObject({ routine_schedule: { kind: "parent", times: [] }, recurrence_rule: null, scheduled_time: null, schedules: [] });
+    expect(bundle.jsonBackup.behavior_configuration_events.find(row => row.behavior_id === PARENT)?.next_configuration)
+      .toHaveProperty("routine_schedule", { kind: "parent", times });
+    const history = jsonl(files, "data/behavior_configuration_events.jsonl").find(row => row.behavior_id === CERAVE)!;
+    expect(cadence(history.next as Row)).toHaveProperty("routine_schedule", { kind: "follow", slotIds: [evening] });
+    expect(jsonl(files, "data/schedules.jsonl").filter(row => row.behavior_id === SOLO)).toEqual([]);
+
+    const { snapshot } = importedSnapshot(files);
+    const importPreview = resolveBehaviorLogImportPreview({ files });
+    const preview = resolveBehaviorLogRestorePreview({ importPreview, existing: existingRecords(emptyPortabilitySnapshot()) });
+    const restored = planBehaviorLogRestoreWrite({ ...context(), importPreview, preview });
+    for (const graphs of [snapshot.graphs, restored.graphWrites.map(row => row.graph)]) {
+      const parent = graphs.find(row => row.behavior.title === "Skin routine")!;
+      const follower = graphs.find(row => row.behavior.title === "Cerave")!;
+      const eveningSlot = parent.slots.find(slot => slot.start_time === "22:00:00")!;
+      const morningSlot = parent.slots.find(slot => slot.start_time === "08:00:00")!;
+      expect(eveningSlot.id).not.toBe(evening);
+      expect(parent.behavior.routine_schedule).toEqual({ kind: "parent",
+        times: [{ name: "Morning", slotId: morningSlot.id }, { name: "Evening", slotId: eveningSlot.id }] });
+      expect(follower.behavior).toMatchObject({ parent_behavior_id: parent.behavior.id,
+        routine_schedule: { kind: "follow", slotIds: [eveningSlot.id] } });
+      expect(graphs.find(row => row.behavior.title === "Brush teeth")).toMatchObject({
+        behavior: { routine_schedule: { kind: "parent", times: [] }, scheduled_time: null, recurrence_rule: null, timezone: "Asia/Tokyo" },
+        slots: [], schedules: [],
+      });
+    }
+
+    const reloaded = JSON.parse(JSON.stringify(snapshot)) as PortabilitySnapshot;
+    const nextBundle = assembleExportBundle({
+      ...scheduledRoutine(), behaviors: reloaded.graphs.map(graph => graphRecord(graph, reloaded.categories)),
+      behaviorConfigurationEvents: reloaded.configurationEvents,
+    });
+    const exportedParent = nextBundle.jsonBackup.behaviors.find(row => row.title === "Skin routine")!;
+    expect(exportedParent.routine_schedule).toEqual(byTitle(reloaded).get("Skin routine")?.routine_schedule);
+    expect(resolveBehaviorLogImportPreview({ files: nextBundle.behaviorLog.files }).errors).toEqual([]);
+
+    const renamed = rewriteBehaviors(files, row => row.behavior_id === PARENT
+      ? { ...row, extensions: { "app.cadence": { ...cadence(row), routine_schedule: {
+        kind: "parent", times: [{ ...times[0], name: "Breakfast" }, times[1]],
+      } } } } : row);
+    const restorePreview = (source: { path: string; content: string }[]) => resolveBehaviorLogRestorePreview({
+      importPreview: resolveBehaviorLogImportPreview({ files: source }), existing: existingRecords(snapshot),
+    });
+    expect(restorePreview(files).actions.behaviors.find(row => row.externalId === PARENT)?.action).toBe("keep");
+    expect(restorePreview(renamed).actions.behaviors.find(row => row.externalId === PARENT)?.action).toBe("replace");
+  });
+
+  it("rejects a selected time that is missing from the parent", () => {
+    const files = rewriteBehaviors(assembleExportBundle(scheduledRoutine()).behaviorLog.files, row => row.behavior_id === CERAVE
+      ? { ...row, extensions: { "app.cadence": { ...cadence(row), routine_schedule: { kind: "follow", slotIds: [group] } } } } : row);
+    expect(resolveBehaviorLogImportPreview({ files }).errors.map(error => error.code)).toContain("cadence_routine_schedule_invalid");
   });
 });

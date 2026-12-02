@@ -1,3 +1,4 @@
+import type { RoutineSchedule } from "./sub-behavior";
 import type { OccurrenceOrigin, OccurrenceStatus, OpportunityAddedBy } from "./database";
 import type { BehaviorConfigurationSnapshot } from "./behavior-configuration-event";
 import type { Json } from "./json";
@@ -145,6 +146,7 @@ export type BehaviorLogExistingBehavior = {
   parentBehaviorId?: string | null;
   subBehaviorSortOrder?: number;
   inheritParentSchedule?: boolean;
+  routineSchedule?: RoutineSchedule | null;
   sourceOriginalId?: string | null;
   schedules?: BehaviorLogExistingSchedule[];
   configurationSnapshot?: BehaviorConfigurationSnapshot;
@@ -309,6 +311,9 @@ export type BehaviorLogImportBehaviorPlan = {
   cadenceParentBehaviorExternalId?: string | null;
   cadenceSubBehaviorSortOrder?: number;
   cadenceInheritParentSchedule?: boolean;
+  /** In a validated plan, slot references name the parent's portable generating schedules. */
+  cadenceRoutineSchedule?: RoutineSchedule | null;
+  cadenceTimezone?: string;
   active?: boolean;
   cadenceActive: boolean | null;
   cadenceBrowserReminderEnabled: boolean | null;

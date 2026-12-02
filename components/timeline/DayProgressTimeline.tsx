@@ -233,7 +233,7 @@ export function DayProgressTimeline({
   const [corrections, setCorrections] = useState<readonly TravelCorrection[]>([]);
   const now = useDayProgressClock(context?.now, timeline.timezone, onDayChange ?? runtimeRefresh);
   const visibleSections = timeline.daySections;
-  const hasParentGroups = visibleSections.some((section) => section.parentGroups.length > 0);
+  const hasParentGroups = visibleSections.some((section) => section.parentGroups.some((group) => group.children.length > 1));
   const zoom = useSemanticZoom({ containerRef: rootRef, enabled: hasParentGroups });
   const live = useWebGoogleCalendarTimeline({ enabled: liveCalendar && !context, localDates: visibleSections.map((section) => section.localDate), timezone: timeline.timezone });
   const liveConnectors = liveCalendar && !context;
@@ -851,7 +851,7 @@ function DayProgressDay({
     if (node) rows.current.set(id, node);
     else rows.current.delete(id);
   };
-  const renderOccurrence = (occurrence: TimelineOccurrenceView) => {
+  const renderOccurrence = (occurrence: TimelineOccurrenceView, parentTitle?: string) => {
     const countableWorkouts = activity?.day && activity.day.localDate === section.localDate ? countableSourceWorkouts({
       occurrence, source: "hevy", todayLocalDate: section.localDate, now: Temporal.Instant.from(now), timezone,
       minimumDurationSeconds: RECORDED_ACTIVITY_MIN_MATCH_SECONDS.hevy, items: activity.day.items, matchedStartAts: shownWorkoutStarts,
@@ -868,6 +868,7 @@ function DayProgressDay({
     >
       <OccurrenceRow
         occurrence={occurrence}
+        parentTitle={parentTitle}
         context={context}
         travelDetails={travelDetails({ occurrenceId: occurrence.id, placeText: occurrence.placeText, travel, departure, now, timezone, habits: travelHabits, usualMode: usualTravelMode, navigationPreference, onOpenExternal, refresh, steps })}
         statusAction={statusAction}
@@ -938,6 +939,7 @@ function DayProgressDay({
             {dayProgressItems(section).map((item) => {
               if (item.kind === "occurrence") return renderOccurrence(item.occurrence);
               const { group } = item;
+              if (group.children.length === 1) return renderOccurrence(group.children[0]!, group.title);
               const expanded = isParentExpanded(group.key);
               const anchor = group.children[0]!;
               return <ParentOccurrenceRow
@@ -952,7 +954,7 @@ function DayProgressDay({
                 // Collapsed, the routine's header stands on the axis for its first sub-behavior.
                 headerRef={expanded ? undefined : (node) => registerRow(anchor.id, node)}
               >
-                {group.children.map(renderOccurrence)}
+                {group.children.map((child) => renderOccurrence(child))}
               </ParentOccurrenceRow>;
             })}
           </div>}

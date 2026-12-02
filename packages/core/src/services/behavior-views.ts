@@ -1,3 +1,4 @@
+import { readRoutineSchedule } from "../resolvers/sub-behavior.resolver";
 import type { BehaviorGraphRecord, BehaviorScheduleRecord } from "../behavior-store";
 import type { BehaviorPageData, BehaviorView, CategoryOption } from "../types/behavior";
 import type { BehaviorScheduleView, ScheduleKind, TimeRangePreset } from "../types/schedule";
@@ -43,6 +44,7 @@ export function toBehaviorView(behavior: BehaviorGraphRecord, now?: Temporal.Ins
     title: behavior.title,
     description: behavior.description ?? "",
     parentBehaviorId: behavior.parent_behavior_id ?? null,
+    ...(behavior.routine_schedule ? { routineSchedule: readRoutineSchedule(behavior.routine_schedule) } : {}),
     subBehaviorSortOrder: behavior.sub_behavior_sort_order ?? 0,
     inheritParentSchedule: behavior.parent_behavior_id ? behavior.inherit_parent_schedule ?? false : false,
     whereKind: storedBehaviorWhere(behavior).where_kind,

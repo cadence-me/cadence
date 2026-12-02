@@ -218,7 +218,7 @@ function groupOccurrencesByParentSlot(
   const groups = new Map<string, TimelineOccurrenceView[]>();
 
   for (const occurrence of occurrences) {
-    const slotKey = occurrence.parentSlotKey ?? occurrence.scheduledFor;
+    const slotKey = Temporal.Instant.from(occurrence.scheduledFor).toString();
     const key = `${scope}-parent-${occurrence.parentBehaviorId}-${occurrence.localDate}-${slotKey}`;
     const group = groups.get(key) ?? [];
     group.push(occurrence);

@@ -5,6 +5,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { RefreshProvider } from "@cadence/ui/runtime";
+import { resolveParentSlotRollup } from "@cadence/core/resolvers/sub-behavior.resolver";
 
 import { Timeline } from "@/components/timeline/Timeline";
 import { TimelineGroup } from "@/components/timeline/TimelineGroup";
@@ -17,6 +18,7 @@ import type {
   OccurrenceFormAction,
   TimeTrackingFormAction,
   TimelineOccurrenceView,
+  TimelineParentGroupView,
   TimelineView,
 } from "@/lib/types/timeline";
 
@@ -92,7 +94,7 @@ function makeOccurrence(overrides: Partial<TimelineOccurrenceView> = {}): Timeli
   };
 }
 
-function makeTimeline(): TimelineView {
+function makeTimeline(includeSibling = false): TimelineView {
   const readBook = makeOccurrence();
   const subStep = makeOccurrence({
     id: "occ-sub",
@@ -102,6 +104,23 @@ function makeTimeline(): TimelineView {
     parentTitle: "Evening routine",
     subBehaviorSortOrder: 0,
   });
+
+  const children = includeSibling
+    ? [subStep, { ...subStep, id: "occ-quads", behaviorId: "behavior-quads", title: "Stretch quads", subBehaviorSortOrder: 1 }]
+    : [subStep];
+  const parentGroup: TimelineParentGroupView = {
+    key: "parent-routine",
+    parentBehaviorId: "behavior-routine",
+    title: "Evening routine",
+    localDate: subStep.localDate,
+    scheduledFor: subStep.scheduledFor,
+    scheduledTimeLabel: subStep.scheduledTimeLabel,
+    children,
+    rollup: resolveParentSlotRollup(children.map(child => child.status)),
+    visualTone: "needs_decision",
+    showDecisionActions: true,
+    isVisibleInNeedsDecision: true,
+  };
 
   return {
     timezone: "America/New_York",
@@ -134,7 +153,7 @@ function makeTimeline(): TimelineView {
     needsDecision: {
       title: "Needs decision",
       emptyMessage: "No prior unresolved occurrences.",
-      occurrenceCount: 2,
+      occurrenceCount: 1 + children.length,
       daySections: [
         {
           key: "needs-2026-11-25",
@@ -143,8 +162,8 @@ function makeTimeline(): TimelineView {
           label: "Wednesday, November 25",
           relativeLabel: "Prior unresolved",
           emptyMessage: "No behaviors on this day",
-          occurrences: [readBook, subStep],
-          unresolvedOccurrenceCount: 2,
+          occurrences: [readBook, ...children],
+          unresolvedOccurrenceCount: 1 + children.length,
           occurrenceGroups: [
             {
               key: "group-read",
@@ -154,30 +173,7 @@ function makeTimeline(): TimelineView {
               isGroupedStack: false,
             },
           ],
-          parentGroups: [
-            {
-              key: "parent-routine",
-              parentBehaviorId: "behavior-routine",
-              title: "Evening routine",
-              localDate: "2026-11-25",
-              scheduledFor: subStep.scheduledFor,
-              scheduledTimeLabel: "Evening",
-              children: [subStep],
-              rollup: {
-                status: "unresolved",
-                statusLabel: "Unresolved",
-                completedCount: 0,
-                notCompletedCount: 0,
-                unresolvedCount: 1,
-                resolvedCount: 0,
-                totalCount: 1,
-                progressLabel: "0/1",
-              },
-              visualTone: "needs_decision",
-              showDecisionActions: true,
-              isVisibleInNeedsDecision: true,
-            },
-          ],
+          parentGroups: [parentGroup],
           rows: [
             {
               kind: "behavior",
@@ -190,32 +186,7 @@ function makeTimeline(): TimelineView {
                 isGroupedStack: false,
               },
             },
-            {
-              kind: "parent",
-              key: "parent-routine",
-              group: {
-                key: "parent-routine",
-                parentBehaviorId: "behavior-routine",
-                title: "Evening routine",
-                localDate: "2026-11-25",
-                scheduledFor: subStep.scheduledFor,
-                scheduledTimeLabel: "Evening",
-                children: [subStep],
-                rollup: {
-                  status: "unresolved",
-                  statusLabel: "Unresolved",
-                  completedCount: 0,
-                  notCompletedCount: 0,
-                  unresolvedCount: 1,
-                  resolvedCount: 0,
-                  totalCount: 1,
-                  progressLabel: "0/1",
-                },
-                visualTone: "needs_decision",
-                showDecisionActions: true,
-                isVisibleInNeedsDecision: true,
-              },
-            },
+            { kind: "parent", key: parentGroup.key, group: parentGroup },
           ],
         },
       ],
@@ -240,7 +211,7 @@ function makeTimeline(): TimelineView {
 
 describe("Needs decision horizontal containment and Duration parity", () => {
   it("constrains grid tracks and prevents horizontal overflow in the Needs decision dialog on web and desktop", async () => {
-    const timeline = makeTimeline();
+    const timeline = makeTimeline(true);
 
     await act(async () =>
       root.render(
@@ -289,9 +260,10 @@ describe("Needs decision horizontal containment and Duration parity", () => {
 
     // Expand the routine inside Needs decision and verify child rows also render Duration.
     const routineToggle = dialog!.querySelector<HTMLButtonElement>(
-      "[data-parent-slot-key] button[aria-expanded]",
-    )!;
-    await act(async () => routineToggle.click());
+      '[data-parent-slot-key] button[aria-expanded="false"]',
+    );
+    expect(routineToggle).toBeTruthy();
+    await act(async () => routineToggle!.click());
     const subRow = dialog?.querySelector<HTMLElement>('article[data-occurrence-id="occ-sub"]');
     expect(subRow?.querySelector('[aria-label="Duration"]')?.textContent).toContain(
       "Usually 10m 0s · Based on 4 tracked completions",
@@ -329,6 +301,12 @@ describe("Needs decision horizontal containment and Duration parity", () => {
       "About 30m 0s · Estimated from description",
     );
     expect(readRow?.textContent).toContain("Set intended duration");
+    const child = dialog?.querySelector<HTMLElement>('article[data-occurrence-id="occ-sub"]');
+    expect(child?.textContent).toContain("Part of Evening routine");
+    expect(child?.querySelector('[aria-label="Duration"]')?.textContent).toContain(
+      "Usually 10m 0s · Based on 4 tracked completions",
+    );
+    expect(dialog?.querySelector("[data-parent-slot-key]")).toBeNull();
   });
 
   it("keeps DayNoteControl label on one line and constrains summary width", async () => {

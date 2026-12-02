@@ -1,3 +1,5 @@
+import { behaviorLogAnchorDate } from "../behaviorlog-routine-schedule";
+import { readRoutineSchedule } from "../resolvers/sub-behavior.resolver";
 import type { OpportunityAddedBy } from "../types/database";
 import { Temporal } from "@js-temporal/polyfill";
 import { isBehaviorLogScheduleBoundary } from "../resolvers/behavior-configuration.resolver";
@@ -40,7 +42,8 @@ export function assembleBehaviorLogExistingRecords(input: {
       const configuration = event.next_configuration;
       return configuration !== null && typeof configuration === "object" && !Array.isArray(configuration) && configuration.active === true;
     }) : boundaries.at(-1);
-    return toExistingSchedules(behavior, boundary);
+    const parent = behavior.inherit_parent_schedule && behavior.parent_behavior_id ? behaviorById.get(behavior.parent_behavior_id) : undefined;
+    return toExistingSchedules(behavior, boundary, parent?.created_at);
   });
   const schedulesById = new Map(schedules.map((schedule) => [schedule.id, schedule]));
   const runOwners = new Map((input.importRuns ?? []).filter((run) => run.status === "applied").map((run) => [run.id, run.user_id]));
@@ -126,6 +129,7 @@ function toExistingBehavior(behavior: BehaviorGraphRecord, schedules: BehaviorLo
     inheritParentSchedule: behavior.inherit_parent_schedule ?? false,
     sourceOriginalId: behavior.id,
     schedules,
+    ...(behavior.routine_schedule == null ? {} : { routineSchedule: readRoutineSchedule(behavior.routine_schedule) }),
     configurationSnapshot: toExistingBehaviorConfiguration(behavior),
   };
 }
@@ -147,7 +151,7 @@ function toExistingBehaviorConfiguration(behavior: BehaviorGraphRecord) {
             sortOrder: slot.sort_order,
           })),
         }))
-      : [
+      : behavior.recurrence_rule === null ? [] : [
           {
             recurrenceRule: behavior.recurrence_rule,
             sortOrder: 0,
@@ -165,6 +169,8 @@ function toExistingBehaviorConfiguration(behavior: BehaviorGraphRecord) {
   return {
     categoryId: behavior.category_id,
     scheduleGraph,
+    ...(behavior.routine_schedule == null ? {} : { routineSchedule: readRoutineSchedule(behavior.routine_schedule) }),
+    ...(behavior.parent_behavior_id ? { parentBehaviorId: behavior.parent_behavior_id, inheritParentSchedule: behavior.inherit_parent_schedule } : {}),
     browserReminderEnabled: behavior.browser_reminder_enabled,
     emailReminderEnabled: behavior.email_reminder_enabled,
     reminderOffsetMinutes: behavior.reminder_offset_minutes,
@@ -176,34 +182,36 @@ function toExistingBehaviorConfiguration(behavior: BehaviorGraphRecord) {
 function toExistingSchedules(
   behavior: BehaviorGraphRecord,
   boundary: PortabilityConfigurationEventRow | undefined,
+  parentCreatedAt?: string,
 ): BehaviorLogExistingSchedule[] {
   const timezone = behavior.timezone || DEFAULT_TIMEZONE;
 
-  return behavior.schedule_slots.map((slot) => ({
-    id: slot.id,
-    rowUpdatedAtUtc: slot.updated_at,
-    behaviorId: behavior.id,
-    recurrenceProfile: BEHAVIORLOG_RECURRENCE_PROFILE,
-    recurrence: toBehaviorLogRecurrence(
-      normalizeRecurrenceRule(behavior.schedules?.find((parent) => parent.id === slot.behavior_schedule_id)?.recurrence_rule ?? behavior.recurrence_rule),
-    ),
-    timezone,
-    localTime: normalizeTime(slot.start_time),
-    windowStartLocal:
-      slot.kind === "range" ? normalizeTime(slot.start_time) : null,
-    windowEndLocal:
-      slot.kind === "range" && slot.end_time
-        ? normalizeTime(slot.end_time)
+  return behavior.schedule_slots.map((slot) => {
+    const rule = normalizeRecurrenceRule(behavior.schedules?.find((schedule) => schedule.id === slot.behavior_schedule_id)?.recurrence_rule ?? behavior.recurrence_rule);
+    return {
+      id: slot.id,
+      rowUpdatedAtUtc: slot.updated_at,
+      behaviorId: behavior.id,
+      recurrenceProfile: BEHAVIORLOG_RECURRENCE_PROFILE,
+      recurrence: toBehaviorLogRecurrence(rule),
+      timezone,
+      localTime: normalizeTime(slot.start_time),
+      windowStartLocal:
+        slot.kind === "range" ? normalizeTime(slot.start_time) : null,
+      windowEndLocal:
+        slot.kind === "range" && slot.end_time
+          ? normalizeTime(slot.end_time)
+          : null,
+      cadenceScheduleKind: slot.kind === "range" ? "range" : "exact",
+      cadenceSchedulePreset: normalizeSchedulePreset(slot.preset),
+      activeFromLocalDate: boundary?.effective_local_date ?? instantToLocalDate(behavior.created_at, timezone),
+      anchorLocalDate: behaviorLogAnchorDate(rule, timezone, behavior.created_at, parentCreatedAt),
+      activeUntilLocalDate: behavior.archived_at
+        ? boundary?.effective_local_date ?? instantToLocalDate(behavior.archived_at, timezone)
         : null,
-    cadenceScheduleKind: slot.kind === "range" ? "range" : "exact",
-    cadenceSchedulePreset: normalizeSchedulePreset(slot.preset),
-    activeFromLocalDate: boundary?.effective_local_date ?? instantToLocalDate(behavior.created_at, timezone),
-    anchorLocalDate: instantToLocalDate(behavior.created_at, timezone),
-    activeUntilLocalDate: behavior.archived_at
-      ? boundary?.effective_local_date ?? instantToLocalDate(behavior.archived_at, timezone)
-      : null,
-    sourceOriginalId: slot.id,
-  }));
+      sourceOriginalId: slot.id,
+    };
+  });
 }
 
 function toExistingOccurrence(

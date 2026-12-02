@@ -211,10 +211,13 @@ export function useOccurrenceMarkDetailParts({ occurrence, justMarked, toneClass
       below: null,
     };
   }
-  const saveAt = (instant: string) => run(() => context.actions.doneAt({ occurrenceId: occurrence.id, doneAt: instant }), `Saved as done at ${timeLabel(instant)}.`);
+  const saveAt = (instant: string) => run(
+    () => context.actions.doneAt({ occurrenceId: occurrence.id, doneAt: instant }),
+    noticeText("timeline.done-at-saved", { time: timeLabel(instant) }),
+  );
   const saveJustNow = () => run(
     () => context.actions.doneAt({ occurrenceId: occurrence.id, doneAt: DONE_AT_JUST_NOW }),
-    `Saved as done at ${timeLabel(occurrence.statusMarkedAt ?? justMarked.at)}.`,
+    noticeText("timeline.done-at-saved", { time: timeLabel(occurrence.statusMarkedAt ?? justMarked.at) }),
   );
 
   if (current.state === "other") {

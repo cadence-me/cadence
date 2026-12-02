@@ -114,6 +114,12 @@
       "interactions": ["INT-BEHAVIOR-030"],
       "previous": [{ "text": "Default duration saved.", "until": "2026-11-25", "change": "The field is now the intended duration; tracked time decides the length from 3 tracked completions (Ticket 366, D34)." }]
     },
+    "timeline.done-at-saved": {
+      "meaning": "Confirms the completion time saved from the Timeline row.",
+      "text": "Saved as done at {time}.",
+      "style": "outcome",
+      "interactions": ["INT-TIMELINE-018"]
+    },
     "timeline.note-saving": {
       "meaning": "Shows beside the note editor while a day note, an occurrence note or the note of an existing Period is saving.",
       "text": "Saving...",

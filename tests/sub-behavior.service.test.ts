@@ -90,6 +90,69 @@ const customChild = () =>
   record(CHILD_B, { parent_behavior_id: PARENT, inherit_parent_schedule: false, sub_behavior_sort_order: 1, title: "Retinol" }, "22:00:00");
 
 describe("sub-behavior Behavior writes", () => {
+  const morning = "aaa00000-0000-4000-8000-000000000001";
+  const evening = "aaa00000-0000-4000-8000-000000000002";
+  const shared = { kind: "parent" as const, times: [
+    { slotId: morning, name: "Morning" }, { slotId: evening, name: "Evening" },
+  ] };
+  function sharedParent() {
+    const row = record(PARENT, { routine_schedule: shared }, "08:00");
+    const schedule = row.schedules![0]!;
+    const base = schedule.schedule_slots[0]!;
+    schedule.schedule_slots = [{ ...base, id: morning }, { ...base, id: evening, start_time: "20:00", sort_order: 1 }];
+    return row;
+  }
+
+  it("creates a child at only its selected shared time", async () => {
+    const { store, calls } = memoryStore([sharedParent()]);
+    await createBehavior(store, { userId: USER_ID, timezone: "America/New_York", recordedAt: RECORDED_AT, newId: () => CHILD_A,
+      values: values("08:00", { parentBehaviorId: PARENT, inheritParentSchedule: true, routineSchedule: { kind: "follow", slotIds: [evening] } }),
+    });
+    expect(calls.created[0]?.behavior.scheduled_time).toBe("20:00");
+    expect(calls.created[0]?.schedules[0]?.slots.map(slot => slot.start_time)).toEqual(["20:00"]);
+    expect(calls.created[0]?.configurationEventPlan.nextConfiguration.routineSchedule).toEqual({ kind: "follow", slotIds: [evening] });
+  });
+
+  it("moves only children following the edited shared time and retains their slot IDs", async () => {
+    const parent = sharedParent();
+    const early = record(CHILD_A, { parent_behavior_id: PARENT, inherit_parent_schedule: true, routine_schedule: { kind: "follow", slotIds: [morning] } }, "08:00");
+    const late = record(CHILD_B, { parent_behavior_id: PARENT, inherit_parent_schedule: true, routine_schedule: { kind: "follow", slotIds: [evening] } }, "20:00");
+    const { store, calls } = memoryStore([parent, early, late]);
+    const next = values("08:00", { routineSchedule: shared });
+    const rule = next.schedules[0]!;
+    rule.id = parent.schedules![0]!.id;
+    const entry = rule.timeEntries[0]!;
+    rule.timeEntries = [{ ...entry, id: morning }, { ...entry, id: evening, startTime: "21:00", sortOrder: 1 }];
+    await updateBehavior(store, { behaviorId: PARENT, expectedUpdatedAt: parent.updated_at, recordedAt: RECORDED_AT, values: next });
+    expect(calls.groupUpdated[0]?.map(row => row.behaviorId)).toEqual([PARENT, CHILD_B]);
+    expect(calls.groupUpdated[0]?.[1]?.schedules[0]?.slots).toMatchObject([{ id: late.schedules![0]!.schedule_slots[0]!.id, start_time: "21:00" }]);
+  });
+
+  it("keeps the parent and its follower intact if the store cannot update both together", async () => {
+    const parent = sharedParent();
+    const child = record(CHILD_A, { parent_behavior_id: PARENT, inherit_parent_schedule: true, routine_schedule: { kind: "follow", slotIds: [evening] } }, "20:00");
+    const { store, calls } = memoryStore([parent, child]);
+    delete store.updateBehaviorGroupWithAtomicScheduleGraphs;
+    await expect(updateBehavior(store, { behaviorId: PARENT, expectedUpdatedAt: parent.updated_at, recordedAt: RECORDED_AT,
+      values: values("", { schedules: [], routineSchedule: { kind: "parent", times: [] } }),
+    })).rejects.toThrow("Sub-behaviors are not available here.");
+    expect(calls.updated).toEqual([]);
+  });
+
+  it("removes a parent schedule without changing the follower's own stored times", async () => {
+    const parent = sharedParent();
+    const child = record(CHILD_A, { parent_behavior_id: PARENT, inherit_parent_schedule: true, routine_schedule: { kind: "follow", slotIds: [evening] } }, "20:00");
+    const { store, calls } = memoryStore([parent, child, customChild()]);
+    await updateBehavior(store, { behaviorId: PARENT, expectedUpdatedAt: parent.updated_at, recordedAt: RECORDED_AT,
+      values: values("", { schedules: [], routineSchedule: { kind: "parent", times: [] } }),
+    });
+    const [group, converted] = calls.groupUpdated[0]!;
+    expect(group?.behavior).toMatchObject({ scheduled_time: null, recurrence_rule: null, routine_schedule: { kind: "parent", times: [] } });
+    expect(converted?.behavior).toMatchObject({ parent_behavior_id: PARENT, inherit_parent_schedule: false, routine_schedule: null, scheduled_time: "20:00" });
+    expect(converted?.schedules[0]?.slots[0]?.id).toBe(child.schedules![0]!.schedule_slots[0]!.id);
+    expect(calls.groupUpdated[0]).toHaveLength(2);
+  });
+
   it("creates an inheriting sub-behavior with the parent's schedule and the link in its baseline", async () => {
     const { store, calls } = memoryStore([parentRow(), inheritingChild()]);
     await createBehavior(store, {

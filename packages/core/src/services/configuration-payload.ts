@@ -62,6 +62,7 @@ export function toBehaviorConfigurationSnapshotPayload(
     parent_behavior_id: snapshot.parentBehaviorId ?? null,
     inherit_parent_schedule: snapshot.parentBehaviorId ? snapshot.inheritParentSchedule ?? false : false,
     ...(options.alongside || alongside !== null ? { alongside } : {}),
+    ...(snapshot.routineSchedule ? { routine_schedule: snapshot.routineSchedule } : {}),
   };
 }
 
@@ -76,6 +77,7 @@ export function toStoredConfigurationSnapshot(value: Json): Json {
   if (!Array.isArray(schedules)) throw new Error("Invalid configuration schedule graph.");
   return {
     category_id: snapshot.categoryId ?? null,
+    ...(snapshot.routineSchedule ? { routine_schedule: snapshot.routineSchedule } : {}),
     location_text: snapshot.locationText ?? null,
     // Export assembly derives a missing Where from location text (Ticket 215).
     ...(snapshot.whereKind === undefined ? {} : { where_kind: snapshot.whereKind }),

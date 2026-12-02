@@ -24,6 +24,9 @@ import {
   isUnscheduledOpportunity,
   attachCandidates,
   groupSubBehaviors,
+  parentOption,
+  effectiveScheduleLabel,
+  type ParentOption,
   parentChoices,
   projectBehaviorList,
   type BehaviorSort,
@@ -98,7 +101,7 @@ type BehaviorListProps = Readonly<{
    * form fields plus parent_behavior_id). Without it there is no inline add.
    */
   createAction?: BehaviorFormAction;
-  /** Shows the parent field in edit forms and the sub-behavior manager. Default on for web. */
+  /** Shows the parent field in edit forms and the sub-behavior manager. Available on web and Mac. */
   subBehaviorsEnabled?: boolean;
   /**
    * Ticket 358 (D33): each Behavior's alongside setting and guess, by Behavior id. The
@@ -121,7 +124,7 @@ type BehaviorListProps = Readonly<{
 
 /** The first control of each field a tip's link can open. */
 const EDIT_FIELD_SELECTOR: Readonly<Record<BehaviorEditField, string>> = {
-  time: '[name*="_exact_time_"], [name*="_range_start_"], [name*="_range_preset_"]',
+  time: '[name="routine_slot_id"], [name*="_exact_time_"], [name*="_range_start_"], [name*="_range_preset_"]',
   length: '[name="default_duration_minutes"]',
   where: '[name="where_kind"]',
   description: '[name="description"]',
@@ -196,7 +199,7 @@ export function BehaviorList({
   allowOpportunity = true,
   reorderAction,
   createAction,
-  subBehaviorsEnabled = reminderRuntime === "web",
+  subBehaviorsEnabled = true,
   alongsideViews = null,
   periods,
   periodLabelSuggestions,
@@ -219,6 +222,7 @@ export function BehaviorList({
     return result;
   }, [runAction]);
   const listRunAction = runAction ? announcedRunAction : undefined;
+  const [scheduleEdit, setScheduleEdit] = useState<BehaviorEditTarget | null>(null);
   const [categoryFilter, setCategoryFilter] = useState("all");
   const [sort, setSort] = useState<BehaviorSort>("time");
   const removedCategory = categoryFilter !== "all" && categoryFilter !== "none" &&
@@ -316,12 +320,12 @@ export function BehaviorList({
       return result;
     } : undefined,
     onDetach: (child) => updateAction(EMPTY_ACTION_STATE, behaviorViewFormData(child, { parentBehaviorId: null })),
-    onAttach: async (behaviorId) => {
+    onAttach: async (behaviorId, inherit, slotIds) => {
       const behavior = allBehaviorRows.find((row) => row.id === behaviorId);
       if (!behavior) return { status: "error", message: "Reload this page and try again." };
-      return updateAction(EMPTY_ACTION_STATE, behaviorViewFormData(behavior, { parentBehaviorId: parent.id, inheritParentSchedule: true }));
+      return updateAction(EMPTY_ACTION_STATE, behaviorViewFormData(behavior, { parentBehaviorId: parent.id, inheritParentSchedule: inherit, slotIds }));
     },
-    onCreate: createAction ? async (title) => {
+    onCreate: createAction && parent.routineSchedule?.kind !== "parent" ? async (title) => {
       const result = await createAction(EMPTY_ACTION_STATE, newSubBehaviorFormData(parent, title));
       const created = result.behavior;
       if (result.status === "success" && created) setCreatedBehaviorRows((current) => upsertBehaviorView(current, created));
@@ -348,6 +352,9 @@ export function BehaviorList({
         analytics={options.archived ? undefined : analytics}
         behaviorAnalytics={options.archived ? undefined : behaviorAnalyticsById.get(behavior.id) ?? null}
         parentSummary={parentSummary}
+        childrenOfParent={children}
+        onEditSchedule={options.archived ? undefined : (child) => setScheduleEdit({ behaviorId: child.id, field: "time" })}
+        createChildAction={subBehaviorsEnabled && !options.archived && behavior.routineSchedule?.kind === "parent" ? createAction : undefined}
         updateAction={announcedUpdateAction}
         lifecycleFormAction={lifecycleFormAction}
         lifecycleResult={lifecycleState}
@@ -360,12 +367,13 @@ export function BehaviorList({
         noteShortcutAction={noteShortcutAction}
         sourceLinkCoordinator={linkCoordinator}
         allowOpportunity={allowOpportunity}
-        editRequest={!options.archived && editTarget?.behaviorId === behavior.id ? editTarget : null}
+        editRequest={!options.archived && scheduleEdit?.behaviorId === behavior.id ? scheduleEdit
+          : !options.archived && editTarget?.behaviorId === behavior.id ? editTarget : null}
         parentOptions={choices?.options}
         parentLocked={choices?.locked}
         savedPlaces={savedPlaces}
         alongside={alongsideViews ? alongsideViews[behavior.id] ?? UNANSWERED_ALONGSIDE : undefined}
-        subBehaviorManager={subBehaviorsEnabled && !options.archived && !behavior.parentBehaviorId ? (
+        subBehaviorManager={subBehaviorsEnabled && !options.archived && !behavior.parentBehaviorId && !behavior.isOpportunity ? (
           <SubBehaviorManager
             parent={behavior}
             subBehaviors={children}
@@ -678,6 +686,9 @@ function BehaviorRecord({
   allowOpportunity = true,
   nested = false,
   parentSummary = null,
+  childrenOfParent = [],
+  onEditSchedule,
+  createChildAction,
   parentOptions,
   parentLocked = false,
   subBehaviorManager = null,
@@ -690,7 +701,10 @@ function BehaviorRecord({
   nested?: boolean;
   /** Rolled-up adherence of a parent with sub-behaviors. */
   parentSummary?: AnalyticsParentSummary | null;
-  parentOptions?: readonly { id: string; title: string }[];
+  childrenOfParent?: readonly BehaviorView[];
+  onEditSchedule?: (child: BehaviorView) => void;
+  createChildAction?: BehaviorFormAction;
+  parentOptions?: readonly ParentOption[];
   parentLocked?: boolean;
   subBehaviorManager?: ReactNode;
   subBehaviors?: ReactNode;
@@ -715,6 +729,8 @@ function BehaviorRecord({
   /** Ticket 358: present only while `CADENCE_ALONGSIDE` is on. */
   alongside?: AlongsideFormView;
 }>) {
+  const [addingChild, setAddingChild] = useState(false);
+  const finishAdding = useCallback(() => setAddingChild(false), []);
   const [hasOpenedEdit, setHasOpenedEdit] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   // A reviewed suggestion fills only the form for the revision it was made for; any
@@ -729,9 +745,10 @@ function BehaviorRecord({
     handledEdit.current = editRequest;
     const details = settingsRef.current;
     if (!details) return;
+    details.closest<HTMLDetailsElement>("[data-sub-behavior-rows]")?.setAttribute("open", "");
     details.open = true;
     const field = editRequest.field ? details.querySelector<HTMLElement>(EDIT_FIELD_SELECTOR[editRequest.field]) : null;
-    (field ?? details).scrollIntoView({ block: "center" });
+    (field ?? details).scrollIntoView?.({ block: "center" });
     field?.focus({ preventScroll: true });
   }, [editRequest]);
   const reviewWhere = useCallback((draft: WhereDraft) => {
@@ -773,6 +790,29 @@ function BehaviorRecord({
             ) : null}
           </div>
 
+          {nested && <p className="-mt-3 text-sm text-muted-readable">{effectiveScheduleLabel(behavior)}</p>}
+          {behavior.routineSchedule?.kind === "parent" && (
+            <div className="-mt-2 grid gap-2 text-sm">
+              <p>{behavior.routineSchedule.times.length ? "Shared parent times" : "Scheduled by sub-behaviors"}</p>
+              {behavior.routineSchedule.times.length > 0 && (
+                <p className="text-muted-readable">{parentOption(behavior).sharedTimes?.map((time) => `${time.name} · ${time.label}`).join(" / ")}</p>
+              )}
+              {childrenOfParent.length ? (
+                <ul className="divide-y divide-line">
+                  {childrenOfParent.map((child) => (
+                    <li key={child.id} className="grid min-w-0 gap-x-3 py-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)_auto]">
+                      <span className="break-words">{child.title}</span>
+                      <span className="text-muted-readable">{effectiveScheduleLabel(child)}</span>
+                      {onEditSchedule && <button type="button" className="product-action product-action-secondary justify-self-start"
+                        onClick={() => onEditSchedule(child)} aria-label={`Edit schedule for ${child.title}`}>Edit</button>}
+                    </li>
+                  ))}
+                </ul>
+              ) : <p className="text-muted-readable">No sub-behaviors. Add one to put this routine on the Timeline.</p>}
+              {createChildAction && <button type="button" className="product-action product-action-primary justify-self-start"
+                onClick={() => setAddingChild(!addingChild)} aria-expanded={addingChild}>{addingChild ? "Close new sub-behavior" : "Add sub-behavior"}</button>}
+            </div>
+          )}
           {upcoming ? <p className="-mt-3 text-xs text-muted-readable">{upcoming}</p> : null}
           {notRunning ? (
             <div className="-mt-3 grid gap-1">
@@ -828,6 +868,14 @@ function BehaviorRecord({
         ) : null}
       </div>
 
+      {addingChild && createChildAction && (
+        <section className="grid gap-3 border-l border-line pl-3" aria-label="New sub-behavior">
+          <h4>New sub-behavior</h4>
+          <BehaviorForm mode="create" action={createChildAction} categories={categories}
+            parentOptions={[parentOption(behavior)]} initialParentId={behavior.id} reminderRuntime={reminderRuntime}
+            onSuccess={finishAdding} savedPlaces={savedPlaces} />
+        </section>
+      )}
       <details
         ref={settingsRef}
         className="group"
@@ -872,6 +920,7 @@ function BehaviorRecord({
                     allowOpportunity={allowOpportunity}
                     parentOptions={parentOptions}
                     parentLocked={parentLocked}
+                    childrenOfParent={childrenOfParent}
                     savedPlaces={savedPlaces}
                     alongside={alongside}
                     whereAssist={assistInForm ? placeAssist : null}
@@ -948,7 +997,9 @@ function BehaviorMetadata({
   return (
     <dl className="grid gap-1 text-sm leading-5 text-muted-readable">
       <SummaryItem label="Category" value={behavior.categoryName} />
-      {isUnscheduledOpportunity(behavior) ? (
+      {behavior.routineSchedule?.kind === "parent" && !behavior.routineSchedule.times.length ? (
+        <SummaryItem label="Scheduled" value="Set on each sub-behavior" />
+      ) : isUnscheduledOpportunity(behavior) ? (
         <div className="grid min-w-0 gap-x-4 gap-y-1 sm:grid-cols-[7.5rem_minmax(0,1fr)]">
           <dt className="text-foreground">Scheduled</dt>
           <dd className="min-w-0"><Notice id="opportunity.no-schedule" as="span" /></dd>
@@ -959,7 +1010,7 @@ function BehaviorMetadata({
           <SummaryItem label="Recurrence" value={behavior.recurrenceSummary} />
         </>
       )}
-      <SummaryItem label="Reminders" value={behavior.reminderSummary} />
+      <SummaryItem label="Reminders" value={behavior.routineSchedule?.kind === "parent" ? "Set on each sub-behavior" : behavior.reminderSummary} />
       {behavior.description ? (
         <SummaryItem label="Description" value={behavior.description} />
       ) : null}

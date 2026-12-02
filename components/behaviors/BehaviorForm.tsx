@@ -14,6 +14,8 @@ import { useFormStatus } from "react-dom";
 
 import { ReminderEditor } from "@/components/behaviors/ReminderEditor";
 import { SubBehaviorDraftEditor, type SubBehaviorDraft } from "@/components/behaviors/SubBehaviorEditor";
+import { SharedTimeChoices } from "./SharedTimeChoices";
+import { formatScheduledTimeLabel } from "@cadence/core/services/behavior-values";
 import type { ParentOption } from "@/components/behaviors/behavior-list-state";
 import { Notice } from "@/components/feedback/Notice";
 import { PlaceAutocomplete } from "@/components/travel/PlaceAutocomplete";
@@ -26,18 +28,13 @@ import { formatRunDay, localDateIn } from "@/lib/ui/behavior-run";
 import type {
   BehaviorActionState,
   BehaviorFormAction,
-  BehaviorRecurrenceFormDefaults,
-  BehaviorRecurrenceKind,
   BehaviorView,
   BehaviorWhereKind,
   CategoryOption,
 } from "@/lib/types/behavior";
-import {
-  TIME_RANGE_PRESETS,
-  TIME_RANGE_PRESET_LIST,
-  type TimeRangePreset,
-} from "@/lib/types/schedule";
-import type { Weekday } from "@/lib/types/recurrence";
+import { ScheduleEditor, initialScheduleRows, defaultScheduleRow, nameScheduleRows, resetBehaviorScheduleDraft, type ScheduleFormRow } from "./ScheduleEditor";
+export { resetBehaviorScheduleDraft } from "./ScheduleEditor";
+export type { ScheduleFormRow, TimeEntryRow } from "./ScheduleEditor";
 
 type BehaviorFormProps = Readonly<{
   mode: "create" | "edit";
@@ -65,6 +62,8 @@ type BehaviorFormProps = Readonly<{
   parentOptions?: readonly ParentOption[];
   /** True when this Behavior has sub-behaviors, so it can't go under another one. */
   parentLocked?: boolean;
+  childrenOfParent?: readonly BehaviorView[];
+  initialParentId?: string;
   /** Create mode: let the person draft sub-behaviors that save with this Behavior. */
   allowSubBehaviorDrafts?: boolean;
   /** Unique saved places from other Behaviors for instant zero-cost local matching. */
@@ -81,56 +80,17 @@ type BehaviorFormProps = Readonly<{
   whereAssist?: ReactNode;
 }>;
 
-export type TimeEntryRow = {
-  key: string;
-  id: string;
-  kind: "exact" | "range";
-  exactTime: string;
-  rangeStart: string;
-  rangeEnd: string;
-  rangePreset: TimeRangePreset | null;
-};
-
-export type ScheduleFormRow = {
-  key: string;
-  id: string;
-  recurrenceDefaults: BehaviorRecurrenceFormDefaults;
-  recurrenceKind: BehaviorRecurrenceKind;
-  timeEntries: TimeEntryRow[];
-};
-
 const EMPTY_ACTION_STATE: BehaviorActionState = {
   status: "idle",
   message: "",
 };
 
-const DEFAULT_RECURRENCE: BehaviorRecurrenceFormDefaults = {
-  kind: "daily",
-  dailyInterval: 1,
-  everyDays: 2,
-  weeklyInterval: 1,
-  weeklyDays: ["monday"],
-  monthlyInterval: 1,
-  monthlyDay: 1,
-};
-
-const WEEKDAY_OPTIONS: Array<{ value: Weekday; label: string }> = [
-  { value: "monday", label: "Mon" },
-  { value: "tuesday", label: "Tue" },
-  { value: "wednesday", label: "Wed" },
-  { value: "thursday", label: "Thu" },
-  { value: "friday", label: "Fri" },
-  { value: "saturday", label: "Sat" },
-  { value: "sunday", label: "Sun" },
-];
 const WHERE_OPTIONS: Array<{ value: BehaviorWhereKind | ""; label: string }> = [
   { value: "", label: "Not set" },
   { value: "anywhere", label: "Anywhere" },
   { value: "home", label: "Home" },
   { value: "place", label: "A place" },
 ];
-const MAX_SCHEDULE_ROWS = 6;
-const MAX_TIME_ENTRIES_PER_SCHEDULE = 8;
 
 export function BehaviorForm({
   mode,
@@ -146,6 +106,8 @@ export function BehaviorForm({
   allowOpportunity = true,
   parentOptions,
   parentLocked = false,
+  childrenOfParent = [],
+  initialParentId = "",
   allowSubBehaviorDrafts = false,
   savedPlaces = [],
   placeSearchClient,
@@ -180,15 +142,33 @@ export function BehaviorForm({
   const [isOpportunity, setIsOpportunity] = useState(behavior?.isOpportunity === true);
   const [alongsideAnswer, setAlongsideAnswer] = useState<AlongsideAnswer>(alongside?.answer ?? "unanswered");
   const unscheduled = scheduleRows.length === 0;
-  const [parentId, setParentId] = useState(behavior?.parentBehaviorId ?? "");
+  const storedMode = behavior?.routineSchedule?.kind === "parent"
+    ? behavior.routineSchedule.times.length ? "shared" : "independent" : "ordinary";
+  const [parentMode, setParentMode] = useState<"ordinary" | "shared" | "independent">(storedMode);
+  const [confirmRemoval, setConfirmRemoval] = useState(false);
+  const [parentId, setParentId] = useState(behavior?.parentBehaviorId ?? initialParentId);
+  const selectedParent = parentOptions?.find((option) => option.id === parentId);
   const [inheritSchedule, setInheritSchedule] = useState(behavior?.parentBehaviorId ? behavior.inheritParentSchedule ?? true : true);
+  const savedSelection = behavior?.routineSchedule?.kind === "follow" ? behavior.routineSchedule.slotIds : null;
+  const [selectedSlots, setSelectedSlots] = useState<readonly string[] | null>(savedSelection);
   const [subBehaviorDrafts, setSubBehaviorDrafts] = useState<SubBehaviorDraft[]>([]);
-  const parentTitle = parentOptions?.find((option) => option.id === parentId)?.title ?? null;
-  // An opportunity Behavior stays out of routines: it is never a parent or a sub-behavior.
-  const showParentField = Boolean(parentOptions) && !parentLocked && !isOpportunity && subBehaviorDrafts.length === 0 &&
-    (parentId === "" || parentTitle !== null);
-  const followsParent = Boolean(parentId) && inheritSchedule;
-  const inRoutine = Boolean(parentId) || parentLocked || subBehaviorDrafts.length > 0;
+  const parentTitle = selectedParent?.title;
+  const isParent = parentMode !== "ordinary" || parentLocked || subBehaviorDrafts.length > 0;
+  const showParentField = Boolean(parentOptions) && !isParent && !isOpportunity && (!parentId || selectedParent);
+  const followsParent = Boolean(parentId) && inheritSchedule && selectedParent?.sharedTimes?.length !== 0;
+  const inRoutine = Boolean(parentId) || isParent;
+  // The core mirrors a follower from its parent. Its hidden fields must not validate an unfinished independent draft.
+  const submittedRows = parentMode === "independent" ? [] : followsParent ? initialScheduleRows(behavior) : scheduleRows;
+  const ownParentTimes = parentMode === "shared" ? scheduleRows.flatMap((row) => row.timeEntries.map((entry) => {
+    const start = entry.kind === "exact" ? entry.exactTime : entry.rangeStart;
+    return { slotId: entry.id, name: entry.name ?? "", label: /^([01]\d|2[0-3]):[0-5]\d$/.test(start) ? formatScheduledTimeLabel(start) : start };
+  })) : parentMode === "independent" ? [] : undefined;
+  const legacyFollower = behavior?.parentBehaviorId === parentId && behavior?.inheritParentSchedule && !behavior.routineSchedule;
+  let routineMode: "parent" | "follow" | "own" | undefined;
+  if (parentMode !== "ordinary") routineMode = "parent";
+  else if (showParentField && followsParent && selectedParent?.sharedTimes && (selectedSlots !== null || !legacyFollower)) routineMode = "follow";
+  else if (showParentField && (behavior?.routineSchedule || (parentId && !followsParent) || (behavior?.parentBehaviorId && !parentId))) routineMode = "own";
+  const hasSavedParentSchedule = mode === "edit" && (parentLocked || storedMode === "shared") && Boolean(behavior?.schedules?.length);
   const [draftDirty, setDraftDirty] = useState(Boolean(whereDraft));
   const formRef = useRef<HTMLFormElement>(null);
   const draftRevisionRef = useRef(0);
@@ -226,35 +206,10 @@ export function BehaviorForm({
     }
   }, [behavior?.locationText, behavior?.whereKind, onSuccess, placeLabelActions, state]);
 
-  function addScheduleRow() {
-    if (scheduleRows.length >= MAX_SCHEDULE_ROWS) {
-      return;
-    }
-
-    markDraftDirty();
-
-    setScheduleRows((rows) => [
-      ...rows,
-      {
-        ...defaultScheduleRow(),
-        key: `new-schedule-${Date.now()}-${rows.length}`,
-      },
-    ]);
-  }
-
-  function removeScheduleRow(scheduleKey: string) {
-    markDraftDirty();
-    setScheduleRows((rows) =>
-      rows.length === 1
-        ? rows
-        : rows.filter((schedule) => schedule.key !== scheduleKey),
-    );
-  }
-
   function changeOpportunity(next: boolean) {
     markDraftDirty();
     setIsOpportunity(next);
-    // Only an opportunity Behavior may have no schedule; turning it off brings one back.
+    // Turning off opportunity restores the ordinary schedule.
     if (!next && scheduleRows.length === 0) {
       setScheduleRows([defaultScheduleRow()]);
     }
@@ -265,77 +220,24 @@ export function BehaviorForm({
     setScheduleRows([]);
   }
 
-  function updateScheduleRow(
-    scheduleKey: string,
-    update: Partial<Pick<ScheduleFormRow, "recurrenceKind">>,
-  ) {
+  function changeParentMode(next: typeof parentMode) {
+    setConfirmRemoval(false);
     markDraftDirty();
-    setScheduleRows((rows) =>
-      rows.map((schedule) =>
-        schedule.key === scheduleKey ? { ...schedule, ...update } : schedule,
-      ),
-    );
-  }
-
-  function addTimeEntry(scheduleKey: string) {
-    markDraftDirty();
-    setScheduleRows((rows) =>
-      rows.map((schedule) => {
-        if (
-          schedule.key !== scheduleKey ||
-          schedule.timeEntries.length >= MAX_TIME_ENTRIES_PER_SCHEDULE
-        ) {
-          return schedule;
-        }
-
-        return {
-          ...schedule,
-          timeEntries: [
-            ...schedule.timeEntries,
-            newExactTimeEntry(
-              nextTimeEntryStart(schedule.timeEntries),
-              schedule.timeEntries.length,
-            ),
-          ],
-        };
-      }),
-    );
-  }
-
-  function updateTimeEntry(
-    scheduleKey: string,
-    entryKey: string,
-    update: Partial<Omit<TimeEntryRow, "key" | "id">>,
-  ) {
-    markDraftDirty();
-    setScheduleRows((rows) =>
-      rows.map((schedule) =>
-        schedule.key === scheduleKey
-          ? {
-              ...schedule,
-              timeEntries: schedule.timeEntries.map((entry) =>
-                entry.key === entryKey ? { ...entry, ...update } : entry,
-              ),
-            }
-          : schedule,
-      ),
-    );
-  }
-
-  function removeTimeEntry(scheduleKey: string, entryKey: string) {
-    markDraftDirty();
-    setScheduleRows((rows) =>
-      rows.map((schedule) =>
-        schedule.key === scheduleKey && schedule.timeEntries.length > 1
-          ? {
-              ...schedule,
-              timeEntries: schedule.timeEntries.filter(
-                (entry) => entry.key !== entryKey,
-              ),
-            }
-          : schedule,
-      ),
-    );
+    if (next === "independent") {
+      setSubBehaviorDrafts((drafts) => drafts.map((draft) => {
+        if (!draft.inherit) return draft;
+        const schedules = scheduleRows.flatMap((row) => {
+          const entries = row.timeEntries.filter((entry) => !draft.slotIds || draft.slotIds.includes(entry.id));
+          return entries.length ? [{ ...row, id: "", timeEntries: entries.map((entry) => ({ ...entry, id: "" })) }] : [];
+        });
+        return { ...draft, inherit: false, slotIds: null, schedules: schedules.length ? schedules : draft.schedules };
+      }));
+    } else if (next === "shared") {
+      setScheduleRows(nameScheduleRows(scheduleRows.length ? scheduleRows : [defaultScheduleRow()]));
+    } else if (!scheduleRows.length) {
+      setScheduleRows([defaultScheduleRow()]);
+    }
+    setParentMode(next);
   }
 
   const resetFormDraft = useCallback(() => {
@@ -343,28 +245,35 @@ export function BehaviorForm({
     submittedRevisionRef.current = null;
     setDraftDirty(false);
     setSelectedCategory(behavior?.categoryId ?? "");
-    // React 19 fires form reset after every formAction, including validation/server errors.
-    // Keep Where and the selected Place across an action reset so a failed submit does not
-    // drop the user's selected place, pending completion marker or alongside answer; explicit Cancel resets all.
-    if (!submittingActionRef.current) {
-      setWhereKind(behavior?.whereKind ?? "");
-      setPlaceText(behavior?.whereKind === "place" ? behavior.locationText ?? "" : "");
-      setPlaceSelection(null);
-      setAlongsideAnswer(alongside?.answer ?? "unanswered");
-    }
+    setWhereKind(behavior?.whereKind ?? "");
+    setPlaceText(behavior?.whereKind === "place" ? behavior.locationText ?? "" : "");
+    setPlaceSelection(null);
+    setAlongsideAnswer(alongside?.answer ?? "unanswered");
+    setEndDay(behavior?.endOn ?? "");
+    setShowEndTime(Boolean(behavior?.endTime));
     setIsOpportunity(behavior?.isOpportunity === true);
     setScheduleRows((rows) => resetBehaviorScheduleDraft(rows, behavior));
-    setParentId(behavior?.parentBehaviorId ?? "");
+    setParentId(behavior?.parentBehaviorId ?? initialParentId);
+    setSelectedSlots(behavior?.routineSchedule?.kind === "follow" ? behavior.routineSchedule.slotIds : null);
+    setParentMode(storedMode);
+    setConfirmRemoval(false);
     setInheritSchedule(behavior?.parentBehaviorId ? behavior.inheritParentSchedule ?? true : true);
     setSubBehaviorDrafts([]);
-  }, [behavior, alongside?.answer]);
+  }, [behavior, alongside?.answer, initialParentId, storedMode]);
 
   return (
     <form
       ref={formRef}
       action={formAction}
       onChangeCapture={markDraftDirty}
-      onReset={resetFormDraft}
+      onReset={(event) => {
+        // React resets action forms even after a validation error. Keep the submitted draft for retry.
+        if (submittingActionRef.current) {
+          event.preventDefault();
+          return;
+        }
+        resetFormDraft();
+      }}
       onSubmitCapture={(event) => {
         submittingActionRef.current = true;
         submittedRevisionRef.current = draftRevisionRef.current;
@@ -443,15 +352,16 @@ export function BehaviorForm({
                 value={parentId}
                 onChange={(value) => {
                   setParentId(value);
-                  if (value && !behavior?.parentBehaviorId) setInheritSchedule(true);
+                  setSelectedSlots(null);
+                  setInheritSchedule(true);
                 }}
               >
-                <option value="">None</option>
+                {!initialParentId && <option value="">None</option>}
                 {parentOptions?.map((option) => (
                   <option key={option.id} value={option.id}>{option.title}</option>
                 ))}
               </SelectField>
-              {parentId ? (
+              {parentId && selectedParent?.sharedTimes?.length !== 0 ? (
                 <label className="flex min-h-11 items-center gap-3 text-sm sm:min-h-8">
                   <input type="checkbox" checked={inheritSchedule}
                     onChange={(event) => setInheritSchedule(event.target.checked)}
@@ -460,7 +370,10 @@ export function BehaviorForm({
                 </label>
               ) : null}
             </div>
-            {parentId ? <input type="hidden" name="inherit_parent_schedule" value={inheritSchedule ? "true" : "false"} /> : null}
+            {parentId ? <input type="hidden" name="inherit_parent_schedule" value={followsParent ? "true" : "false"} /> : null}
+            {followsParent && selectedParent?.sharedTimes && (
+              <SharedTimeChoices times={selectedParent.sharedTimes} selected={selectedSlots} onChange={setSelectedSlots} />
+            )}
           </div>
         ) : null}
         <div className="grid gap-3 sm:grid-cols-[minmax(12rem,20rem)_minmax(0,1fr)] lg:grid-cols-[minmax(14rem,24rem)_minmax(0,1fr)]">
@@ -564,7 +477,41 @@ export function BehaviorForm({
       <fieldset className="grid gap-3 border-0 p-0">
         <legend className="mb-2 text-lg leading-tight">Schedule</legend>
 
-        <div className="grid min-w-0 gap-4 sm:grid-cols-2">
+        {!parentId && !isOpportunity && (allowSubBehaviorDrafts || parentOptions || isParent) && (
+          <fieldset className="grid gap-1">
+            <legend className="sr-only">Schedule type</legend>
+            {([
+              ...(storedMode === "ordinary" && !subBehaviorDrafts.length ? [["ordinary", parentLocked ? "Keep current schedule" : "Schedule this behavior"]] as const : []),
+              ["shared", "Use a parent schedule"], ["independent", "Use sub-behavior schedules"],
+            ] as const).map(([value, label]) => (
+              <label key={value} className="flex min-h-8 items-center gap-2 text-sm">
+                <input type="radio" name="schedule_type" value={value} checked={parentMode === value}
+                  onChange={() => value === "independent" && hasSavedParentSchedule
+                    ? setConfirmRemoval(true) : changeParentMode(value)}
+                  className="h-4 w-4 accent-[var(--primary)]" />
+                {label}
+              </label>
+            ))}
+          </fieldset>
+        )}
+        {confirmRemoval && (
+          <div className="grid gap-2 border-l border-line pl-3 text-sm" role="group" aria-label="Remove the parent schedule?">
+            <strong>Remove the parent schedule?</strong>
+            <p>Each following sub-behavior will keep its current times on its own schedule.</p>
+            {childrenOfParent.filter((child) => child.inheritParentSchedule).map((child) => (
+              <p key={child.id}>{child.title} · {child.scheduleSummary}</p>
+            ))}
+            <div className="flex flex-wrap gap-4">
+              <button type="button" className="product-action product-action-primary" onClick={() => changeParentMode("independent")}>
+                Keep times and remove schedule
+              </button>
+              <button type="button" className="product-action product-action-secondary" onClick={() => setConfirmRemoval(false)}>Cancel</button>
+            </div>
+          </div>
+        )}
+        {routineMode && <input type="hidden" name="routine_schedule_mode" value={routineMode} />}
+        {parentMode === "independent" && <p className="text-sm text-muted-readable">Each sub-behavior sets its own times and reminders.</p>}
+        <div className="grid min-w-0 gap-4 sm:grid-cols-2" hidden={parentMode === "independent"}>
           <div className="grid min-w-0 gap-1 text-sm">
             <label htmlFor={`${planningId}-duration`}>Intended duration (minutes)</label>
             <input id={`${planningId}-duration`} name="default_duration_minutes"
@@ -642,65 +589,33 @@ export function BehaviorForm({
         ) : behavior?.isOpportunity ? (
           <input type="hidden" name="is_opportunity" value="true" />
         ) : null}
-        {unscheduled ? <Notice id="opportunity.no-schedule" className="text-sm" /> : null}
-
-        <input
-          type="hidden"
-          name="behavior_schedule_count"
-          value={scheduleRows.length}
-        />
+        {unscheduled && isOpportunity ? <Notice id="opportunity.no-schedule" className="text-sm" /> : null}
 
         {followsParent && parentTitle ? (
           <Notice id="sub-behaviors.follows-parent" params={{ parent: parentTitle }} className="text-sm" />
         ) : null}
-
-        <div className="divide-y divide-line" hidden={unscheduled || followsParent}>
-          {scheduleRows.map((schedule, index) => (
-            <ScheduleRowEditor
-              key={schedule.key}
-              schedule={schedule}
-              index={index}
-              canRemoveSchedule={scheduleRows.length > 1}
-              onScheduleChange={(update) =>
-                updateScheduleRow(schedule.key, update)
-              }
-              onRemoveSchedule={() => removeScheduleRow(schedule.key)}
-              onAddTime={() => addTimeEntry(schedule.key)}
-              onTimeChange={(entryKey, update) =>
-                updateTimeEntry(schedule.key, entryKey, update)
-              }
-              onRemoveTime={(entryKey) =>
-                removeTimeEntry(schedule.key, entryKey)
-              }
-            />
-          ))}
-        </div>
-
-        <div className={unscheduled ? "grid gap-2 text-sm" : "-mt-2 grid gap-2 text-sm"} hidden={followsParent}>
-          <button
-            type="button"
-            onClick={addScheduleRow}
-            disabled={scheduleRows.length >= MAX_SCHEDULE_ROWS}
-            className="product-action product-action-primary justify-self-start"
-          >
-            Add schedule
-          </button>
-          <FieldError message={fieldErrors.recurrence} />
-          <FieldError message={fieldErrors.schedule} />
-        </div>
+        <ScheduleEditor rows={submittedRows} named={parentMode === "shared"} hidden={followsParent || parentMode === "independent"} onChange={(rows) => {
+          markDraftDirty();
+          setScheduleRows(rows);
+        }} />
+        <FieldError message={fieldErrors.recurrence} />
+        <FieldError message={fieldErrors.schedule} />
       </fieldset>
 
       {allowSubBehaviorDrafts && mode === "create" && !parentId && !isOpportunity ? (
         <SubBehaviorDraftEditor
           drafts={subBehaviorDrafts}
+          sharedTimes={ownParentTimes}
+          runtime={reminderRuntime}
           onChange={(drafts) => {
             markDraftDirty();
+            if (drafts.length && parentMode === "ordinary") changeParentMode("shared");
             setSubBehaviorDrafts(drafts);
           }}
         />
       ) : null}
 
-      <div>
+      {!isParent && <div>
         <ReminderEditor
           runtime={reminderRuntime}
           browserReminderEnabled={behavior?.browserReminderEnabled ?? true}
@@ -709,7 +624,14 @@ export function BehaviorForm({
           showOffset={!unscheduled}
           error={fieldErrors.reminders}
         />
-      </div>
+      </div>}
+      {isParent && (
+        <>
+          <input type="hidden" name="reminder_offset" value={behavior?.reminderOffsetMinutes ?? 0} />
+          {behavior?.browserReminderEnabled && <input type="hidden" name="browser_reminder" value="on" />}
+          {behavior?.emailReminderEnabled && <input type="hidden" name="email_reminder" value="on" />}
+        </>
+      )}
 
       {extraFields}
 
@@ -740,344 +662,6 @@ export function BehaviorForm({
         <ActionMessage state={state} onReload={() => window.location.reload()} />
       </div>
     </form>
-  );
-}
-
-function ScheduleRowEditor({
-  schedule,
-  index,
-  canRemoveSchedule,
-  onScheduleChange,
-  onRemoveSchedule,
-  onAddTime,
-  onTimeChange,
-  onRemoveTime,
-}: Readonly<{
-  schedule: ScheduleFormRow;
-  index: number;
-  canRemoveSchedule: boolean;
-  onScheduleChange: (
-    update: Partial<Pick<ScheduleFormRow, "recurrenceKind">>,
-  ) => void;
-  onRemoveSchedule: () => void;
-  onAddTime: () => void;
-  onTimeChange: (
-    entryKey: string,
-    update: Partial<Omit<TimeEntryRow, "key" | "id">>,
-  ) => void;
-  onRemoveTime: (entryKey: string) => void;
-}>) {
-  return (
-    <div className="grid gap-3 lg:grid-cols-[minmax(9rem,12rem)_minmax(9rem,1fr)_minmax(18rem,1.4fr)] lg:items-start lg:gap-3">
-      <input
-        type="hidden"
-        name={`behavior_schedule_id_${index}`}
-        value={schedule.id}
-      />
-
-      <label className="grid gap-1 text-sm lg:flex lg:min-h-8 lg:items-center lg:gap-3">
-        <span className="shrink-0">Recurrence</span>
-        <select
-          name={`schedule_${index}_recurrence_kind`}
-          value={schedule.recurrenceKind}
-          onChange={(event) =>
-            onScheduleChange({
-              recurrenceKind: event.currentTarget.value as BehaviorRecurrenceKind,
-            })
-          }
-          className="min-h-8 min-w-0 border-0 border-b border-line bg-background px-0 py-1 text-sm text-foreground lg:flex-1"
-        >
-          <option value="daily">Daily</option>
-          <option value="every_days">Every few days</option>
-          <option value="weekly">Weekly</option>
-          <option value="monthly">Monthly</option>
-        </select>
-      </label>
-
-      <RecurrenceDetailFields schedule={schedule} index={index} />
-
-      <div className="grid gap-3">
-        <span className="sr-only">Times</span>
-        <input
-          type="hidden"
-          name={`schedule_${index}_time_entry_count`}
-          value={schedule.timeEntries.length}
-        />
-        <div className="grid gap-2">
-          {schedule.timeEntries.map((entry, entryIndex) => (
-            <TimeEntryEditor
-              key={entry.key}
-              scheduleIndex={index}
-              entryIndex={entryIndex}
-              entry={entry}
-              canRemove={schedule.timeEntries.length > 1}
-              onChange={(update) => onTimeChange(entry.key, update)}
-              onRemove={() => onRemoveTime(entry.key)}
-            />
-          ))}
-        </div>
-        <div className="justify-self-start text-xs">
-          <button
-            type="button"
-            onClick={onAddTime}
-            disabled={schedule.timeEntries.length >= MAX_TIME_ENTRIES_PER_SCHEDULE}
-            className="product-action product-action-primary"
-          >
-            Add time
-          </button>
-        </div>
-        {canRemoveSchedule ? (
-          <div className="justify-self-start text-xs">
-            <button
-              type="button"
-              onClick={onRemoveSchedule}
-              className="product-action product-action-danger"
-            >
-              Remove schedule
-            </button>
-          </div>
-        ) : null}
-      </div>
-    </div>
-  );
-}
-
-function RecurrenceDetailFields({
-  schedule,
-  index,
-}: Readonly<{
-  schedule: ScheduleFormRow;
-  index: number;
-}>) {
-  const prefix = `schedule_${index}`;
-  const defaults = schedule.recurrenceDefaults;
-
-  if (schedule.recurrenceKind === "weekly") {
-    return (
-      <div className="grid gap-3">
-        <NumberField
-          label="Every"
-          name={`${prefix}_weekly_interval`}
-          defaultValue={defaults.weeklyInterval}
-          suffix="weeks"
-        />
-        <div className="grid gap-2">
-          <span className="text-sm text-foreground">On</span>
-          <div className="flex flex-wrap gap-x-3 gap-y-1">
-            {WEEKDAY_OPTIONS.map((weekday) => (
-              <label
-                key={weekday.value}
-                className="inline-flex min-h-8 items-center gap-1.5 py-1 pr-2 text-sm"
-              >
-                <input
-                  type="checkbox"
-                  name={`${prefix}_weekly_days`}
-                  value={weekday.value}
-                  defaultChecked={defaults.weeklyDays.includes(weekday.value)}
-                  className="h-4 w-4 accent-[var(--primary)]"
-                />
-                {weekday.label}
-              </label>
-            ))}
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  if (schedule.recurrenceKind === "monthly") {
-    return (
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2">
-        <NumberField
-          label="Every"
-          name={`${prefix}_monthly_interval`}
-          defaultValue={defaults.monthlyInterval}
-          suffix="months"
-        />
-        <NumberField
-          label="Day"
-          name={`${prefix}_monthly_day`}
-          defaultValue={defaults.monthlyDay}
-          max={31}
-        />
-      </div>
-    );
-  }
-
-  if (schedule.recurrenceKind === "every_days") {
-    return (
-      <NumberField
-        label="Every"
-        name={`${prefix}_every_days`}
-        defaultValue={defaults.everyDays}
-        suffix="days"
-      />
-    );
-  }
-
-  return (
-    <NumberField
-      label="Every"
-      name={`${prefix}_daily_interval`}
-      defaultValue={defaults.dailyInterval}
-      suffix="days"
-    />
-  );
-}
-
-function TimeEntryEditor({
-  scheduleIndex,
-  entryIndex,
-  entry,
-  canRemove,
-  onChange,
-  onRemove,
-}: Readonly<{
-  scheduleIndex: number;
-  entryIndex: number;
-  entry: TimeEntryRow;
-  canRemove: boolean;
-  onChange: (update: Partial<Omit<TimeEntryRow, "key" | "id">>) => void;
-  onRemove: () => void;
-}>) {
-  const prefix = `schedule_${scheduleIndex}_time_entry`;
-  const rangePresetValue = entry.rangePreset ?? "custom";
-
-  return (
-    <div className="grid gap-2 text-sm">
-      <input
-        type="hidden"
-        name={`${prefix}_id_${entryIndex}`}
-        value={entry.id}
-      />
-
-      <div className="grid gap-2 sm:grid-cols-[minmax(8rem,10rem)_minmax(0,1fr)]">
-        <select
-          name={`${prefix}_kind_${entryIndex}`}
-          value={entry.kind}
-          aria-label={`Schedule ${scheduleIndex + 1}, time ${entryIndex + 1} mode`}
-          onChange={(event) => {
-            const nextKind = event.currentTarget.value as TimeEntryRow["kind"];
-
-            if (nextKind === "range") {
-              const defaultPreset = TIME_RANGE_PRESETS.morning;
-
-              onChange({
-                kind: "range",
-                rangePreset: defaultPreset.preset,
-                rangeStart: defaultPreset.startTime,
-                rangeEnd: defaultPreset.endTime,
-              });
-              return;
-            }
-
-            onChange({ kind: "exact", rangePreset: null });
-          }}
-          className="min-h-8 border-0 border-b border-line bg-background px-0 py-1 text-sm text-foreground"
-        >
-          <option value="exact">Exact time</option>
-          <option value="range">Time range</option>
-        </select>
-
-        {entry.kind === "exact" ? (
-          <input
-            type="text"
-            inputMode="numeric"
-            pattern="[0-2][0-9]:[0-5][0-9]"
-            placeholder="HH:MM"
-            name={`${prefix}_exact_time_${entryIndex}`}
-            value={entry.exactTime}
-            required
-            onChange={(event) =>
-              onChange({ exactTime: event.currentTarget.value })
-            }
-            aria-label="Exact time"
-            className="min-h-8 border-0 border-b border-line bg-background px-0 py-1 text-sm text-foreground"
-          />
-        ) : (
-          <div className="grid gap-2">
-            <select
-              name={`${prefix}_range_preset_${entryIndex}`}
-              value={rangePresetValue}
-              onChange={(event) => {
-                const preset = event.currentTarget.value;
-
-                if (!isTimeRangePresetValue(preset)) {
-                  onChange({ rangePreset: null });
-                  return;
-                }
-
-                const definition = TIME_RANGE_PRESETS[preset];
-
-                onChange({
-                  rangePreset: preset,
-                  rangeStart: definition.startTime,
-                  rangeEnd: definition.endTime,
-                });
-              }}
-              aria-label="Time range"
-              className="min-h-8 border-0 border-b border-line bg-background px-0 py-1 text-sm text-foreground"
-            >
-              <option value="custom">Custom range</option>
-              {TIME_RANGE_PRESET_LIST.map((preset) => (
-                <option key={preset.preset} value={preset.preset}>
-                  {preset.label}
-                </option>
-              ))}
-            </select>
-
-            {entry.rangePreset ? null : (
-              <div className="grid gap-2 sm:grid-cols-2">
-                <input
-                  type="text"
-                  inputMode="numeric"
-                  pattern="[0-2][0-9]:[0-5][0-9]"
-                  placeholder="Start HH:MM"
-                  name={`${prefix}_range_start_${entryIndex}`}
-                  value={entry.rangeStart}
-                  required
-                  onChange={(event) =>
-                    onChange({
-                      rangeStart: event.currentTarget.value,
-                      rangePreset: null,
-                    })
-                  }
-                  aria-label="Range start"
-                  className="min-h-8 border-0 border-b border-line bg-background px-0 py-1 text-sm text-foreground"
-                />
-                <input
-                  type="text"
-                  inputMode="numeric"
-                  pattern="[0-2][0-9]:[0-5][0-9]"
-                  placeholder="End HH:MM"
-                  name={`${prefix}_range_end_${entryIndex}`}
-                  value={entry.rangeEnd}
-                  required
-                  onChange={(event) =>
-                    onChange({
-                      rangeEnd: event.currentTarget.value,
-                      rangePreset: null,
-                    })
-                  }
-                  aria-label="Range end"
-                  className="min-h-8 border-0 border-b border-line bg-background px-0 py-1 text-sm text-foreground"
-                />
-              </div>
-            )}
-          </div>
-        )}
-      </div>
-
-      {canRemove ? (
-        <button
-          type="button"
-          onClick={onRemove}
-          className="product-action product-action-secondary justify-self-start text-[11px] leading-4"
-        >
-          Remove time
-        </button>
-      ) : null}
-    </div>
   );
 }
 
@@ -1244,38 +828,6 @@ function SelectField({
   );
 }
 
-function NumberField({
-  label,
-  name,
-  defaultValue,
-  suffix,
-  max = 999,
-}: Readonly<{
-  label: string;
-  name: string;
-  defaultValue: number;
-  suffix?: string;
-  max?: number;
-}>) {
-  return (
-    <label className="flex min-h-8 items-center gap-2 text-sm">
-      <span className="shrink-0">{label}</span>
-      <span className="flex min-w-0 items-center gap-2">
-        <input
-          type="number"
-          name={name}
-          defaultValue={defaultValue}
-          min={1}
-          max={max}
-          step={1}
-          className="min-h-8 w-16 border-0 border-b border-line bg-background px-0 py-1 text-sm text-foreground"
-        />
-        {suffix ? <span className="break-words text-sm text-muted-readable">{suffix}</span> : null}
-      </span>
-    </label>
-  );
-}
-
 function FieldError({ message }: Readonly<{ message?: string }>) {
   if (!message) {
     return null;
@@ -1342,112 +894,4 @@ function ActionMessage({
       ) : null}
     </div>
   );
-}
-
-function defaultScheduleRow(): ScheduleFormRow {
-  return {
-    key: `new-schedule-${Date.now()}`,
-    id: "",
-    recurrenceDefaults: DEFAULT_RECURRENCE,
-    recurrenceKind: "daily",
-    timeEntries: [newExactTimeEntry("09:00", 0)],
-  };
-}
-
-function initialScheduleRows(behavior?: BehaviorView): ScheduleFormRow[] {
-  const schedules = behavior?.schedules ?? [];
-
-  if (schedules.length === 0 && behavior?.isOpportunity) {
-    return [];
-  }
-
-  if (schedules.length === 0) {
-    return [
-      {
-        key: "schedule-0",
-        id: "",
-        recurrenceDefaults: behavior?.recurrenceDefaults ?? DEFAULT_RECURRENCE,
-        recurrenceKind: behavior?.recurrenceDefaults.kind ?? "daily",
-        timeEntries: [
-          newExactTimeEntry(behavior?.scheduledTime ?? "09:00", 0),
-        ],
-      },
-    ];
-  }
-
-  return schedules.map((schedule, index) => ({
-    key: schedule.id || `schedule-${index}`,
-    id: schedule.id,
-    recurrenceDefaults: schedule.recurrenceDefaults,
-    recurrenceKind: schedule.recurrenceDefaults.kind,
-    timeEntries: schedule.timeEntries.map((entry, entryIndex) => {
-      if (entry.kind === "range") {
-        return {
-          key: entry.id || `entry-${index}-${entryIndex}`,
-          id: entry.id,
-          kind: "range",
-          exactTime: "09:00",
-          rangeStart: entry.startTime,
-          rangeEnd: entry.endTime ?? nextHalfHour(entry.startTime),
-          rangePreset: entry.preset,
-        };
-      }
-
-      return {
-        key: entry.id || `entry-${index}-${entryIndex}`,
-        id: entry.id,
-        kind: "exact",
-        exactTime: entry.startTime,
-        rangeStart: entry.startTime,
-        rangeEnd: nextHalfHour(entry.startTime),
-        rangePreset: null,
-      };
-    }),
-  }));
-}
-
-export function resetBehaviorScheduleDraft(
-  _currentRows: readonly ScheduleFormRow[],
-  behavior?: BehaviorView,
-): ScheduleFormRow[] {
-  return initialScheduleRows(behavior);
-}
-
-function newExactTimeEntry(time: string, index: number): TimeEntryRow {
-  return {
-    key: `new-entry-${Date.now()}-${index}`,
-    id: "",
-    kind: "exact",
-    exactTime: time,
-    rangeStart: time,
-    rangeEnd: nextHalfHour(time),
-    rangePreset: null,
-  };
-}
-
-function nextTimeEntryStart(entries: TimeEntryRow[]): string {
-  const lastEntry = entries.at(-1);
-
-  if (!lastEntry) {
-    return "09:00";
-  }
-
-  return nextHalfHour(
-    lastEntry.kind === "exact" ? lastEntry.exactTime : lastEntry.rangeStart,
-  );
-}
-
-function nextHalfHour(time: string): string {
-  const [hourValue = "0", minuteValue = "0"] = time.split(":");
-  const totalMinutes =
-    Number(hourValue) * 60 + Number(minuteValue) + 30;
-  const normalized = totalMinutes % (24 * 60);
-  const hour = Math.floor(normalized / 60);
-  const minute = normalized % 60;
-
-  return `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
-}
-
-function isTimeRangePresetValue(value: string): value is TimeRangePreset {
-  return TIME_RANGE_PRESET_LIST.some((preset) => preset.preset === value);
 }

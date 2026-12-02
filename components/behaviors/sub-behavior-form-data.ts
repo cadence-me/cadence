@@ -11,8 +11,7 @@ import type { BehaviorView } from "@/lib/types/behavior";
  * - `sub_behavior_count`: drafted sub-behaviors in a create form.
  * - `sub_behavior_{i}_title`, `sub_behavior_{i}_description`.
  * - `sub_behavior_{i}_inherit`: "true" follows the parent's schedule.
- * - `sub_behavior_{i}_recurrence_kind` ("daily" | "weekly"), repeated
- *   `sub_behavior_{i}_weekly_days`, `sub_behavior_{i}_time` (HH:MM): a custom schedule.
+ * - Each child prefixes its routine choice, schedule and reminder fields with `sub_behavior_{i}_`.
  */
 export const SUB_BEHAVIOR_COUNT_FIELD = "sub_behavior_count";
 const SUB_BEHAVIOR_PREFIX = "sub_behavior_";
@@ -69,16 +68,28 @@ function withoutSubBehaviorFields(formData: FormData): FormData {
 /** A sub-behavior takes the parent's other settings (Where, category, reminders) and, when custom, its own schedule. */
 function subBehaviorFormData(source: FormData, parentForm: FormData, index: number): FormData {
   const form = new FormData();
-  for (const [name, value] of parentForm.entries()) {
-    if (name !== "title" && name !== "description") form.append(name, value);
+  const prefix = subBehaviorField(index, "");
+  const inherits = source.get(prefix + "inherit") !== "false";
+  const postedSchedules = source.has(prefix + "behavior_schedule_count");
+  const postedReminders = source.has(prefix + "reminder_offset");
+  const scheduleField = (name: string) => name.startsWith("schedule_") || name.startsWith("behavior_schedule_");
+  const reminderField = (name: string) => ["reminder_offset", "browser_reminder", "email_reminder"].includes(name);
+  for (const [name, value] of parentForm) {
+    if (name.startsWith("routine_") || (!inherits && scheduleField(name)) || (postedReminders && reminderField(name))) continue;
+    // Followers receive child-owned schedule IDs in the core planner.
+    form.append(name, /^behavior_schedule_id_|_time_entry_id_/u.test(name) ? "" : value);
   }
-  form.set("title", String(source.get(subBehaviorField(index, "title")) ?? ""));
-  form.set("description", String(source.get(subBehaviorField(index, "description")) ?? ""));
-  if (source.get(subBehaviorField(index, "inherit")) !== "false") return form;
+  form.set("title", String(source.get(prefix + "title") ?? ""));
+  form.set("description", String(source.get(prefix + "description") ?? ""));
+  for (const [name, value] of source) {
+    if (!name.startsWith(prefix)) continue;
+    const field = name.slice(prefix.length);
+    if (reminderField(field) || (!inherits && postedSchedules && scheduleField(field))
+      || (inherits && ["routine_schedule_mode", "routine_slot_id"].includes(field))) form.append(field, value);
+  }
+  if (inherits || postedSchedules) return form;
 
-  for (const name of [...form.keys()]) {
-    if (name.startsWith("schedule_") || name.startsWith("behavior_schedule_")) form.delete(name);
-  }
+  // Older forms submitted one daily or weekly time for an independent child.
   const kind = source.get(subBehaviorField(index, "recurrence_kind")) === "weekly" ? "weekly" : "daily";
   form.set("behavior_schedule_count", "1");
   form.set("behavior_schedule_id_0", "");
@@ -102,7 +113,7 @@ function subBehaviorFormData(source: FormData, parentForm: FormData, index: numb
  */
 export function behaviorViewFormData(
   behavior: BehaviorView,
-  link: { parentBehaviorId: string | null; inheritParentSchedule?: boolean },
+  link: { parentBehaviorId: string | null; inheritParentSchedule?: boolean; slotIds?: readonly string[] },
 ): FormData {
   const form = new FormData();
   const set = (name: string, value: string | number | null | undefined) => form.set(name, value == null ? "" : String(value));
@@ -151,12 +162,21 @@ export function behaviorViewFormData(
 
   set("parent_behavior_id", link.parentBehaviorId);
   if (link.parentBehaviorId) set("inherit_parent_schedule", String(link.inheritParentSchedule ?? true));
+  if (link.parentBehaviorId && link.inheritParentSchedule !== false && link.slotIds) {
+    set("routine_schedule_mode", "follow");
+    for (const id of link.slotIds) form.append("routine_slot_id", id);
+  } else if (behavior.routineSchedule || link.inheritParentSchedule === false) {
+    set("routine_schedule_mode", "own");
+  }
   return form;
 }
 
 /** A new sub-behavior under a saved parent: the parent's settings with a new title. */
 export function newSubBehaviorFormData(parent: BehaviorView, title: string): FormData {
-  const form = behaviorViewFormData(parent, { parentBehaviorId: parent.id, inheritParentSchedule: true });
+  const shared = parent.routineSchedule?.kind === "parent" ? parent.routineSchedule.times : undefined;
+  if (shared?.length === 0) throw new BehaviorValidationError("Choose the new sub-behavior’s own schedule.", {});
+  const form = behaviorViewFormData(parent, { parentBehaviorId: parent.id, inheritParentSchedule: true,
+    slotIds: shared?.map((time) => time.slotId) });
   for (const name of ["behavior_id", "expected_updated_at", "active", "description"]) form.delete(name);
   for (const name of [...form.keys()]) {
     if (/^behavior_schedule_id_|_time_entry_id_/u.test(name)) form.set(name, "");

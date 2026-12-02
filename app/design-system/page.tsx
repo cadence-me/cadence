@@ -1,3 +1,4 @@
+import { routineBehaviorFixtures } from "./behavior-routine-fixtures";
 import { ConsentBench, ConnectedAppsBench } from "./OAuthBench";
 import { CalendarSettingsBench, CalendarDetailsBench, CalendarTimelineBench } from "./CalendarBench";
 import { ConnectorLibraryBench, HevyPanelBench, IcloudCalendarPanelBench, OutlookCalendarPanelBench } from "./ConnectorBench";
@@ -496,7 +497,7 @@ export default async function DesignSystemPage({
   }
   if (selectedPreviewId === "timeline-sub-behaviors") {
     // Sub-behaviors: routines, all steps, partial progress and Needs decision with Semantic Zoom.
-    const state = selectedFixtureState === "all-steps" || selectedFixtureState === "needs-decision" ? selectedFixtureState : "routines";
+    const state = selectedFixtureState === "all-steps" || selectedFixtureState === "needs-decision" || selectedFixtureState === "shared-times" ? selectedFixtureState : "routines";
     return <TimelineSubBehaviorsBench key={state} state={state} />;
   }
   if (selectedPreviewId === "departure-states") {
@@ -2132,6 +2133,7 @@ const previewFactories: Record<
         <BehaviorCreateSection
           action={behaviorAction}
           categories={categoryOptions}
+          parentOptions={[]}
           defaultTimezone="America/New_York"
           defaultOpen
         />
@@ -2155,10 +2157,11 @@ const previewFactories: Record<
         </div>
       </ProductPreview>
     ),
-  "module.behavior-list": () => (
+  "module.behavior-list": (state) => (
       <ProductPreview maxHeight="50rem">
         <BehaviorList
-          activeBehaviors={[activeBehavior]}
+          activeBehaviors={routineBehaviorFixtures(activeBehavior, state)}
+          createAction={behaviorAction}
           archivedBehaviors={[{ ...archivedBehavior, endOn: "2026-06-09", autoArchivedAt: "2026-06-10T04:00:00Z" }]}
           categories={categoryOptions}
           analytics={analyticsFixture}

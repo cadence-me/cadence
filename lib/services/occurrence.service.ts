@@ -1,6 +1,6 @@
 import { earliestStoppedLocalDate, runFieldsFromStored } from "@cadence/core/resolvers/behavior-run.resolver";
 import { Temporal } from "@js-temporal/polyfill";
-import { generationRunFields, toExistingOccurrenceForGeneration } from "@cadence/core/services/occurrence-generation";
+import { generationRunFields, inheritedScheduleAnchor, toExistingOccurrenceForGeneration } from "@cadence/core/services/occurrence-generation";
 import type { OccurrenceDataStore } from "@cadence/core/data-store";
 import { syncMoveConflicts } from "@/lib/services/occurrence-move.service";
 
@@ -17,7 +17,7 @@ import {
   listBehaviorOccurrencesFrom,
   updateOccurrenceNoteIfExpected,
 } from "@/lib/db/occurrences.repo";
-import { hasActiveSubBehaviors } from "@cadence/core/resolvers/sub-behavior.resolver";
+import { isRoutineParent, parentOwnsOccurrenceGeneration } from "@cadence/core/resolvers/sub-behavior.resolver";
 import { toSubBehaviorLinkFacts } from "@cadence/core/services/behavior.service";
 import {
   applyOccurrenceMarkDetailRpc,
@@ -218,6 +218,7 @@ export async function syncUserOccurrences(
         }),
       );
       const linkFacts = behaviors.map(toSubBehaviorLinkFacts);
+      const byId = new Map(behaviors.map(row => [row.id, row]));
       const plans = await measurePerformanceSpan(
         {
           span: "occurrence_sync.generation_planning",
@@ -248,8 +249,8 @@ export async function syncUserOccurrences(
                   active: behavior.active,
                   ...generationRunFields(behavior),
                   createdAt: behavior.created_at,
-                  // A parent's sub-behaviors own its slots while any is active.
-                  hasActiveSubBehaviors: !behavior.parent_behavior_id && hasActiveSubBehaviors(behavior.id, linkFacts),
+                  inheritedAnchorDate: inheritedScheduleAnchor(behavior, behavior.parent_behavior_id ? byId.get(behavior.parent_behavior_id) : undefined),
+                  hasActiveSubBehaviors: !parentOwnsOccurrenceGeneration(toSubBehaviorLinkFacts(behavior), linkFacts),
                 },
                 existingOccurrences: behaviorOccurrences.map(
                   (occurrence) =>
@@ -675,6 +676,7 @@ export async function applyParentSlotStatusTransition(
   input: {
     parentBehaviorId: string;
     occurrenceIds: string[];
+    expectedSlotStart?: string;
     nextStatus: OccurrenceStatus;
     now: Temporal.Instant;
     expectedStatuses?: Record<string, OccurrenceStatus>;
@@ -693,8 +695,8 @@ export async function applyParentSlotStatusTransition(
         timezone: occurrence.behavior?.timezone ?? DEFAULT_TIMEZONE,
       } : null;
     },
-    applyParentSlotStatusTransition: ({ parentBehaviorId, commits }) => applyParentSlotStatusTransitionRpc(supabase, {
-      parentBehaviorId,
+    applyParentSlotStatusTransition: ({ parentBehaviorId, commits, expectedSlotStart }) => applyParentSlotStatusTransitionRpc(supabase, {
+      parentBehaviorId, expectedSlotStart,
       transitions: commits.map((commit) => ({
         ...commit,
         event: commit.event ? { ...commit.event, sourceCaptureMethod: input.sourceCaptureMethod ?? "manual_tap" } : null,
@@ -717,7 +719,7 @@ export async function markParentSlotStatusFromFormData(formData: FormData): Prom
   const parentBehaviorId = formData.get("parent_behavior_id");
   if (typeof parentBehaviorId !== "string" || !parentBehaviorId) throw new Error("Choose a routine to mark.");
   await applyParentSlotStatusTransition(supabase, userId, {
-    parentBehaviorId,
+    parentBehaviorId, expectedSlotStart: formData.get("slot_start")?.toString(),
     occurrenceIds: formData.getAll("occurrence_id").map((value) => parseOccurrenceId(value)),
     nextStatus: getStatusFromFormData(formData),
     now: Temporal.Now.instant(),
@@ -1062,7 +1064,7 @@ async function resolveBehaviorSchedulesForGeneration(
         })
       : [];
 
-  if (!behavior.active) {
+  if (!behavior.active || isRoutineParent(behavior.routine_schedule)) {
     return persistedSchedules;
   }
 

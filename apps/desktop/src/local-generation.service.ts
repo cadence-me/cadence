@@ -32,6 +32,7 @@ async function syncLocalOccurrences(profile: Profile, now: Temporal.Instant) {
   const plans: OccurrenceGenerationPlan[] = [];
   const records = graphs.map((graph) => toLocalBehaviorGraphRecord(graph, []));
   const linkFacts = records.map(toSubBehaviorLinkFacts);
+  const behaviorsById = new Map(records.map(row => [row.id, row]));
   for (const [index, graph] of graphs.entries()) {
     const behaviorWindow = resolveGenerationWindow({ now, timezone: graph.behavior.timezone, horizonDays, earliestStoppedLocalDate: earliestStoppedLocalDate(runFieldsFromStored(graph.behavior)) });
     const rows = await localCommand("readOccurrences", {
@@ -44,6 +45,7 @@ async function syncLocalOccurrences(profile: Profile, now: Temporal.Instant) {
     const moved = await withLocalMoves(profileId, rows);
     const plan = planPersistedOccurrences({
       behavior: records[index]!, occurrences: moved,
+      parent: graph.behavior.parent_behavior_id ? behaviorsById.get(graph.behavior.parent_behavior_id) : undefined,
       // A parent's sub-behaviors own its slots while any is active.
       hasActiveSubBehaviors: !graph.behavior.parent_behavior_id && hasActiveSubBehaviors(graph.behavior.id, linkFacts),
       timeSessionOccurrenceIds: new Set(history.timeSessions.map((session) => session.occurrence_id)),

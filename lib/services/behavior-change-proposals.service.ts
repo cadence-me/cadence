@@ -752,7 +752,7 @@ async function writeBehavior(caller: ScheduleProposalCaller, behavior: BehaviorW
   change: Readonly<{ schedules?: ProposalSchedule[]; default_duration_minutes?: number }>) {
   const values = integrationBehaviorInput(
     { behavior_id: behavior.id, expected_revision: behavior.updated_at, ...change },
-    serializeIntegrationBehavior(behavior, null),
+    { ...serializeIntegrationBehavior(behavior, null), routine_schedule: behavior.routine_schedule },
   );
   try {
     await updateBehaviorForUser(caller.supabase, caller.userId, {

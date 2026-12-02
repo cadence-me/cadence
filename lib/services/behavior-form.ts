@@ -1,6 +1,7 @@
 import { BehaviorValidationError, isWeekday, validateBehaviorPlanningFields } from "@cadence/core/services/behavior-values";
 import { isBehaviorWhereKind } from "@cadence/core/services/behavior-where";
 export { BehaviorValidationError, normalizeRecurrenceRule, recurrenceRuleToJson, recurrenceDefaultsFromRule, defaultRecurrenceDefaults, summarizeRecurrenceRule, normalizeScheduledTime, formatScheduledTimeLabel, formatScheduleSlotLabel, summarizeReminders, formatReminderOffset } from "@cadence/core/services/behavior-values";
+import type { RoutineSchedule } from "@cadence/core/types/sub-behavior";
 import type { BehaviorInput } from "@cadence/core/behavior-store";
 import type { BehaviorPause } from "@cadence/core/resolvers/behavior-run.resolver";
 import type { BehaviorRunAction } from "@cadence/core/services/behavior.service";
@@ -104,7 +105,8 @@ export function parseBehaviorFormData(
   const isOpportunity = parseOpportunityFlag(formData);
   const alongside = options.readAlongside ? parseAlongsideAnswer(formData, fieldErrors) : undefined;
   const { recurrenceRule, schedules, scheduleSlots } =
-    parseSchedulesAndLegacyFieldsFromForm(formData, fieldErrors, isOpportunity === true);
+    parseSchedulesAndLegacyFieldsFromForm(formData, fieldErrors, isOpportunity === true || formData.get("routine_schedule_mode") === "parent");
+  const routineSchedule = parseRoutineSchedule(formData, scheduleSlots, fieldErrors);
   const reminderOffsetMinutes = parseReminderOffset(formData, fieldErrors);
   const link = parseSubBehaviorLinkFields(formData, behaviorId);
 
@@ -134,8 +136,39 @@ export function parseBehaviorFormData(
       options.mode === "create" ? true : getCheckboxValue(formData, "active"),
     ...(isOpportunity === undefined ? {} : { isOpportunity }),
     ...(alongside === undefined ? {} : { alongside }),
+    ...(routineSchedule === undefined ? {} : { routineSchedule }),
     ...link,
   };
+}
+
+function parseRoutineSchedule(
+  form: FormData,
+  slots: ScheduleSlotInput[],
+  errors: Partial<Record<BehaviorFormField, string>>,
+): RoutineSchedule | null | undefined {
+  const mode = form.get("routine_schedule_mode");
+  if (mode === null) return undefined;
+  if (mode === "own") return null;
+  if (mode === "parent") {
+    const times = slots.map((slot) => ({
+      slotId: slot.id ?? "",
+      name: getOptionalString(form, `routine_name_${slot.id}`).trim(),
+    }));
+    if (times.some((time) => !UUID_PATTERN.test(time.slotId) || !time.name) ||
+      new Set(times.map((time) => time.slotId)).size !== times.length) {
+      errors.schedule = "Give each shared time a name and a separate time entry.";
+    }
+    return { kind: "parent", times };
+  }
+  if (mode === "follow") {
+    const slotIds = form.getAll("routine_slot_id").map(String);
+    if (!slotIds.length || slotIds.some((id) => !UUID_PATTERN.test(id)) || new Set(slotIds).size !== slotIds.length) {
+      errors.schedule = "Choose at least one shared time.";
+    }
+    return { kind: "follow", slotIds };
+  }
+  errors.schedule = "Choose a schedule for this behavior.";
+  return undefined;
 }
 
 /**

@@ -719,7 +719,10 @@ state) and `/design-system?preview=advisor&state=pairing`.
 
 ### Routine rows and Semantic Zoom (Ticket 349)
 
-- A routine slot renders as one `ParentOccurrenceRow`: disclosure triangle, routine
+- A slot with one child shows its title and “Part of [parent]” in both zoom layers.
+  Its own controls mark only that Occurrence. On phones, the controls sit below the title.
+- A slot with two or more scheduled children counts all of today's children, including
+  marked ones. It renders as one `ParentOccurrenceRow`: disclosure triangle, routine
   title, slot time, derived state (progress "2/3", or Completed / Not Completed with
   the status fill) and, on today and in Needs decision, bulk **Completed** and **Not
   Completed**. Future days show no bulk actions.
@@ -1118,13 +1121,12 @@ narrow screens. Detailed lifecycle and empty-state criteria live in Ticket 124.
 
 ### Sub-behaviors on Behaviors (Ticket 349)
 
-- Behavior form: **Part of** (`parent_behavior_id`; None, or an active top-level
-  Behavior other than itself) and **Follow parent schedule** (on by default). While a
-  step follows, Ends after and the schedule rows are hidden and the note "Uses the
-  schedule of {parent}." shows. A Behavior with sub-behaviors shows no Part of field.
-- Create form: **Add sub-behavior** drafts steps (`SubBehaviorDraftEditor`) with Title,
-  Description, Follow parent schedule and, when off, Daily/Weekly, weekdays and a time.
-  Up, Down and Remove order the drafts. Choosing a parent hides the drafts.
+- A parent can use named shared times or no schedule. Its Behaviors page shows
+  each child's recurrence and times. Removing the parent schedule asks for confirmation
+  and preserves the effective times of each follower.
+- A child can follow selected shared times or use the ordinary schedule editor.
+  Choosing an independent schedule allows multiple recurrence rules and times.
+  A parent never appears as a child, even when empty.
 - Behaviors list: a routine shows **Sub-behaviors (n)** (open `<details>`) with its
   steps nested in sibling order. The routine row shows rolled-up Adherence, Completed,
   Not Completed and "Full routines x of y"; each step keeps its own adherence,

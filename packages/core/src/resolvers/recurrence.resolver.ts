@@ -34,6 +34,18 @@ const SCHEDULED_TIME_PATTERN =
   /^(\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,9}))?)?$/;
 const PLAIN_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
+/** Interval schedules need a stable phase even when their owning Behavior changes. */
+export function recurrenceAnchorDate(rule: unknown, fallback?: string): string | undefined {
+  if (!rule || typeof rule !== "object" || !("frequency" in rule)) return undefined;
+  const interval = rule.frequency === "interval_days"
+    ? "intervalDays" in rule && rule.intervalDays
+    : "interval" in rule && rule.interval;
+  if (typeof interval !== "number" || interval <= 1) return undefined;
+  if (!("anchorDate" in rule) || rule.anchorDate === undefined) return fallback;
+  if (typeof rule.anchorDate !== "string") throw new RangeError("Invalid recurrence anchorDate.");
+  return parsePlainDate(rule.anchorDate, "anchorDate").toString();
+}
+
 export function resolveOccurrenceSchedule(
   input: ResolveOccurrenceScheduleInput,
 ): ScheduledOccurrence[] {
@@ -51,8 +63,9 @@ export function resolveOccurrenceSchedule(
     .toZonedDateTimeISO(timezone)
     .toPlainDate();
   const rangeEndLocalDate = rangeEnd.toZonedDateTimeISO(timezone).toPlainDate();
-  const anchorDate = input.anchorDate
-    ? parsePlainDate(input.anchorDate, "anchorDate")
+  const anchor = recurrenceAnchorDate(recurrenceRule) ?? input.anchorDate;
+  const anchorDate = anchor
+    ? parsePlainDate(anchor, "anchorDate")
     : rangeStartLocalDate;
 
   const occurrences: ScheduledOccurrence[] = [];

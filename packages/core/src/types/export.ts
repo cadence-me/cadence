@@ -1,3 +1,4 @@
+import type { RoutineSchedule } from "./sub-behavior";
 import type { OccurrenceOrigin, OpportunityAddedBy } from "./database";
 import type { RecurrenceRule } from "./recurrence";
 import type { ArchiveNote, BehaviorWhereKind } from "./behavior";
@@ -146,7 +147,7 @@ export type ExportBehaviorInput = {
   description: string | null;
   whereKind?: BehaviorWhereKind | null;
   locationText?: string | null;
-  /** Null only on an unscheduled opportunity Behavior. */
+  /** Null on an unscheduled opportunity Behavior or parent Behavior. */
   recurrenceRule: RecurrenceRule | null;
   scheduledTime: string | null;
   /** Behaviors of Opportunity. Absent on inputs that predate it; read as false. */
@@ -175,6 +176,7 @@ export type ExportBehaviorInput = {
   parentBehaviorId?: string | null;
   subBehaviorSortOrder?: number;
   inheritParentSchedule?: boolean;
+  routineSchedule?: RoutineSchedule | null;
   createdAt?: string | null;
   updatedAt?: string | null;
 };
@@ -223,6 +225,7 @@ export type ExportBehaviorConfigurationSnapshot = {
   pause?: { fromOn: string; fromTime: string | null; backOn: string } | null;
   parentBehaviorId?: string | null;
   inheritParentSchedule?: boolean;
+  routineSchedule?: RoutineSchedule | null;
   /** D33: present only on an event where either side has an alongside answer. */
   alongside?: boolean | null;
 };
@@ -411,6 +414,7 @@ export type ExportJsonBehavior = {
   parent_behavior_id?: string | null;
   sub_behavior_sort_order?: number;
   inherit_parent_schedule?: boolean;
+  routine_schedule?: RoutineSchedule | null;
   created_at?: string | null;
   updated_at?: string | null;
 };
@@ -499,6 +503,7 @@ export type ExportJsonBehaviorConfigurationSnapshot = {
   pause?: { from_on: string; from_time: string | null; back_on: string } | null;
   parent_behavior_id?: string | null;
   inherit_parent_schedule?: boolean;
+  routine_schedule?: RoutineSchedule | null;
   /** D33: only in an export that includes alongside, on an event that carries the answer. */
   alongside?: boolean | null;
 };

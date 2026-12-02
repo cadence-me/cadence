@@ -151,7 +151,9 @@ async function performWrite<N extends WriteOperationName>(
       if (update.parent_behavior_id !== undefined && update.parent_behavior_id !== (current.parent_behavior_id ?? null)) {
         checkLink(await listUserBehaviors(context.supabase, userId), current.id, update.parent_behavior_id);
       }
-      const values = integrationBehaviorInput(update, serializeIntegrationBehavior(current, null));
+      const values = integrationBehaviorInput(update, {
+        ...serializeIntegrationBehavior(current, null), routine_schedule: current.routine_schedule,
+      });
       await checkCategory(context, values.categoryId);
       await updateBehaviorForUser(supabase, userId, {
         behaviorId: current.id, values, expectedUpdatedAt: current.updated_at,
@@ -345,6 +347,9 @@ async function writeParentSlotStatus(
     const dates = new Set(targets.map((row) => row.local_date));
     if (dates.size > 1 || (input.local_date && !dates.has(input.local_date))) {
       fail("invalid_input", "A parent slot covers one local day. Send Occurrences from local_date only.");
+    }
+    if (new Set(targets.map(slotOf)).size > 1) {
+      fail("invalid_input", "A parent slot covers one effective start.");
     }
     if (input.slot_key && targets.some((row) => slotOf(row) !== integrationInstant(input.slot_key!))) {
       fail("invalid_input", "Every Occurrence must sit in the slot named by slot_key.");

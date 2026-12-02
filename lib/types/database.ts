@@ -15,9 +15,10 @@ type BehaviorPersistenceField =
   | "is_opportunity"
   | "parent_behavior_id"
   | "sub_behavior_sort_order"
+  | "routine_schedule"
   | "inherit_parent_schedule"
   | "alongside";
-/** recurrence_rule and scheduled_time are null only on an unscheduled opportunity Behavior. */
+/** recurrence_rule and scheduled_time are null on an unscheduled parent or opportunity Behavior. */
 export type Behavior = Omit<Tables<"behaviors">, BehaviorPersistenceField> &
   Partial<Pick<Tables<"behaviors">, BehaviorPersistenceField>>;
 export type BehaviorDefinitionEvent = Tables<"behavior_definition_events">;

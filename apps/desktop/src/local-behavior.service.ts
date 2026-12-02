@@ -178,7 +178,7 @@ function runColumns(next: Partial<Record<(typeof BEHAVIOR_RUN_COLUMNS)[number], 
 }
 
 /** Sub-behavior link columns: each keeps the previous value when the write leaves it out. */
-function linkColumns(next: Partial<Pick<BehaviorFields, "parent_behavior_id" | "sub_behavior_sort_order" | "inherit_parent_schedule">>,
+function linkColumns(next: Partial<Pick<BehaviorFields, "parent_behavior_id" | "sub_behavior_sort_order" | "inherit_parent_schedule" | "routine_schedule">>,
   previous: Behavior | null) {
   const parent = next.parent_behavior_id === undefined ? previous?.parent_behavior_id ?? null : next.parent_behavior_id;
   const inherit = next.inherit_parent_schedule ?? previous?.inherit_parent_schedule ?? false;
@@ -186,5 +186,6 @@ function linkColumns(next: Partial<Pick<BehaviorFields, "parent_behavior_id" | "
     parent_behavior_id: parent,
     sub_behavior_sort_order: parent ? next.sub_behavior_sort_order ?? previous?.sub_behavior_sort_order ?? 0 : 0,
     inherit_parent_schedule: parent ? inherit : false,
+    routine_schedule: next.routine_schedule === undefined ? previous?.routine_schedule ?? null : next.routine_schedule,
   };
 }

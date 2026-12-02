@@ -1,3 +1,4 @@
+import type { RoutineSchedule } from "./sub-behavior";
 import type { Weekday } from "./recurrence";
 import type {
   BehaviorScheduleView,
@@ -57,6 +58,7 @@ export type BehaviorView = {
   subBehaviorSortOrder?: number;
   /** True while a sub-behavior mirrors its parent's schedule. False on standalone Behaviors. */
   inheritParentSchedule?: boolean;
+  routineSchedule?: RoutineSchedule | null;
   whereKind?: BehaviorWhereKind | null;
   locationText?: string | null;
   categoryId: string;

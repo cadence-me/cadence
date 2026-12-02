@@ -74,7 +74,7 @@ Check the cited entry before acting on a row.
 | Mac leave reminders for newly added Calendar events | PR #198 in 0.1.10; installed run on November 12 inconclusive (event too close to plan a reminder) | Rerun on the test Mac with an event at least two hours ahead | STATUS, "Cadence for Mac 0.1.10 notarized — November 12, 2026" |
 | Updater key rotation and new Developer ID identity | 0.1.10 published November 12, 05:29–05:33Z, with the rotated key and new identity; 0.1.9 and earlier install it by hand once | Renew the certificate before December 11, 2027. PR #241 and PR #243 shipped dormant in 0.1.11 after ordinary installed acceptance | DECISIONS, 2026-11-11; STATUS, "Cadence for Mac 0.1.10 notarized — November 12, 2026"; release packet, "PR review follow-up" |
 | Ticket 325: release credential backup and restore | Identity, notarization-password and updater backups verified November 12; API-key backup and checks recorded as passed in `dd4cb67b`; notarization uses the API key (0.1.10) | Certificate-renewal spike | DECISIONS, 2026-11-11 (D29); TICKETS, Ticket 325; STATUS, "Ticket 325: live backups verified — November 12, 2026"; 0.1.10 release packet |
-| Cadence for Mac 0.1.18 | Published November 28, 2026, 05:14Z: hotfix on the 0.1.17 base carrying PR #432 only, so **Connect Google Calendar for AI** now opens the Google OAuth flow; schema 28, contract 9. Real-updater upgrade (`0.1.17` → `0.1.18`), same-schema check, sign-in and Calendar callback replays, the live connect check and public readback passed on `test-mac` | Session renewal and revoked-session check not run: the trigger applies, but the diff touches only the Keychain allow-list and calendar cleanup, so the owner should confirm the exception. It has stayed deferred since 0.1.15. macOS 14 not tested. The Google AI Calendar client shows the unverified-app warning until Ticket 245. Later `main` work, such as Ticket 366, waits for the next Mac release | `docs/qa/2026-11-26-desktop-0.1.18-release-packet.md`; 0.1.17: `docs/qa/2026-11-25-desktop-0.1.17-release-packet.md` |
+| Cadence for Mac 0.1.20 | Published December 1. The real 0.1.19 updater installed schema 32 and sync contract 13. All 39 SQLite tables retained their domain data. The public download and both feeds passed readback. | Revoked-session recovery awaits owner approval. macOS 14 runtime remains unverified. Ticket 245 tracks the Google AI Calendar warning. | [0.1.20 release packet](docs/qa/2026-12-01-desktop-0.1.20-release-packet.md) |
 | Ticket 285: installed Mac acceptance | Run November 6–7, including Calendar-event activation on published 0.1.9 | Closure not stated: unclear — see source; user guide line for `P-027` still to add | TICKETS, Ticket 285; STATUS, "Ticket 285 defect fixed: blank Mac window from the archive notice — November 7, 2026" |
 | Ticket 284: web acceptance with the real clock | Evidence recorded, awaiting verification; seven findings fixed on `travel-wave6` (merged as PR #196 per `git log`) | Verification of the evidence and fixes; Ticket 283 Outlook or iCloud routed event not checked (no test connector) | TICKETS, Ticket 284; STATUS, "Travel advisory revamp Wave 6: Ticket 284 web acceptance with the real clock — November 6, 2026" |
 | Travel revamp Tickets 260–283 | Merged as PRs #189–#194 and #196, November 5–7, 2026; live on web; Mac parts released in 0.1.9; hosted equals git, so the 275–277 migrations are applied; TICKETS reconciled November 11, 2026 | Release acceptance continues under Tickets 165, 284 and 285; production setting of `CADENCE_LEAVE_REMINDER_JOB` not checked | TICKETS, Tickets 260–283; STATUS, "Ledger cleanup — November 11, 2026" |
@@ -104,9 +104,19 @@ Check the cited entry before acting on a row.
 
 ## Recent entries
 
+## Ticket 391 parent schedules released on web and Mac — December 1, 2026
+
+Vercel deployed merge commit `2be35a42` from PR #480. Supabase applied all seven migrations
+through `20261130211055`. The production readback verified the schedule guards, sync contract
+13 and row-level security. All 25 checks passed on the merge commit.
+
+Cadence for Mac 0.1.20 reached the stable and preview feeds and the public download.
+The 0.1.19 updater preserved all 78 Behaviors, 284 Occurrences and 219 reminder deliveries
+on the test Mac. [Release packet](docs/qa/2026-12-01-desktop-0.1.20-release-packet.md)
+
 ## Early completion prompt and weighted proposals — November 30, 2026
 
-Early `done_at` prompt (60 min), persisted **Just now**, `completion_time_shift` signal + cards, and `20261130120000_completion_time_shift_proposals.sql`. Web + Mac; messaging none.
+Early `done_at` prompt (60 min), persisted **Just now**, `completion_time_shift` signal + cards, and `20261202051349_completion_time_shift_proposals.sql`. Web + Mac; messaging none.
 
 ## Ticket 390 dependency audit review — November 30, 2026
 

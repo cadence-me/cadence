@@ -4,7 +4,7 @@
 > implementation. No iOS code, real ticket or ticket number exists. Mobile work stays out
 > of scope in `AGENTS.md` until the owner activates the track.
 >
-> **Synced through:** `19d73443` (`origin/main`, November 27, 2026).
+> **Synced through:** `a91f32dd` (`origin/main`, December 1, 2026).
 >
 > **Scope of this file:** surfaces that exist only on iPhone. Everything that mirrors web
 > lives in `01-port-map.md`. Product choices here were made by the owner on November 25,
@@ -117,8 +117,13 @@ and on CarPlay *(recheck)*.
 
 ### 1.3 Routines in Live Activities
 
-- A routine slot shows **one card**, not one per step: routine title, slot time, derived
-  progress ("1/3") and one action, **Complete routine**, which marks every Unresolved step
+- A slot with **one child** (Ticket 391) is an ordinary Upcoming / Due Behavior card for
+  that child, with "Part of [parent]" under the title and its own Completed and Not
+  Completed, matching its Timeline row. An empty parent has no Occurrences, so it has no
+  card and no reminder.
+- A slot with **two or more children** shows **one card**, not one per step: routine title, slot time, derived
+  progress ("1/3", counting all of the slot's children that day, marked ones included)
+  and one action, **Complete routine**, which marks every Unresolved step
   in that slot Completed (the same bulk mark as the Timeline parent row; running timers on
   those steps stop).
 - **Not Completed** for a whole routine is not offered on the card: it is rare and easy

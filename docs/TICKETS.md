@@ -21208,3 +21208,34 @@ Fable 5.2 verified the dependency fixes, the restored public copy and all 100 np
 | Future mobile | No mobile implementation or dependency manifest exists. |
 
 Messaging impact: P-099 records the stale public MCP SDK version for Ticket 246.
+## Ticket 391: Parent schedules and Timeline rows
+
+Status: complete. Released on web and in Cadence for Mac 0.1.20 on December 1, 2026.
+
+A parent can define named shared times or have no schedule. A child follows selected
+times or uses its own schedule. Removing a parent schedule or detaching a child keeps
+the child's effective times. Empty parents generate no Occurrences or reminders.
+
+The acceptance day has Supplement A and Medication B together at 08:00, Supplement C
+alone under its parent at noon, Lunch walk standalone at 13:00, and Medication B alone
+under its parent at 20:00. Completing the morning Medication B leaves the group at 1/2
+and the evening Occurrence Unresolved.
+
+Platform impact:
+- Web: shared Behaviors editor and Timeline, hosted schedule storage and reminders.
+- Desktop: the same editor and Timeline, SQLite persistence, native reminders and account sync.
+- Marketing: no public site changes.
+- Future mobile: no native app in scope. Verify the shared Timeline at phone width.
+
+Messaging impact: P-106.
+
+Verification: the shared Timeline passed at 1440×900 and 390×844. The Mac SQLite
+contract generated all five Occurrences, verified the morning mark and preserved
+slot and Occurrence IDs through schedule removal and detach. Interval tests cover
+children created on different days. The PostgreSQL rehearsal applied 182 migrations
+and ran 77 fixtures. Authenticated PostgREST checks exercised the shared editor and
+verified child reminder settings. Production applied the seven hosted migrations. The released
+Mac passed the real 0.1.19 updater and database comparison. Both installed Timeline modes showed
+the singleton and kept the group visible at 1/2 after one mark. macOS delivered the child's
+reminder while Cadence was quit. The [0.1.20 release packet](qa/2026-12-01-desktop-0.1.20-release-packet.md) records installed checks. See `tests/parent-schedule-generation.test.ts`,
+`tests/sql/parent-shared-schedules.sql` and `tests/sub-behaviors-ui.dom.test.tsx`.

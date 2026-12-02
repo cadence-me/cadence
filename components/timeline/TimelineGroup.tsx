@@ -113,6 +113,18 @@ export function TimelineGroup({
   };
   const estimateFor = (behaviorId: string): BehaviorDurationEstimate | undefined =>
     durationEstimates ? (durationEstimates[behaviorId] ?? NO_DURATION_ESTIMATE) : undefined;
+  const renderStep = (occurrence: TimelineDaySection["occurrences"][number], parentTitle?: string) => (
+    <OccurrenceRow
+      key={occurrence.id}
+      occurrence={occurrence}
+      parentTitle={parentTitle}
+      {...rowActions}
+      shortcuts={shortcutsByBehavior[occurrence.behaviorId]}
+      removeOpportunityAction={removeOpportunityAction}
+      durationEstimate={estimateFor(occurrence.behaviorId)}
+      defaultDurationAction={defaultDurationAction}
+    />
+  );
   const isNeedsDecisionDialog = variant === "needsDecisionDialog";
 
   return (
@@ -174,19 +186,9 @@ export function TimelineGroup({
               durationEstimate={estimateFor(row.group.behaviorId)}
               defaultDurationAction={defaultDurationAction}
             />
-          ) : (
+          ) : row.group.children.length === 1 ? renderStep(row.group.children[0]!, row.group.title) : (
             <ParentOccurrenceRow key={row.key} group={row.group} parentSlotStatusAction={parentSlotStatusAction}>
-              {row.group.children.map((occurrence) => (
-                <OccurrenceRow
-                  key={occurrence.id}
-                  occurrence={occurrence}
-                  {...rowActions}
-                  shortcuts={shortcutsByBehavior[occurrence.behaviorId]}
-                  removeOpportunityAction={removeOpportunityAction}
-                  durationEstimate={estimateFor(occurrence.behaviorId)}
-                  defaultDurationAction={defaultDurationAction}
-                />
-              ))}
+              {row.group.children.map((occurrence) => renderStep(occurrence))}
             </ParentOccurrenceRow>
           ))}
         </div>

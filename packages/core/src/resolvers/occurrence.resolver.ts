@@ -4,7 +4,7 @@ import {
   earliestStoppedLocalDate, isStoppedByRunFields, plannedRangeEnd,
   type BehaviorRunFields,
 } from "./behavior-run.resolver";
-import { resolveOccurrenceSchedule } from "./recurrence.resolver";
+import { recurrenceAnchorDate, resolveOccurrenceSchedule } from "./recurrence.resolver";
 import type { OccurrenceOrigin, OccurrenceStatus } from "../types/database";
 import { DEFAULT_TIMEZONE, type RecurrenceRule } from "../types/recurrence";
 import type {
@@ -34,6 +34,8 @@ export type OccurrenceGenerationBehavior = {
   pauseBackOn?: string | null;
   createdAt: string;
   anchorDate?: string;
+  /** An unstamped shared interval counts from its parent's local creation date. */
+  inheritedAnchorDate?: string;
   /**
    * True while the Behavior is a parent with live, active sub-behaviors
    * (`parentOwnsOccurrenceGeneration` in sub-behavior.resolver). Its sub-behaviors own the
@@ -524,7 +526,8 @@ function resolveDesiredOccurrences(input: {
           scheduledTime: slot.startTime,
           timezone: input.timezone,
           anchorDate:
-            schedule.anchorDate ?? resolveAnchorDate(input.behavior, input.timezone),
+            schedule.anchorDate ?? recurrenceAnchorDate(schedule.recurrenceRule, input.behavior.inheritedAnchorDate)
+            ?? resolveAnchorDate(input.behavior, input.timezone),
           rangeStart: input.generationWindow.rangeStart,
           rangeEnd: input.generationWindow.rangeEnd,
         }).map((occurrence) => ({

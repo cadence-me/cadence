@@ -12,7 +12,8 @@ export const WEEKDAYS = [
 
 export type Weekday = (typeof WEEKDAYS)[number];
 
-export type RecurrenceRule =
+/** An explicit local anchor keeps a shared interval on the same calendar days after detach. */
+export type RecurrenceRule = { anchorDate?: string } & (
   | {
       frequency: "daily";
       interval: number;
@@ -30,4 +31,5 @@ export type RecurrenceRule =
       frequency: "monthly";
       interval: number;
       dayOfMonth: number;
-    };
+    }
+);

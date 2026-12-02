@@ -89,8 +89,8 @@ declare
   value jsonb;
   applied jsonb;
 begin
-  if cadence_private.account_sync_current_contract() <> 12 then
-    raise exception 'Expected account sync contract 12, found %.', cadence_private.account_sync_current_contract();
+  if cadence_private.account_sync_current_contract() <> 13 then
+    raise exception 'Expected account sync contract 13, found %.', cadence_private.account_sync_current_contract();
   end if;
   if cadence_private.account_sync_min_writer_contract() <> 8 then
     raise exception 'The minimum writer contract moved.';

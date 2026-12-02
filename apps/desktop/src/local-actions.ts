@@ -53,6 +53,7 @@ export function createLocalOccurrenceActions(profileId: string, refresh: () => v
       if (typeof parentBehaviorId !== "string" || !parentBehaviorId) throw new Error("Choose a routine to mark.");
       await markLocalParentSlot(profileId, {
         parentBehaviorId, nextStatus,
+        expectedSlotStart: form.get("slot_start")?.toString(),
         occurrenceIds: form.getAll("occurrence_id").map((value) => parseOccurrenceId(value)),
       });
       return { status: "success", message: noticeText("sub-behaviors.routine-marked"), nextStatus };

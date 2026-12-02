@@ -1,0 +1,12 @@
+#!/bin/sh
+# The trusted hooks/pre-receive launcher supplies fixed Node and security CLI paths.
+set -eu
+selected=$(git symbolic-ref HEAD)
+while read -r old new ref; do
+  [ "$ref" = "$selected" ] || continue
+  case "$(git ls-tree "$new" -- history.json)" in
+    "100644 blob "*|"100755 blob "*) ;;
+    *) echo 'The selected branch must retain a regular history.json.' >&2; exit 1 ;;
+  esac
+  git cat-file blob "$new:history.json" | "$1" "$2" validate >&2 || exit 1
+done

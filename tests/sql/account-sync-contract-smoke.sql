@@ -360,7 +360,7 @@ begin
   -- Contract 11 adds no column or kind; it shows a guess dismissal stored while labels are
   -- off (Ticket 383, account_sync_contract_row_rules).
   -- Contract 12 adds the period kind (Ticket 374).
-  if cadence_private.account_sync_current_contract() <> 12 then
+  if cadence_private.account_sync_current_contract() <> 13 then
     raise exception 'Update the frozen list and ACCOUNT_SYNC_CONTRACT for contract %', cadence_private.account_sync_current_contract();
   end if;
   if cadence_private.project_account_sync_snapshot(

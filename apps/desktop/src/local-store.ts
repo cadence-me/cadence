@@ -156,7 +156,7 @@ export type LocalCommandMap = {
   reorderSubBehaviors: { input: Mutation & { parentBehaviorId: string; orderedBehaviorIds: string[] }; result: number };
   applyParentSlotStatusTransition: {
     input: Mutation & { parentBehaviorId: string;
-      transitions: Array<Omit<StatusTransitionCommit, "event"> & { event: OccurrenceStatusEventRecord | null }> };
+      transitions: Array<Omit<StatusTransitionCommit, "event"> & { expectedSlotStart?: string; event: OccurrenceStatusEventRecord | null }> };
     result: StatusTransitionResult[];
   };
   applyOccurrenceGeneration: {

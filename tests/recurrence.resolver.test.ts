@@ -2,7 +2,7 @@ import { Temporal } from "@js-temporal/polyfill";
 import { describe, expect, it } from "vitest";
 
 import { resolveOccurrenceSchedule } from "../lib/resolvers/recurrence.resolver";
-import { DEFAULT_TIMEZONE } from "../lib/types/recurrence";
+import { DEFAULT_TIMEZONE, type RecurrenceRule } from "../lib/types/recurrence";
 
 type ExpectedOccurrence = {
   instant: string;
@@ -50,6 +50,19 @@ describe("resolveOccurrenceSchedule", () => {
     expect(
       schedule.every((occurrence) => occurrence.scheduledFor instanceof Temporal.Instant),
     ).toBe(true);
+  });
+
+  it.each<{ rule: RecurrenceRule; inherited: string; own: string; from: string; through: string; dates: string[] }>([
+    { rule: { frequency: "weekly", interval: 2, daysOfWeek: ["monday"] }, inherited: "2026-11-16", own: "2026-11-23",
+      from: "2026-11-23", through: "2026-12-14", dates: ["2026-11-30", "2026-12-14"] },
+    { rule: { frequency: "monthly", interval: 2, dayOfMonth: 15 }, inherited: "2026-10-01", own: "2026-11-01",
+      from: "2026-11-01", through: "2027-02-28", dates: ["2026-12-15", "2027-02-15"] },
+  ])("preserves the stored $rule.frequency phase after a child becomes independent", ({ rule, inherited, own, from, through, dates }) => {
+    const result = resolveOccurrenceSchedule({
+      recurrenceRule: { ...rule, anchorDate: inherited }, anchorDate: own, scheduledTime: "08:00",
+      timezone: DEFAULT_TIMEZONE, rangeStart: localInstant(from, "00:00"), rangeEnd: localInstant(through, RANGE_END_TIME),
+    });
+    expect(result.map(row => row.localDate)).toEqual(dates);
   });
 
   it("generates every N days from an injected local anchor date", () => {

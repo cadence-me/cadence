@@ -81,7 +81,7 @@ export function ParentOccurrenceRow({
     else setLocalOverride({ layer, open: !isOpen });
   };
   const childrenId = `${useId()}-steps`;
-  const { rollup } = group;
+  const { rollup, scheduledFor: slotStart } = group;
   const isResolved = rollup.status === "completed" || rollup.status === "not_completed";
   const showBulk = Boolean(parentSlotStatusAction) && group.showDecisionActions;
   const progressText = `${rollup.completedCount} of ${rollup.totalCount} completed`;
@@ -121,7 +121,7 @@ export function ParentOccurrenceRow({
           >
             <span className="timeline-occurrence-main grid min-w-0 grid-cols-[max-content_minmax(0,1fr)] items-center gap-2 sm:grid-cols-[5.75rem_minmax(0,1fr)] sm:gap-1">
               <time
-                dateTime={group.scheduledFor}
+                dateTime={slotStart}
                 className={["timeline-occurrence-time min-w-0 whitespace-nowrap text-sm font-bold leading-5", MUTED_TONE[group.visualTone]].join(" ")}
               >
                 {group.scheduledTimeLabel}
@@ -136,12 +136,10 @@ export function ParentOccurrenceRow({
                 <span className="timeline-occurrence-title timeline-parent-title min-w-0 truncate text-base font-bold leading-tight sm:text-lg">
                   {group.title}
                 </span>
-                {!isResolved ? (
-                  <span className={["shrink-0 text-sm font-bold leading-5 tabular-nums", MUTED_TONE[group.visualTone]].join(" ")} data-parent-progress>
-                    <span aria-hidden="true">{rollup.progressLabel}</span>
-                    <span className="sr-only">, {progressText}</span>
-                  </span>
-                ) : null}
+                <span className={["shrink-0 text-sm font-bold leading-5 tabular-nums", MUTED_TONE[group.visualTone]].join(" ")} data-parent-progress>
+                  <span aria-hidden="true">{rollup.progressLabel}</span>
+                  <span className="sr-only">, {progressText}</span>
+                </span>
               </span>
             </span>
           </button>
@@ -149,6 +147,7 @@ export function ParentOccurrenceRow({
           {showBulk && parentSlotStatusAction ? (
             <ParentBulkActions
               group={group}
+              slotStart={slotStart}
               action={parentSlotStatusAction}
               iconOnly={statusIconsOnly}
             />
@@ -183,10 +182,12 @@ export function ParentOccurrenceRow({
 
 function ParentBulkActions({
   group,
+  slotStart,
   action,
   iconOnly,
 }: Readonly<{
   group: TimelineParentGroupView;
+  slotStart: string;
   action: OccurrenceFormAction;
   iconOnly: boolean;
 }>) {
@@ -215,6 +216,7 @@ function ParentBulkActions({
             onSubmit={() => { submitted.current = status; }}
           >
             <input type="hidden" name="parent_behavior_id" value={group.parentBehaviorId} />
+            <input type="hidden" name="slot_start" value={slotStart} />
             <input type="hidden" name="status" value={status} />
             {group.children.map((child) => (
               <input key={child.id} type="hidden" name="occurrence_id" value={child.id} />
