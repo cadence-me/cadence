@@ -3,7 +3,7 @@
 import { Temporal } from "@js-temporal/polyfill";
 import { revalidatePath } from "next/cache";
 import { isNotDoneReason } from "@cadence/core/resolvers/status.resolver";
-import { parseOccurrenceId } from "@cadence/core/services/occurrence.service";
+import { DONE_AT_JUST_NOW, parseOccurrenceId, type DoneAtInput } from "@cadence/core/services/occurrence.service";
 import { requireCurrentUserId } from "@/lib/auth/current-user";
 import { recordOccurrenceDoneAt, recordOccurrenceNotDoneReason } from "@/lib/services/occurrence.service";
 import { noticeText } from "@cadence/core/notices";
@@ -19,8 +19,12 @@ import type { MarkDetailState } from "@/components/timeline/OccurrenceMarkDetail
 
 export async function recordDoneAtAction(input: Readonly<{ occurrenceId: string; doneAt: string }>): Promise<MarkDetailState> {
   return run(async (supabase, userId) => {
-    let doneAt: Temporal.Instant;
-    try { doneAt = Temporal.Instant.from(input.doneAt); } catch { throw new Error("Pick a time."); }
+    let doneAt: DoneAtInput;
+    if (input.doneAt === DONE_AT_JUST_NOW) {
+      doneAt = DONE_AT_JUST_NOW;
+    } else {
+      try { doneAt = Temporal.Instant.from(input.doneAt); } catch { throw new Error("Pick a time."); }
+    }
     await recordOccurrenceDoneAt(supabase, userId, { occurrenceId: parseOccurrenceId(input.occurrenceId), doneAt, now: Temporal.Now.instant() });
   });
 }

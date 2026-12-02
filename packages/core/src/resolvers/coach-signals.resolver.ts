@@ -95,6 +95,8 @@ export const COACH_SIGNAL_KINDS = [
   "opportunity_ready_to_schedule",
   // Version 3: routines and their steps (sub-behaviors).
   "sub_behavior_dropoff",
+  // Early and confirmed completion-time patterns (weighted toward PROP-01).
+  "completion_time_shift",
 ] as const;
 
 export type CoachSignalKind = (typeof COACH_SIGNAL_KINDS)[number];
@@ -155,6 +157,22 @@ export type CoachSignalOccurrence = Readonly<{
   plannedStartAt?: string;
   /** Behaviors of Opportunity: "opportunity" for an added Occurrence. Missing means scheduled. */
   origin?: "scheduled" | "opportunity";
+  /** Stored completion time (updated by `done_at` details). */
+  completedAt?: string | null;
+  /** When the status was marked (tap time). */
+  statusMarkedAt?: string | null;
+  /** True when the current Completed status came from a connector (excluded from unconfirmed early taps). */
+  connectorCompleted?: boolean;
+}>;
+
+/** One confirmed `done_at` status event on an Occurrence. */
+export type CoachSignalDoneAtEvent = Readonly<{
+  occurrenceId: string;
+  behaviorId: string;
+  localDate: string;
+  recordedAt: string;
+  effectiveAt: string;
+  timezone: string;
 }>;
 
 /** The first explicit decision on an Occurrence (not a correction, not an import). */
@@ -216,6 +234,8 @@ export type ResolveCoachSignalsInput = Readonly<{
    * Missing means no Period was read; the counts are then 0.
    */
   periodDates?: readonly string[];
+  /** Confirmed `done_at` detail events inside the completion-time lookback period. */
+  doneAtEvents?: readonly CoachSignalDoneAtEvent[];
 }>;
 
 /** One reminder that was sent for an Occurrence. */

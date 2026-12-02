@@ -18,11 +18,11 @@ export type AdvisorAnalysisSnapshot = Readonly<{
   occurrences: readonly Readonly<{
     id: string; behaviorId: string; localDate: string; scheduledFor: string;
     scheduleKind: string; scheduleStartTime: string; scheduleEndTime: string | null;
-    status: string; statusMarkedAt: string | null; configurationEventId: string | null;
+    status: string; statusMarkedAt: string | null; completedAt?: string | null; configurationEventId: string | null;
   }>[];
   statusEvents: readonly Readonly<{
     id: string; occurrenceId: string; previousStatus: string | null; status: string;
-    semantics: string; recordedAt: string; revisesEventId: string | null;
+    semantics: string; recordedAt: string; effectiveAt?: string | null; reasonCode?: string | null; revisesEventId: string | null;
   }>[];
   configurationEvents: readonly Readonly<{
     id: string; behaviorId: string; eventKind: string; effectiveAt: string; effectiveLocalDate: string;
@@ -86,6 +86,7 @@ function parseSnapshot(value: unknown): AdvisorAnalysisSnapshot {
         scheduleEndTime: nullableString(occurrence.scheduleEndTime, "occurrence.scheduleEndTime"),
         status: string(occurrence.status, "occurrence.status"),
         statusMarkedAt: nullableString(occurrence.statusMarkedAt, "occurrence.statusMarkedAt"),
+        ...(occurrence.completedAt !== undefined ? { completedAt: nullableString(occurrence.completedAt, "occurrence.completedAt") } : {}),
         configurationEventId: nullableString(occurrence.configurationEventId, "occurrence.configurationEventId"),
       };
     }),
@@ -98,6 +99,8 @@ function parseSnapshot(value: unknown): AdvisorAnalysisSnapshot {
         status: string(event.status, "statusEvent.status"),
         semantics: string(event.semantics, "statusEvent.semantics"),
         recordedAt: string(event.recordedAt, "statusEvent.recordedAt"),
+        ...(event.effectiveAt !== undefined ? { effectiveAt: nullableString(event.effectiveAt, "statusEvent.effectiveAt") } : {}),
+        ...(event.reasonCode !== undefined ? { reasonCode: nullableString(event.reasonCode, "statusEvent.reasonCode") } : {}),
         revisesEventId: nullableString(event.revisesEventId, "statusEvent.revisesEventId"),
       };
     }),

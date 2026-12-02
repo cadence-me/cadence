@@ -114,6 +114,10 @@ Cadence for Mac 0.1.20 reached the stable and preview feeds and the public downl
 The 0.1.19 updater preserved all 78 Behaviors, 284 Occurrences and 219 reminder deliveries
 on the test Mac. [Release packet](docs/qa/2026-12-01-desktop-0.1.20-release-packet.md)
 
+## Early completion prompt and weighted proposals — November 30, 2026
+
+Early `done_at` prompt (60 min), persisted **Just now**, `completion_time_shift` signal + cards, and `20261202051349_completion_time_shift_proposals.sql`. Web + Mac; messaging none.
+
 ## Ticket 390 dependency audit review — November 30, 2026
 
 Fable verified the locks and logs. Dagger, hosted rehearsal and 190 macOS tests passed. See `dependency-audit/README.md`.

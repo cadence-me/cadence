@@ -134,7 +134,7 @@ export async function visitCoachAccount(port: CoachVisitPort): Promise<CoachVisi
     const today = run.localDate;
     const T = COACH_SIGNAL_THRESHOLDS;
     const historyStart = addDays(today, -T.historyDays);
-    const [behaviors, occurrences, decisions, moves, answers, reminders, sessions, periods] = await Promise.all([
+    const [behaviors, occurrences, decisions, moves, answers, reminders, sessions, periods, completionDetails] = await Promise.all([
       port.reads.behaviors(),
       // Through today: today's items give the per-weekday move counts and account facts.
       // Every rate still ends yesterday.
@@ -148,9 +148,22 @@ export async function visitCoachAccount(port: CoachVisitPort): Promise<CoachVisi
       // Ticket 372: Periods with a day in the Occurrence read window. A port without the
       // read counts none.
       port.reads.periods ? port.reads.periods(historyStart, today) : [],
+      port.reads.completionDetails ? port.reads.completionDetails(addDays(today, -T.reminderDecisionDays), today) : null,
     ]);
     // Dates only reach the resolver, so no Period label or note can reach a fact.
     const periodDates = [...periodCoveredDates(periods, historyStart, today)].sort();
+    const connectorByOccurrence = new Map<string, string>();
+    for (const item of completionDetails?.connectorCompletions ?? []) {
+      const prev = connectorByOccurrence.get(item.occurrenceId);
+      if (!prev || item.recordedAt > prev) connectorByOccurrence.set(item.occurrenceId, item.recordedAt);
+    }
+    const annotatedOccurrences = connectorByOccurrence.size > 0
+      ? occurrences.map((row) => {
+        const connectorAt = row.id ? connectorByOccurrence.get(row.id) : undefined;
+        const isConnector = Boolean(connectorAt && row.statusMarkedAt && connectorAt >= row.statusMarkedAt);
+        return isConnector ? { ...row, connectorCompleted: true } : row;
+      })
+      : occurrences;
     // Versions 4 and 6 (flag on): every Behavior carries its effective alongside value.
     const alongside = port.alongside ? await port.alongside(behaviors.map((behavior) => behavior.id), today) : null;
     const read = alongside ? behaviors.map((behavior) => {
@@ -160,7 +173,18 @@ export async function visitCoachAccount(port: CoachVisitPort): Promise<CoachVisi
         ? { ...behavior, alongside: entry.value, alongsideQuestionOpen: entry.questionOpen }
         : { ...behavior, alongside: entry === true };
     }) : behaviors;
-    const signals = resolveCoachSignals({ today, behaviors: read, occurrences, decisions, moves, answers: answers.rows, reminders, sessions, periodDates });
+    const signals = resolveCoachSignals({
+      today,
+      behaviors: read,
+      occurrences: annotatedOccurrences,
+      decisions,
+      moves,
+      answers: answers.rows,
+      reminders,
+      sessions,
+      periodDates,
+      ...(completionDetails ? { doneAtEvents: completionDetails.doneAtEvents } : {}),
+    });
     const stored = await port.record(run.runId, signals);
     await port.finishRun(run.runId, "success", null);
     return { signals: stored, answersSource: answers.source };

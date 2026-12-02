@@ -183,9 +183,9 @@ export function parseAdviceLibrary(value: unknown, extraSourceIds: readonly stri
       return { kind, target: oneOf(item.target, ADVICE_OFFER_LINK_TARGETS, `${where}.target`) };
     }
     record(value, ["kind"], where);
-    const signal = kind === "set_time" ? "repeated_move" : "session_length";
-    if (!applies.length || !applies.every((rule) => rule.signal === signal && rule.scope === "behavior")) {
-      fail(`${where} ${kind} needs Behavior-scoped ${signal} rules only`);
+    const allowedSignals = kind === "set_time" ? ["repeated_move", "completion_time_shift"] : ["session_length"];
+    if (!applies.length || !applies.every((rule) => allowedSignals.includes(rule.signal) && rule.scope === "behavior")) {
+      fail(`${where} ${kind} needs Behavior-scoped ${allowedSignals.join(" or ")} rules only`);
     }
     if (seeds.some((seed) => seed.includes("?"))) fail(`${where} ${kind}: seeds must not ask; Cadence adds the question`);
     return { kind };

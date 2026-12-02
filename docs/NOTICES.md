@@ -8,7 +8,7 @@ Show a notice with `<Notice id="…" />` (`components/feedback/Notice.tsx`) or i
 
 | Style | Notices |
 | --- | ---: |
-| outcome | 37 |
+| outcome | 38 |
 | error | 96 |
 | note | 37 |
 | question | 5 |
@@ -237,6 +237,7 @@ Show a notice with `<Notice id="…" />` (`components/feedback/Notice.tsx`) or i
 | Notice | Style | Words | Where | Shown in |
 | --- | --- | --- | --- | --- |
 | `sub-behaviors.routine-marked` Says on Timeline that a whole routine slot was marked Completed or Not Completed. | outcome | Routine updated. | web, Mac | INT-TIMELINE-025, `app/(app)/timeline/actions.ts`, `apps/desktop/src/local-actions.ts` |
+| `timeline.done-at-saved` Confirms the completion time saved from the Timeline row. | outcome | Saved as done at {time}. | web, Mac | INT-TIMELINE-018, `components/timeline/OccurrenceMarkDetails.tsx` |
 | `timeline.duration-choose-behavior` Says the inline default-duration form was submitted without a Behavior. | error | Choose a Behavior first. | web | INT-BEHAVIOR-030, `app/(app)/timeline/actions.ts`, `apps/desktop/src/local-actions.ts` |
 | `timeline.duration-invalid-minutes` Says the inline intended-duration input needs a whole number of minutes from 1 to 1,440. | error | Enter a whole number from 1 to 1,440 minutes. | web | INT-BEHAVIOR-030, `app/(app)/timeline/actions.ts`, `apps/desktop/src/local-actions.ts` |
 | `timeline.duration-revision-changed` Says the Behavior changed elsewhere while saving its intended duration. | error | This Behavior was just updated. Try saving again. | web | INT-BEHAVIOR-030, `apps/desktop/src/local-actions.ts`, `lib/services/timeline.service.ts` |

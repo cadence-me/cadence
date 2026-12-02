@@ -135,21 +135,30 @@ export async function applyParentSlotStatusTransition(
   return { results, timezone: contexts[0]!.timezone };
 }
 
+/** Sentinel telling `recordOccurrenceDoneAt` to confirm the Occurrence's own `status_marked_at`. */
+export const DONE_AT_JUST_NOW = "just_now" as const;
+export type DoneAtInput = Temporal.Instant | typeof DONE_AT_JUST_NOW;
+
 /**
- * Advisor plan 4G: "Done at" after a late Completed mark. `doneAt` is an instant from
+ * Advisor plan 4G: "Done at" after an early or late Completed mark. `doneAt` is either
+ * `"just_now"` (confirming the Occurrence's stored `status_marked_at`) or an instant from
  * the start of the item's local day up to the tap time.
  */
 export async function recordOccurrenceDoneAt(
   store: Pick<OccurrenceDataStore, "readStatusContext" | "applyMarkDetail">,
-  input: { occurrenceId: string; doneAt: Temporal.Instant; now: Temporal.Instant },
+  input: { occurrenceId: string; doneAt: DoneAtInput; now: Temporal.Instant },
 ) {
   const context = await store.readStatusContext(input.occurrenceId);
   if (!context) throw new Error("Occurrence not found.");
   if (!context.latestStatusEventId) throw new MarkDetailRefusal("not_completed");
+  if (context.occurrence.status !== "completed" || !context.occurrence.status_marked_at) throw new MarkDetailRefusal("not_completed");
+  const doneAt = input.doneAt === DONE_AT_JUST_NOW
+    ? Temporal.Instant.from(context.occurrence.status_marked_at)
+    : input.doneAt;
   const plan = resolveDoneAtDetail({
     occurrence: { status: context.occurrence.status, statusMarkedAt: context.occurrence.status_marked_at, localDate: context.occurrence.local_date },
     timezone: context.timezone,
-    doneAt: input.doneAt,
+    doneAt,
     now: input.now,
   });
   return store.applyMarkDetail({ occurrenceId: context.occurrence.id, expectedLatestEventId: context.latestStatusEventId, ...plan });

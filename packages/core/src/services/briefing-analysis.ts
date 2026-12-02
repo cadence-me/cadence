@@ -62,6 +62,9 @@ export function describeBriefingFinding(finding: BriefingFinding, input: Readonl
       const slot = detail.scheduledEndTime
         ? `${formatClock(String(detail.scheduledTime))}–${formatClock(String(detail.scheduledEndTime))}`
         : formatClock(String(detail.scheduledTime));
+      if (detail.timingBasis === "confirmed") {
+        return `${lead}Usually finished around ${formatClock(String(detail.typicalMarkedTime))} for a ${slot} slot (${c.samples} confirmed times).`;
+      }
       return `${lead}Completed usually marked around ${formatClock(String(detail.typicalMarkedTime))} for a ${slot} slot (${c.samples} same-day marks).`;
     }
     case "schedule-load":
@@ -101,6 +104,9 @@ function describePlainFinding(finding: BriefingFinding, input: Readonly<{ title?
       const slot = detail.scheduledEndTime
         ? `${formatClock(String(detail.scheduledTime))}–${formatClock(String(detail.scheduledEndTime))}`
         : formatClock(String(detail.scheduledTime));
+      if (detail.timingBasis === "confirmed") {
+        return `${lead}usually finished around ${formatClock(String(detail.typicalMarkedTime))} for its ${slot} time (${c.samples} times).`;
+      }
       return `${lead}usually marked Completed around ${formatClock(String(detail.typicalMarkedTime))} for its ${slot} time (${c.samples} times).`;
     }
     case "schedule-load":

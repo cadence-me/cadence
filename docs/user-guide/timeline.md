@@ -287,9 +287,11 @@ remembers the choice. Normal scrolling never changes it.
 1. If you mark an item **Completed** more than two hours after its set time,
    a line next to the item's name offers **Done at** its set time, **Just now**, and
    **Other time**. A time range offers **Done earlier? Just now · Other time**
-   once two hours have passed after it ends.
-2. Choose **Done at** to save the set time, or **Other time** to type the time
-   you did it and choose **Save**. **Just now** closes the line.
+   once two hours have passed after it ends. If you mark an item **Completed**
+   at least an hour before its set time (or before a time range starts), the line
+   offers **Done early? Just now · Other time**.
+2. Choose **Done at** to save the set time, **Just now** to confirm the time
+   you tapped, or **Other time** to type the time you did it and choose **Save**.
 3. If you mark an item **Not Completed**, a line offers **Why?** with **No
    time**, **Forgot**, **Low energy**, **Away** and **Chose not to**. One tap
    saves the reason.

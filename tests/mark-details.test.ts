@@ -4,11 +4,11 @@ import { describe, expect, it } from "vitest";
 import type { MarkDetailCommit, OccurrenceRecord } from "@cadence/core/data-store";
 import { resolveAccountSync, type AccountSyncEntity } from "@cadence/core/resolvers/account-sync.resolver";
 import {
-  isMarkDetailEvent, LATE_MARK_THRESHOLD_MINUTES, MARK_DETAIL_PROMPTS, MarkDetailRefusal, markDetailPromptPicked, notDoneReasonOf,
-  resolveDoneAtDetail, resolveNotDoneReasonDetail,
+  EARLY_MARK_THRESHOLD_MINUTES, isMarkDetailEvent, LATE_MARK_THRESHOLD_MINUTES, MARK_DETAIL_PROMPTS, MarkDetailRefusal,
+  markDetailPromptPicked, notDoneReasonOf, resolveDoneAtDetail, resolveNotDoneReasonDetail,
 } from "@cadence/core/resolvers/status.resolver";
-import { recordOccurrenceDoneAt, recordOccurrenceNotDoneReason } from "@cadence/core/services/occurrence.service";
-import { lateMarkOffer, localTimeToInstant } from "@/components/timeline/OccurrenceMarkDetails";
+import { DONE_AT_JUST_NOW, recordOccurrenceDoneAt, recordOccurrenceNotDoneReason } from "@cadence/core/services/occurrence.service";
+import { doneAtOffer, lateMarkOffer, localTimeToInstant } from "@/components/timeline/OccurrenceMarkDetails";
 
 const TZ = "America/New_York";
 const now = Temporal.Instant.from("2026-11-19T18:13:00Z");
@@ -130,5 +130,59 @@ describe("mark details (advisor plan 4G)", () => {
     const threeHoursLate = Temporal.Instant.from(sevenAm).add({ hours: 3 }).toString();
     expect(lateMarkOffer(occurrence, threeHoursLate, TZ)).not.toBeNull();
     expect(lateMarkOffer(occurrence, threeHoursLate, TZ, 240)).toBeNull();
+  });
+
+  it("offers the early prompt at or before the 60-minute early threshold for exact and range items", () => {
+    expect(MARK_DETAIL_PROMPTS.doneAt.earlyBeforeMinutes).toBe(60);
+    expect(EARLY_MARK_THRESHOLD_MINUTES).toBe(60);
+    // Red light mask set for 10:30 PM EST (2026-11-20T03:30:00Z).
+    const tenThirtyPm = "2026-11-20T03:30:00Z";
+    const row = { scheduledFor: tenThirtyPm, scheduledTimeLabel: "10:30 PM", scheduleKind: "exact" as const, localDate: "2026-11-19" };
+    // 59 minutes early -> no prompt.
+    const fiftyNineEarly = Temporal.Instant.from(tenThirtyPm).subtract({ minutes: 59 }).toString();
+    expect(doneAtOffer(row, fiftyNineEarly, TZ)).toBeNull();
+    // 60 minutes early (boundary) -> early prompt, no set time offered.
+    const sixtyEarly = Temporal.Instant.from(tenThirtyPm).subtract({ minutes: 60 }).toString();
+    expect(doneAtOffer(row, sixtyEarly, TZ)).toEqual({ kind: "early", setTime: null, setTimeLabel: null });
+    // Morning completion (8:30 AM EST) -> early prompt.
+    expect(doneAtOffer(row, "2026-11-19T13:30:00Z", TZ)).toEqual({ kind: "early", setTime: null, setTimeLabel: null });
+    // Custom early threshold.
+    expect(doneAtOffer(row, sixtyEarly, TZ, { earlyBeforeMinutes: 90 })).toBeNull();
+    // Range item (Evening 18:00-22:00 EST) marked at 10:00 AM EST -> early prompt.
+    const evening = { scheduledFor: "2026-11-19T23:00:00Z", scheduledTimeLabel: "Evening", scheduleKind: "range" as const, scheduleEndTime: "22:00", localDate: "2026-11-19" };
+    expect(doneAtOffer(evening, "2026-11-19T15:00:00Z", TZ)).toEqual({ kind: "early", setTime: null, setTimeLabel: null });
+    expect(doneAtOffer(evening, "2026-11-19T22:30:00Z", TZ)).toBeNull();
+  });
+
+  it("persists Just now as a confirmed done_at event at the stored status_marked_at instant", async () => {
+    const tapWithMs = "2026-11-19T13:30:12.678Z";
+    const { store: fake, commits } = store(occurrence("completed", {
+      scheduled_for: "2026-11-20T03:30:00Z",
+      schedule_start_time: "22:30:00",
+      completed_at: tapWithMs,
+      status_marked_at: tapWithMs,
+    }));
+    const result = await recordOccurrenceDoneAt(fake, {
+      occurrenceId: "o1",
+      doneAt: DONE_AT_JUST_NOW,
+      now: Temporal.Instant.from("2026-11-19T13:30:15.000Z"),
+    });
+    expect(commits).toEqual([{
+      occurrenceId: "o1",
+      expectedLatestEventId: "mark",
+      completedAt: "2026-11-19T13:30:12Z",
+      event: {
+        previousStatus: "completed",
+        status: "completed",
+        statusSemantics: "explicit_user_correction",
+        recordedAt: "2026-11-19T13:30:15Z",
+        effectiveAt: "2026-11-19T13:30:12Z",
+        sourceCaptureMethod: "manual_tap",
+        sourceConfidence: "high",
+        reasonCode: "done_at",
+      },
+    }]);
+    expect(result.occurrence.completed_at).toBe("2026-11-19T13:30:12Z");
+    expect(result.occurrence.status_marked_at).toBe(tapWithMs);
   });
 });

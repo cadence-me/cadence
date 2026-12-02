@@ -3,22 +3,34 @@
 import { Temporal } from "@js-temporal/polyfill";
 import { createContext, Fragment, useContext, useId, useState, type ReactNode } from "react";
 import { noticeText } from "@cadence/core/notices";
-import { MARK_DETAIL_PROMPTS, markDetailPromptPicked, NOT_DONE_REASONS, type MarkDetailPromptSettings, type NotDoneReason } from "@cadence/core/resolvers/status.resolver";
+import {
+  MARK_DETAIL_PROMPTS,
+  markDetailPromptPicked,
+  NOT_DONE_REASONS,
+  resolveDoneAtOffer,
+  type DoneAtPromptOffer,
+  type MarkDetailPromptSettings,
+  type NotDoneReason,
+} from "@cadence/core/resolvers/status.resolver";
+import { DONE_AT_JUST_NOW } from "@cadence/core/services/occurrence.service";
 import type { TimelineOccurrenceView } from "@cadence/core/types/timeline";
 
 /**
- * Advisor plan Phase 4, workstream 4G (Emi, D8): two optional lines a row shows right
+ * Advisor plan Phase 4, workstream 4G (Emi, D8): optional lines a row shows right
  * after the person marks it.
  *
- * - Completed well after its set time: "Done at 9:00 AM · Just now · Other time". One
- *   tap says when it was really done; the mark keeps its tap time.
+ * - Completed well after its set time: "Done at 9:00 AM · Just now · Other time" (or
+ *   "Done earlier? Just now · Other time" for a time range).
+ * - Completed well before its set time (60+ minutes early): "Done early? Just now ·
+ *   Other time". One tap says when it was really done (including "Just now", which saves
+ *   the tap time as a confirmed `done_at` event); the mark keeps its tap time.
  * - Not Completed: "Why? No time · Forgot · Low energy · Away · Chose not to".
  *
- * Both are never required and need no dialog. The page passes the actions in: the web
+ * All are never required and need no dialog. The page passes the actions in: the web
  * its server actions, the Mac its local store, the design bench fakes. Without a
  * provider (an old caller) the rows show nothing new.
  *
- * Ticket 360 (D33): a third line after a Completed mark, "Done alongside other things?
+ * Ticket 360 (D33): another line after a Completed mark, "Done alongside other things?
  * Yes · No", while the Behavior's alongside question is open (the row's
  * `alongsideQuestion`, from `alongsideQuestionOpen`). It shows only when the page passes
  * an `alongside` action and no "Done at" line shows: a row shows one line at a time and
@@ -31,7 +43,7 @@ export type MarkDetailState =
   | Readonly<{ status: "refused" | "error"; message: string }>;
 
 export type OccurrenceMarkDetailActions = Readonly<{
-  /** `doneAt` is a UTC instant. */
+  /** `doneAt` is a UTC instant, or `"just_now"` to confirm the stored mark time. */
   doneAt(input: Readonly<{ occurrenceId: string; doneAt: string }>): Promise<MarkDetailState>;
   notDoneReason(input: Readonly<{ occurrenceId: string; reason: NotDoneReason }>): Promise<MarkDetailState>;
   /**
@@ -70,22 +82,31 @@ export function useOccurrenceMarkDetails(): MarkDetailsContextValue | null {
 export type JustMarked = Readonly<{ status: "completed" | "not_completed"; at: string }>;
 
 /**
- * The set time a late Completed mark offers, or null when the mark is not late. A
- * range Behavior is late after its range ends and offers no set time.
+ * Whether a Completed mark offers "Done at" (late) or "Done early?" (early), or null when
+ * on time. Delegates to the core resolver so web, Mac and tests share one rule.
+ */
+export function doneAtOffer(
+  occurrence: Pick<TimelineOccurrenceView, "scheduledFor" | "scheduledTimeLabel" | "scheduleKind" | "scheduleEndTime" | "localDate">,
+  markedAt: string,
+  timezone: string,
+  thresholds?: Readonly<{ lateAfterMinutes?: number; earlyBeforeMinutes?: number }>,
+): DoneAtPromptOffer | null {
+  return resolveDoneAtOffer({
+    startAt: occurrence.scheduledFor,
+    startTimeLabel: occurrence.scheduledTimeLabel,
+    scheduleKind: occurrence.scheduleKind,
+    scheduleEndTime: occurrence.scheduleEndTime,
+    localDate: occurrence.localDate,
+  }, markedAt, timezone, thresholds);
+}
+
+/**
+ * Kept for callers that check only the late threshold directly.
  */
 export function lateMarkOffer(occurrence: Pick<TimelineOccurrenceView, "scheduledFor" | "scheduledTimeLabel" | "scheduleKind" | "scheduleEndTime" | "localDate">,
   markedAt: string, timezone: string, lateAfterMinutes: number = MARK_DETAIL_PROMPTS.doneAt.lateAfterMinutes): Readonly<{ setTime: string | null; setTimeLabel: string | null }> | null {
-  const marked = Temporal.Instant.from(markedAt);
-  const range = occurrence.scheduleKind === "range";
-  let due = Temporal.Instant.from(occurrence.scheduledFor);
-  if (range && occurrence.scheduleEndTime) {
-    try {
-      due = Temporal.PlainDate.from(occurrence.localDate)
-        .toZonedDateTime({ timeZone: timezone, plainTime: Temporal.PlainTime.from(occurrence.scheduleEndTime) }).toInstant();
-    } catch { /* keep the start */ }
-  }
-  if (Temporal.Instant.compare(marked, due.add({ minutes: lateAfterMinutes })) < 0) return null;
-  return range ? { setTime: null, setTimeLabel: null } : { setTime: occurrence.scheduledFor, setTimeLabel: occurrence.scheduledTimeLabel };
+  const offer = doneAtOffer(occurrence, markedAt, timezone, { lateAfterMinutes });
+  return offer?.kind === "late" ? { setTime: offer.setTime, setTimeLabel: offer.setTimeLabel } : null;
 }
 
 const LINK = "-my-2 inline-block py-2 underline underline-offset-2 disabled:opacity-60";
@@ -166,7 +187,10 @@ export function useOccurrenceMarkDetailParts({ occurrence, justMarked, toneClass
     };
   }
 
-  const offer = lateMarkOffer(occurrence, justMarked.at, context.timezone, context.prompts.doneAt.lateAfterMinutes);
+  const offer = doneAtOffer(occurrence, justMarked.at, context.timezone, {
+    lateAfterMinutes: context.prompts.doneAt.lateAfterMinutes,
+    earlyBeforeMinutes: context.prompts.doneAt.earlyBeforeMinutes,
+  });
   if (!offer || !markDetailPromptPicked("done_at", occurrence.id, occurrence.localDate, context.prompts.doneAt.share)) {
     // Ticket 360: the alongside question only where no "Done at" line shows.
     const answerAlongside = context.actions.alongside;
@@ -187,7 +211,14 @@ export function useOccurrenceMarkDetailParts({ occurrence, justMarked, toneClass
       below: null,
     };
   }
-  const saveAt = (instant: string) => run(() => context.actions.doneAt({ occurrenceId: occurrence.id, doneAt: instant }), `Saved as done at ${timeLabel(instant)}.`);
+  const saveAt = (instant: string) => run(
+    () => context.actions.doneAt({ occurrenceId: occurrence.id, doneAt: instant }),
+    noticeText("timeline.done-at-saved", { time: timeLabel(instant) }),
+  );
+  const saveJustNow = () => run(
+    () => context.actions.doneAt({ occurrenceId: occurrence.id, doneAt: DONE_AT_JUST_NOW }),
+    noticeText("timeline.done-at-saved", { time: timeLabel(occurrence.statusMarkedAt ?? justMarked.at) }),
+  );
 
   if (current.state === "other") {
     return {
@@ -210,16 +241,17 @@ export function useOccurrenceMarkDetailParts({ occurrence, justMarked, toneClass
     };
   }
 
+  const promptLead = offer.kind === "early" ? "Done early? " : offer.setTime && offer.setTimeLabel ? null : "Done earlier? ";
   return {
     inline: inline("done-at", <>
-      {offer.setTime && offer.setTimeLabel ? null : "Done earlier? "}
+      {promptLead}
       {choices([
         ...(offer.setTime && offer.setTimeLabel ? [
           <button key="set-time" type="button" className={LINK} disabled={pending} data-done-at="set-time"
             onClick={() => void saveAt(offer.setTime!)}>Done at {offer.setTimeLabel}</button>,
         ] : []),
         <button key="just-now" type="button" className={LINK} disabled={pending} data-done-at="just-now"
-          onClick={() => setPhase({ key, state: "dismissed" })}>Just now</button>,
+          onClick={() => void saveJustNow()}>Just now</button>,
         <button key="other-time" type="button" className={LINK} disabled={pending} data-done-at="other-time"
           onClick={() => setPhase({ key, state: "other" })}>Other time</button>,
       ])}

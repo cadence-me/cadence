@@ -67,6 +67,8 @@ export type BriefingAnalysisOccurrence = Readonly<{
   status: "unresolved" | "completed" | "not_completed";
   /** Latest recorded mark. A logging time, never a performance time. */
   statusMarkedAt: string | null;
+  /** Stored completion time (updated when a confirmed `done_at` detail is recorded). */
+  completedAt?: string | null;
   configurationRef: string | null;
 }>;
 
@@ -77,6 +79,8 @@ export type BriefingAnalysisStatusEvent = Readonly<{
   status: "unresolved" | "completed" | "not_completed";
   semantics: "explicit_user_mark" | "explicit_user_correction" | "imported_explicit" | "system_rule_declared" | "ambiguous_import";
   recordedAt: string;
+  effectiveAt?: string | null;
+  reasonCode?: string | null;
   revisesRef: string | null;
 }>;
 

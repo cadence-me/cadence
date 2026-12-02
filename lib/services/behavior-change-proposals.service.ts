@@ -3,6 +3,7 @@ import {
   addLocalDays,
   BEHAVIOR_CHANGE_RULES,
   buildChangedSchedules,
+  changeFromCompletionTimePattern,
   changeFromMovePattern,
   describeSchedules,
   evaluateBehaviorChangeCandidate,
@@ -21,6 +22,7 @@ import {
   minutesLabel,
   restoreSchedules,
   schedulesEqual,
+  summarizeCompletionTimes,
   summarizeMoves,
   toProposeBehaviorChangeInput,
   trialCheckInDate,
@@ -29,6 +31,8 @@ import {
   type BehaviorChangeEvidence,
   type BehaviorChangePlan,
   type BehaviorLengthPlan,
+  type CompletionTimeDoneAtEvent,
+  type CompletionTimeItem,
   type DeclinedBehaviorChange,
   type PlannedItem,
   type PlannedItemMove,
@@ -116,6 +120,10 @@ export type CoachVisitOccurrence = Readonly<{
   localDate: string;
   scheduleKind: "exact" | "range";
   startTime: string;
+  status?: "unresolved" | "completed" | "not_completed";
+  completedAt?: string | null;
+  statusMarkedAt?: string | null;
+  connectorCompleted?: boolean;
 }>;
 
 /**
@@ -145,6 +153,7 @@ type VisitInput = Readonly<{
   today: string;
   occurrences: readonly CoachVisitOccurrence[];
   moves: readonly PlannedItemMove[];
+  doneAtEvents?: readonly CompletionTimeDoneAtEvent[];
 }>;
 
 export async function proposeBehaviorChangesForVisit(client: AppSupabaseClient, input: VisitInput & Readonly<{
@@ -163,6 +172,19 @@ export async function proposeBehaviorChangesForVisit(client: AppSupabaseClient, 
     const behavior = behaviors.get(pattern.behaviorId);
     const found = changeFromMovePattern(pattern, { schedules: behavior ? proposalSchedules(behavior) : undefined });
     if (found) candidates.push({ behaviorId: pattern.behaviorId, ...found, reason: input.reasons?.[pattern.behaviorId] });
+  }
+  const completionItems = completionTimeItems(input.occurrences, behaviors);
+  if (completionItems.length > 0) {
+    for (const pattern of summarizeCompletionTimes({
+      today: input.today,
+      items: completionItems,
+      moves: input.moves,
+      doneAtEvents: input.doneAtEvents,
+    })) {
+      const behavior = behaviors.get(pattern.behaviorId);
+      const found = changeFromCompletionTimePattern(pattern, { schedules: behavior ? proposalSchedules(behavior) : undefined });
+      if (found) candidates.push({ behaviorId: pattern.behaviorId, ...found, reason: input.reasons?.[pattern.behaviorId] });
+    }
   }
   for (const card of input.cardCandidates ?? []) {
     candidates.push({
@@ -201,12 +223,14 @@ export type TipOffer = Readonly<{
   /** The caller's key for the tip, returned with its outcome. */
   key: string;
   kind: "set_time" | "set_length";
+  /** The matched signal kind when known; defaults to repeated_move for set_time. */
+  signalKind?: "repeated_move" | "session_length" | "completion_time_shift";
   behaviorId: string;
   cardId: string;
   /** The tip's sentence, as it will be stored. The question shows it above the choices. */
   tipText: string;
   signalIds?: readonly number[];
-  /** The tip's signal facts (repeated_move or session_length). */
+  /** The tip's signal facts (repeated_move, completion_time_shift, or session_length). */
   facts: Readonly<Record<string, unknown>>;
 }>;
 
@@ -214,10 +238,10 @@ export type TipOfferOutcome = Readonly<{ key: string; proposalId: string | null;
 
 /**
  * Proposals for the day's tips that carry an offer, before the tips are written. The
- * change is computed here, by the same rule as the repeated-move question: moves grouped
- * by the set time they came from (the tip's bar), or the usual session length rounded to
- * 5 minutes. A tip whose Behavior already has the same tip's question open links to it
- * (a re-run of the day's tips). Any refusal leaves the tip with its link instead.
+ * change is computed here, by the same rule as the repeated-move / completion-time
+ * questions (the tip's bar), or the usual session length rounded to 5 minutes. A tip
+ * whose Behavior already has the same tip's question open links to it (a re-run of the
+ * day's tips). Any refusal leaves the tip with its link instead.
  */
 export async function proposeTipOffers(client: AppSupabaseClient, input: VisitInput & Readonly<{ offers: readonly TipOffer[] }>):
   Promise<TipOfferOutcome[]> {
@@ -226,6 +250,12 @@ export async function proposeTipOffers(client: AppSupabaseClient, input: VisitIn
   const declined = declinedOf(state);
   const behaviors = new Map((await listUserBehaviors(client, input.userId)).map((row) => [row.id, row]));
   const patterns = summarizeMoves({ today: input.today, items: plannedItems(input.occurrences), moves: input.moves });
+  const completionPatterns = summarizeCompletionTimes({
+    today: input.today,
+    items: completionTimeItems(input.occurrences, behaviors),
+    moves: input.moves,
+    doneAtEvents: input.doneAtEvents,
+  });
   const outcomes: TipOfferOutcome[] = [];
   for (const offer of input.offers) {
     const behavior = behaviors.get(offer.behaviorId);
@@ -234,18 +264,43 @@ export async function proposeTipOffers(client: AppSupabaseClient, input: VisitIn
     let plan: BehaviorChangePlan | BehaviorLengthPlan | null = null;
     let reason = "no_change";
     if (offer.kind === "set_time") {
-      // The strongest pattern of this Behavior (most moves, then tightest spread).
-      const found = patterns.filter((pattern) => pattern.behaviorId === offer.behaviorId)
-        .map((pattern) => changeFromMovePattern(pattern, { schedules: proposalSchedules(behavior) }))
-        .find((item) => item !== null);
-      if (found && found.evidence.source === "repeated_move") {
-        const decision = evaluateBehaviorChangeCandidate({
-          today: input.today, behavior: candidateBehavior(behavior), change: found.change,
-          evidence: { ...evidenceBase, signalKind: "repeated_move", counts: { moved_days: found.evidence.movedDays, window_days: found.evidence.windowDays } },
-          hasOpenProposal: false, declined,
-        });
-        if (decision.ok) plan = decision.plan; else reason = decision.reason;
-      } else reason = "below_bar";
+      if (offer.signalKind === "completion_time_shift") {
+        const found = completionPatterns.filter((pattern) => pattern.behaviorId === offer.behaviorId)
+          .map((pattern) => changeFromCompletionTimePattern(pattern, { schedules: proposalSchedules(behavior) }))
+          .find((item) => item !== null);
+        if (found) {
+          const decision = evaluateBehaviorChangeCandidate({
+            today: input.today,
+            behavior: candidateBehavior(behavior),
+            change: found.change,
+            evidence: {
+              ...evidenceBase,
+              signalKind: "completion_time_shift",
+              counts: {
+                confirmed_days: found.evidence.confirmedDays,
+                unconfirmed_early_days: found.evidence.unconfirmedEarlyDays,
+                window_days: found.evidence.windowDays,
+              },
+            },
+            hasOpenProposal: false,
+            declined,
+          });
+          if (decision.ok) plan = decision.plan; else reason = decision.reason;
+        } else reason = "below_bar";
+      } else {
+        // The strongest pattern of this Behavior (most moves, then tightest spread).
+        const found = patterns.filter((pattern) => pattern.behaviorId === offer.behaviorId)
+          .map((pattern) => changeFromMovePattern(pattern, { schedules: proposalSchedules(behavior) }))
+          .find((item) => item !== null);
+        if (found && found.evidence.source === "repeated_move") {
+          const decision = evaluateBehaviorChangeCandidate({
+            today: input.today, behavior: candidateBehavior(behavior), change: found.change,
+            evidence: { ...evidenceBase, signalKind: "repeated_move", counts: { moved_days: found.evidence.movedDays, window_days: found.evidence.windowDays } },
+            hasOpenProposal: false, declined,
+          });
+          if (decision.ok) plan = decision.plan; else reason = decision.reason;
+        } else reason = "below_bar";
+      }
     } else {
       const median = Number(offer.facts.median_minutes);
       const change = lengthChangeFrom({ currentMinutes: behavior.default_duration_minutes ?? null, medianMinutes: median });
@@ -338,6 +393,30 @@ function plannedItems(occurrences: readonly CoachVisitOccurrence[]): PlannedItem
     occurrenceId: row.id, behaviorId: row.behaviorId, localDate: row.localDate,
     startTime: row.startTime.slice(0, 5), kind: row.scheduleKind,
   }));
+}
+
+function completionTimeItems(
+  occurrences: readonly CoachVisitOccurrence[],
+  behaviors: ReadonlyMap<string, BehaviorWithCategory>,
+): CompletionTimeItem[] {
+  const items: CompletionTimeItem[] = [];
+  for (const row of occurrences) {
+    if (row.status !== "completed") continue;
+    const behavior = behaviors.get(row.behaviorId);
+    items.push({
+      occurrenceId: row.id,
+      behaviorId: row.behaviorId,
+      localDate: row.localDate,
+      startTime: row.startTime.slice(0, 5),
+      kind: row.scheduleKind,
+      status: row.status,
+      completedAt: row.completedAt ?? null,
+      statusMarkedAt: row.statusMarkedAt ?? null,
+      timezone: behavior?.timezone ?? DEFAULT_TIMEZONE,
+      connectorCompleted: row.connectorCompleted === true,
+    });
+  }
+  return items;
 }
 
 function declinedOf(state: Awaited<ReturnType<typeof readCoachBehaviorChangeState>>): DeclinedBehaviorChange[] {
