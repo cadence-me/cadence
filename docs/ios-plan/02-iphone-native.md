@@ -2,7 +2,7 @@
 
 > **Status:** Part of the running iOS blueprint (`docs/IOS_PLAN.md`). Not authorized for
 > implementation. No iOS code, real ticket or ticket number exists. Mobile work stays out
-> of scope in `AGENTS.md` until the owner activates the track.
+> of scope in `docs/PRODUCT_SPEC.md` until the owner activates the track.
 >
 > **Synced through:** `2ed46141` (`origin/main`, December 2, 2026).
 >
