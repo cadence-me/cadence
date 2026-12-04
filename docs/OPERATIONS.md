@@ -462,7 +462,7 @@ Not yet verified in a cloud session:
 
 ### Branches and worktrees
 
-The rules are in `AGENTS.md`, "Git branches and worktrees". The decision is in
+The rule is in `AGENTS.md`, "Git". The decision is in
 `docs/DECISIONS.md`, 2026-11-10, "Agents branch from fresh origin/main". Every
 piece works the same for any agent and for the owner. Agent-specific files only
 call the shared command.
@@ -1605,9 +1605,8 @@ npm run design-system:check
 
 `interaction-registry.json` is the canonical machine-readable inventory of
 implemented user interaction intents across the marketing site, public
-account-information surfaces, login, and authenticated app. Its contract and
-maintenance rules live in `docs/INTERACTION_REGISTRY.md` and
-`interaction-registry.schema.json`.
+account-information surfaces, login, and authenticated app. Its contract is
+`interaction-registry.schema.json`, and `npm run interactions:check` enforces it.
 
 Update the registry whenever a user-facing interaction is added, removed,
 renamed, moved to another route, gated differently, or given a materially

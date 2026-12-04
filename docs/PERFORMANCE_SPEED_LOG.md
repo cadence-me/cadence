@@ -2,8 +2,8 @@
 
 This log tracks the Cadence web-app speed loop. It is evidence, not product
 scope. Future changes should keep the app small, avoid major architecture
-rewrites, and preserve the resolver/service/repository boundaries in
-`docs/AGENT_RESOLVERS.md`.
+rewrites, and preserve the resolver/service/repository boundaries that
+`npm run resolvers:check` enforces.
 
 ## Primary Targets
 

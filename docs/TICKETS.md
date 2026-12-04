@@ -23,6 +23,16 @@ npm run build
 ```
 
 If a command does not exist yet, add it or explicitly state why it does not exist.
+
+Tickets written before December 3, 2026 name documents that no longer exist. Where a
+ticket says to update one, do this instead:
+
+- `docs/AGENT_RESOLVERS.md`: add the resolver to the registry in
+  `scripts/check-resolvers.mjs`. `npm run resolvers:check` enforces it.
+- `docs/INTERACTION_REGISTRY.md`: edit `interaction-registry.json`.
+  `npm run interactions:check` enforces it.
+- `docs/ARCHITECTURE_MAP.md` and `docs/PRODUCT_MAP_GUIDE.md`: nothing. Run
+  `npm run verify`.
 For UI/design-system changes, also run `npm run design-system:check`.
 
 Every new or materially changed product/design ticket includes a Platform

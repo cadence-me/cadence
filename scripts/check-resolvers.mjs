@@ -326,8 +326,7 @@ const resolverRegistry = [
   },
 ];
 
-// The registry above is the source of truth. docs/AGENT_RESOLVERS.md used to be
-// required to repeat every path in it; a second hand-kept copy only drifts.
+// The registry above is the source of truth. No document repeats it.
 for (const entry of resolverRegistry) {
   assert(exists(entry.source), `${entry.resolver} names a source that does not exist: ${entry.source}.`);
   if (entry.compatibility) {
