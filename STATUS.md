@@ -104,6 +104,15 @@ Check the cited entry before acting on a row.
 
 ## Recent entries
 
+## Agent instruction audit and ablation — December 3, 2026
+
+`AGENTS.md` shrank from 49,047 to 2,578 bytes after a pre-registered ablation found no score
+difference between the full, domain-only and minimal files (18 runs, all 20 of 20). New
+checks replace the prose: `npm run verify`, `migrations:check`, `changes:check` and the
+`tests/governance-*` tests. Five guidance docs are deleted. Evidence:
+`docs/qa/2026-12-03-instruction-ablation/RESULTS.md`. Open: turn the "edits that must happen
+together" lists (new MCP tool, sync contract bump, SQLite migration) into tests.
+
 ## Ticket 391 parent schedules released on web and Mac — December 1, 2026
 
 Vercel deployed merge commit `2be35a42` from PR #480. Supabase applied all seven migrations

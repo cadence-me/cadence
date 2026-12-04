@@ -166,6 +166,35 @@ export function duplicateTicketHeadings(content) {
   return duplicates;
 }
 
+// AGENTS.md is loaded into every agent session, so every byte of it is paid for on
+// every task. An ablation (docs/qa/2026-12-03-instruction-ablation) measured what the
+// text buys; the cap keeps the file from growing back. Before raising it, turn the new
+// rule into a check, lint or test.
+export const AGENTS_MAX_BYTES = 4_000;
+
+const CITED_PATH = /^(?:[\w.()[\]-]+\/)+[\w.()[\]-]*$|^[\w.-]+\.(?:md|json|mjs|ts|tsx|sh|yml|toml)$/;
+// Placeholders that show the shape of a path, not a real file.
+const CITED_PATH_EXAMPLES = new Set(["tests/x.test.ts", "origin/main"]);
+
+/**
+ * Returns the repository paths and `npm run` scripts that instruction text cites in
+ * backticks but that do not exist. Instructions that name a missing file or command
+ * send every reader on a failed search.
+ */
+export function brokenCitations(content, { pathExists, scripts }) {
+  const broken = [];
+  for (const [, cited] of content.matchAll(/`([^`\n]+)`/g)) {
+    const script = /^npm run ([\w:-]+)/.exec(cited);
+    if (script) {
+      if (!scripts.has(script[1])) broken.push(`npm run ${script[1]}`);
+      continue;
+    }
+    if (!CITED_PATH.test(cited) || CITED_PATH_EXAMPLES.has(cited)) continue;
+    if (!pathExists(cited.replace(/\/$/, ""))) broken.push(cited);
+  }
+  return [...new Set(broken)];
+}
+
 function runAgentsCheck() {
   // Only files that a script or check parses. A document that nothing reads is
   // not required to exist: a check must not pin prose in place.
@@ -352,6 +381,18 @@ function runAgentsCheck() {
     !read("README.md").includes("CODEX_FIRST_PROMPT"),
     "README.md must not reference the removed CODEX_FIRST_PROMPT.md bootstrap file.",
   );
+
+  const agentsBytes = Buffer.byteLength(read("AGENTS.md"));
+  assert(
+    agentsBytes <= AGENTS_MAX_BYTES,
+    `AGENTS.md is ${agentsBytes} bytes; the limit is ${AGENTS_MAX_BYTES}. Every session loads this file. Put a rule in a check, lint or test whose failure message explains the fix, and keep here only what no check can see.`,
+  );
+  for (const cited of brokenCitations(read("AGENTS.md"), {
+    pathExists: exists,
+    scripts: new Set(Object.keys(packageJson.scripts ?? {})),
+  })) {
+    failures.push(`AGENTS.md cites \`${cited}\`, which does not exist. Fix the citation or remove the sentence.`);
+  }
 
   const envExample = read(".env.example");
   const documentedEnvNames = documentedEnvironmentVariables(envExample);

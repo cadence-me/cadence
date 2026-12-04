@@ -110,7 +110,7 @@ if [ "$(git rev-parse --is-shallow-repository 2>/dev/null)" = "true" ]; then
 fi
 
 echo "Cadence cloud session: Node $(node -v 2>/dev/null || echo missing), dependencies $([ -f "$install_hash" ] && echo installed || echo NOT installed)."
-echo "- Dagger is not installed here. Run the AGENTS.md checks as npm commands."
+echo "- Dagger is not installed here. Run npm run verify instead."
 echo "- macOS-only work (Tauri native builds, signing, installed acceptance) is unavailable."
 echo "- Provider access follows docs/OPERATIONS.md, \"Claude cloud sessions\"."
 # macOS bash 3.2 treats an empty array as unset under set -u.

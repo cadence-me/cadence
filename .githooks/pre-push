@@ -2,7 +2,7 @@
 # Cadence pre-push checks (docs/OPERATIONS.md, "Branches and worktrees").
 #
 # Git runs this hook before every push, once core.hooksPath is .githooks.
-# It runs the five fast governance checks, the tests that import a file this
+# It runs the six fast governance checks, the tests that import a file this
 # branch changed against origin/main, and a short list of tests that read
 # source and docs through fs (vitest related cannot find those).
 #
@@ -91,7 +91,7 @@ step() {
   fi
 }
 
-for check in agents:check interactions:check map:check resolvers:check migrations:check; do
+for check in agents:check interactions:check map:check resolvers:check migrations:check changes:check; do
   step "$check" npm run --silent "$check"
 done
 

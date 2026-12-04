@@ -23,6 +23,7 @@ export const VERIFY_STEPS = [
   { name: "map:check", command: ["npm", "run", "--silent", "map:check"] },
   { name: "resolvers:check", command: ["npm", "run", "--silent", "resolvers:check"] },
   { name: "migrations:check", command: ["npm", "run", "--silent", "migrations:check"] },
+  { name: "changes:check", command: ["npm", "run", "--silent", "changes:check"] },
   { name: "lint", command: ["npm", "run", "--silent", "lint"] },
   { name: "typecheck", command: ["npm", "run", "--silent", "typecheck"] },
   { name: "test", command: ["npm", "run", "--silent", "test"] },

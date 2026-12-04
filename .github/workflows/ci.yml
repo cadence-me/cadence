@@ -67,6 +67,7 @@ jobs:
       - run: npm run map:check
       - run: npm run resolvers:check
       - run: npm run migrations:check
+      - run: npm run changes:check
       - name: Verify complete Git history
         run: test "$(git rev-parse --is-shallow-repository)" = "false"
       - run: npm run public-source:check
