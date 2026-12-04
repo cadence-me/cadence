@@ -19,6 +19,15 @@ import { isDocsOnlyPath } from "./ci-classify-changes.mjs";
 /** Paths the Mac app compiles besides its own folder. */
 const DESKTOP_SHARED = ["components/", "lib/", "packages/", "apps/desktop/"];
 const MARKETING = ["apps/marketing/", "packages/ui/"];
+/** What the web-client acceptance runner is built from; `npm run test` excludes its tests. */
+const WEB_CLIENT_RUNNER = [
+  "scripts/acceptance/",
+  "scripts/mcp-acceptance-cleanup.mjs",
+  "scripts/mcp-fixture-cleanup.mjs",
+  "scripts/mcp-session-broker.mjs",
+  "tests/acceptance-web-client/",
+  "vitest.config.ts",
+];
 
 /**
  * The steps, in order. `when` receives the changed paths (null when Git cannot
@@ -35,6 +44,14 @@ export const VERIFY_STEPS = [
   { name: "lint", command: ["npm", "run", "--silent", "lint"], code: true },
   { name: "typecheck", command: ["npm", "run", "--silent", "typecheck"] },
   { name: "test", command: ["npm", "run", "--silent", "test"], code: true },
+  {
+    // Needs installed Google Chrome and takes about two minutes, so it runs
+    // only when the change names a runner file.
+    name: "test:web-client",
+    command: ["npm", "run", "--silent", "test:web-client"],
+    when: (changed) => changed !== null && touches(changed, WEB_CLIENT_RUNNER),
+    skipNote: "no change to the web-client acceptance runner",
+  },
   {
     // desktop:build runs the same tsc first, so this step runs only under --fast.
     name: "desktop:typecheck",
