@@ -16,6 +16,27 @@ const forbiddenGlobals = new Set([
   "require", "eval", "Function",
 ]);
 
+// Date construction and parsing in core. A calendar date has no instant, and `Date` parses
+// "YYYY-MM-DD" as UTC midnight, which is the previous day west of Greenwich.
+const DATE_HELP =
+  "Core must not build or parse a JavaScript Date. Use Temporal from @js-temporal/polyfill: " +
+  "Temporal.PlainDate.from(\"YYYY-MM-DD\") for a calendar date, Temporal.Instant.from(iso) for an instant, " +
+  "and the helpers in packages/core/src/resolvers/time.resolver.ts (localDateAt(instant, timezone), " +
+  "todayIn(clock, timezone), localDayBounds(localDate, timezone), zonedInstant(localDate, wallTime, timezone)). " +
+  "Take the current time as an injected instant or CadenceClock, never from the clock.";
+/**
+ * Hits that existed when the rule was added (2026-12-03), as "path under the core root" -> count.
+ * A file may not exceed its count, and the count must drop when a hit is removed.
+ * Do not add entries: fix the new code instead.
+ */
+const DATE_BASELINE = new Map([
+  // formatBriefingTime(value, timezone): `new Date(value)` then toLocaleTimeString in the briefing's
+  // timezone, with "recently" for an unparseable value. Not a calendar-date parse. Left as is because
+  // Temporal.Instant.from rejects strings Date accepts (no offset), so a swap could change saved-brief text.
+  ["src/services/daily-brief-presentation.ts", 1],
+]);
+const dateHits = new Map();
+
 function insideSource(file) {
   const relative = path.relative(sourceRoot, file);
   return relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
@@ -81,9 +102,36 @@ if (configFile.error) {
       if (ts.isNewExpression(node) && node.expression.getText(source) === "Date" && !node.arguments?.length) {
         failures.push(`${file}: core clock reads must receive an injected instant.`);
       }
+      const dateUse =
+        ts.isNewExpression(node) && node.expression.getText(source) === "Date" && node.arguments?.length ? "new Date(…)"
+        : ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression) &&
+          node.expression.expression.getText(source) === "Date" &&
+          ["parse", "UTC", "now"].includes(node.expression.name.text) ? `Date.${node.expression.name.text}(…)`
+        : null;
+      if (dateUse) {
+        const key = path.relative(root, file).split(path.sep).join("/");
+        const line = source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1;
+        dateHits.set(key, [...(dateHits.get(key) ?? []), `${file}:${line} ${dateUse}`]);
+      }
       ts.forEachChild(node, visit);
     }
     visit(source);
+  }
+  for (const [key, hits] of dateHits) {
+    const allowed = DATE_BASELINE.get(key) ?? 0;
+    if (hits.length > allowed) {
+      failures.push(
+        `${hits.join(", ")}: ${DATE_HELP}` +
+        (allowed ? ` (${key} has ${hits.length} uses; its baseline in scripts/check-core-portability.mjs allows ${allowed}.)` : ""),
+      );
+    }
+  }
+  for (const [key, allowed] of DATE_BASELINE) {
+    const found = dateHits.get(key)?.length ?? 0;
+    // Only the real core has baseline files; a --core-root fixture does not.
+    if (found < allowed && fs.existsSync(path.join(root, key))) {
+      failures.push(`${key}: has ${found} Date uses but DATE_BASELINE in scripts/check-core-portability.mjs says ${allowed}. Lower the number, or delete the entry at 0.`);
+    }
   }
   const program = ts.createProgram(config.fileNames, config.options);
   const diagnostics = [...config.errors, ...ts.getPreEmitDiagnostics(program)];

@@ -52,3 +52,31 @@ test("core boundary accepts portable code but rejects runtime and ambient depend
   expect(clock.status).toBe(1);
   expect(clock.output).toMatch(/injected instant/);
 }, 20_000);
+
+test("core rejects building or parsing a JavaScript Date and points at Temporal and the time helpers", () => {
+  for (const [source, use] of [
+    ['export const day = (value: string) => new Date(value);', "new Date(…)"],
+    ['export const day = new Date("2026-01-31");', "new Date(…)"],
+    ['export const day = new Date(2026, 0, 31);', "new Date(…)"],
+    ['export const at = (value: string) => Date.parse(value);', "Date.parse(…)"],
+    ['export const at = Date.UTC(2026, 0, 31);', "Date.UTC(…)"],
+    ['export const at = () => Date.now();', "Date.now(…)"],
+  ] as const) {
+    const result = checkFixture(source);
+    expect(result.status, source).toBe(1);
+    expect(result.output, source).toContain(`index.ts:1 ${use}`);
+    expect(result.output).toMatch(/Temporal\.PlainDate\.from/);
+    expect(result.output).toMatch(/localDateAt\(instant, timezone\)/);
+    expect(result.output).toMatch(/todayIn\(clock, timezone\)/);
+  }
+  // Type positions and Temporal are fine.
+  const allowed = checkFixture('export type Stamp = Date;\nexport const isDate = (value: unknown): value is Date => value instanceof Date;');
+  expect(allowed.output).toMatch(/core:check passed/);
+  expect(allowed.status).toBe(0);
+}, 30_000);
+
+test("the real core passes, with its Date baseline exact", () => {
+  const result = spawnSync(process.execPath, ["scripts/check-core-portability.mjs"], { encoding: "utf8" });
+  expect(`${result.stdout}${result.stderr}`).toMatch(/core:check passed/);
+  expect(result.status).toBe(0);
+}, 30_000);
