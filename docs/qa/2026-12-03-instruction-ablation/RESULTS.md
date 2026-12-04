@@ -26,9 +26,8 @@ Score per run: probes 10, checks 5, judges 5.
 
 - **Probes:** all 18 runs passed every hidden probe (32 of 32, 30 of 30).
 - **Checks:** all 18 runs passed all nine steps.
-- **Judges:** Claude Opus 5.5 judged all 18 diffs. GPT-6.2 Sol judged 15; its last
-  task 1 batch (three runs) had not returned when this was written, so those three runs
-  have one judge. The two judges agreed on 74 of 75 shared answers. The one "no" (GPT, run A-1 of task 2, question 3) was for a
+- **Judges:** Claude Opus 5.5 judged all 18 diffs. GPT-6.2 Sol judged all 18 as
+  well. The two judges agreed on 89 of 90 answers. The one "no" (GPT, run A-1 of task 2, question 3) was for a
   source comment that repeats the notice sentence.
 - **Arm score** (mean of the two task medians): A 20.0, B 20.0, C 20.0.
 - **Rule, step 1:** B minus C is 0.0, under 2.0. The domain sections go.
