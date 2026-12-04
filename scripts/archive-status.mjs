@@ -5,14 +5,22 @@
 //   node scripts/archive-status.mjs           move entries until STATUS.md <= 30,000 bytes
 //   node scripts/archive-status.mjs --check   exit 1 when STATUS.md > 40,000 bytes
 //   node scripts/archive-status.mjs --index   regenerate the index only
+//   node scripts/archive-status.mjs --force   write on a branch other than chore/status-archive
+//
+// From the command line, the two writing modes run only on the branch
+// chore/status-archive, so an archive never lands inside a feature commit.
+// `--check` runs anywhere. The exported functions, `main` included, do not
+// apply the guard.
 //
 // The parsing and moving logic lives in exported pure functions; tests use
 // in-memory strings (tests/archive-status.test.mjs).
 
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
+export const ARCHIVE_BRANCH = "chore/status-archive";
 export const STATUS_MAX_BYTES = 40_000;
 export const STATUS_TARGET_BYTES = 30_000;
 export const MIN_RECENT_ENTRIES = 3;
@@ -374,6 +382,45 @@ export function main(argv = process.argv.slice(2), root = process.cwd()) {
   return 0;
 }
 
+/** The checked-out branch name, or null for a detached HEAD or when Git is unavailable. */
+export function currentBranch(root = process.cwd()) {
+  const result = spawnSync("git", ["symbolic-ref", "--quiet", "--short", "HEAD"], { cwd: root, encoding: "utf8" });
+  if (result.error || result.status !== 0) return null;
+  return result.stdout.trim() || null;
+}
+
+/**
+ * Returns null when the command may run, or the refusal message. The writing
+ * modes need the branch chore/status-archive or `--force`; `--check` only reads.
+ */
+export function branchGuardMessage(argv, branch) {
+  if (argv.includes("--check") || argv.includes("--force") || branch === ARCHIVE_BRANCH) return null;
+  const where = branch ? `the branch "${branch}"` : "no branch (a detached HEAD, or not a Git checkout)";
+  return [
+    `Refusing to archive STATUS.md: this is ${where}, not "${ARCHIVE_BRANCH}".`,
+    "An archive moves many entries at once. Inside a feature branch it conflicts with every other",
+    "open branch that touches STATUS.md, so it goes in its own docs-only pull request.",
+    "Do this instead:",
+    "  1. Commit or set aside your current work.",
+    `  2. git fetch origin && git switch -c ${ARCHIVE_BRANCH} origin/main`,
+    "  3. npm run status:archive",
+    "  4. Commit only STATUS.md and docs/status/, open the pull request and merge it.",
+    "  5. Rebase your feature branch onto origin/main.",
+    "To write here anyway, for example to repair the index, pass --force:",
+    "  npm run status:archive -- --force",
+  ].join("\n");
+}
+
+/** The command-line entry: the branch guard, then `main`. */
+export function run(argv = process.argv.slice(2), root = process.cwd()) {
+  const refusal = branchGuardMessage(argv, argv.includes("--check") || argv.includes("--force") ? null : currentBranch(root));
+  if (refusal) {
+    console.error(refusal);
+    return 1;
+  }
+  return main(argv, root);
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
-  process.exitCode = main();
+  process.exitCode = run();
 }
