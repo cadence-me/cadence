@@ -4,7 +4,7 @@
 > implementation. No iOS code, real ticket or ticket number exists. Mobile work stays out
 > of scope in `AGENTS.md` until the owner activates the track.
 >
-> **Synced through:** `a91f32dd` (`origin/main`, December 1, 2026).
+> **Synced through:** `2ed46141` (`origin/main`, December 2, 2026).
 >
 > **Scope of this file:** surfaces that exist only on iPhone. Everything that mirrors web
 > lives in `01-port-map.md`. Product choices here were made by the owner on November 25,
@@ -36,6 +36,13 @@
 6. **Accessibility.** Status is never shown by colour alone: every state carries its word
    or a symbol with an accessibility label. All surfaces are tested with VoiceOver, Large
    Text and Reduced Motion.
+7. **No follow-up line off the Timeline.** A Completed mark from a Live Activity,
+   widget, Control, notification, Siri, Shortcut or the watch never shows the Timeline's
+   mark-details line (`ios-plan/01-port-map.md`, Section 6.2). Its tap time stays
+   unconfirmed. Coach time proposals count an unconfirmed tap 60+ minutes early at half
+   weight and a late one not at all (PROP-09), as they do for web taps that skip the
+   line. Upcoming cards start 15–30 minutes before the set time, so a card tap is never
+   "early". Section 5a covers asking on the card after v1.0.
 
 ---
 
@@ -364,7 +371,8 @@ None of these ships in v1.0. Each needs an owner decision before it gets a ticke
 - After a mark on a Live Activity, or inline on the card, ask one quick question with two
   or three buttons, then dismiss:
   - "Done just now / earlier?" (sets completion time, the "Done at · Just now · Other
-    time" pattern);
+    time" pattern; since `2ed46141` web also asks "Done early?" 60+ minutes before the
+    set time, and Just now writes a confirmed `done_at`);
   - "At Home?" (confirms the completion place label);
   - "Can this be done alongside other things?" (writes the D33 setting).
 - At most one question per card, only when the answer is missing, and never on a

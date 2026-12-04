@@ -37,6 +37,8 @@ and an outbox, and sync when connectivity returns.
 
 - Viewing Timeline, Behaviors, Analytics, Routines and the Opportunity Basket.
 - Marking Completed and Not Completed, and changing a resolved status.
+- Mark details after a mark: Done at, "Done early?", Just now, Other time and the Not
+  Completed reason (`INT-TIMELINE-018`). No sync contract or SQLite change (`2ed46141`).
 - Adding and editing auto-saved Notes, including deterministic Note shortcuts.
 - Starting and stopping timers.
 - Creating, editing, pausing and ending Behaviors; Categories.

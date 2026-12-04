@@ -126,7 +126,7 @@ In scope:
 |---|---|
 | Today's list | From the `watch.json` read model. Includes Routine summary rows |
 | Needs decision list | Prior-day Unresolved Occurrences, derived by the engine on the iPhone. Includes Routine summary rows |
-| Mark Completed or Not Completed | One tap. Works offline on the watch through the local command queue. Shows "Pending" until the iPhone confirms |
+| Mark Completed or Not Completed | One tap. Works offline on the watch through the local command queue. Shows "Pending" until the iPhone confirms. No Done at or "Done early?" line; the tap time stays unconfirmed (`02-iphone-native.md`, Section 0, rule 7) |
 | Start / Stop Timer | Start names the Occurrence. Stop names its session (`expectedSessionId`) |
 | Voice-dictated quick Notes | On an Occurrence or on a day. Owner chose this in Round 2 (2026-11-25). Native watchOS dictation and text input (`TextField` or the system dictation sheet). Queued through the command contract with `expectedNote` |
 | Watch face complications | Next Behavior, count left today, running timer |
