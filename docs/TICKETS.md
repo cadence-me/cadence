@@ -21239,3 +21239,20 @@ Mac passed the real 0.1.19 updater and database comparison. Both installed Timel
 the singleton and kept the group visible at 1/2 after one mark. macOS delivered the child's
 reminder while Cadence was quit. The [0.1.20 release packet](qa/2026-12-01-desktop-0.1.20-release-packet.md) records installed checks. See `tests/parent-schedule-generation.test.ts`,
 `tests/sql/parent-shared-schedules.sql` and `tests/sub-behaviors-ui.dom.test.tsx`.
+
+## Ticket 393: Interactive Architecture Explorer
+
+Status: complete. Opened and verified December 4, 2026.
+
+Build an isolated, always-up-to-date Interactive Architecture Explorer (`apps/architecture-map/`) backed by a two-tier deterministic data pipeline (`config/architecture-model.json` + `scripts/build-architecture-map.mjs` -> `architecture-map.json`). Provides 3-altitude semantic zoom (Context -> 5-layer System Map -> auto-extracted Altitude-2 internals), collision-free ELK.js orthogonal routing with separated parallel bi-directional lanes, plain-English vs. code-names toggle, interactive Layers stack, indexed User Flows (100% of `interaction-registry.json` + `UX_JOURNEY_INVENTORY.md`) vs. Behind-the-Scenes Flows with playback, Blast-Radius Lens, Surface Filter, `Cmd+K` search, and Prompt Reference Pinboard.
+
+| Platform | Implementation, follow-up, or not-applicable reason |
+| --- | --- |
+| Web | Zero bytes added to Next.js production bundle; isolated workspace `apps/architecture-map/` excluded from `.vercelignore` (manifest retained for `npm ci`). |
+| Desktop | Not applicable: isolated from `apps/desktop` runtime and Tauri build; explorer indexes Mac screens, `local_store` IPC, SQLite schema 32, and sync contract 13. |
+| Marketing | Not applicable: isolated from `apps/marketing` Astro bundle; explorer indexes public site and `developer-reference.json` generation. |
+| Future mobile | Deferred (no mobile track active). Explorer UI verified at 390×844 mobile width. |
+
+Messaging impact: none.
+
+Verification: `npm run arch:build`, `npm run arch:check`, `npm run agents:check`, `npm run interactions:check`, `npm run map:check`, `npm run resolvers:check`, `npm run public-source:check`, `npm run public-trust:check`, `npm run public-trust:fixtures`, `npm run lint`, `npm run typecheck`, `npm run test` (628 files / 8,552 tests passed), `npm run build`, `npm run desktop:build`, `npm run marketing:build`, and `npm run marketing:check` passed; headless Chrome Playwright checks verified desktop (1440×900) and mobile (390×844) renders with zero console/page errors. See `tests/architecture-map.test.ts`.

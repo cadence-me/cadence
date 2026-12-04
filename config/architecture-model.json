@@ -1,0 +1,1673 @@
+{
+  "schemaVersion": 1,
+  "revision": 1,
+  "product": {
+    "name": "Cadence",
+    "summary": "A private, single-player personal behavior tracker running across Web, Cadence for Mac, and external AI clients via MCP, unified by one pure TypeScript rules engine."
+  },
+  "contextLayers": [
+    {
+      "id": "people",
+      "order": 0,
+      "title": "People using Cadence",
+      "explanation": "Individuals tracking daily behaviors on Web or Mac, connecting an AI assistant, or reading public docs."
+    },
+    {
+      "id": "system",
+      "order": 1,
+      "title": "Cadence system",
+      "explanation": "The open-source Cadence apps, pure rules engine, OAuth/MCP server, and per-user data stores."
+    },
+    {
+      "id": "external",
+      "order": 2,
+      "title": "Outside services",
+      "explanation": "Third-party auth, read-only calendar and workout feeds, route timing, email/push delivery, and AI models."
+    }
+  ],
+  "layers": [
+    {
+      "id": "surfaces",
+      "order": 0,
+      "title": "Where you use it",
+      "explanation": "The apps, web pages, and AI clients you open to see your day, log habits, or read documentation."
+    },
+    {
+      "id": "features",
+      "order": 1,
+      "title": "What you can do",
+      "explanation": "The everyday tools inside Cadence: marking your Timeline, shaping Behaviors, talking with the advisor, and pulling in calendars or travel."
+    },
+    {
+      "id": "brain",
+      "order": 2,
+      "title": "The rules & brain",
+      "explanation": "Shared decision logic that runs identically across devices, paired with server orchestration and scheduled automation."
+    },
+    {
+      "id": "sync-and-connections",
+      "order": 3,
+      "title": "Sync & outside connections",
+      "explanation": "How Cadence for Mac stays in step with the cloud, how sign-in and OAuth guard access, and how outside services connect."
+    },
+    {
+      "id": "storage",
+      "order": 4,
+      "title": "Where data lives",
+      "explanation": "Hosted Postgres with per-user Row Level Security in the cloud, and private local SQLite on your Mac."
+    }
+  ],
+  "internalLayers": [
+    {
+      "id": "ui",
+      "order": 0,
+      "title": "Screen pieces",
+      "explanation": "Pages, React components, and native Mac views that render state and collect user actions."
+    },
+    {
+      "id": "bridge",
+      "order": 1,
+      "title": "Action bridges",
+      "explanation": "Next.js Server Actions, API routes, MCP endpoints, and Mac local-action/IPC handlers."
+    },
+    {
+      "id": "rules",
+      "order": 2,
+      "title": "Pure rules",
+      "explanation": "Zero-I/O TypeScript resolvers and planners in @cadence/core shared identically by Web, Mac, and MCP."
+    },
+    {
+      "id": "data",
+      "order": 3,
+      "title": "Storage & adapters",
+      "explanation": "I/O services, database repositories, Rust SQLite modules, external API adapters, and schema migrations."
+    }
+  ],
+  "context": {
+    "nodes": [
+      {
+        "id": "person-tracker",
+        "title": "Person tracking behaviors",
+        "codeName": "Single-player account holder",
+        "role": "Opens Timeline on Web or Cadence for Mac to mark occurrences, add notes, review adherence, and export history.",
+        "layer": "people",
+        "kind": "actor",
+        "surfaces": ["shared", "web", "mac"],
+        "evidencePaths": ["app/(app)/timeline/page.tsx", "apps/desktop/src/timeline-screen.tsx"]
+      },
+      {
+        "id": "person-ai-client",
+        "title": "Person via AI assistant",
+        "codeName": "Claude / ChatGPT MCP client",
+        "role": "Connects Claude or ChatGPT with PKCE OAuth 2.1 to inspect schedule history and apply confirmed updates.",
+        "layer": "people",
+        "kind": "actor",
+        "surfaces": ["mcp"],
+        "evidencePaths": ["app/mcp/route.ts", "app/oauth/consent/page.tsx", "integrations/claude-plugin/.mcp.json"]
+      },
+      {
+        "id": "public-visitor",
+        "title": "Public visitor or developer",
+        "codeName": "cadence-me.com reader",
+        "role": "Reads product philosophy, Trust evidence, BehaviorLog bundle examples, and machine-readable developer docs.",
+        "layer": "people",
+        "kind": "actor",
+        "surfaces": ["web"],
+        "evidencePaths": ["apps/marketing/src/pages/index.astro", "apps/marketing/src/pages/llms.txt.ts"]
+      },
+      {
+        "id": "cadence-system",
+        "title": "Cadence",
+        "codeName": "cadence-tracker monorepo",
+        "role": "Personal behavioral remodeling assistant spanning Web, offline-capable Mac desktop, shared @cadence/core rules, and remote MCP.",
+        "layer": "system",
+        "kind": "process",
+        "surfaces": ["shared", "web", "mac", "mcp"],
+        "diveToAltitude": 1,
+        "evidencePaths": ["package.json", "docs/ARCHITECTURE_MAP.md", "packages/core/package.json"]
+      },
+      {
+        "id": "ext-supabase",
+        "title": "Supabase Auth & Postgres",
+        "codeName": "Hosted Postgres 17 + RLS",
+        "role": "Handles Google, Apple, and email code/link sign-in and stores hosted per-user tracking data under Row Level Security.",
+        "layer": "external",
+        "kind": "external",
+        "surfaces": ["web", "mac", "mcp"],
+        "evidencePaths": ["lib/supabase/server.ts", "lib/supabase/proxy.ts", "supabase/config.toml"]
+      },
+      {
+        "id": "ext-calendars-hevy",
+        "title": "Calendars & Hevy",
+        "codeName": "Google / Outlook / iCloud / Hevy APIs",
+        "role": "Read-only external calendar events for Timeline and travel context, plus Hevy workout logs for opt-in completion matching.",
+        "layer": "external",
+        "kind": "external",
+        "surfaces": ["web", "mac"],
+        "evidencePaths": ["lib/services/google-calendar.service.ts", "lib/services/outlook-calendar.service.ts", "lib/services/icloud-calendar.service.ts", "lib/services/hevy.service.ts"]
+      },
+      {
+        "id": "ext-ai-models",
+        "title": "AI language models",
+        "codeName": "OpenAI / Anthropic via AI SDK",
+        "role": "Generates grounded Daily Briefs, same-day move proposals, and Chat replies from structured account context.",
+        "layer": "external",
+        "kind": "external",
+        "surfaces": ["web", "mac"],
+        "evidencePaths": ["lib/services/agent-model.ts", "lib/services/daily-brief-model.ts", "lib/services/chat/chat-turn.ts"]
+      },
+      {
+        "id": "ext-delivery-routes",
+        "title": "Email, Push & Routes",
+        "codeName": "Sequenzy + Web Push + Google Routes",
+        "role": "Delivers opt-in email reminders, browser push alerts, and foreground/scheduled travel departure estimates.",
+        "layer": "external",
+        "kind": "external",
+        "surfaces": ["web", "mac"],
+        "evidencePaths": ["lib/services/sequenzy.service.ts", "lib/services/web-push.service.ts", "lib/services/travel-provider.ts"]
+      }
+    ],
+    "edges": [
+      {
+        "id": "ctx-tracker-in",
+        "source": "person-tracker",
+        "target": "cadence-system",
+        "label": "Marks habits, notes & schedules",
+        "codeLabel": "Server Actions / local_store IPC",
+        "kind": "control",
+        "bidirectionalGroup": "ctx-tracker",
+        "lane": "outbound",
+        "evidencePaths": ["app/(app)/timeline/actions.ts", "apps/desktop/src/local-actions.ts"]
+      },
+      {
+        "id": "ctx-tracker-out",
+        "source": "cadence-system",
+        "target": "person-tracker",
+        "label": "Shows Timeline, briefs & reminders",
+        "codeLabel": "SSR Timeline / Native macOS UI",
+        "kind": "data",
+        "bidirectionalGroup": "ctx-tracker",
+        "lane": "inbound",
+        "evidencePaths": ["components/timeline/Timeline.tsx", "apps/desktop/src/timeline-screen.tsx"]
+      },
+      {
+        "id": "ctx-ai-in",
+        "source": "person-ai-client",
+        "target": "cadence-system",
+        "label": "Calls scoped MCP tools",
+        "codeLabel": "POST /mcp + OAuth 2.1 bearer",
+        "kind": "control",
+        "bidirectionalGroup": "ctx-ai",
+        "lane": "outbound",
+        "evidencePaths": ["app/mcp/route.ts", "lib/mcp/server.ts"]
+      },
+      {
+        "id": "ctx-ai-out",
+        "source": "cadence-system",
+        "target": "person-ai-client",
+        "label": "Returns schedule data & Day view",
+        "codeLabel": "MCP JSON + ui://cadence/day/v1.html",
+        "kind": "data",
+        "bidirectionalGroup": "ctx-ai",
+        "lane": "inbound",
+        "evidencePaths": ["lib/integrations/operations/execute.ts", "packages/mcp-views/package.json"]
+      },
+      {
+        "id": "ctx-visitor-out",
+        "source": "cadence-system",
+        "target": "public-visitor",
+        "label": "Serves public pages & docs",
+        "codeLabel": "Astro static + llms.txt + Trust",
+        "kind": "data",
+        "evidencePaths": ["apps/marketing/src/pages/index.astro", "app/(legal)/trust/page.tsx"]
+      },
+      {
+        "id": "ctx-supabase-write",
+        "source": "cadence-system",
+        "target": "ext-supabase",
+        "label": "Authenticates & persists records",
+        "codeLabel": "RLS RPCs + Supabase Auth",
+        "kind": "control",
+        "bidirectionalGroup": "ctx-supabase",
+        "lane": "outbound",
+        "evidencePaths": ["lib/db/behavior-store.ts", "lib/auth/sign-in-start.ts"]
+      },
+      {
+        "id": "ctx-supabase-read",
+        "source": "ext-supabase",
+        "target": "cadence-system",
+        "label": "Returns scoped user rows & JWT",
+        "codeLabel": "Row Level Security queries",
+        "kind": "data",
+        "bidirectionalGroup": "ctx-supabase",
+        "lane": "inbound",
+        "evidencePaths": ["lib/supabase/server.ts", "lib/auth/current-user.ts"]
+      },
+      {
+        "id": "ctx-cal-read",
+        "source": "ext-calendars-hevy",
+        "target": "cadence-system",
+        "label": "Streams read-only events & workouts",
+        "codeLabel": "Calendar snapshots + Hevy activities",
+        "kind": "data",
+        "evidencePaths": ["lib/services/google-calendar.service.ts", "lib/services/hevy.service.ts"]
+      },
+      {
+        "id": "ctx-llm-call",
+        "source": "cadence-system",
+        "target": "ext-ai-models",
+        "label": "Sends bounded day context",
+        "codeLabel": "briefing-pipeline / chat-turn",
+        "kind": "control",
+        "bidirectionalGroup": "ctx-llm",
+        "lane": "outbound",
+        "evidencePaths": ["lib/services/briefing-pipeline.ts", "lib/services/chat/chat-turn.ts"]
+      },
+      {
+        "id": "ctx-llm-reply",
+        "source": "ext-ai-models",
+        "target": "cadence-system",
+        "label": "Returns validated brief & proposals",
+        "codeLabel": "Schema-validated advisor output",
+        "kind": "feedback",
+        "bidirectionalGroup": "ctx-llm",
+        "lane": "inbound",
+        "evidencePaths": ["lib/services/daily-brief-model.ts", "packages/core/src/resolvers/briefing-plan.resolver.ts"]
+      },
+      {
+        "id": "ctx-delivery-out",
+        "source": "cadence-system",
+        "target": "ext-delivery-routes",
+        "label": "Dispatches alerts & route lookups",
+        "codeLabel": "Sequenzy / Web Push / Routes API",
+        "kind": "control",
+        "evidencePaths": ["lib/services/reminder.service.ts", "lib/services/travel-routing.service.ts"]
+      }
+    ]
+  },
+  "blocks": [
+    {
+      "id": "web-app",
+      "title": "Web app",
+      "codeName": "app/(app)/* + proxy.ts",
+      "role": "Authenticated Next.js 16 App Router workspace serving Timeline, Chat, Behaviors, Export, and Settings behind the session proxy.",
+      "layer": "surfaces",
+      "kind": "input",
+      "surfaces": ["web"],
+      "evidencePaths": [
+        "proxy.ts",
+        "app/layout.tsx",
+        "app/(app)/layout.tsx",
+        "app/(app)/timeline/page.tsx",
+        "app/(app)/behaviors/page.tsx",
+        "app/(app)/chat/page.tsx",
+        "app/(app)/export/page.tsx",
+        "app/(app)/settings/page.tsx",
+        "lib/navigation.ts"
+      ],
+      "scanRules": {
+        "include": [
+          "proxy.ts",
+          "app/layout.tsx",
+          "app/page.tsx",
+          "app/(app)/**/page.tsx",
+          "app/(app)/layout.tsx",
+          "app/(auth)/**",
+          "app/(legal)/**",
+          "components/layout/**",
+          "components/onboarding/**",
+          "components/feedback/**",
+          "components/trust/**",
+          "lib/navigation.ts"
+        ]
+      },
+      "coupledEdits": [
+        {
+          "trigger": "Adding or changing a protected route",
+          "mustAlsoUpdate": ["proxy.ts", "lib/navigation.ts"],
+          "checks": ["npm run agents:check", "npm run typecheck", "npm run build"]
+        },
+        {
+          "trigger": "Adding or changing a button, link, or form control",
+          "mustAlsoUpdate": ["interaction-registry.json"],
+          "checks": ["npm run interactions:check"]
+        }
+      ],
+      "tags": ["next.js", "ssr", "routes", "shell"]
+    },
+    {
+      "id": "desktop-app",
+      "title": "Cadence for Mac",
+      "codeName": "apps/desktop (Tauri v2 + Vite)",
+      "role": "Local-first macOS desktop app that compiles shared React screens and runs offline with optional cloud account linking.",
+      "layer": "surfaces",
+      "kind": "input",
+      "surfaces": ["mac"],
+      "evidencePaths": [
+        "apps/desktop/src/main.tsx",
+        "apps/desktop/src/product.tsx",
+        "apps/desktop/src/desktop-app.tsx",
+        "apps/desktop/src/timeline-screen.tsx",
+        "apps/desktop/src/behaviors-screen.tsx",
+        "apps/desktop/src/settings-screen.tsx",
+        "apps/desktop/src/export-screen.tsx",
+        "apps/desktop/src/chat-screen.tsx",
+        "apps/desktop/vite.config.ts"
+      ],
+      "scanRules": {
+        "include": [
+          "apps/desktop/src/main.tsx",
+          "apps/desktop/src/product.tsx",
+          "apps/desktop/src/desktop-*.tsx",
+          "apps/desktop/src/desktop-*.ts",
+          "apps/desktop/src/*-screen.tsx",
+          "apps/desktop/src/onboarding-guide.tsx",
+          "apps/desktop/src/local-database-controls.tsx",
+          "apps/desktop/src/native-updater.ts",
+          "apps/desktop/vite.config.ts"
+        ]
+      },
+      "coupledEdits": [
+        {
+          "trigger": "Changing any shared component or adding a shared image/sound",
+          "mustAlsoUpdate": ["apps/desktop/vite.config.ts", "interaction-registry.json"],
+          "checks": ["npm run desktop:build", "npm run interactions:check"]
+        },
+        {
+          "trigger": "Changing Tauri dependencies or hosted origins",
+          "mustAlsoUpdate": ["apps/desktop/src-tauri/tauri.conf.json", "apps/desktop/src-tauri/Cargo.toml"],
+          "checks": ["npm run desktop:dependencies:check", "npm run desktop:build"]
+        }
+      ],
+      "tags": ["tauri", "macos", "offline", "desktop"]
+    },
+    {
+      "id": "ai-clients-mcp",
+      "title": "AI clients (MCP)",
+      "codeName": "app/mcp + packages/mcp-views + integrations/*",
+      "role": "Remote MCP endpoint, Claude and ChatGPT plugins, and the Cadence day MCP App view for user-confirmed AI reads and edits.",
+      "layer": "surfaces",
+      "kind": "input",
+      "surfaces": ["mcp"],
+      "evidencePaths": [
+        "app/mcp/route.ts",
+        "lib/mcp/server.ts",
+        "lib/integrations/operations/execute.ts",
+        "packages/core/src/integration/operations.ts",
+        "packages/core/src/integration/version.ts",
+        "packages/mcp-views/package.json",
+        "integrations/claude-plugin/.mcp.json",
+        "integrations/chatgpt-plugin/plugin.json"
+      ],
+      "scanRules": {
+        "include": [
+          "app/mcp/**",
+          "lib/mcp/**",
+          "lib/integrations/operations/**",
+          "packages/mcp-views/src/**",
+          "packages/core/src/integration/**",
+          "integrations/**"
+        ]
+      },
+      "coupledEdits": [
+        {
+          "trigger": "Adding or changing an MCP tool or contract version",
+          "mustAlsoUpdate": [
+            "packages/core/src/integration/operations.ts",
+            "packages/core/src/integration/version.ts",
+            "docs/MCP_CONTRACT.md",
+            "apps/marketing/src/data/developer-reference.json",
+            "scripts/acceptance/protocol.mjs",
+            "scripts/acceptance/watch.mjs"
+          ],
+          "checks": ["npm run test -- tests/integration-contract.test.ts", "npm run developers:check"]
+        },
+        {
+          "trigger": "Changing packages/mcp-views or day-view notices",
+          "mustAlsoUpdate": ["lib/mcp/apps/day-view-html.ts"],
+          "checks": ["npm run mcp-views:build", "npm run mcp-views:check"]
+        }
+      ],
+      "tags": ["mcp", "claude", "chatgpt", "plugins", "mcp-apps"]
+    },
+    {
+      "id": "marketing-site",
+      "title": "Public site & docs",
+      "codeName": "apps/marketing (Astro 7)",
+      "role": "Static public website for cadence-me.com: positioning, BehaviorLog examples, developer tool reference, and llms.txt mirrors.",
+      "layer": "surfaces",
+      "kind": "output",
+      "surfaces": ["web"],
+      "evidencePaths": [
+        "apps/marketing/src/pages/index.astro",
+        "apps/marketing/src/pages/docs.astro",
+        "apps/marketing/src/pages/examples.astro",
+        "apps/marketing/src/pages/llms.txt.ts",
+        "apps/marketing/src/data/developer-reference.json",
+        "apps/marketing/scripts/developer-reference.mjs"
+      ],
+      "scanRules": {
+        "include": [
+          "apps/marketing/src/pages/**",
+          "apps/marketing/src/data/**",
+          "apps/marketing/scripts/**"
+        ]
+      },
+      "coupledEdits": [
+        {
+          "trigger": "Changing MCP contract or marketing imports",
+          "mustAlsoUpdate": ["apps/marketing/src/data/developer-reference.json", "scripts/vercel-ignore-marketing.sh"],
+          "checks": ["npm run marketing:build", "npm run marketing:check"]
+        }
+      ],
+      "tags": ["astro", "marketing", "llms.txt", "developer-docs"]
+    },
+    {
+      "id": "timeline-and-marks",
+      "title": "Timeline & marks",
+      "codeName": "components/timeline + periods + notes",
+      "role": "Primary daily workspace for marking Occurrences Completed or Not Completed, resolving Needs decision, writing notes, tracking time, and labeling Periods.",
+      "layer": "features",
+      "kind": "process",
+      "surfaces": ["shared", "web", "mac"],
+      "evidencePaths": [
+        "components/timeline/Timeline.tsx",
+        "components/timeline/StatusButtons.tsx",
+        "components/periods/PeriodControl.tsx",
+        "components/periods/PeriodEditor.tsx",
+        "app/(app)/timeline/actions.ts",
+        "app/(app)/timeline/move-actions.ts",
+        "app/(app)/timeline/mark-detail-actions.ts",
+        "app/(app)/timeline/opportunity-actions.ts"
+      ],
+      "scanRules": {
+        "include": [
+          "components/timeline/**",
+          "components/periods/**",
+          "components/notes/**",
+          "components/note-shortcuts/**",
+          "app/(app)/timeline/*actions.ts",
+          "app/(app)/note-shortcuts/actions.ts",
+          "packages/core/src/resolvers/timeline.resolver.ts",
+          "packages/core/src/resolvers/status.resolver.ts",
+          "packages/core/src/resolvers/period.resolver.ts",
+          "packages/core/src/resolvers/day-note.resolver.ts",
+          "packages/core/src/resolvers/time-tracking.resolver.ts",
+          "lib/services/timeline.service.ts",
+          "lib/services/occurrence.service.ts",
+          "lib/services/period.service.ts",
+          "lib/services/day-note.service.ts"
+        ]
+      },
+      "coupledEdits": [
+        {
+          "trigger": "Changing interactive elements on Timeline, Needs decision, or Periods",
+          "mustAlsoUpdate": ["interaction-registry.json", "apps/desktop/src/local-actions.ts"],
+          "checks": ["npm run interactions:check", "npm run desktop:build", "npm run resolvers:check"]
+        }
+      ],
+      "tags": ["timeline", "status", "needs-decision", "periods", "notes", "time-tracking"]
+    },
+    {
+      "id": "behaviors-and-review",
+      "title": "Behaviors & review",
+      "codeName": "components/behaviors + export",
+      "role": "Recurring Behavior editor, parent routines and sub-behaviors, adherence heatmaps, selected-day corrections, and BehaviorLog export/import/restore.",
+      "layer": "features",
+      "kind": "process",
+      "surfaces": ["shared", "web", "mac"],
+      "evidencePaths": [
+        "components/behaviors/BehaviorForm.tsx",
+        "app/(app)/behaviors/actions.ts",
+        "app/(app)/export/actions.ts",
+        "lib/services/behavior.service.ts",
+        "lib/services/analytics.service.ts",
+        "lib/services/export.service.ts",
+        "lib/services/behaviorlog-import.service.ts",
+        "lib/services/behaviorlog-restore.service.ts"
+      ],
+      "scanRules": {
+        "include": [
+          "components/behaviors/**",
+          "components/export/**",
+          "app/(app)/behaviors/actions.ts",
+          "app/(app)/export/actions.ts",
+          "packages/core/src/resolvers/recurrence.resolver.ts",
+          "packages/core/src/resolvers/occurrence.resolver.ts",
+          "packages/core/src/resolvers/analytics.resolver.ts",
+          "packages/core/src/resolvers/export.resolver.ts",
+          "packages/core/src/resolvers/sub-behavior*.ts",
+          "lib/services/behavior.service.ts",
+          "lib/services/analytics.service.ts",
+          "lib/services/export.service.ts",
+          "lib/services/behaviorlog-*.ts"
+        ]
+      },
+      "coupledEdits": [
+        {
+          "trigger": "Changing Behavior schedules, routines, or BehaviorLog export fields",
+          "mustAlsoUpdate": ["interaction-registry.json", "scripts/vercel-ignore-marketing.sh"],
+          "checks": ["npm run behaviorlog:conformance", "npm run desktop:build", "npm run interactions:check"]
+        }
+      ],
+      "tags": ["behaviors", "recurrence", "routines", "analytics", "behaviorlog", "export"]
+    },
+    {
+      "id": "daily-brief-and-advisor",
+      "title": "Daily Brief & Chat",
+      "codeName": "components/briefing + advisor + chat",
+      "role": "In-app horse advisor delivering morning Daily Briefs, confirmed same-day moves, counted pattern tips, and plain-language schedule Chat.",
+      "layer": "features",
+      "kind": "agent",
+      "surfaces": ["shared", "web", "mac"],
+      "evidencePaths": [
+        "lib/services/daily-brief.service.ts",
+        "lib/services/briefing-pipeline.ts",
+        "lib/services/daily-brief-model.ts",
+        "lib/services/chat/chat.service.ts",
+        "lib/services/chat/chat-turn.ts",
+        "lib/services/chat/chat-tools.ts",
+        "apps/desktop/src/daily-brief.ts",
+        "apps/desktop/src/chat.ts"
+      ],
+      "scanRules": {
+        "include": [
+          "components/briefing/**",
+          "components/advisor/**",
+          "components/chat/**",
+          "app/api/advisor/**",
+          "lib/services/daily-brief*.ts",
+          "lib/services/briefing-*.ts",
+          "lib/services/advisor-*.ts",
+          "lib/services/coach-*.ts",
+          "lib/services/chat/**",
+          "packages/core/src/resolvers/*brief*.ts",
+          "packages/core/src/resolvers/*advisor*.ts",
+          "packages/core/src/resolvers/*coach*.ts",
+          "packages/core/src/advisor-avatar/**"
+        ]
+      },
+      "coupledEdits": [
+        {
+          "trigger": "Adding a paid model call or changing advisor thresholds",
+          "mustAlsoUpdate": ["docs/COSTS.md", "docs/RULES_REGISTER.md"],
+          "checks": ["npm run resolvers:check", "npm run desktop:build"]
+        }
+      ],
+      "tags": ["daily-brief", "advisor", "chat", "coach", "ai"]
+    },
+    {
+      "id": "feeds-and-travel",
+      "title": "Calendars, Hevy & travel",
+      "codeName": "components/travel + settings + connectors",
+      "role": "Settings and Timeline overlays for read-only Google/Outlook/iCloud calendars, Hevy workout completion links, departure estimates, and leave alerts.",
+      "layer": "features",
+      "kind": "process",
+      "surfaces": ["shared", "web", "mac"],
+      "evidencePaths": [
+        "app/(app)/settings/actions.ts",
+        "lib/services/google-calendar.service.ts",
+        "lib/services/outlook-calendar.service.ts",
+        "lib/services/icloud-calendar.service.ts",
+        "lib/services/hevy.service.ts",
+        "lib/services/connector-completion.service.ts",
+        "lib/services/travel-routing.service.ts",
+        "lib/services/leave-reminder-job.service.ts"
+      ],
+      "scanRules": {
+        "include": [
+          "components/travel/**",
+          "components/settings/**",
+          "app/(app)/settings/actions.ts",
+          "app/api/google-calendar/**",
+          "app/api/outlook-calendar/**",
+          "app/api/icloud-calendar/**",
+          "app/api/hevy/**",
+          "app/api/connectors/**",
+          "app/api/travel/**",
+          "lib/services/*calendar*.ts",
+          "lib/services/hevy*.ts",
+          "lib/services/connector-*.ts",
+          "lib/services/travel-*.ts",
+          "lib/services/leave-reminder*.ts",
+          "packages/core/src/resolvers/*travel*.ts",
+          "packages/core/src/resolvers/*calendar*.ts",
+          "packages/core/src/resolvers/*connector*.ts",
+          "packages/core/src/resolvers/*leave*.ts"
+        ]
+      },
+      "coupledEdits": [
+        {
+          "trigger": "Changing external connector disclosure or provider data boundaries",
+          "mustAlsoUpdate": ["docs/MESSAGING_CHANGES.md", "docs/COSTS.md"],
+          "checks": ["npm run interactions:check", "npm run desktop:build"]
+        }
+      ],
+      "tags": ["calendars", "hevy", "travel", "leave-reminders", "settings"]
+    },
+    {
+      "id": "core-resolvers",
+      "title": "Shared rules engine",
+      "codeName": "packages/core (@cadence/core)",
+      "role": "Pure, clock-injected TypeScript resolvers, planners, BehaviorLog schemas, and notices catalog with zero I/O or browser globals.",
+      "layer": "brain",
+      "kind": "process",
+      "surfaces": ["shared", "web", "mac", "mcp"],
+      "evidencePaths": [
+        "packages/core/package.json",
+        "packages/core/src/data-store.ts",
+        "packages/core/src/behavior-store.ts",
+        "packages/core/src/resolvers/recurrence.resolver.ts",
+        "packages/core/src/resolvers/occurrence.resolver.ts",
+        "packages/core/src/resolvers/timeline.resolver.ts",
+        "packages/core/src/resolvers/status.resolver.ts",
+        "packages/core/src/resolvers/reminder.resolver.ts",
+        "packages/core/src/resolvers/analytics.resolver.ts",
+        "packages/core/src/resolvers/export.resolver.ts",
+        "packages/core/src/resolvers/time.resolver.ts"
+      ],
+      "scanRules": {
+        "include": [
+          "packages/core/src/resolvers/**",
+          "packages/core/src/services/**",
+          "packages/core/src/notices/**",
+          "packages/core/src/types/**",
+          "packages/core/src/data-store.ts",
+          "packages/core/src/behavior-store.ts",
+          "lib/resolvers/**"
+        ]
+      },
+      "coupledEdits": [
+        {
+          "trigger": "Adding or modifying a resolver in packages/core/src/resolvers",
+          "mustAlsoUpdate": ["scripts/check-resolvers.mjs", "docs/AGENT_RESOLVERS.md", "docs/RULES_REGISTER.md"],
+          "checks": ["npm run core:check", "npm run resolvers:check", "npm run test"]
+        },
+        {
+          "trigger": "Editing notice copy in packages/core/src/notices/catalog",
+          "mustAlsoUpdate": ["docs/NOTICES.md"],
+          "checks": ["npm run map:build", "npm run map:check"]
+        }
+      ],
+      "tags": ["resolvers", "pure", "temporal", "portable", "notices"]
+    },
+    {
+      "id": "server-services",
+      "title": "Server orchestration",
+      "codeName": "lib/services + app/api",
+      "role": "Server-side I/O orchestration layer coordinating authentication, read caches, core planners, database repositories, and API endpoints.",
+      "layer": "brain",
+      "kind": "process",
+      "surfaces": ["web", "mcp"],
+      "evidencePaths": [
+        "lib/services/behavior.service.ts",
+        "lib/services/occurrence.service.ts",
+        "lib/services/timeline.service.ts",
+        "lib/services/account.service.ts",
+        "lib/services/integration-read.service.ts",
+        "lib/services/integration-write.service.ts",
+        "lib/cache/stable-user-data.cache.ts",
+        "lib/security/launch-circuit-breakers.ts"
+      ],
+      "scanRules": {
+        "include": [
+          "app/api/**",
+          "lib/services/**",
+          "lib/cache/**",
+          "lib/security/**"
+        ]
+      },
+      "coupledEdits": [
+        {
+          "trigger": "Adding an environment variable or multi-FK Supabase select",
+          "mustAlsoUpdate": [".env.example"],
+          "checks": ["npm run agents:check", "npm run resolvers:check", "npm run typecheck"]
+        }
+      ],
+      "tags": ["services", "api", "cache", "rate-limits"]
+    },
+    {
+      "id": "background-jobs",
+      "title": "Scheduled automation",
+      "codeName": "vercel.json crons (5 jobs)",
+      "role": "Five CRON_SECRET-guarded scheduled jobs processing due reminders, nightly occurrence horizons, leave alerts, Hevy matching, and coach signals.",
+      "layer": "brain",
+      "kind": "gate",
+      "surfaces": ["web"],
+      "evidencePaths": [
+        "vercel.json",
+        "app/api/reminders/process/route.ts",
+        "app/api/occurrences/sync/route.ts",
+        "app/api/travel/leave-reminders/process/route.ts",
+        "app/api/connectors/completions/process/route.ts",
+        "app/api/advisor/coach/signals/process/route.ts",
+        "lib/services/reminder.service.ts",
+        "lib/integrations/leave-reminder-caller.ts",
+        "lib/integrations/connector-completion-caller.ts"
+      ],
+      "scanRules": {
+        "include": [
+          "vercel.json",
+          "app/api/reminders/process/**",
+          "app/api/occurrences/sync/**",
+          "app/api/travel/leave-reminders/process/**",
+          "app/api/connectors/completions/process/**",
+          "app/api/advisor/coach/signals/process/**",
+          "lib/services/reminder.service.ts",
+          "lib/services/leave-reminder-job.service.ts",
+          "lib/services/connector-completion-job.service.ts",
+          "lib/integrations/*-caller.ts"
+        ]
+      },
+      "coupledEdits": [
+        {
+          "trigger": "Changing cron routes or schedules in vercel.json",
+          "mustAlsoUpdate": ["tests/vercel-ignore.test.ts", "docs/ARCHITECTURE_MAP.md"],
+          "checks": ["npm run test -- tests/vercel-ignore.test.ts", "npm run resolvers:check"]
+        }
+      ],
+      "tags": ["crons", "reminders", "jobs", "idempotent"]
+    },
+    {
+      "id": "desktop-local-engine",
+      "title": "Mac local engine",
+      "codeName": "apps/desktop/src/local-* + src-tauri",
+      "role": "Replaces web Server Actions on macOS with local TypeScript services, native reminders, Keychain tokens, and the single Rust local_store IPC command.",
+      "layer": "brain",
+      "kind": "process",
+      "surfaces": ["mac"],
+      "evidencePaths": [
+        "apps/desktop/src/local-actions.ts",
+        "apps/desktop/src/local-store.ts",
+        "apps/desktop/src/local-occurrence.service.ts",
+        "apps/desktop/src/local-behavior.service.ts",
+        "apps/desktop/src/local-reminder.service.ts",
+        "apps/desktop/src-tauri/src/lib.rs",
+        "apps/desktop/src-tauri/src/local_store/mod.rs",
+        "apps/desktop/src-tauri/src/notifications.rs",
+        "apps/desktop/src-tauri/src/auth.rs"
+      ],
+      "scanRules": {
+        "include": [
+          "apps/desktop/src/local-*.ts",
+          "apps/desktop/src/calendar/**",
+          "apps/desktop/src/chatgpt/**",
+          "apps/desktop/src/leave-reminders.ts",
+          "apps/desktop/src/travel.ts",
+          "apps/desktop/src-tauri/src/*.rs",
+          "apps/desktop/src-tauri/src/local_store/*.rs"
+        ]
+      },
+      "coupledEdits": [
+        {
+          "trigger": "Adding fields to synced rows or local_store IPC commands",
+          "mustAlsoUpdate": ["apps/desktop/src/local-store.ts", "apps/desktop/src-tauri/src/local_store/rows.rs", "apps/desktop/src-tauri/src/local_store/mod.rs"],
+          "checks": ["npm run desktop:build", "npm run desktop:native:test", "npm run desktop:contract:test"]
+        }
+      ],
+      "tags": ["rust", "tauri-ipc", "local-store", "keychain", "macos-notifications"]
+    },
+    {
+      "id": "account-sync",
+      "title": "Mac ↔ cloud sync",
+      "codeName": "account-sync.resolver (Contract v13) + sync-engine",
+      "role": "Three-way baseline merge engine synchronizing Mac mutation outbox edits and hosted Postgres snapshots atomically without losing offline history.",
+      "layer": "sync-and-connections",
+      "kind": "gate",
+      "surfaces": ["shared", "web", "mac"],
+      "evidencePaths": [
+        "packages/core/src/resolvers/account-sync.resolver.ts",
+        "apps/desktop/src/sync-engine.ts",
+        "apps/desktop/src/account/account-sync.ts",
+        "apps/desktop/src-tauri/src/local_store/sync_apply.rs",
+        "scripts/account-sync-rpc-smoke.mjs"
+      ],
+      "scanRules": {
+        "include": [
+          "packages/core/src/resolvers/account-sync*.ts",
+          "apps/desktop/src/sync-engine.ts",
+          "apps/desktop/src/account/account-sync.ts",
+          "apps/desktop/src-tauri/src/local_store/sync_apply.rs",
+          "apps/desktop/src-tauri/src/local_store/adoption.rs",
+          "scripts/account-sync-rpc-smoke.mjs"
+        ]
+      },
+      "coupledEdits": [
+        {
+          "trigger": "Bumping ACCOUNT_SYNC_CONTRACT (currently v13)",
+          "mustAlsoUpdate": [
+            "packages/core/src/resolvers/account-sync.resolver.ts",
+            "apps/desktop/src-tauri/src/local_store/sync_apply.rs",
+            "apps/desktop/src-tauri/src/local_store/rows.rs",
+            "scripts/account-sync-rpc-smoke.mjs",
+            "supabase/migrations"
+          ],
+          "checks": ["npm run agents:check", "npm run test -- tests/account-sync.resolver.test.ts", "npm run desktop:contract:test"]
+        }
+      ],
+      "tags": ["sync", "contract-13", "offline-first", "outbox", "three-way-merge"]
+    },
+    {
+      "id": "auth-and-oauth",
+      "title": "Sign-in & OAuth gate",
+      "codeName": "lib/auth + app/oauth + app/auth",
+      "role": "Guards account access via Supabase Auth (Google, Apple, email OTP/link) and runs Cadence's own PKCE S256 OAuth 2.1 server for MCP grants.",
+      "layer": "sync-and-connections",
+      "kind": "gate",
+      "surfaces": ["web", "mac", "mcp"],
+      "evidencePaths": [
+        "lib/auth/current-user.ts",
+        "lib/auth/sign-in-start.ts",
+        "lib/auth/email-sign-in-server.ts",
+        "lib/services/oauth/server.ts",
+        "lib/services/oauth/protocol.ts",
+        "app/oauth/authorize/route.ts",
+        "app/oauth/token/route.ts",
+        "app/oauth/consent/page.tsx",
+        "apps/desktop/src/account/auth.ts"
+      ],
+      "scanRules": {
+        "include": [
+          "lib/auth/**",
+          "app/auth/**",
+          "app/oauth/**",
+          "app/.well-known/**",
+          "components/oauth/**",
+          "lib/services/oauth/**",
+          "lib/services/sign-in-methods.service.ts",
+          "lib/services/desktop-sign-in.service.ts",
+          "apps/desktop/src/account/auth.ts",
+          "lib/integrations/request-context.ts"
+        ]
+      },
+      "coupledEdits": [
+        {
+          "trigger": "Changing auth callbacks, OAuth scopes, or security boundaries",
+          "mustAlsoUpdate": ["docs/ROUTE_MAP.md", "docs/MCP_INTEGRATION.md"],
+          "checks": ["npm run agents:check", "npm run public-source:check", "npm run test"]
+        }
+      ],
+      "tags": ["auth", "oauth-2.1", "pkce", "rls", "google", "apple", "email"]
+    },
+    {
+      "id": "external-connectors",
+      "title": "External providers",
+      "codeName": "connector-credentials + sequenzy + web-push + ai-sdk",
+      "role": "Sealed AES-256-GCM credential manager and outbound/inbound adapters for Google/Outlook/iCloud Calendars, Hevy, Google Routes, Sequenzy, Web Push, and AI models.",
+      "layer": "sync-and-connections",
+      "kind": "external",
+      "surfaces": ["web", "mac"],
+      "evidencePaths": [
+        "lib/services/connector-credentials.ts",
+        "lib/services/google-calendar-oauth.ts",
+        "lib/services/sequenzy.service.ts",
+        "lib/services/web-push.service.ts",
+        "lib/services/travel-provider.ts",
+        "lib/services/agent-model.ts"
+      ],
+      "scanRules": {
+        "include": [
+          "lib/services/connector-credentials.ts",
+          "lib/services/google-calendar-oauth.ts",
+          "lib/services/sequenzy.service.ts",
+          "lib/services/web-push.service.ts",
+          "lib/services/travel-provider.ts",
+          "lib/services/agent-model.ts",
+          "lib/push/**"
+        ]
+      },
+      "coupledEdits": [
+        {
+          "trigger": "Adding or modifying an external provider or credential env var",
+          "mustAlsoUpdate": [".env.example", "docs/COSTS.md", "docs/MESSAGING_CHANGES.md"],
+          "checks": ["npm run agents:check", "npm run public-source:check"]
+        }
+      ],
+      "tags": ["aes-256-gcm", "sequenzy", "web-push", "google-routes", "calendars", "hevy", "llm"]
+    },
+    {
+      "id": "supabase-postgres",
+      "title": "Cloud database",
+      "codeName": "supabase/migrations + lib/db",
+      "role": "Hosted Postgres 17 with Row Level Security on every user table, atomic RPC write functions, and private schemas for OAuth and sealed credentials.",
+      "layer": "storage",
+      "kind": "store",
+      "surfaces": ["web", "mcp"],
+      "evidencePaths": [
+        "supabase/config.toml",
+        "lib/db/behavior-store.ts",
+        "lib/db/behaviors.repo.ts",
+        "lib/db/database.types.ts",
+        "lib/supabase/server.ts",
+        "lib/supabase/admin.ts",
+        "scripts/supabase-rls-smoke.mjs"
+      ],
+      "scanRules": {
+        "include": [
+          "lib/db/**",
+          "lib/supabase/**",
+          "supabase/config.toml",
+          "supabase/migrations/*.sql"
+        ]
+      },
+      "coupledEdits": [
+        {
+          "trigger": "Adding a Supabase migration (never edit existing migrations)",
+          "mustAlsoUpdate": ["docs/DATA_MODEL.md", "lib/db/database.types.ts", "scripts/supabase-rls-smoke.mjs"],
+          "checks": ["npm run agents:check", "npm run resolvers:check"]
+        }
+      ],
+      "tags": ["postgres", "supabase", "rls", "rpc", "migrations"]
+    },
+    {
+      "id": "desktop-sqlite",
+      "title": "Mac local SQLite",
+      "codeName": "apps/desktop/src-tauri/migrations (Schema 32)",
+      "role": "Private on-device SQLite database storing offline tracking data, transactional mutation outbox rows, tombstones, and verified recovery backups.",
+      "layer": "storage",
+      "kind": "store",
+      "surfaces": ["mac"],
+      "evidencePaths": [
+        "apps/desktop/src-tauri/src/local_store/db.rs",
+        "apps/desktop/src-tauri/src/local_store/rows.rs",
+        "apps/desktop/src-tauri/src/local_store/recovery.rs",
+        "apps/desktop/src-tauri/src/storage.rs"
+      ],
+      "scanRules": {
+        "include": [
+          "apps/desktop/src-tauri/migrations/*.sql",
+          "apps/desktop/src-tauri/src/local_store/db.rs",
+          "apps/desktop/src-tauri/src/local_store/rows.rs",
+          "apps/desktop/src-tauri/src/local_store/recovery.rs",
+          "apps/desktop/src-tauri/src/storage.rs",
+          "apps/desktop/src-tauri/src/calendar_cache.rs"
+        ]
+      },
+      "coupledEdits": [
+        {
+          "trigger": "Adding a desktop SQLite migration",
+          "mustAlsoUpdate": [
+            "apps/desktop/src-tauri/src/local_store/db.rs",
+            "apps/desktop/src-tauri/src/local_store/tests.rs"
+          ],
+          "checks": ["npm run agents:check", "npm run desktop:native:test", "npm run desktop:contract:test"]
+        }
+      ],
+      "tags": ["sqlite", "schema-32", "offline", "outbox", "recovery"]
+    }
+  ],
+  "edges": [
+    {
+      "id": "web-to-timeline",
+      "source": "web-app",
+      "target": "timeline-and-marks",
+      "label": "Renders Timeline & Needs decision",
+      "codeLabel": "/timeline → Timeline.tsx",
+      "kind": "data",
+      "evidencePaths": ["app/(app)/timeline/page.tsx", "components/timeline/Timeline.tsx"]
+    },
+    {
+      "id": "web-to-behaviors",
+      "source": "web-app",
+      "target": "behaviors-and-review",
+      "label": "Renders Behaviors & Export",
+      "codeLabel": "/behaviors, /export",
+      "kind": "data",
+      "evidencePaths": ["app/(app)/behaviors/page.tsx", "app/(app)/export/page.tsx"]
+    },
+    {
+      "id": "web-to-brief",
+      "source": "web-app",
+      "target": "daily-brief-and-advisor",
+      "label": "Opens Daily Brief & Chat",
+      "codeLabel": "/timeline bubble + /chat",
+      "kind": "data",
+      "evidencePaths": ["app/(app)/chat/page.tsx", "components/briefing/DailyBriefBubble.tsx"]
+    },
+    {
+      "id": "web-to-feeds",
+      "source": "web-app",
+      "target": "feeds-and-travel",
+      "label": "Configures sources & travel",
+      "codeLabel": "/settings → connectors & travel",
+      "kind": "data",
+      "evidencePaths": ["app/(app)/settings/page.tsx"]
+    },
+    {
+      "id": "mac-to-timeline",
+      "source": "desktop-app",
+      "target": "timeline-and-marks",
+      "label": "Shares Timeline UI on Mac",
+      "codeLabel": "timeline-screen.tsx → components/timeline",
+      "kind": "data",
+      "evidencePaths": ["apps/desktop/src/timeline-screen.tsx", "components/timeline/Timeline.tsx"]
+    },
+    {
+      "id": "mac-to-behaviors",
+      "source": "desktop-app",
+      "target": "behaviors-and-review",
+      "label": "Shares Behaviors & Export UI",
+      "codeLabel": "behaviors-screen.tsx + export-screen.tsx",
+      "kind": "data",
+      "evidencePaths": ["apps/desktop/src/behaviors-screen.tsx", "apps/desktop/src/export-screen.tsx"]
+    },
+    {
+      "id": "mac-to-feeds",
+      "source": "desktop-app",
+      "target": "feeds-and-travel",
+      "label": "Shares Settings & travel controls",
+      "codeLabel": "settings-screen.tsx → components/settings",
+      "kind": "data",
+      "evidencePaths": ["apps/desktop/src/settings-screen.tsx"]
+    },
+    {
+      "id": "mcp-to-auth-out",
+      "source": "ai-clients-mcp",
+      "target": "auth-and-oauth",
+      "label": "Presents OAuth token & PKCE",
+      "codeLabel": "Bearer SHA-256 + PKCE S256",
+      "kind": "control",
+      "bidirectionalGroup": "mcp-auth",
+      "lane": "outbound",
+      "evidencePaths": ["app/mcp/route.ts", "lib/mcp/server.ts", "lib/services/oauth/server.ts"]
+    },
+    {
+      "id": "auth-to-mcp-in",
+      "source": "auth-and-oauth",
+      "target": "ai-clients-mcp",
+      "label": "Grants scoped 5-min session",
+      "codeLabel": "Short-lived RLS JWT (<=300s)",
+      "kind": "feedback",
+      "bidirectionalGroup": "mcp-auth",
+      "lane": "inbound",
+      "evidencePaths": ["lib/integrations/request-context.ts", "lib/services/oauth/protocol.ts"]
+    },
+    {
+      "id": "mcp-to-services",
+      "source": "ai-clients-mcp",
+      "target": "server-services",
+      "label": "Dispatches confirmed reads & edits",
+      "codeLabel": "execute.ts → integration-{read,write}.service",
+      "kind": "control",
+      "evidencePaths": ["lib/integrations/operations/execute.ts", "lib/services/integration-write.service.ts"]
+    },
+    {
+      "id": "mcp-to-marketing",
+      "source": "ai-clients-mcp",
+      "target": "marketing-site",
+      "label": "Generates public tool reference",
+      "codeLabel": "operations.ts → developer-reference.json",
+      "kind": "data",
+      "evidencePaths": ["packages/core/src/integration/operations.ts", "apps/marketing/scripts/developer-reference.mjs"]
+    },
+    {
+      "id": "timeline-to-services",
+      "source": "timeline-and-marks",
+      "target": "server-services",
+      "label": "Saves marks, notes & Periods (Web)",
+      "codeLabel": "timeline/actions.ts → occurrence.service",
+      "kind": "control",
+      "evidencePaths": ["app/(app)/timeline/actions.ts", "lib/services/occurrence.service.ts"]
+    },
+    {
+      "id": "timeline-to-desktop-engine",
+      "source": "timeline-and-marks",
+      "target": "desktop-local-engine",
+      "label": "Saves marks & notes offline (Mac)",
+      "codeLabel": "local-actions.ts → local-occurrence.service",
+      "kind": "control",
+      "evidencePaths": ["apps/desktop/src/local-actions.ts", "apps/desktop/src/local-occurrence.service.ts"]
+    },
+    {
+      "id": "behaviors-to-services",
+      "source": "behaviors-and-review",
+      "target": "server-services",
+      "label": "Saves Behaviors & exports (Web)",
+      "codeLabel": "behaviors/actions.ts → behavior.service",
+      "kind": "control",
+      "evidencePaths": ["app/(app)/behaviors/actions.ts", "lib/services/behavior.service.ts"]
+    },
+    {
+      "id": "behaviors-to-desktop-engine",
+      "source": "behaviors-and-review",
+      "target": "desktop-local-engine",
+      "label": "Saves Behaviors offline (Mac)",
+      "codeLabel": "local-actions.ts → local-behavior.service",
+      "kind": "control",
+      "evidencePaths": ["apps/desktop/src/local-behavior.service.ts", "apps/desktop/src/local-export.service.ts"]
+    },
+    {
+      "id": "brief-to-services",
+      "source": "daily-brief-and-advisor",
+      "target": "server-services",
+      "label": "Requests Daily Brief & Chat turns",
+      "codeLabel": "/api/advisor/* → briefing-pipeline & chat",
+      "kind": "control",
+      "evidencePaths": ["lib/services/daily-brief.service.ts", "lib/services/chat/chat.service.ts"]
+    },
+    {
+      "id": "feeds-to-services",
+      "source": "feeds-and-travel",
+      "target": "server-services",
+      "label": "Refreshes calendars, Hevy & routes",
+      "codeLabel": "/api/{google,outlook,icloud,hevy,travel}/*",
+      "kind": "control",
+      "evidencePaths": ["lib/services/google-calendar.service.ts", "lib/services/travel-routing.service.ts"]
+    },
+    {
+      "id": "services-to-core",
+      "source": "server-services",
+      "target": "core-resolvers",
+      "label": "Computes schedules, status & exports",
+      "codeLabel": "@cadence/core/resolvers/* & services/*",
+      "kind": "data",
+      "evidencePaths": ["packages/core/src/resolvers/occurrence.resolver.ts", "packages/core/src/resolvers/status.resolver.ts"]
+    },
+    {
+      "id": "desktop-engine-to-core",
+      "source": "desktop-local-engine",
+      "target": "core-resolvers",
+      "label": "Runs identical rules on Mac",
+      "codeLabel": "@cadence/core/resolvers/* (no I/O)",
+      "kind": "data",
+      "evidencePaths": ["apps/desktop/src/local-generation.service.ts", "packages/core/src/resolvers/recurrence.resolver.ts"]
+    },
+    {
+      "id": "jobs-to-services",
+      "source": "background-jobs",
+      "target": "server-services",
+      "label": "Triggers due reminders & reconciles",
+      "codeLabel": "5 Vercel crons → reminder/sync/completion services",
+      "kind": "control",
+      "evidencePaths": ["vercel.json", "app/api/reminders/process/route.ts", "app/api/connectors/completions/process/route.ts"]
+    },
+    {
+      "id": "services-to-auth",
+      "source": "server-services",
+      "target": "auth-and-oauth",
+      "label": "Verifies active user session",
+      "codeLabel": "requireCurrentUserId / proxy updateSession",
+      "kind": "control",
+      "evidencePaths": ["lib/auth/current-user.ts", "lib/supabase/proxy.ts"]
+    },
+    {
+      "id": "services-to-connectors-out",
+      "source": "server-services",
+      "target": "external-connectors",
+      "label": "Sends reminders, prompts & routes",
+      "codeLabel": "Sequenzy, Web Push, AI SDK, Google Routes",
+      "kind": "control",
+      "bidirectionalGroup": "server-external",
+      "lane": "outbound",
+      "evidencePaths": ["lib/services/sequenzy.service.ts", "lib/services/web-push.service.ts", "lib/services/agent-model.ts"]
+    },
+    {
+      "id": "connectors-to-services-in",
+      "source": "external-connectors",
+      "target": "server-services",
+      "label": "Brings read-only events & workouts",
+      "codeLabel": "Calendar snapshots + Hevy workout logs",
+      "kind": "feedback",
+      "bidirectionalGroup": "server-external",
+      "lane": "inbound",
+      "evidencePaths": ["lib/services/connector-credentials.ts", "lib/services/hevy.service.ts"]
+    },
+    {
+      "id": "desktop-to-sync-out",
+      "source": "desktop-local-engine",
+      "target": "account-sync",
+      "label": "Sends offline edits up",
+      "codeLabel": "mutation_outbox → sync-engine.ts",
+      "kind": "control",
+      "bidirectionalGroup": "mac-sync",
+      "lane": "outbound",
+      "evidencePaths": ["apps/desktop/src/sync-engine.ts", "apps/desktop/src/account/account-sync.ts"]
+    },
+    {
+      "id": "sync-to-desktop-in",
+      "source": "account-sync",
+      "target": "desktop-local-engine",
+      "label": "Brings cloud updates down",
+      "codeLabel": "Merged plan → sync_apply.rs",
+      "kind": "feedback",
+      "bidirectionalGroup": "mac-sync",
+      "lane": "inbound",
+      "evidencePaths": ["packages/core/src/resolvers/account-sync.resolver.ts", "apps/desktop/src-tauri/src/local_store/sync_apply.rs"]
+    },
+    {
+      "id": "sync-to-supabase-out",
+      "source": "account-sync",
+      "target": "supabase-postgres",
+      "label": "Commits merged cloud writes",
+      "codeLabel": "RPC apply_account_sync_plan (v13)",
+      "kind": "control",
+      "bidirectionalGroup": "cloud-sync",
+      "lane": "outbound",
+      "evidencePaths": ["apps/desktop/src/account/account-sync.ts", "scripts/account-sync-rpc-smoke.mjs"]
+    },
+    {
+      "id": "supabase-to-sync-in",
+      "source": "supabase-postgres",
+      "target": "account-sync",
+      "label": "Reads cloud baseline & changes",
+      "codeLabel": "RPC read_account_sync_snapshot",
+      "kind": "feedback",
+      "bidirectionalGroup": "cloud-sync",
+      "lane": "inbound",
+      "evidencePaths": ["apps/desktop/src/account/account-sync.ts", "packages/core/src/resolvers/account-sync.resolver.ts"]
+    },
+    {
+      "id": "services-to-supabase-out",
+      "source": "server-services",
+      "target": "supabase-postgres",
+      "label": "Writes atomic user updates",
+      "codeLabel": "lib/db/*.repo + public.* RPCs",
+      "kind": "control",
+      "bidirectionalGroup": "server-db",
+      "lane": "outbound",
+      "evidencePaths": ["lib/db/behavior-store.ts", "lib/db/behaviors.repo.ts"]
+    },
+    {
+      "id": "supabase-to-services-in",
+      "source": "supabase-postgres",
+      "target": "server-services",
+      "label": "Returns user rows under RLS",
+      "codeLabel": "Supabase SSR queries (user_id = auth.uid())",
+      "kind": "feedback",
+      "bidirectionalGroup": "server-db",
+      "lane": "inbound",
+      "evidencePaths": ["lib/supabase/server.ts", "lib/db/database.types.ts"]
+    },
+    {
+      "id": "desktop-to-sqlite-out",
+      "source": "desktop-local-engine",
+      "target": "desktop-sqlite",
+      "label": "Writes local rows & outbox",
+      "codeLabel": "local_store IPC + IMMEDIATE tx",
+      "kind": "control",
+      "bidirectionalGroup": "mac-sqlite",
+      "lane": "outbound",
+      "evidencePaths": ["apps/desktop/src/local-store.ts", "apps/desktop/src-tauri/src/local_store/mod.rs"]
+    },
+    {
+      "id": "sqlite-to-desktop-in",
+      "source": "desktop-sqlite",
+      "target": "desktop-local-engine",
+      "label": "Reads local schedule & history",
+      "codeLabel": "SQLite schema 32 queries",
+      "kind": "feedback",
+      "bidirectionalGroup": "mac-sqlite",
+      "lane": "inbound",
+      "evidencePaths": ["apps/desktop/src-tauri/src/local_store/db.rs", "apps/desktop/src-tauri/src/local_store/rows.rs"]
+    }
+  ],
+  "systemFlows": [
+    {
+      "id": "sys-offline-mac-sync",
+      "title": "Offline Mac ↔ cloud sync",
+      "subtitle": "How local edits made offline reconcile cleanly with Supabase Postgres under Contract v13.",
+      "trigger": "App launch, reconnect, or periodic sync loop in Cadence for Mac",
+      "surfaces": ["shared", "mac", "web"],
+      "steps": [
+        {
+          "blockId": "desktop-local-engine",
+          "edgeId": "desktop-to-sqlite-out",
+          "title": "Record offline edit atomically",
+          "caption": "Every local mark, note, or Behavior change runs in one SQLite IMMEDIATE transaction and appends a durable row to mutation_outbox.",
+          "codeNote": "local_store IPC → apps/desktop/src-tauri/src/local_store/mod.rs",
+          "evidencePaths": ["apps/desktop/src/local-store.ts", "apps/desktop/src-tauri/src/local_store/mod.rs"]
+        },
+        {
+          "blockId": "desktop-sqlite",
+          "edgeId": "sqlite-to-desktop-in",
+          "title": "Read local snapshot & baseline",
+          "caption": "When online and signed in, the sync engine loads the current local SQLite snapshot, pending outbox items, and saved common baseline.",
+          "codeNote": "Schema 32 snapshot + tombstones",
+          "evidencePaths": ["apps/desktop/src-tauri/src/local_store/db.rs", "apps/desktop/src/sync-engine.ts"]
+        },
+        {
+          "blockId": "account-sync",
+          "edgeId": "supabase-to-sync-in",
+          "title": "Fetch hosted snapshot & compute 3-way merge",
+          "caption": "Fetches hosted rows via read_account_sync_snapshot, then runs the pure @cadence/core planner to build deterministic local and cloud write plans.",
+          "codeNote": "ACCOUNT_SYNC_CONTRACT = 13 (account-sync.resolver.ts)",
+          "evidencePaths": ["packages/core/src/resolvers/account-sync.resolver.ts", "apps/desktop/src/account/account-sync.ts"]
+        },
+        {
+          "blockId": "supabase-postgres",
+          "edgeId": "sync-to-supabase-out",
+          "title": "Commit hosted writes under RLS",
+          "caption": "Applies the cloud write plan idempotently through apply_account_sync_plan using the user's own JWT (never a service-role key on Mac).",
+          "codeNote": "RPC public.apply_account_sync_plan",
+          "evidencePaths": ["apps/desktop/src/account/account-sync.ts", "scripts/account-sync-rpc-smoke.mjs"]
+        },
+        {
+          "blockId": "desktop-local-engine",
+          "edgeId": "sync-to-desktop-in",
+          "title": "Apply merged cloud updates locally",
+          "caption": "Rust sync_apply.rs applies cloud changes and advances the saved baseline in one SQLite transaction, clearing synced outbox rows.",
+          "codeNote": "apps/desktop/src-tauri/src/local_store/sync_apply.rs",
+          "evidencePaths": ["apps/desktop/src-tauri/src/local_store/sync_apply.rs"]
+        }
+      ]
+    },
+    {
+      "id": "sys-reminders-and-leave-crons",
+      "title": "5-minute reminders & leave alerts",
+      "subtitle": "Idempotent background delivery for browser push, Sequenzy email reminders, and opt-in travel leave alerts.",
+      "trigger": "Vercel cron every 5 minutes (*/5 * * * *) with CRON_SECRET",
+      "surfaces": ["web"],
+      "steps": [
+        {
+          "blockId": "background-jobs",
+          "edgeId": "jobs-to-services",
+          "title": "Cron wakes reminder & leave workers",
+          "caption": "Vercel calls /api/reminders/process and /api/travel/leave-reminders/process every 5 minutes after validating CRON_SECRET.",
+          "codeNote": "vercel.json → processDueReminders & processLeaveReminders",
+          "evidencePaths": ["vercel.json", "app/api/reminders/process/route.ts", "app/api/travel/leave-reminders/process/route.ts"]
+        },
+        {
+          "blockId": "supabase-postgres",
+          "edgeId": "supabase-to-services-in",
+          "title": "Claim due rows without duplicates",
+          "caption": "Reminder deliveries are claimed atomically via processing_started_at; resolved Occurrences cancel pending rows before sending.",
+          "codeNote": "reminder_deliveries conditional claim (15 min reclaim window)",
+          "evidencePaths": ["lib/services/reminder.service.ts", "packages/core/src/resolvers/reminder.resolver.ts"]
+        },
+        {
+          "blockId": "server-services",
+          "edgeId": "services-to-auth",
+          "title": "Mint short-lived user token for leave checks",
+          "caption": "For leave reminders, the worker selects due account IDs, then mints a 5-minute per-user JWT so all route and calendar reads stay under RLS.",
+          "codeNote": "lib/integrations/leave-reminder-caller.ts",
+          "evidencePaths": ["lib/integrations/leave-reminder-caller.ts", "lib/services/leave-reminder-job.service.ts"]
+        },
+        {
+          "blockId": "external-connectors",
+          "edgeId": "services-to-connectors-out",
+          "title": "Deliver via Web Push or Sequenzy",
+          "caption": "Dispatches browser push payloads via VAPID Web Push and optional per-behavior emails via Sequenzy, logging success or failure.",
+          "codeNote": "web-push.service.ts + sequenzy.service.ts",
+          "evidencePaths": ["lib/services/web-push.service.ts", "lib/services/sequenzy.service.ts"]
+        }
+      ]
+    },
+    {
+      "id": "sys-nightly-occurrence-horizon",
+      "title": "Nightly occurrence horizon & maintenance",
+      "subtitle": "Keeps a rolling 30-day schedule generated and cleans up expired OAuth and maintenance state.",
+      "trigger": "Vercel cron daily at 00:05 UTC (5 0 * * *)",
+      "surfaces": ["shared", "web"],
+      "steps": [
+        {
+          "blockId": "background-jobs",
+          "edgeId": "jobs-to-services",
+          "title": "Nightly sync job triggers",
+          "caption": "Vercel invokes /api/occurrences/sync at 00:05 daily to refresh upcoming schedules and run routine housekeeping.",
+          "codeNote": "app/api/occurrences/sync/route.ts",
+          "evidencePaths": ["vercel.json", "app/api/occurrences/sync/route.ts"]
+        },
+        {
+          "blockId": "core-resolvers",
+          "edgeId": "services-to-core",
+          "title": "Plan 30-day occurrence horizon",
+          "caption": "Pure Temporal recurrence and occurrence resolvers compute exact local dates and UTC instants respecting each user's IANA timezone.",
+          "codeNote": "DEFAULT_OCCURRENCE_HORIZON_DAYS = 30 (occurrence.resolver.ts)",
+          "evidencePaths": ["packages/core/src/resolvers/occurrence.resolver.ts", "packages/core/src/resolvers/recurrence.resolver.ts"]
+        },
+        {
+          "blockId": "supabase-postgres",
+          "edgeId": "services-to-supabase-out",
+          "title": "Apply generation plan & reminder rows",
+          "caption": "Writes new occurrences and scheduled reminder_deliveries atomically through apply_occurrence_generation_plan.",
+          "codeNote": "RPC apply_occurrence_generation_plan",
+          "evidencePaths": ["lib/services/occurrence.service.ts", "lib/db/behavior-store.ts"]
+        }
+      ]
+    },
+    {
+      "id": "sys-connector-ingestion-completion",
+      "title": "Calendar & Hevy ingestion + auto-completion",
+      "subtitle": "Opens sealed credentials on the server to read calendars and match Hevy workouts to opt-in Behaviors.",
+      "trigger": "Timeline refresh or 15-minute cron (7,22,37,52 * * * *)",
+      "surfaces": ["web", "mac"],
+      "steps": [
+        {
+          "blockId": "background-jobs",
+          "edgeId": "jobs-to-services",
+          "title": "15-minute completion job starts",
+          "caption": "Runs /api/connectors/completions/process (or an explicit Timeline refresh) and scopes each account through a short-lived per-user JWT.",
+          "codeNote": "connector-completion-caller.ts → reconcileConnectorCompletions",
+          "evidencePaths": ["app/api/connectors/completions/process/route.ts", "lib/integrations/connector-completion-caller.ts"]
+        },
+        {
+          "blockId": "external-connectors",
+          "edgeId": "connectors-to-services-in",
+          "title": "Unseal credentials & read provider feeds",
+          "caption": "Node decrypts AES-256-GCM credentials from private schemas and reads read-only Google/Outlook/iCloud events or Hevy workouts.",
+          "codeNote": "lib/services/connector-credentials.ts + hevy.service.ts",
+          "evidencePaths": ["lib/services/connector-credentials.ts", "lib/services/hevy.service.ts", "lib/services/google-calendar.service.ts"]
+        },
+        {
+          "blockId": "core-resolvers",
+          "edgeId": "services-to-core",
+          "title": "Match workouts to Unresolved occurrences",
+          "caption": "Pure matching logic checks opted-in source links for workouts >= 5 minutes on that day without ever overwriting a manual user status.",
+          "codeNote": "resolveActivityMatches (connector completion D28)",
+          "evidencePaths": ["lib/services/connector-completion.service.ts"]
+        },
+        {
+          "blockId": "supabase-postgres",
+          "edgeId": "services-to-supabase-out",
+          "title": "Record labeled connector completion",
+          "caption": "Calls apply_connector_completion under RLS, storing only workout timing and routine digests (never raw exercise data).",
+          "codeNote": "RPC apply_connector_completion",
+          "evidencePaths": ["lib/services/connector-completion.service.ts", "lib/db/database.types.ts"]
+        }
+      ]
+    },
+    {
+      "id": "sys-daily-brief-and-coach",
+      "title": "Daily Brief & advisor coach pipeline",
+      "subtitle": "Builds bounded daily context, calls the configured language model, validates output, and computes hourly coach signals.",
+      "trigger": "First Timeline open of local day, Chat turn, or hourly cron (41 * * * *)",
+      "surfaces": ["shared", "web", "mac"],
+      "steps": [
+        {
+          "blockId": "daily-brief-and-advisor",
+          "edgeId": "brief-to-services",
+          "title": "Request brief or schedule Chat",
+          "caption": "Opening Timeline triggers the daily briefing in the horse bubble (or the user opens /chat for interactive schedule edits).",
+          "codeNote": "daily-brief.service.ts / chat.service.ts",
+          "evidencePaths": ["lib/services/daily-brief.service.ts", "lib/services/chat/chat.service.ts"]
+        },
+        {
+          "blockId": "server-services",
+          "edgeId": "services-to-core",
+          "title": "Assemble bounded account context",
+          "caption": "Combines Behaviors, Occurrences, Periods, day notes, and authorized calendar/travel facts while stripping disallowed fields.",
+          "codeNote": "lib/services/briefing-pipeline.ts",
+          "evidencePaths": ["lib/services/briefing-pipeline.ts", "lib/services/daily-brief-model.ts"]
+        },
+        {
+          "blockId": "external-connectors",
+          "edgeId": "services-to-connectors-out",
+          "title": "Call model & validate structured output",
+          "caption": "Sends the prompt through AI SDK (or Mac's ChatGPT plan when enabled), validates every proposal against core rules, and waits for Yes before moving anything.",
+          "codeNote": "agent-model.ts → schema validation",
+          "evidencePaths": ["lib/services/agent-model.ts", "lib/services/daily-brief-model.ts"]
+        },
+        {
+          "blockId": "background-jobs",
+          "edgeId": "jobs-to-services",
+          "title": "Refresh hourly coach signals",
+          "caption": "Hourly cron at minute 41 computes counted habit pattern signals and schedule proposals for the advisor panel.",
+          "codeNote": "app/api/advisor/coach/signals/process/route.ts",
+          "evidencePaths": ["app/api/advisor/coach/signals/process/route.ts", "vercel.json"]
+        }
+      ]
+    },
+    {
+      "id": "sys-oauth-mcp-dispatch",
+      "title": "OAuth 2.1 & MCP tool / view dispatch",
+      "subtitle": "How Claude or ChatGPT authenticates with PKCE, receives a scoped RLS session, and invokes tools or renders Cadence day.",
+      "trigger": "External AI client connects to /oauth/* and calls POST /mcp",
+      "surfaces": ["mcp", "web"],
+      "steps": [
+        {
+          "blockId": "auth-and-oauth",
+          "edgeId": "mcp-to-auth-out",
+          "title": "PKCE consent & opaque token issue",
+          "caption": "User approves granular scopes on /oauth/consent; Cadence stores only a SHA-256 hash of the 32-byte bearer token bound to /mcp.",
+          "codeNote": "app/oauth/* + lib/services/oauth/server.ts",
+          "evidencePaths": ["app/oauth/authorize/route.ts", "app/oauth/token/route.ts", "lib/services/oauth/server.ts"]
+        },
+        {
+          "blockId": "ai-clients-mcp",
+          "edgeId": "auth-to-mcp-in",
+          "title": "Verify token & mint 300s RLS JWT",
+          "caption": "POST /mcp verifies origin allowlist and token hash, then mints a short-lived user JWT so every downstream read/write obeys Postgres RLS.",
+          "codeNote": "lib/mcp/server.ts + lib/integrations/request-context.ts",
+          "evidencePaths": ["app/mcp/route.ts", "lib/mcp/server.ts", "lib/integrations/request-context.ts"]
+        },
+        {
+          "blockId": "server-services",
+          "edgeId": "mcp-to-services",
+          "title": "Execute scoped operation with idempotency",
+          "caption": "Checks scope and rate limits, claims an idempotency key for writes, and delegates to integration-read/write services (or returns Cadence day view HTML).",
+          "codeNote": "lib/integrations/operations/execute.ts + packages/mcp-views",
+          "evidencePaths": ["lib/integrations/operations/execute.ts", "lib/services/integration-write.service.ts", "packages/mcp-views/package.json"]
+        },
+        {
+          "blockId": "supabase-postgres",
+          "edgeId": "services-to-supabase-out",
+          "title": "Commit under Row Level Security",
+          "caption": "Applies only user-confirmed Occurrence, Behavior, or Period updates (never deletes) strictly scoped to the grant's user_id.",
+          "codeNote": "RLS-enforced Postgres functions",
+          "evidencePaths": ["lib/services/integration-read.service.ts", "lib/services/integration-write.service.ts"]
+        }
+      ]
+    },
+    {
+      "id": "sys-developer-docs-generation",
+      "title": "Developer docs & machine-readable mirrors",
+      "subtitle": "Keeps public Astro docs, MCP tool references, and llms.txt generated directly from source contracts.",
+      "trigger": "Build/check pipeline (npm run developers:check / marketing:build)",
+      "surfaces": ["mcp", "web"],
+      "steps": [
+        {
+          "blockId": "ai-clients-mcp",
+          "edgeId": "mcp-to-marketing",
+          "title": "Read canonical MCP tool registry",
+          "caption": "developer-reference.mjs reads packages/core/src/integration/operations.ts and version.ts directly instead of hand-written docs.",
+          "codeNote": "apps/marketing/scripts/developer-reference.mjs",
+          "evidencePaths": ["packages/core/src/integration/operations.ts", "apps/marketing/scripts/developer-reference.mjs"]
+        },
+        {
+          "blockId": "marketing-site",
+          "title": "Emit static pages, Markdown mirrors & llms.txt",
+          "caption": "Astro builds /developers/*, /docs, /examples (with live BehaviorLog bundle), /llms.txt, and /sitemap.xml with zero drift.",
+          "codeNote": "apps/marketing/src/data/developer-reference.json + Astro dist",
+          "evidencePaths": ["apps/marketing/src/data/developer-reference.json", "apps/marketing/src/pages/llms.txt.ts", "apps/marketing/src/pages/examples.astro"]
+        }
+      ]
+    }
+  ],
+  "userFlowAreas": [
+    {
+      "id": "area-timeline",
+      "title": "Timeline & daily tracking",
+      "explanation": "Marking today's items, catching up on Needs decision, moving occurrences, writing notes, and labeling Periods.",
+      "primaryBlock": "timeline-and-marks",
+      "features": [
+        "timeline",
+        "needs-decision",
+        "move-for-today",
+        "periods",
+        "note-shortcuts",
+        "behaviors-of-opportunity",
+        "alongside-behaviors"
+      ]
+    },
+    {
+      "id": "area-behaviors",
+      "title": "Behaviors, routines & review",
+      "explanation": "Creating recurring habits and routines, archiving or pausing them, organizing categories, and reviewing adherence.",
+      "primaryBlock": "behaviors-and-review",
+      "features": [
+        "behavior-editor",
+        "ending-pausing-archiving",
+        "categories-and-filters",
+        "review-and-adherence",
+        "reminders"
+      ]
+    },
+    {
+      "id": "area-advisor",
+      "title": "Daily Brief, advisor & Chat",
+      "explanation": "Reading the morning horse briefing, confirming same-day moves, reviewing pattern tips, and talking in Chat.",
+      "primaryBlock": "daily-brief-and-advisor",
+      "features": [
+        "daily-brief",
+        "daily-brief-moves",
+        "daily-brief-chatgpt-plan",
+        "advisor-tips",
+        "ai-features",
+        "chat"
+      ]
+    },
+    {
+      "id": "area-feeds-travel",
+      "title": "Calendars, Hevy & travel",
+      "explanation": "Connecting external calendars and Hevy workouts, recording completion places, and viewing departure/leave times.",
+      "primaryBlock": "feeds-and-travel",
+      "features": [
+        "calendar-connectors",
+        "hevy-connector",
+        "travel-and-leave-times",
+        "completion-places"
+      ]
+    },
+    {
+      "id": "area-portability",
+      "title": "Export, import & backup",
+      "explanation": "Downloading open BehaviorLog bundles, CSV/JSONL/Markdown exports, importing data, and restoring backups safely.",
+      "primaryBlock": "behaviors-and-review",
+      "features": [
+        "export",
+        "behaviorlog-import",
+        "restore-from-backup"
+      ]
+    },
+    {
+      "id": "area-account-mac",
+      "title": "Sign-in, Settings & Mac sync",
+      "explanation": "Signing in with Google, Apple, or email, managing timezone and navigation, syncing Cadence for Mac, and deleting an account.",
+      "primaryBlock": "auth-and-oauth",
+      "features": [
+        "sign-in",
+        "sign-in-methods",
+        "first-run-setup",
+        "app-navigation",
+        "timezone",
+        "account-deletion",
+        "mac-account-sync",
+        "mac-data-and-recovery",
+        "mac-updates"
+      ]
+    },
+    {
+      "id": "area-mcp-public",
+      "title": "AI clients & public site",
+      "explanation": "Connecting Claude or ChatGPT via OAuth, using the Cadence day MCP view, and browsing public docs and Trust pages.",
+      "primaryBlock": "ai-clients-mcp",
+      "features": [
+        "connected-ai-apps",
+        "cadence-day-view",
+        "marketing-site",
+        "developer-docs",
+        "privacy-and-trust-pages"
+      ]
+    }
+  ]
+}

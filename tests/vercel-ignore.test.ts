@@ -651,6 +651,7 @@ describe(".vercelignore keeps build inputs", () => {
     "lib/integrations/agent-caller.ts",
     // npm ci needs every apps/* and packages/* workspace manifest the lockfile names.
     "apps/desktop/package.json",
+    "apps/architecture-map/package.json",
     "packages/core/package.json",
     "packages/ui/package.json",
     "packages/mcp-views/package.json",

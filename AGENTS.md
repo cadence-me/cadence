@@ -77,6 +77,10 @@ of edits that must happen together. Read its section for an area before you firs
 there. It is a navigation aid, not a source-of-truth document. This section is the
 short version.
 
+`architecture-map.json` (built from `config/architecture-model.json` via `npm run arch:build`)
+holds the canonical kebab-case system handles, Altitude-2 modules, and indexed flows; read the
+JSON directly instead of parsing the static explorer HTML in `apps/architecture-map/dist`.
+
 Where code lives:
 
 | Path | Role |

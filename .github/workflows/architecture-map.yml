@@ -1,0 +1,57 @@
+name: Architecture Explorer
+
+# Rebuilds Cadence's standalone Interactive Architecture Explorer (`apps/architecture-map/dist/index.html`)
+# and canonical `architecture-map.json` whenever `main` advances or relevant architecture files change.
+#
+# Note on GitHub Pages: `.github/workflows/public-trust-evidence.yml` already owns this repository's
+# single GitHub Pages deployment for immutable `/trust/` snapshots. Deploying Pages directly from a
+# second workflow would overwrite `/trust/` and break nightly `public-trust:history` restoration.
+# This workflow therefore publishes the self-contained single-file explorer and JSON as a workflow
+# artifact; to serve it over HTTPS on Pages later, stage `apps/architecture-map/dist` under
+# `/architecture/` inside the single Pages publisher or host on a dedicated static target.
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    paths:
+      - "apps/architecture-map/**"
+      - "config/architecture-model.json"
+      - "scripts/build-architecture-map.mjs"
+      - "interaction-registry.json"
+      - "docs/UX_JOURNEY_INVENTORY.md"
+      - ".github/workflows/architecture-map.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: architecture-map-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-explorer:
+    name: Build and verify Architecture Explorer
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Node.js and dependencies
+        uses: ./.github/actions/setup
+      - name: Validate curated model and live repository references
+        run: npm run arch:check
+      - name: Build canonical JSON and standalone static explorer
+        run: npm run arch:build
+      - name: Upload standalone Architecture Explorer artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cadence-architecture-explorer
+          path: |
+            apps/architecture-map/dist/index.html
+            architecture-map.json
+          if-no-files-found: error
+          retention-days: 30

@@ -24,9 +24,11 @@ exports/
 # design-system.{manifest,surfaces,usage}.json, tests/fixtures/ and
 # scripts/vercel-ignore-*.sh.
 
-# apps/* is an npm workspace: keep the desktop manifest so npm ci matches the lockfile.
+# apps/* is an npm workspace: keep non-web manifests so npm ci matches the lockfile.
 /apps/desktop/*
 !/apps/desktop/package.json
+/apps/architecture-map/*
+!/apps/architecture-map/package.json
 /load-tests/
 /integrations/
 /supabase/

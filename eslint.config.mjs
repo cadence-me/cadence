@@ -37,6 +37,7 @@ const eslintConfig = defineConfig([
     ".next/**",
     "apps/marketing/dist/**",
     "apps/desktop/dist/**",
+    "apps/architecture-map/dist/**",
     "apps/desktop/src-tauri/target/**",
     "apps/desktop/src-tauri/gen/**",
     "load-tests/.runs/**",

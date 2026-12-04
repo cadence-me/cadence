@@ -1,0 +1,27 @@
+{
+  "name": "@cadence/architecture-map",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Interactive architecture explorer for Cadence. Isolated from production web, desktop, and marketing bundles.",
+  "scripts": {
+    "dev": "vite --port 4331",
+    "build": "tsc --noEmit && vite build",
+    "typecheck": "tsc --noEmit",
+    "preview": "vite preview --port 4331"
+  },
+  "dependencies": {
+    "@xyflow/react": "13.0.3",
+    "elkjs": "0.12.2",
+    "lucide-react": "^1.84.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19",
+    "typescript": "^7",
+    "vite": "8.3.8",
+    "vite-plugin-singlefile": "2.3.4"
+  }
+}
