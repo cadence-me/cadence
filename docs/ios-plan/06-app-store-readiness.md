@@ -3,7 +3,7 @@
 Part of the running iOS blueprint. The hub is `docs/IOS_PLAN.md`. This file is
 not a source-of-truth document and authorizes nothing. No iOS or Mac App Store
 code, record, identifier, ticket or ticket number exists. Mobile and Mac App
-Store work stay out of scope in `AGENTS.md` until the owner activates the track
+Store work stay out of scope in `docs/PRODUCT_SPEC.md` until the owner activates the track
 (`docs/DECISIONS.md`, 2026-11-18 and 2026-11-25).
 
 Step IDs such as `IOS-209` are plan-local. They are not ticket numbers. Real

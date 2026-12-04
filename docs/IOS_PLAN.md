@@ -3,8 +3,9 @@
 Covers the iPhone app, the Apple Watch app and the Mac App Store listing.
 
 - **Status:** Running blueprint. Not authorized for implementation. No iOS code, real
-  ticket or ticket number exists. Mobile and Mac App Store work stay out of scope in
-  `AGENTS.md` until the owner activates the track.
+  ticket or ticket number exists. `docs/PRODUCT_SPEC.md` lists the native mobile app under
+  "Out of scope"; it and Mac App Store work stay out of scope until the owner activates
+  the track.
 - **Synced through:** `2ed46141` (`origin/main`, December 2, 2026).
 - **Refresh schedule:** Every other day via `.claude/skills/ios-plan-sync/SKILL.md`
   (Claude Opus 5.5 High).
