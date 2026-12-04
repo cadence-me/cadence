@@ -46,4 +46,11 @@ describe("verify plan", () => {
     expect(ran(null)).toContain("test");
     expect(ran([])).toContain("test");
   });
+
+  it("runs the web-client runner tests only when the runner changes", () => {
+    expect(ran(["scripts/acceptance/web-client.mjs"], true)).toContain("test:web-client");
+    expect(ran(["scripts/mcp-session-broker.mjs"])).toContain("test:web-client");
+    expect(ran(["components/Button.tsx"])).not.toContain("test:web-client");
+    expect(ran(null)).not.toContain("test:web-client");
+  });
 });
