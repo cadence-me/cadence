@@ -6,8 +6,15 @@
 //   npm run verify            every step
 //   npm run verify -- --fast  skip the production builds
 //   npm run verify -- --list  print the steps and exit
+//
+// A change that touches only documents CI treats as docs-only
+// (scripts/ci-classify-changes.mjs) skips lint, tests and builds, as CI does.
 import { spawnSync } from "node:child_process";
+import path from "node:path";
 import process from "node:process";
+import { pathToFileURL } from "node:url";
+
+import { isDocsOnlyPath } from "./ci-classify-changes.mjs";
 
 /** Paths the Mac app compiles besides its own folder. */
 const DESKTOP_SHARED = ["components/", "lib/", "packages/", "apps/desktop/"];
@@ -15,25 +22,28 @@ const MARKETING = ["apps/marketing/", "packages/ui/"];
 
 /**
  * The steps, in order. `when` receives the changed paths (null when Git cannot
- * say) and returns false to skip a step that the change cannot affect.
+ * say) and returns false to skip a step that the change cannot affect. `code`
+ * marks a step that a docs-only change skips. agents:check runs the interaction
+ * check itself, so that has no step of its own.
  */
 export const VERIFY_STEPS = [
   { name: "agents:check", command: ["npm", "run", "--silent", "agents:check"] },
-  { name: "interactions:check", command: ["npm", "run", "--silent", "interactions:check"] },
   { name: "map:check", command: ["npm", "run", "--silent", "map:check"] },
   { name: "resolvers:check", command: ["npm", "run", "--silent", "resolvers:check"] },
   { name: "migrations:check", command: ["npm", "run", "--silent", "migrations:check"] },
   { name: "changes:check", command: ["npm", "run", "--silent", "changes:check"] },
-  { name: "lint", command: ["npm", "run", "--silent", "lint"] },
+  { name: "lint", command: ["npm", "run", "--silent", "lint"], code: true },
   { name: "typecheck", command: ["npm", "run", "--silent", "typecheck"] },
-  { name: "test", command: ["npm", "run", "--silent", "test"] },
+  { name: "test", command: ["npm", "run", "--silent", "test"], code: true },
   {
+    // desktop:build runs the same tsc first, so this step runs only under --fast.
     name: "desktop:typecheck",
     command: ["npm", "run", "--silent", "desktop:typecheck"],
+    fastOnly: true,
     when: (changed) => touches(changed, DESKTOP_SHARED),
     skipNote: "no change under components/, lib/, packages/ or apps/desktop/",
   },
-  { name: "build", command: ["npm", "run", "--silent", "build"], slow: true },
+  { name: "build", command: ["npm", "run", "--silent", "build"], slow: true, code: true },
   {
     name: "desktop:build",
     command: ["npm", "run", "--silent", "desktop:build"],
@@ -58,8 +68,11 @@ export function touches(changed, prefixes) {
 
 /** Picks the steps to run. Pure, so tests can call it. */
 export function planVerify({ changed, fast }) {
+  const docsOnly = changed !== null && changed.length > 0 && changed.every(isDocsOnlyPath);
   return VERIFY_STEPS.map((step) => {
+    if (docsOnly && step.code) return { ...step, skip: "docs-only change" };
     if (fast && step.slow) return { ...step, skip: "--fast" };
+    if (!fast && step.fastOnly) return { ...step, skip: "desktop:build typechecks" };
     if (step.when && !step.when(changed)) return { ...step, skip: step.skipNote };
     return { ...step, skip: null };
   });
@@ -119,6 +132,6 @@ function main() {
   console.log("verify: every step passed.");
 }
 
-if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).href) {
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   main();
 }

@@ -15,9 +15,9 @@ never starts implementation.
 
 - A sync edits `docs/IOS_PLAN.md` and `docs/ios-plan/*.md` only.
 - When the owner decides something new about the plan, that is not a routine sync: record
-  the decision in `docs/DECISIONS.md` and update the blueprint, and `AGENTS.md` / this
-  skill if the procedure changes, in one docs-only pull request (`AGENTS.md`, "iOS
-  running plan").
+  the decision in `docs/DECISIONS.md` and update the blueprint, and this skill if the
+  procedure changes, in one docs-only pull request. `npm run changes:check` fails a
+  plan edit that rides along with other work.
 - Never edit code, `STATUS.md`, `docs/TICKETS.md`, `interaction-registry.json` or any
   ticket's "Future mobile" line.
 - Allocate no ticket number and no decision number. Plan steps keep plan-local `IOS-` IDs.
@@ -50,13 +50,13 @@ never starts implementation.
 
    ```bash
    git log --first-parent --format='%h %ad %s' --date=short <cursor>..origin/main
-   git diff --stat <cursor>..origin/main -- AGENTS.md docs/DECISIONS.md docs/TICKETS.md docs/UI_SPEC.md docs/ROUTE_MAP.md interaction-registry.json docs/LEGAL.md docs/MESSAGING_CHANGES.md
+   git diff --stat <cursor>..origin/main -- docs/PRODUCT_SPEC.md docs/DECISIONS.md docs/TICKETS.md docs/UI_SPEC.md docs/ROUTE_MAP.md interaction-registry.json docs/LEGAL.md docs/MESSAGING_CHANGES.md
    ```
 
 4. Read these diffs in full in this session:
    - `docs/DECISIONS.md`: new decisions and owner answers.
    - `docs/TICKETS.md`: new or changed tickets and their "Future mobile" lines.
-   - `AGENTS.md`: the "Product constraints" lists.
+   - `docs/PRODUCT_SPEC.md`: what is in and out of scope.
    - `docs/UI_SPEC.md` and `docs/ROUTE_MAP.md`: new screens, controls, flows or routes.
    - `docs/LEGAL.md` and `docs/MESSAGING_CHANGES.md`: entries mentioning Apple, App Store,
      iPhone, iOS, Watch, AI disclosures, privacy, location, or Mac distribution.
@@ -107,6 +107,6 @@ never starts implementation.
 Activation is the owner's instruction to start iOS work. It is not part of a sync. At
 activation: follow the activation checklist in `docs/ios-plan/07-build-phases.md` (recheck
 claims, settle any remaining Open Questions, allocate real ticket numbers for the `IOS-`
-steps, update mobile scope lines in `AGENTS.md`, `docs/PRODUCT_SPEC.md` and
+steps, update mobile scope lines in `docs/PRODUCT_SPEC.md` and
 `docs/PUBLIC_PRODUCT_ARCHITECTURE.md`, and transition from the every-other-day planning
 refresh to real-time web→Mac→iPhone co-development).

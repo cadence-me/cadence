@@ -21249,3 +21249,25 @@ Mac passed the real 0.1.19 updater and database comparison. Both installed Timel
 the singleton and kept the group visible at 1/2 after one mark. macOS delivered the child's
 reminder while Cadence was quit. The [0.1.20 release packet](qa/2026-12-01-desktop-0.1.20-release-packet.md) records installed checks. See `tests/parent-schedule-generation.test.ts`,
 `tests/sql/parent-shared-schedules.sql` and `tests/sub-behaviors-ui.dom.test.tsx`.
+
+## Ticket 392: Replace agent prose with checks and prune instructions
+
+Status: in review (PR #487). Opened December 3, 2026.
+
+Audit every agent-facing document, turn each mechanically enforceable rule into a check, lint or test, and delete the prose a pre-registered ablation shows does not change results. Evidence: [pre-registration and results](qa/2026-12-03-instruction-ablation/RESULTS.md).
+
+- `AGENTS.md` holds only what no check can see, plus a runbook list. `npm run agents:check` caps it at 4,000 bytes and checks the paths and scripts it cites.
+- New checks: `npm run verify`, `migrations:check`, `changes:check`, the shared-component boundary, core `Date` bans, the bare-date lint and the `tests/governance-*` tests.
+- Deleted: `docs/AGENT_RESOLVERS.md`, `docs/git-friction-audit.md`, `docs/PRODUCT_MAP_GUIDE.md`, `docs/INTERACTION_REGISTRY.md`. `docs/ARCHITECTURE_MAP.md` stays by owner decision (December 4, 2026).
+- "Installed and live acceptance" moved from `AGENTS.md` to `docs/OPERATIONS.md`.
+
+Open: turn the "edits that must happen together" lists in `docs/ARCHITECTURE_MAP.md` into tests.
+
+| Platform | Impact |
+| --- | --- |
+| Web | No product change. New repository checks run in `verify`, pre-push and CI. |
+| Desktop | No product change. Shared components may not import Server Actions or Next-only modules. |
+| Marketing | None. |
+| Future mobile | None. `changes:check` keeps iOS plan edits in their own pull request. |
+
+Messaging impact: none.

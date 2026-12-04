@@ -11,7 +11,7 @@ import { describe, expect, it } from "vitest";
  * every table, including ones added later.
  *
  * Not covered: what the policies say (a table can enable RLS and still have a
- * wrong policy; `npm run supabase:rls-smoke` and tests/sql cover behaviour),
+ * wrong policy; `npm run smoke:rls` and tests/sql cover behaviour),
  * tables in the private schemas (no API role can reach them), and tables
  * created by dynamic SQL inside a function body.
  */
@@ -20,7 +20,7 @@ const MIGRATION_DIRECTORY = path.resolve(__dirname, "..", "supabase", "migration
 
 /** Tables that are owned by a user through a column other than `user_id`. */
 const OWNER_COLUMN_EXCEPTIONS: Record<string, string> = {
-  profiles: "Uses `id`, which is auth.users.id. Its ownership rule is `id = auth.uid()` (AGENTS.md, Supabase CLI rules).",
+  profiles: "Uses `id`, which is auth.users.id. Its ownership rule is `id = auth.uid()`.",
 };
 
 /** Tables that hold no user's data. They still need RLS, so no API role reads them directly. */

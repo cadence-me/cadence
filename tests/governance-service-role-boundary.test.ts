@@ -1,7 +1,7 @@
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 
-import { isClientModule, sourceFiles, type SourceFile } from "./helpers/governance-source-files";
+import { isClientModule, sourceCode, stripComments, type SourceFile } from "./helpers/governance-source-files";
 
 /**
  * The Supabase service role bypasses Row Level Security. Two rules:
@@ -139,7 +139,20 @@ function formatClientSide(problems: string[]): string {
 }
 
 describe("service-role boundary", () => {
-  const sources = sourceFiles();
+  // Comments are blanked: a sentence that names the service role is not a use of it.
+  const sources = sourceCode();
+
+  it("ignores comments and keeps strings when it blanks comments", () => {
+    const text = 'const url = "https://x.test/a"; // SUPABASE_SERVICE_ROLE_KEY\n/* createAdminClient\n */ call();\n';
+    const stripped = stripComments(text, "lib/a.ts");
+    expect(stripped).toContain('"https://x.test/a"');
+    expect(stripped).toContain("call();");
+    expect(stripped).not.toMatch(/SERVICE_ROLE|createAdminClient/);
+    expect(stripped.split("\n")).toHaveLength(text.split("\n").length);
+    expect(stripComments("# SECRET\nkey: 1 # kept\n", "a.yml")).toBe("        \nkey: 1 # kept\n");
+    // A quote inside a regular expression must not hide the next line.
+    expect(stripComments("const q = /\"/;\n// gone\nlive();\n", "a.ts")).not.toContain("gone");
+  });
 
   it("finds the current importers, so the scan is not vacuous", () => {
     const users = sources.filter((source) => serviceRoleUses(source).length > 0).map((source) => source.file);

@@ -175,6 +175,14 @@ export const AGENTS_MAX_BYTES = 4_000;
 const CITED_PATH = /^(?:[\w.()[\]-]+\/)+[\w.()[\]-]*$|^[\w.-]+\.(?:md|json|mjs|ts|tsx|sh|yml|toml)$/;
 // Placeholders that show the shape of a path, not a real file.
 const CITED_PATH_EXAMPLES = new Set(["tests/x.test.ts", "origin/main"]);
+// `next dev` appends this block and rewrites it. It is not ours to cap or check.
+const TOOL_BLOCK_HEADING = "\n## This is NOT the Next.js you know";
+
+/** The part of AGENTS.md that people here write: everything before the tool-written block. */
+export function ownedInstructions(content) {
+  const start = content.indexOf(TOOL_BLOCK_HEADING);
+  return start === -1 ? content : content.slice(0, start);
+}
 
 /**
  * Returns the repository paths and `npm run` scripts that instruction text cites in
@@ -190,6 +198,9 @@ export function brokenCitations(content, { pathExists, scripts }) {
       continue;
     }
     if (!CITED_PATH.test(cited) || CITED_PATH_EXAMPLES.has(cited)) continue;
+    // Slash prose such as `read/write` or `GET/POST` is not a path: a path with a
+    // directory starts at a top-level entry of the repository.
+    if (cited.includes("/") && !pathExists(cited.split("/")[0])) continue;
     if (!pathExists(cited.replace(/\/$/, ""))) broken.push(cited);
   }
   return [...new Set(broken)];
@@ -382,12 +393,13 @@ function runAgentsCheck() {
     "README.md must not reference the removed CODEX_FIRST_PROMPT.md bootstrap file.",
   );
 
-  const agentsBytes = Buffer.byteLength(read("AGENTS.md"));
+  const ownedAgents = ownedInstructions(read("AGENTS.md"));
+  const agentsBytes = Buffer.byteLength(ownedAgents);
   assert(
     agentsBytes <= AGENTS_MAX_BYTES,
-    `AGENTS.md is ${agentsBytes} bytes; the limit is ${AGENTS_MAX_BYTES}. Every session loads this file. Put a rule in a check, lint or test whose failure message explains the fix, and keep here only what no check can see.`,
+    `AGENTS.md is ${agentsBytes} bytes before the Next.js block; the limit is ${AGENTS_MAX_BYTES}. Every session loads this file. Put a rule in a check, lint or test whose failure message explains the fix, and keep here only what no check can see.`,
   );
-  for (const cited of brokenCitations(read("AGENTS.md"), {
+  for (const cited of brokenCitations(ownedAgents, {
     pathExists: exists,
     scripts: new Set(Object.keys(packageJson.scripts ?? {})),
   })) {

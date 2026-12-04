@@ -101,10 +101,17 @@ code, or the iOS plan beside other work, and prints the fix.
 
 ## What changed in the repository
 
-- `AGENTS.md`: 49,047 bytes to 2,578. `npm run agents:check` now caps it at 4,000 bytes and
-  fails on a path or script it cites that does not exist.
-- Deleted: `docs/ARCHITECTURE_MAP.md`, `docs/AGENT_RESOLVERS.md`,
-  `docs/git-friction-audit.md`, `docs/PRODUCT_MAP_GUIDE.md`, `docs/INTERACTION_REGISTRY.md`.
+- `AGENTS.md`: 49,047 bytes to 3,143. `npm run agents:check` now caps it at 4,000 bytes
+  (before the block that `next dev` appends) and fails on a path or script it cites that
+  does not exist.
+- Deleted: `docs/AGENT_RESOLVERS.md`, `docs/git-friction-audit.md`,
+  `docs/PRODUCT_MAP_GUIDE.md`, `docs/INTERACTION_REGISTRY.md`.
+- Kept against the rule, by owner decision on December 4, 2026:
+  `docs/ARCHITECTURE_MAP.md`. The rule said to delete it. The owner uses it to see the
+  components and name them precisely, which the experiment did not measure.
+- Added after an independent review on December 4, 2026: a six-line runbook list in
+  `AGENTS.md`, and "Installed and live acceptance" moved from the old `AGENTS.md` to
+  `docs/OPERATIONS.md`, where the acceptance skills read it. The experiment tested neither.
 - Kept, not decided by this experiment: the three runbook skills, `impeccable`, the
   provider workflow docs, specifications, registers and ledgers.
 
@@ -114,8 +121,8 @@ code, or the iOS plan beside other work, and prints the fix.
   arms. Harder tasks, or a weaker worker model, might separate them.
 - **Three runs per cell, one worker model** (`claude-fable-5-2`), two tasks.
 - **Untested work.** No task touched a migration, a new MCP tool, a sync contract bump, a
-  release or acceptance. `docs/ARCHITECTURE_MAP.md` held the list of edits that must happen
-  together for those; it is deleted under the rule and should become tests.
+  release or acceptance. `docs/ARCHITECTURE_MAP.md` holds the list of edits that must happen
+  together for those; they should become tests.
 - **Judge context.** The Opus judges ran inside this repository and could see its
   `AGENTS.md`. They saw no arm labels, and their answers matched the GPT judge's.
 - **Arm B flaw.** Its `AGENTS.md` kept one sentence that names `docs/AGENT_RESOLVERS.md`,

@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 
-import { REPO_ROOT, sourceFiles } from "./helpers/governance-source-files";
+import { REPO_ROOT, sourceCode } from "./helpers/governance-source-files";
 
 /**
  * A variable whose name starts with NEXT_PUBLIC_, VITE_ or PUBLIC_ is inlined
@@ -63,7 +63,7 @@ function formatProblems(problems: string[]): string {
 
 describe("public environment variable names", () => {
   const envExample = { file: ".env.example", text: fs.readFileSync(path.join(REPO_ROOT, ".env.example"), "utf8") };
-  const found = secretLookingPublicNames([envExample, ...sourceFiles()]);
+  const found = secretLookingPublicNames([envExample, ...sourceCode()]);
 
   it("finds the known public keys, so the scan is not vacuous", () => {
     expect(found.has("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY")).toBe(true);

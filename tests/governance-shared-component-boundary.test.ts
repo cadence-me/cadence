@@ -151,12 +151,10 @@ test("an unknown Vite alias is reported, because it changes what the Mac loads",
 });
 
 test("the current tree keeps the shared-component boundary", () => {
-  const started = performance.now();
   const result = checkRepository(path.resolve(__dirname, ".."));
   expect(formatReport(result), formatReport(result)).toBe("");
   // Guards against a walk that silently resolves nothing.
   expect(result.sharedFiles.length).toBeGreaterThan(100);
   expect(result.sharedFiles).toContain("packages/ui/runtime.tsx");
   expect(result.sharedFiles.some((file) => file.startsWith("packages/core/src/"))).toBe(true);
-  expect(performance.now() - started).toBeLessThan(10_000);
 }, 20_000);

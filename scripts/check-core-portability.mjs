@@ -23,6 +23,7 @@ const DATE_HELP =
   "Temporal.PlainDate.from(\"YYYY-MM-DD\") for a calendar date, Temporal.Instant.from(iso) for an instant, " +
   "and the helpers in packages/core/src/resolvers/time.resolver.ts (localDateAt(instant, timezone), " +
   "todayIn(clock, timezone), localDayBounds(localDate, timezone), zonedInstant(localDate, wallTime, timezone)). " +
+  "To format an instant, pass Intl.DateTimeFormat(...).format(instant.epochMilliseconds): it takes a number. " +
   "Take the current time as an injected instant or CadenceClock, never from the clock.";
 /**
  * Hits that existed when the rule was added (2026-12-03), as "path under the core root" -> count.
@@ -106,7 +107,7 @@ if (configFile.error) {
         ts.isNewExpression(node) && node.expression.getText(source) === "Date" && node.arguments?.length ? "new Date(…)"
         : ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression) &&
           node.expression.expression.getText(source) === "Date" &&
-          ["parse", "UTC", "now"].includes(node.expression.name.text) ? `Date.${node.expression.name.text}(…)`
+          ["parse", "UTC"].includes(node.expression.name.text) ? `Date.${node.expression.name.text}(…)`
         : null;
       if (dateUse) {
         const key = path.relative(root, file).split(path.sep).join("/");

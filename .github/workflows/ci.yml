@@ -67,7 +67,19 @@ jobs:
       - run: npm run map:check
       - run: npm run resolvers:check
       - run: npm run migrations:check
-      - run: npm run changes:check
+      # Skipped in the merge queue: a queue commit batches several pull requests, and
+      # each one already passed this check alone.
+      - name: Check change shape
+        if: github.event_name != 'merge_group'
+        env:
+          BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || '' }}
+          HEAD_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || '' }}
+        run: |
+          if [ -n "$BASE_SHA" ] && [ -n "$HEAD_SHA" ]; then
+            node scripts/check-change-shape.mjs --base "$BASE_SHA" --head "$HEAD_SHA"
+          else
+            npm run changes:check
+          fi
       - name: Verify complete Git history
         run: test "$(git rev-parse --is-shallow-repository)" = "false"
       - run: npm run public-source:check

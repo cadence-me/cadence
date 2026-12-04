@@ -74,3 +74,62 @@ export function isClientModule(text: string): boolean {
     .replace(/^(?:\s+|\/\/[^\n]*(?:\n|$)|\/\*[\s\S]*?\*\/)*/, "");
   return /^(["'])use client\1/.test(withoutLeadingComments);
 }
+
+const HASH_COMMENT_EXTENSIONS = new Set([".toml", ".yml", ".yaml"]);
+
+/**
+ * Returns the text with comments replaced by spaces, so a scan for a forbidden
+ * name does not fail on a sentence that only mentions it. Line breaks stay, so
+ * line numbers still match.
+ *
+ * TOML and YAML: whole-line `#` comments. HTML: `<!-- -->`. Everything else:
+ * `//` and block comments outside string literals. A quote left open ends at
+ * the line break (only template literals span lines), so a quote inside a
+ * regular expression cannot hide the rest of the file.
+ */
+export function stripComments(text: string, file: string): string {
+  const extension = path.extname(file);
+  const blank = (comment: string) => comment.replace(/[^\n]/g, " ");
+  if (HASH_COMMENT_EXTENSIONS.has(extension)) return text.replace(/^[ \t]*#.*$/gm, blank);
+  if (extension === ".html") return text.replace(/<!--[\s\S]*?-->/g, blank);
+  let out = "";
+  let quote: string | null = null;
+  for (let index = 0; index < text.length; index += 1) {
+    const char = text[index];
+    if (quote) {
+      out += char;
+      if (char === "\\" && index + 1 < text.length) {
+        index += 1;
+        out += text[index];
+      } else if (char === quote || (char === "\n" && quote !== "`")) {
+        quote = null;
+      }
+      continue;
+    }
+    if (char === '"' || char === "'" || char === "`") {
+      quote = char;
+      out += char;
+    } else if (char === "/" && text[index + 1] === "/") {
+      const end = text.indexOf("\n", index);
+      const stop = end === -1 ? text.length : end;
+      out += " ".repeat(stop - index);
+      index = stop - 1;
+    } else if (char === "/" && text[index + 1] === "*") {
+      const end = text.indexOf("*/", index + 2);
+      const stop = end === -1 ? text.length : end + 2;
+      out += blank(text.slice(index, stop));
+      index = stop - 1;
+    } else {
+      out += char;
+    }
+  }
+  return out;
+}
+
+let cachedCode: SourceFile[] | null = null;
+
+/** Every source file with its comments blanked. */
+export function sourceCode(): SourceFile[] {
+  cachedCode ??= sourceFiles().map(({ file, text }) => ({ file, text: stripComments(text, file) }));
+  return cachedCode;
+}
