@@ -13,6 +13,8 @@
     "lint": "eslint .",
     "typecheck": "next typegen && tsc --noEmit",
     "test": "vitest run",
+    "verify": "node scripts/verify.mjs",
+    "migrations:check": "node scripts/check-migrations-immutable.mjs",
     "advisor:eval": "CADENCE_ADVISOR_EVAL=1 vitest run tests/advisor-eval.live.test.ts --silent=false",
     "advisor:brief-eval": "CADENCE_ADVISOR_EVAL=1 vitest run tests/advisor-brief-eval.live.test.ts --silent=false",
     "advisor:coach-eval": "CADENCE_ADVISOR_EVAL=1 vitest run tests/advisor-coach-eval.live.test.ts --silent=false",

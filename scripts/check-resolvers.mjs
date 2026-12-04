@@ -326,15 +326,10 @@ const resolverRegistry = [
   },
 ];
 
-const guide = read("docs/AGENT_RESOLVERS.md");
-for (const snippet of ["Owner resolver", "Allowed callers", "Forbidden bypasses", "Required test", "Drift check", "npm run resolvers:check"]) {
-  assert(guide.includes(snippet), `docs/AGENT_RESOLVERS.md is missing registry column/section: ${snippet}`);
-}
-
+// The registry above is the source of truth. docs/AGENT_RESOLVERS.md used to be
+// required to repeat every path in it; a second hand-kept copy only drifts.
 for (const entry of resolverRegistry) {
-  assert(guide.includes(entry.resolver), `Resolver registry must mention ${entry.resolver}.`);
-  assert(guide.includes(entry.test), `Resolver registry must mention ${entry.test}.`);
-  assert(guide.includes(entry.source), `Resolver registry must mention ${entry.source}.`);
+  assert(exists(entry.source), `${entry.resolver} names a source that does not exist: ${entry.source}.`);
   if (entry.compatibility) {
     const moduleName = path.basename(entry.resolver, ".ts");
     assert(
@@ -439,11 +434,6 @@ if (exists("app/api")) {
       assert(/from ["']@?\/?lib\/services|from ["']@\/lib\/services/.test(content), `${file} appears to perform orchestration; API routes must call services.`);
     }
   }
-}
-
-const dateStrategy = read("docs/DATETIME_STRATEGY.md");
-for (const snippet of ["Temporal", "America/New_York", "local_date", "timestamptz", "now is injected"]) {
-  assert(dateStrategy.includes(snippet), `docs/DATETIME_STRATEGY.md must lock ${snippet}.`);
 }
 
 // Ambiguous PostgREST embeds (PGRST201) need no database to find: the generated types list

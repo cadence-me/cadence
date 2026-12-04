@@ -167,27 +167,16 @@ export function duplicateTicketHeadings(content) {
 }
 
 function runAgentsCheck() {
+  // Only files that a script or check parses. A document that nothing reads is
+  // not required to exist: a check must not pin prose in place.
   const requiredFiles = [
     "AGENTS.md",
     "STATUS.md",
     "README.md",
     ".env.example",
     "package.json",
-    "docs/OPERATIONS.md",
-    "docs/SUPABASE_WORKFLOW.md",
-    "docs/SEQUENZY_WORKFLOW.md",
-    "docs/DATETIME_STRATEGY.md",
-    "docs/ROUTE_MAP.md",
-    "docs/AGENT_RESOLVERS.md",
-    "docs/INTERACTION_REGISTRY.md",
-    "docs/LOAD_TESTING_PLAN.md",
-    "docs/LOAD_TESTING_RUNBOOK.md",
-    "docs/PERFORMANCE_SPEED_LOG.md",
     "docs/TICKETS.md",
     "docs/DECISIONS.md",
-    "docs/NOTIFICATION_SPEC.md",
-    "docs/DATA_MODEL.md",
-    ".agents/skills/impeccable/SKILL.md",
     "interaction-registry.json",
     "interaction-registry.schema.json",
     "scripts/check-interactions.mjs",
@@ -364,24 +353,6 @@ function runAgentsCheck() {
     "README.md must not reference the removed CODEX_FIRST_PROMPT.md bootstrap file.",
   );
 
-  const agents = read("AGENTS.md");
-  for (const snippet of [
-    "STATUS.md",
-    "docs/OPERATIONS.md",
-    "docs/SUPABASE_WORKFLOW.md",
-    "docs/SEQUENZY_WORKFLOW.md",
-    "docs/DATETIME_STRATEGY.md",
-    "docs/ROUTE_MAP.md",
-    "interaction-registry.json",
-    "npm run agents:check",
-    "npm run interactions:check",
-    "npm run resolvers:check",
-    "Sequenzy",
-    "Supabase CLI",
-  ]) {
-    assert(agents.includes(snippet), `AGENTS.md must mention ${snippet}.`);
-  }
-
   const envExample = read(".env.example");
   const documentedEnvNames = documentedEnvironmentVariables(envExample);
   for (const name of sourceEnvironmentVariables()) {
@@ -462,22 +433,6 @@ function runAgentsCheck() {
     assert(!exists(route), `Forbidden dashboard route exists: ${route}`);
   }
   assert(!read("lib/navigation.ts").includes("/dashboard"), "Navigation must not include /dashboard.");
-
-  const docsMustMentionChecks = [
-    ["docs/SUPABASE_WORKFLOW.md", "supabase db push"],
-    ["docs/SUPABASE_WORKFLOW.md", "supabase db reset"],
-    ["docs/SUPABASE_WORKFLOW.md", "never change the hosted database directly"],
-    ["docs/SEQUENZY_WORKFLOW.md", "npm run sequenzy -- login"],
-    ["docs/SEQUENZY_WORKFLOW.md", "npm run sequenzy -- whoami"],
-    ["docs/DATETIME_STRATEGY.md", "Temporal"],
-    ["docs/ROUTE_MAP.md", "/timeline"],
-    ["docs/OPERATIONS.md", "npm run agents:check"],
-    ["docs/OPERATIONS.md", "npm run interactions:check"],
-    ["docs/OPERATIONS.md", "npm run map:check"],
-  ];
-  for (const [file, snippet] of docsMustMentionChecks) {
-    assert(read(file).toLowerCase().includes(snippet.toLowerCase()), `${file} must mention ${snippet}.`);
-  }
 
   const interactionCheck = spawnSync(
     process.execPath,
