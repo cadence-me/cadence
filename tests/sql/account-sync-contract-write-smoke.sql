@@ -377,7 +377,7 @@ begin
       next_configuration,changed_fields,recorded_at,effective_at,effective_local_date,timezone,source,reason_code)
       values(event_id,owner_id,child_id,'revision',jsonb_build_object('parent_behavior_id',parent_id),
         jsonb_build_object('parent_behavior_id', null, 'schedule_graph',jsonb_build_array(jsonb_build_object('recurrence_rule',phase))),
-        array['parent_behavior_id','schedule_graph'],now(),now(),current_date,'America/New_York','manual','behavior_edited');
+        array['parent_behavior_id','schedule_graph'],now(),now(),(now() at time zone 'America/New_York')::date,'America/New_York','manual','behavior_edited');
     update public.behaviors set recurrence_rule=phase,parent_behavior_id=null,inherit_parent_schedule=false,
       current_configuration_event_id=event_id where id=child_id;
     update public.behavior_schedules set recurrence_rule=phase where id=schedule_id;
