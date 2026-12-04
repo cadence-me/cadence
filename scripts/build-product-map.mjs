@@ -12,7 +12,7 @@
 //
 // Every link names the registry entry it came from by a stable id (never an array
 // position). "asserted" links are written in a registry by a person; "derived" links
-// come from scanning source code. See docs/PRODUCT_MAP_GUIDE.md.
+// come from scanning source code.
 
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, posix, relative, resolve } from "node:path";
@@ -1110,7 +1110,7 @@ function noticesMarkdown(map) {
     "",
     "Styles: **outcome** is Ink italic (what an action did; links beside it stay upright). **error** is one Rust Signal line, through the Alert notice. **note** is Readable Ash, the only grey. **question** is Ink and asks the person to choose. Values in braces are filled in when the notice shows; see `packages/core/src/notices/format.ts` for `select` and `plural`.",
     "",
-    "Show a notice with `<Notice id=\"…\" />` (`components/feedback/Notice.tsx`) or its words with `noticeText(\"…\")` (`@cadence/core/notices`). Guide: [PRODUCT_MAP_GUIDE.md](PRODUCT_MAP_GUIDE.md#notices).",
+    "Show a notice with `<Notice id=\"…\" />` (`components/feedback/Notice.tsx`) or its words with `noticeText(\"…\")` (`@cadence/core/notices`).",
     "",
     "| Style | Notices |",
     "| --- | ---: |",

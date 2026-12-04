@@ -1,5 +1,5 @@
 {
-  "about": "Accepted product-map warnings per category (scripts/build-product-map.mjs). A ratcheted category fails map:check when it has more warnings than listed here. npm run map:build lowers this file; raising it is a hand edit to explain in review. See docs/PRODUCT_MAP_GUIDE.md, \"Warning ratchet\".",
+  "about": "Accepted product-map warnings per category (scripts/build-product-map.mjs). A ratcheted category fails map:check when it has more warnings than listed here. npm run map:build lowers this file; raising it is a hand edit to explain in review.",
   "unratcheted": {
     "design-system.usage.json differences": "Fixing it needs npm run design-system:check, which is not in CI and needs a tool outside the repository, so a ratchet would block unrelated pull requests."
   },

@@ -16,7 +16,7 @@ theirs.
    Exit 0: go on. Exit 10: send its numbered owner list as one message, end your turn,
    rerun after the owner answers. Exit 11: a probe or renewal failed; fix it yourself.
    Details: `docs/qa/agent-secrets.md`, "Test-access preflight".
-2. Read `AGENTS.md`, "Installed and live acceptance", for the order of methods and the
+2. Read `docs/OPERATIONS.md`, "Installed and live acceptance", for the order of methods and the
    owner-only steps.
 3. Follow `docs/DESKTOP_RELEASE.md`, "Dev-signed builds" and "Agent-run installed
    acceptance": install script, read-only database queries, sync triggers, the Where

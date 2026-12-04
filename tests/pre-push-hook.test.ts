@@ -115,7 +115,7 @@ describe("pre-push hook", () => {
     const result = run(repo.work, ["push", "--quiet", "origin", "feature"], { STUB_LOG: repo.log });
     expect(result.status).toBe(0);
     const calls = repo.calls();
-    for (const check of ["agents:check", "interactions:check", "map:check", "resolvers:check"]) {
+    for (const check of ["agents:check", "map:check", "resolvers:check", "migrations:check", "changes:check"]) {
       expect(calls).toContain(`npm run --silent ${check}`);
       expect(result.stderr).toMatch(new RegExp(`pre-push: ok   ${check} \\(\\d+ s\\)`));
     }

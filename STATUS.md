@@ -48,6 +48,7 @@ Check the cited entry before acting on a row.
 
 | Ticket or area | State | Next action or blocker | Source |
 | --- | --- | --- | --- |
+| Ticket 392 | In review (PR #487) | Owner decides the merge | TICKETS |
 | Ticket 390 | Complete | Dependency audit fixes verified | TICKETS |
 | Tickets 383–386: alongside follow-ups after the audit (D37) | 383 (web + Mac, SQLite schema 30, account sync contract 11), 384, 385 (`do-it-during-something-else` reviewed and active, 2026-11-28) and 386 complete in PR #407; hosted migrations `20261126200000`–`20261126260000` pushed November 28, 2026; PR #407 merged November 28, 2026 | Finish Ticket 365 acceptance | TICKETS, Tickets 383–386; DECISIONS, 2026-11-25 (D37) |
 | Tickets 375–382, 388, 389: MCP Apps (D36, D38) | 375, 376, 377, 379 and 381 complete; all behind `CADENCE_MCP_APPS`, off in production. 378 (acceptance) `in_progress`: Claude web, ChatGPT web, VS Code Copilot and Claude on iPhone render the day view and write from it; Gemini shows text only; Claude Desktop renders no view. 380 (listing preparation) `in_progress`. 388 (view discovery) and 389 (day view polish) not started. 382 (later views) waits for 388 | Order under D38: 388 and 389 in parallel; then the views 388 marks "before submission"; then 378's final run on every required host, now including ChatGPT desktop, ending on a preview; then 380 screenshots. Production flag, listings and public copy wait for the marketing site overhaul (Ticket 246) and the owner's instruction | TICKETS, Tickets 375–382, 388, 389; `docs/qa/2026-11-28-mcp-apps-claude-chatgpt.md`; `docs/plans/2026-11-25-mcp-apps-expansion.md`; DECISIONS, 2026-11-25 (D36) and 2026-11-28 (D38) |
@@ -103,6 +104,15 @@ Check the cited entry before acting on a row.
 | Operations (grouped): Tickets 091, 104, 105, 128 | 091 and 105 in progress; 104 and 128 blocked; reconciled October 27 | 104: operator diagnostics or an authorized route test; 105: verify deployed browser-push delivery after the reviewed web-push 4.0.0 upgrade; 128: a revised candidate needs a new measured gate | TICKETS, Tickets 091, 104, 105, 128 |
 
 ## Recent entries
+
+## Agent instruction audit and ablation — December 3, 2026
+
+Ticket 392, in review (PR #487). `AGENTS.md` shrank from 49,047 to 3,143 bytes after a pre-registered ablation found no score
+difference between the full, domain-only and minimal files (18 runs, all 20 of 20). New
+checks replace the prose: `npm run verify`, `migrations:check`, `changes:check` and the
+`tests/governance-*` tests. Four guidance docs are deleted; `docs/ARCHITECTURE_MAP.md` stays by owner decision. Evidence:
+`docs/qa/2026-12-03-instruction-ablation/RESULTS.md`. Open: turn the "edits that must happen
+together" lists (new MCP tool, sync contract bump, SQLite migration) into tests.
 
 ## Ticket 391 parent schedules released on web and Mac — December 1, 2026
 

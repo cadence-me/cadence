@@ -110,8 +110,7 @@ One request:
    under RLS (through an internal token of at most 5 minutes that never leaves the
    server) → activity record.
 
-Layer ownership is registered in `docs/AGENT_RESOLVERS.md` ("Integration
-operations ownership"). The integration operations layer is one transport
+Layer ownership is registered in `scripts/check-resolvers.mjs`. The integration operations layer is one transport
 adapter over one contract. It is not a connector SDK or provider registry.
 
 ## 3. Platform impact

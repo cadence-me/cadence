@@ -180,7 +180,7 @@ Implemented surface work:
 
 ## Product map follow-ups
 
-The product map (`docs/PRODUCT_MAP_GUIDE.md`) and its features and journeys landed on
+The product map (`docs/PRODUCT_MAP.md`) and its features and journeys landed on
 November 20, 2026. The owner asked for two later passes:
 
 - A full UI copy audit: read every piece of in-app text, notice or not, against

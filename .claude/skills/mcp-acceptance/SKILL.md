@@ -14,7 +14,7 @@ them.
 
 ## Read first
 
-1. `AGENTS.md`, "Installed and live acceptance".
+1. `docs/OPERATIONS.md`, "Installed and live acceptance".
 2. `STATUS.md` ("Open work" and "Recent entries"); the entry "Automated MCP client
    acceptance: Tickets 247–258 — October 31, 2026" in `docs/status/archive/2026-10.md`;
    and `docs/TICKETS.md`, Tickets 247–256.

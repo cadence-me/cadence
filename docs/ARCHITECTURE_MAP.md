@@ -4,11 +4,10 @@ Last verified against source: 2026-11-25, commit `568df087`.
 
 This file tells an agent where code lives, how a request moves through it and which
 edits must happen together. It is a navigation aid, not a source-of-truth document.
-Product rules stay in `AGENTS.md` and the documents it lists. When this file and the
-code disagree, the code is right: fix this file in the same change.
+Product rules stay in the specifications in `docs/`. When this file and the code
+disagree, the code is right: fix this file in the same change.
 
-`AGENTS.md`, "Codebase map", holds the short version. Read this file when a task
-touches an area you have not worked in.
+Read this file when a task touches an area you have not worked in.
 
 ## 1. Repository layout
 
@@ -416,7 +415,7 @@ Dagger checks (`.dagger/modules/cadence/main.dang`): `agents`, `interactions`,
 | A `<button>`, `<a>`, `<Link>`, `<form>`, `<input>`, `<select>`, `<textarea>`, `<summary>` or an `onClick`-style handler in `app`, `components`, `apps/desktop/src`, `apps/marketing/src` or `public` | `source_inventory[].interaction_marker_count` for that file in `interaction-registry.json`, and the text of the interactions that cite it |
 | A file in `packages/mcp-views` that the view imports, or `packages/core/src/notices/catalog/day-view.json` | Run `npm run mcp-views:build` and commit `lib/mcp/apps/day-view-html.ts`. `tests/mcp-day-view-build.test.ts` fails on a stale file |
 | A user-facing interaction | An `INT-<DOMAIN>-NNN` entry with feature, journey, implementation references, a `docs/user-guide` anchor, test coverage and platform records |
-| A file in `packages/core/src/resolvers` | The `resolverRegistry` array in `scripts/check-resolvers.mjs`, a paired test, and `docs/AGENT_RESOLVERS.md` |
+| A file in `packages/core/src/resolvers` | The `resolverRegistry` array in `scripts/check-resolvers.mjs`, and a paired test |
 | A registered `lib/resolvers/*.ts` file | Nothing. It must stay exactly `export * from "@cadence/core/resolvers/<name>";` |
 | An environment variable read in `app`, `components`, `lib`, `apps` or `scripts` | `NAME=` in `.env.example`, with an empty value for secrets |
 | A notice | `packages/core/src/notices/catalog/*.json`, then `npm run map:build` and commit `docs/NOTICES.md` |
@@ -472,5 +471,5 @@ migration numbers copied into tests with their sources.
   `lib/services`, and any path under `app/` that contains `dashboard`.
 - It scans registered resolver text, comments included, for browser globals, `fetch(`,
   provider names and `process.env`.
-- `scripts/check-agents.mjs` requires 12 strings in `AGENTS.md`, including the names of
-  the workflow documents and the check commands. Keep them when editing that file.
+- `scripts/check-agents.mjs` caps `AGENTS.md` at 4,000 bytes before the Next.js block and
+  fails on a path or npm script it cites that does not exist.

@@ -40,7 +40,7 @@ while read -r old new ref; do
     echo "  Start from the latest code:  git fetch origin && git switch -c $branch origin/main"
     echo "  Worktree form:               git worktree add -b $branch <path> origin/main"
     echo "  To stack on, review or rename an older branch on purpose, rerun with"
-    echo "  CADENCE_ALLOW_STALE_BRANCH=1, or use --detach. Rule: AGENTS.md, \"Git branches and worktrees\"."
+    echo "  CADENCE_ALLOW_STALE_BRANCH=1, or use --detach. Rule: docs/OPERATIONS.md, \"Branches and worktrees\"."
   } >&2
   [ "$mode" = "warn" ] || status=1
 done

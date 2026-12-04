@@ -1,8 +1,11 @@
+import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
+  ARCHIVE_BRANCH,
+  branchGuardMessage,
   buildIndex,
   escapeCell,
   INDEX_BEGIN,
@@ -14,6 +17,7 @@ import {
   planArchive,
   renderStatus,
   replaceGeneratedIndex,
+  run,
   STATUS_MAX_BYTES,
   ticketsInHeading,
 } from '../scripts/archive-status.mjs';
@@ -192,5 +196,84 @@ describe('main', () => {
     expect(readFileSync(join(root, 'STATUS.md'), 'utf8')).toBe(statusAfter);
     expect(readFileSync(join(root, 'docs/status/archive/2026-10.md'), 'utf8')).toBe(archive);
     expect(readFileSync(join(root, 'docs/status/README.md'), 'utf8')).toBe(readme);
+  });
+});
+
+describe('branch guard', () => {
+  const roots = [];
+  afterEach(() => {
+    while (roots.length) rmSync(roots.pop(), { recursive: true, force: true });
+  });
+
+  const gitEnv = {
+    ...process.env,
+    GIT_CONFIG_GLOBAL: '/dev/null',
+    GIT_CONFIG_NOSYSTEM: '1',
+    GIT_AUTHOR_NAME: 'Test',
+    GIT_AUTHOR_EMAIL: 'test@example.invalid',
+    GIT_COMMITTER_NAME: 'Test',
+    GIT_COMMITTER_EMAIL: 'test@example.invalid',
+  };
+  const script = join(import.meta.dirname, '..', 'scripts', 'archive-status.mjs');
+  const many = () => Array.from({ length: 12 }, (_, i) => entry(`Ticket ${300 - i}`, `October ${28 - i}, 2026`, 60));
+
+  function repository(branch) {
+    const root = mkdtempSync(join(tmpdir(), 'cadence-status-git-'));
+    roots.push(root);
+    const init = spawnSync('git', ['init', '--quiet', `--initial-branch=${branch}`], { cwd: root, env: gitEnv, encoding: 'utf8' });
+    if (init.status !== 0) throw new Error(init.stderr);
+    writeFileSync(join(root, 'STATUS.md'), status(many()));
+    return root;
+  }
+  const cli = (root, ...args) => spawnSync(process.execPath, [script, ...args], { cwd: root, env: gitEnv, encoding: 'utf8' });
+
+  it('allows the archive branch, --force and --check, and refuses everything else', () => {
+    expect(branchGuardMessage([], ARCHIVE_BRANCH)).toBeNull();
+    expect(branchGuardMessage(['--index'], ARCHIVE_BRANCH)).toBeNull();
+    expect(branchGuardMessage(['--force'], 'feature/x')).toBeNull();
+    expect(branchGuardMessage(['--index', '--force'], null)).toBeNull();
+    expect(branchGuardMessage(['--check'], 'feature/x')).toBeNull();
+
+    const refusal = branchGuardMessage([], 'feature/x');
+    expect(refusal).toContain('the branch "feature/x"');
+    expect(refusal).toContain(`git switch -c ${ARCHIVE_BRANCH} origin/main`);
+    expect(refusal).toContain('--force');
+    expect(branchGuardMessage(['--index'], 'main')).toContain('the branch "main"');
+    expect(branchGuardMessage([], null)).toContain('no branch');
+  });
+
+  it('refuses from the command line on another branch and leaves STATUS.md alone', () => {
+    const root = repository('feature/x');
+    const before = readFileSync(join(root, 'STATUS.md'), 'utf8');
+    for (const args of [[], ['--index']]) {
+      const result = cli(root, ...args);
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain('Refusing to archive STATUS.md');
+      expect(result.stderr).toContain(ARCHIVE_BRANCH);
+    }
+    expect(readFileSync(join(root, 'STATUS.md'), 'utf8')).toBe(before);
+    expect(cli(root, '--check').status).toBe(1); // 12 long entries are over the limit; the guard did not block the check
+    expect(cli(root, '--check').stderr).toContain('the limit is');
+  });
+
+  it('runs on the archive branch and with --force', () => {
+    const onBranch = repository(ARCHIVE_BRANCH);
+    const result = cli(onBranch);
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain('Moved');
+    expect(Buffer.byteLength(readFileSync(join(onBranch, 'STATUS.md'), 'utf8'))).toBeLessThanOrEqual(30_000);
+
+    const forced = repository('feature/x');
+    expect(cli(forced, '--force').status).toBe(0);
+    expect(Buffer.byteLength(readFileSync(join(forced, 'STATUS.md'), 'utf8'))).toBeLessThanOrEqual(30_000);
+  });
+
+  it('leaves the exported main unguarded, and run applies the guard', () => {
+    const root = mkdtempSync(join(tmpdir(), 'cadence-status-'));
+    roots.push(root);
+    writeFileSync(join(root, 'STATUS.md'), status([entry('A', 'October 9, 2026')]));
+    expect(main(['--check'], root)).toBe(0);
+    expect(run(['--check'], root)).toBe(0);
+    expect(run(['--force'], root)).toBe(0);
   });
 });

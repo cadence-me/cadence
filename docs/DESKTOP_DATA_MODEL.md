@@ -314,44 +314,13 @@ snake_case web names. No request accepts SQL, a table name, or a file path.
 Read operations execute within a consistent read transaction. Reads reject a
 result above 100,000 rows instead of returning a partial result.
 
-| Operation | Arguments after `operation` | Result |
-|---|---|---|
-| `readProfile` | none | `Profile` |
-| `readTravelSettings` | `profileId` | `TravelSettings` |
-| `readCategories` | `profileId` | `Category[]` |
-| `readBehaviorGraphs` | `profileId` | `{ behavior, schedules, slots, revision }[]` |
-| `readOccurrence` | `profileId`, `occurrenceId` | `Occurrence` or null |
-| `readOccurrences` | `profileId`, `startLocalDate`, `endLocalDate`, optional `behaviorId` | `Occurrence[]` |
-| `readOccurrenceHistory` | `profileId`, `occurrenceIds` | `{ statusEvents, timeSessions }` |
-| `readSyncState` | `profileId` | `OccurrenceSyncState` |
-| `readExportSnapshot` | `profileId`, nullable `startLocalDate`, `endLocalDate`, `includeTimeTracking`, `throughStartedAt` | Categories, all Behavior graphs and definition/configuration histories, range Occurrences and linked status/reminder/time/native-reminder Rows |
-| `readNativeReminderState` | `profileId` | `{ revision, reminders, coverage }` |
-| `readImportSnapshot` | `profileId` | Consistent full domain/provenance Rows and domain `revision` |
-| `readImportRuns` | `profileId`, `limit` from 1 through 100, optional `kind: import \| restore` | Recent full import-run Rows, filtered before limiting, descending by start instant and ID |
+Operations, arguments and results: `apps/desktop/src-tauri/src/local_store/`.
 
 Every mutation also requires `profileId`, `mutationId`, and `now`. IDs and
 planned row timestamps come from TypeScript. The native transaction checks
 preconditions, applies the operation, and writes its request and result to the
 outbox before committing. Repeating the same mutation ID and exact request
 returns its previous result. Reusing an ID with a different plan fails.
-
-| Operation | Additional arguments | Result |
-|---|---|---|
-| `createBehaviorGraph` | `graph`, `definitionEvent`, `configurationEvent` | Saved graph plus revision |
-| `updateBehaviorGraph` | `graph`, `expectedRevision`, `expectedNormalizedDefinition`, nullable `definitionEvent`, nullable `configurationEvent` | Saved graph plus revision |
-| `applyOccurrenceGeneration` | `behaviorId`, `expectedConfigurationEventId`, `create`, `update`, `delete` | Inserted, updated, and deleted counts |
-| `applyStatusTransition` | `occurrenceId`, `expectedStatus`, `expectedLatestEventId`, next `status`, `completedAt`, `statusMarkedAt`, `cancelPendingReminders`, nullable full `event` Row | `{ statusChanged, concurrentDuplicate, occurrence, statusEvent }` |
-| `updateOccurrenceNote` | `occurrenceId`, `expectedNote`, `note` | Saved Occurrence |
-| `startTimeSession` | full `session` Row | Session or null when another session already runs |
-| `stopTimeSession` | `occurrenceId`, `sessionId`, `stoppedAt` | Session or null when already stopped |
-| `resetTimeSessions` | `occurrenceId`, full `expectedSessions` Rows | `{ deletedIds }` |
-| `commitSyncState` | `expectedVersion`, full `state` Row | Saved state with native-incremented version |
-| `updateProfileTimezone` | `expectedTimezone`, `expectedSyncVersion`, `timezone`, full active-graph `updates` | Saved Profile |
-| `commitTravelSettings` | `expectedUpdatedAt`, full next owner-authored settings | Saved `TravelSettings` |
-| `commitNativeReminderPlan` | `expectedRevision`, full `reminders` Rows, `cancelIds` | `{ revision, reminders, coverage }` |
-| `recordNativeReminderCoverage` | `expectedRevision`, explicit `coverage`, `observed` results | `{ revision, reminders, coverage }` |
-| `prepareBehaviorLogImport` | `expectedRevision`, full `previewRun`, nullable typed `plan` | `{ previewRun, revision }` |
-| `applyBehaviorLogImport` | `previewRunId`, `importMode`, `previewFingerprint`, `localDataFingerprint`, `bundleFingerprint`, nullable `bundlePayloadFingerprint` | Status, full `importRun`, result or error, and `alreadyApplied` |
 
 Mutation `graph` is `{ behavior: Behavior, schedules: BehaviorSchedule[],
 slots: BehaviorScheduleSlot[] }`. It contains no nested slot arrays or revision.
@@ -429,9 +398,9 @@ written; it does not claim that the previous file survived the replacement.
 
 ## Native reminder intent and coverage
 
-`native_reminder_state` Rows contain `user_id`, `id`, `occurrence_id`,
-`request_id`, `fire_at`, `title`, `body`, `status`, `error`, `verified_at`,
-`created_at`, and `updated_at`. Request IDs use
+Columns, types, defaults and indexes: `apps/desktop/src-tauri/migrations/`.
+
+Request IDs use
 `cadence.local.<occurrence UUID>`. The OS adapter accepts and enumerates this
 owned namespace alongside the separate `cadence-spike.` test namespace.
 
@@ -450,10 +419,7 @@ Every intervening data mutation invalidates existing coverage. An OS result
 arriving after a data change cannot publish a stale successful receipt.
 Idempotent mutation retries return their original result and revision.
 
-Coverage Rows contain `user_id`, `status`, `target_through`,
-`scheduled_through`, `first_unscheduled_at`, `expected_count`,
-`scheduled_count`, `missing_ids`, `reason`, `verified_at`, `updated_at`, and
-native-managed `dataset_revision`. Initial coverage is null. Status is
+Initial coverage is null. Status is
 `complete`, `limited`, or `unverified`. The receipt argument omits `user_id`,
 `updated_at`, and `dataset_revision`. Complete or limited receipts require an
 explicit verification instant equal to the mutation's injected `now`;
@@ -567,14 +533,6 @@ from normal builds. It does not expose a SQL operation.
 desktop adapters against the runner. Full shared local-Supabase/SQLite contract
 coverage remains required before Ticket 110 completes.
 
-Native accepted-plan import/merge/restore transactions are implemented. Shared
-planner integration and actual TypeScript-to-SQLite parity tests remain required
-before those user flows are complete. TypeScript reminder reconciliation
-requires integration and OS lifecycle verification. Migration
-recovery UI, full offline product QA, and signed release remain separate
-gates. No provider calls, cloud identity, live sync, or background helper were
-added.
-
 
 ## Archive notes (Ticket 125)
 
@@ -677,7 +635,7 @@ every live child listed once, bumps revision and `updated_at`) and
 `applyParentSlotStatusTransition` (every Occurrence a child of the parent on one local
 day, one status event each, all or nothing).
 
-**Account sync contract 9.** `ACCOUNT_SYNC_CONTRACT = 9`. Behavior upserts must carry
+**Account sync contract 9.** Behavior upserts must carry
 the three fields; a write without them is refused with "Update Cadence". A reorder changes only
 `sub_behavior_sort_order`, which hosted apply keeps out of configuration history
 (`20261122040000`), so `reorderSubBehaviors` writes no configuration event. The planner
@@ -716,7 +674,7 @@ become unanswered; no row is lost from schema 28.
 2. The DataStore writes the answer through the existing graph commands: the Behavior
    form's update, and the Timeline row question through core `setBehaviorAlongside`
    (one revision, reason code `alongside_answered`). No new native command.
-3. **Account sync contract 10.** `ACCOUNT_SYNC_CONTRACT = 10`. Behavior upserts must
+3. **Account sync contract 10.** Behavior upserts must
    carry `alongside`; a write without it is refused with "Update Cadence", locally and
    on the server. A baseline saved under contract 9 has no field and reads as
    unanswered, so the first contract-10 sync after the upgrade pulls a hosted answer
@@ -803,7 +761,7 @@ schema 29.
    are off only that guess can be dismissed, as on the web. Local mode has no guess,
    so nothing new shows and nothing can be dismissed while off. The dismissal row is
    the person's own choice; no guess is stored.
-2. **Account sync contract 11.** `ACCOUNT_SYNC_CONTRACT = 11`. No field or kind
+2. **Account sync contract 11.** No field or kind
    changes. The planner keeps a guess dismissal while labels are off and still drops
    markers, labels and saved-place dismissals. Turning labels off on either side still
    deletes every dismissal: that side removed the row, so the merge carries the
@@ -878,16 +836,6 @@ schema.
 The contract also namespaces client idempotency keys. A build with a new contract
 must not reuse an older contract's receipt, even when their projected data is
 identical. Native schema upgrades still require a new desktop build.
-
-Contract 1 matches published 0.1.5 and the recorded 0.1.6-dev.2 from `ed93fff`
-(SQLite schema 18), whose sync source is unchanged from 0.1.5's `41e4549`.
-Compatibility follows source and sync shape, not a version label. Only
-unversioned development builds from later source that requires the expanded
-profile need coordinated replacement from contract-2 source when this migration
-ships. No later installed development build is recorded, and the current Mac
-build is unverified. Published 0.1.3 still needs an update because it predates the
-Where fields. The complete matrix is in
-`docs/plans/2026-10-27-sync-compatibility.md`.
 
 Rules for a schema change:
 
