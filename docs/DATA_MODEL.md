@@ -194,6 +194,8 @@ additional notification and do not enforce this limit.
 
 ## Tables
 
+Columns, types, defaults and indexes: `supabase/migrations/` and the generated `lib/db/database.types.ts`.
+
 ### `account_sync_apply_receipts`
 
 Ticket 120 stores one immutable hosted receipt per authenticated user and
@@ -220,18 +222,20 @@ time. It copies every event unchanged and saves them in the first common
 baseline. Divergent-status, local-only, cross-copy, and later branches remain
 invalid. This compatibility rule changes no hosted row or schema.
 
-### `profiles`
+Ticket 120 adds an immutable owner-scoped receipt for desktop account-sync
+idempotency. Its primary key is `(user_id, idempotency_key)`. It binds the
+request, baseline, local, hosted, and result fingerprints to the exact result
+JSON. Authenticated clients may select only their own receipts. They receive no
+insert, update, or delete grant. The authenticated-only atomic apply function
+writes the receipt in the same transaction as accepted hosted product changes.
 
-```sql
-create table profiles (
-  id uuid primary key references auth.users(id) on delete cascade,
-  email text not null,
-  display_name text,
-  timezone text not null default 'America/New_York',
-  created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now()
-);
-```
+The hosted snapshot function reads the Ticket 116 boundary in one transaction,
+orders typed entities deterministically, rejects more than 100,000 rows in any
+collection, and rejects a complete result above 64 MiB. It excludes Auth
+secrets, push subscriptions, occurrence-generation state, device-local
+native notification state, and the hosted-only leave reminder tables (Ticket 275).
+
+### `profiles`
 
 `profiles.email` is identity-owned reminder-recipient data. The Auth user
 creation trigger seeds it from `auth.users.email`, and an Auth email-update
@@ -311,18 +315,6 @@ again. Grants on both `calendar_*` functions are unchanged (`service_role`). Loc
 
 ### `categories`
 
-```sql
-create table categories (
-  id uuid primary key default gen_random_uuid(),
-  user_id uuid not null references auth.users(id) on delete cascade,
-  name text not null,
-  description text, -- nullable, maximum 2,000 characters
-  sort_order int not null default 0,
-  created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now()
-);
-```
-
 Default categories:
 
 - Medical
@@ -348,39 +340,6 @@ renumbered `sort_order` values, so no schema change was needed.
 
 ### `behaviors`
 
-```sql
-create table behaviors (
-  id uuid primary key default gen_random_uuid(),
-  user_id uuid not null references auth.users(id) on delete cascade,
-  category_id uuid references categories(id) on delete set null,
-
-  title text not null,
-  description text,
-  location_text text,
-  where_kind text check (where_kind is null or where_kind in ('anywhere', 'home', 'place')),
-
-  recurrence_rule jsonb,
-  scheduled_time time,
-  timezone text not null default 'America/New_York',
-  is_opportunity boolean not null default false,
-  alongside boolean,
-
-  browser_reminder_enabled boolean not null default true,
-  email_reminder_enabled boolean not null default false,
-  reminder_offset_minutes int not null default 0,
-
-  active boolean not null default true,
-  current_configuration_event_id uuid,
-  created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now(),
-  archived_at timestamptz,
-
-  constraint behaviors_schedule_or_opportunity check (
-    is_opportunity or (recurrence_rule is not null and scheduled_time is not null)
-  )
-);
-```
-
 `is_opportunity` puts the Behavior in the opportunity pool. `recurrence_rule` and
 `scheduled_time` are null only on an opportunity Behavior with no schedules. See
 "Behaviors of Opportunity" below.
@@ -395,39 +354,6 @@ never changes these columns on its own.
 
 `alongside` is the person's answer to whether the Behavior can be done alongside other
 things. Null means unanswered. See "Alongside setting" below.
-
-### `travel_settings`
-
-```sql
-create table travel_settings (
-  user_id uuid primary key references profiles(id) on delete cascade,
-  enabled boolean not null default false,
-  base_location_text text,
-  mode text,
-  navigation_preference text,
-  routing_consent_at timestamptz,
-  onboarding_completed_at timestamptz,
-  created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now(),
-  -- Ticket 217 learned habits; null minutes follow travel-habit-defaults@1.
-  preparation_minutes integer check (preparation_minutes between 0 and 60),
-  arrival_buffer_minutes integer check (arrival_buffer_minutes between 0 and 30),
-  place_modes jsonb not null default '[]',
-  leave_feedback jsonb not null default '[]',
-  habits_updated_at timestamptz,
-  -- Ticket 277: database time of the last get-ready change; trigger-set, not synced.
-  preparation_changed_at timestamptz
-);
-```
-
-Supported modes are walking, cycling, transit and driving; Settings calls the
-mode usual travel. `base_location_text` is the optional Home. Since Ticket 215,
-Settings no longer shows `navigation_preference`; saves pass the stored value
-through unchanged, and links follow the platform (Apple Maps on Apple devices,
-Google Maps elsewhere). The column and its sync field remain for compatibility. Missing
-base suppresses final-return advice only. Device samples, provider geocodes,
-route results and Calendar/model grants never enter this table. Learned habits
-(Ticket 217) are described under Travel locations and preferences above.
 
 `recurrence_rule` and `scheduled_time` store the first schedule's recurrence
 and first time-entry start for compatibility, sorting, and simple summaries.
@@ -453,53 +379,22 @@ the committed sync state remains stale. Desktop applies the same rule, and
 account sync accepts it: a synced timezone change never needs a write for an
 archived Behavior (see `public.apply_account_sync_plan(jsonb)` below).
 
+### `travel_settings`
+
+Supported modes are walking, cycling, transit and driving; Settings calls the
+mode usual travel. `base_location_text` is the optional Home. Since Ticket 215,
+Settings no longer shows `navigation_preference`; saves pass the stored value
+through unchanged, and links follow the platform (Apple Maps on Apple devices,
+Google Maps elsewhere). The column and its sync field remain for compatibility. Missing
+base suppresses final-return advice only. Device samples, provider geocodes,
+route results and Calendar/model grants never enter this table. Learned habits
+(Ticket 217) are described under Travel locations and preferences above.
+
 ### Completion place labels (Ticket 216)
 
 Migration `20261024200000_completion_place_labels.sql` adds four owner-scoped
 tables. Owner RLS permits each table's own reads and writes; nothing reads another
 account. Cadence never fetches, stores or compares Google coordinates here.
-
-```sql
-create table place_label_settings (
-  user_id uuid primary key references profiles(id) on delete cascade,
-  id text not null default 'place_labels',      -- constant sync identity
-  enabled boolean not null default false,
-  retention text not null default '90_days',    -- 90_days | 1_year | until_deleted
-  enabled_at timestamptz,                       -- required while enabled
-  marker_prompt_dismissed_at timestamptz,       -- "Not now" on marker prompts
-  updated_at timestamptz not null
-);
-create table place_markers (
-  user_id uuid not null references profiles(id) on delete cascade,
-  id text not null,                             -- 'home' or 'saved_place:' || place_key
-  place_key text not null,                      -- base64url SHA-256 of normalized text
-  latitude_e6 integer not null,                 -- microdegrees
-  longitude_e6 integer not null,
-  accuracy_meters integer not null,             -- 0 through 100
-  rule_version text not null,                   -- place-label-rules@1
-  recorded_at timestamptz not null,
-  primary key (user_id, id)
-);
-create table completion_place_labels (
-  id uuid primary key,                          -- the occurrence ID
-  user_id uuid not null references profiles(id) on delete cascade,
-  behavior_id uuid not null,
-  local_date date not null,
-  label text not null,                          -- home | elsewhere | saved_place:<place key>
-  rule_version text not null,                   -- place-label-rules@1
-  recorded_at timestamptz not null,
-  foreign key (user_id, id) references occurrences(user_id, id) on delete cascade,
-  foreign key (user_id, behavior_id) references behaviors(user_id, id) on delete cascade
-);
-create table where_suggestion_dismissals (
-  id uuid primary key,                          -- the Behavior ID
-  user_id uuid not null references profiles(id) on delete cascade,
-  suggestion text not null,                     -- home | anywhere | add_place | saved_place:<key>
-  rule_version text not null,                   -- where-suggestion-rules@1
-  dismissed_at timestamptz not null,
-  foreign key (user_id, id) references behaviors(user_id, id) on delete cascade
-);
-```
 
 A saved place has no table of its own. Its place key is the same one-way key as
 `travel_place_cache.text_key`, so Behaviors with equally normalized place text
@@ -572,37 +467,6 @@ Migration `20261106040000_travel_leave_reminders.sql` adds two hosted-only table
 leave reminders (decisions D3 and D15). `docs/NOTIFICATION_SPEC.md`, "Leave reminders", has the
 rules. Nothing reads or writes them until Tickets 276–280 ship.
 
-```sql
-create table travel_leave_reminder_settings (
-  user_id uuid primary key references auth.users(id) on delete cascade,
-  enabled boolean not null default false,
-  enabled_at timestamptz,      -- set by trigger when turned on
-  next_check_at timestamptz,   -- the job's next visit; null while off
-  created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now()
-);
-
-create table travel_leave_reminders (
-  id uuid primary key default gen_random_uuid(),
-  user_id uuid not null references auth.users(id) on delete cascade,
-  trip_digest text not null,   -- ^[a-f0-9]{64}$
-  local_date date not null,
-  status text not null default 'pending'
-    check (status in ('pending', 'sent', 'failed', 'cancelled')),
-  next_check_at timestamptz,
-  route_count smallint not null default 0 check (route_count between 0 and 3),
-  processing_started_at timestamptz,
-  sent_at timestamptz,
-  update_sent_at timestamptz,  -- the one update (D15); set once
-  error text,                  -- ^[a-z][a-z0-9_]{0,63}$
-  planned_preparation_minutes smallint,  -- 0–60; get-ready minutes the pending check used
-  created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now(),
-  unique (user_id, trip_digest, local_date),
-  check (route_count < 3 or status = 'sent')
-);
-```
-
 - The preference lives outside `travel_settings` and outside the synced profile.
   `travel_settings` is an account-sync row, so a new column there would need a new
   sync contract, and the last contract change stopped older Mac builds from syncing.
@@ -644,8 +508,6 @@ create table travel_leave_reminders (
 - The service role is revoked from both tables except `select (user_id, enabled,
   next_check_at)` on the settings table. That is the job's one cross-account read:
   it selects due accounts and sees nothing else.
-- Indexes: enabled settings by `next_check_at`, and pending reminders by owner and
-  `next_check_at`.
 - Retention: turning reminders off deletes the rows. While on, the job deletes rows
   dated before the account's previous local date. Account deletion cascades.
 - `tests/sql/ticket-275-leave-reminders-smoke.sql` runs these rules against a local
@@ -672,33 +534,6 @@ public.leave_reminder_google_subject() returns text  -- security definer
 - `tests/sql/ticket-276-leave-reminder-identity-smoke.sql` checks these rules.
 
 ### `behavior_definition_events`
-
-```sql
-create table behavior_definition_events (
-  id uuid primary key default gen_random_uuid(),
-  user_id uuid not null references auth.users(id) on delete cascade,
-  behavior_id uuid not null,
-
-  previous_title text,
-  next_title text not null,
-  previous_description text,
-  next_description text,
-  changed_fields text[] not null,
-
-  recorded_at timestamptz not null,
-  source text not null default 'manual'
-    check (source in ('manual', 'import', 'system')),
-  reason text,
-
-  created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now(),
-
-  unique (user_id, id),
-  foreign key (user_id, behavior_id)
-    references behaviors(user_id, id)
-    on delete cascade
-);
-```
 
 `behavior_definition_events` is append-only history for behavior title and
 description definitions. The first row is a baseline: `previous_title` and
@@ -764,35 +599,7 @@ Unchanged graphs retain parent IDs and timestamps; partial changes write only
 changed schedule rows. Separately accepted Note/status actions may update those
 fields on a kept Occurrence without rewriting its schedule identity.
 
-Function-only migrations `20260830223000`, `20260830224000`,
-`20260830230000`, and `20260830231000` implement these conflict/Keep corrections.
-They change no public function signatures or grants. Generated local TypeScript
-types match the existing definitions. These migrations have not been pushed to
-the hosted database by the desktop task.
-
 ### `behavior_configuration_events`
-
-```sql
-create table behavior_configuration_events (
-  id uuid primary key default gen_random_uuid(),
-  user_id uuid not null references auth.users(id) on delete cascade,
-  behavior_id uuid not null,
-  event_kind text not null check (event_kind in ('baseline', 'revision')),
-  previous_configuration jsonb,
-  next_configuration jsonb not null,
-  changed_fields text[] not null,
-  recorded_at timestamptz not null,
-  effective_at timestamptz not null,
-  effective_local_date date not null,
-  timezone text not null,
-  source text not null check (source in ('manual', 'import', 'system')),
-  reason_code text not null,
-  created_at timestamptz not null default now(),
-  unique (user_id, behavior_id, id),
-  foreign key (user_id, behavior_id)
-    references behaviors(user_id, id) on delete cascade
-);
-```
 
 `behavior_configuration_events` stores append-only configuration history. A
 snapshot contains `category_id`, `location_text`, `where_kind`, the complete
@@ -832,23 +639,6 @@ Occurrence lineage as documented in `docs/EXPORT_FORMATS.md`.
 
 ### `behavior_schedules`
 
-```sql
-create table behavior_schedules (
-  id uuid primary key default gen_random_uuid(),
-  user_id uuid not null references auth.users(id) on delete cascade,
-  behavior_id uuid not null references behaviors(id) on delete cascade,
-
-  recurrence_rule jsonb not null,
-  sort_order int not null default 0,
-
-  created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now(),
-
-  unique (user_id, id),
-  unique (user_id, behavior_id, id)
-);
-```
-
 Each behavior has one or more schedules. A schedule owns one recurrence pattern
 and must have one or more owned time entries. Manual form transactions reject
 empty, duplicate, malformed, stale, or cross-owner schedule graphs before the
@@ -868,34 +658,6 @@ occurrences.
 
 ### `behavior_schedule_slots`
 
-```sql
-create table behavior_schedule_slots (
-  id uuid primary key default gen_random_uuid(),
-  user_id uuid not null references auth.users(id) on delete cascade,
-  behavior_id uuid not null references behaviors(id) on delete cascade,
-  behavior_schedule_id uuid,
-
-  kind text not null check (kind in ('exact', 'range')),
-  preset text check (preset is null or preset in ('morning', 'afternoon', 'evening', 'night')),
-  start_time time not null,
-  end_time time,
-  sort_order int not null default 0,
-
-  created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now(),
-
-  unique (user_id, id),
-  constraint behavior_schedule_slots_schedule_owner_fkey
-    foreign key (user_id, behavior_schedule_id)
-    references behavior_schedules(user_id, id)
-    on delete cascade,
-  constraint behavior_schedule_slots_schedule_behavior_owner_fkey
-    foreign key (user_id, behavior_id, behavior_schedule_id)
-    references behavior_schedules(user_id, behavior_id, id)
-    on delete cascade
-);
-```
-
 Supported range presets:
 
 - Morning: 6:00 AM-Noon
@@ -913,54 +675,7 @@ merges candidates with the same behavior, local date, start time, and range
 identity. An exact entry and a range entry that share a start time remain
 distinct. Stable sort order breaks ties only when every identity field matches.
 
-Current uniqueness is enforced with partial indexes:
-
-- `(behavior_schedule_id, start_time)` where `behavior_schedule_id is not null`
-- `(behavior_id, start_time)` where `behavior_schedule_id is null`
-
 ### `occurrences`
-
-```sql
-create table occurrences (
-  id uuid primary key default gen_random_uuid(),
-  user_id uuid not null references auth.users(id) on delete cascade,
-  behavior_id uuid not null references behaviors(id) on delete cascade,
-  behavior_schedule_slot_id uuid references behavior_schedule_slots(id) on delete set null,
-  behavior_configuration_event_id uuid,
-
-  scheduled_for timestamptz not null,
-  local_date date not null,
-  schedule_kind text not null check (schedule_kind in ('exact', 'range')),
-  schedule_preset text check (schedule_preset in ('morning', 'afternoon', 'evening', 'night')),
-  schedule_start_time time not null,
-  schedule_end_time time,
-  schedule_range_identity bigint generated always as (
-    case
-      when schedule_kind = 'exact' then -1::bigint
-      else (extract(epoch from schedule_end_time) * 1000000)::bigint
-    end
-  ) stored,
-
-  status text not null default 'unresolved'
-    check (status in ('unresolved', 'completed', 'not_completed')),
-
-  completed_at timestamptz,
-  status_marked_at timestamptz,
-  note text,
-
-  origin text not null default 'scheduled' check (origin in ('scheduled', 'opportunity')),
-  added_by text check (added_by is null or added_by in ('user', 'daily_brief', 'chat', 'mcp')),
-  check ((origin = 'opportunity') = (added_by is not null)),
-
-  created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now(),
-
-  unique (user_id, id, behavior_id),
-  foreign key (user_id, behavior_id, behavior_configuration_event_id)
-    references behavior_configuration_events(user_id, behavior_id, id)
-    deferrable initially deferred
-);
-```
 
 The schedule identity is a partial unique index over scheduled rows only (see
 "Occurrence uniqueness"). `origin` and `added_by` are described in "Behaviors of
@@ -1019,11 +734,6 @@ functions. Each Occurrence has a chain (`chain_root_id`, `chain_position` 1, 2,
 - `kind`: `move` (new time), `revert` (Undo back to the plan, `to_planned`
   true) or `supersede` (written by the server, `source` = `system`, when the
   Behavior's timezone changes).
-- `timezone`, `local_date`, `weekday`: where and when the record applies.
-- `from_*` and `to_*` instants with `from_planned` and `to_planned`, and
-  `duration_source` for where the length came from.
-- `reason` (planner code), `source` (`daily_brief`, `coach`, `chat`, `mcp`,
-  `person`, `system`), `proposal_id`.
 - `client_ref`, `idempotency_key`, `request_hash`: writer replay protection,
   never synced or exported.
 - `occurrence_id` has no foreign key, so a removed Occurrence keeps its history.
@@ -1068,22 +778,6 @@ conflicts are not synced.
 
 ### `occurrence_time_sessions`
 
-```sql
-create table occurrence_time_sessions (
-  id uuid primary key default gen_random_uuid(),
-  user_id uuid not null references auth.users(id) on delete cascade,
-  occurrence_id uuid not null,
-  behavior_id uuid not null,
-  started_at timestamptz not null,
-  stopped_at timestamptz,
-  created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now(),
-  check (stopped_at is null or stopped_at >= started_at),
-  foreign key (user_id, occurrence_id, behavior_id)
-    references occurrences(user_id, id, behavior_id) on delete cascade
-);
-```
-
 One partial unique index permits at most one running session per
 `(user_id, occurrence_id)`. Users may retain multiple stopped sessions. Owner
 RLS grants select, insert, update, and delete only to the authenticated owner.
@@ -1116,29 +810,6 @@ standard time sessions. A running session is skipped when its target Occurrence
 already has a running session.
 
 ### `occurrence_sync_state`
-
-```sql
-create table occurrence_sync_state (
-  user_id uuid primary key references auth.users(id) on delete cascade,
-
-  timezone text not null default 'America/New_York',
-  last_synced_local_date date,
-  synced_through_local_date date,
-  last_successful_sync_at timestamptz,
-
-  stale boolean not null default true,
-  stale_reason text default 'never_synced',
-
-  last_sync_behavior_count int not null default 0,
-  last_sync_created_count int not null default 0,
-  last_sync_updated_count int not null default 0,
-  last_sync_deleted_count int not null default 0,
-  state_version bigint not null default 0,
-
-  created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now()
-);
-```
 
 `occurrence_sync_state` is a per-user freshness contract for generated
 occurrence rows. Write paths mark it stale when behavior schedules, account
@@ -1176,66 +847,6 @@ population grows.
 Keep the repository query and index order aligned when the batch policy changes.
 
 ### `occurrence_status_events`
-
-```sql
-create table occurrence_status_events (
-  id uuid primary key default gen_random_uuid(),
-  user_id uuid not null references auth.users(id) on delete cascade,
-  occurrence_id uuid not null,
-  behavior_id uuid not null,
-
-  previous_status text
-    check (previous_status is null or previous_status in ('unresolved', 'completed', 'not_completed')),
-  status text not null
-    check (status in ('unresolved', 'completed', 'not_completed')),
-  status_semantics text not null
-    check (status_semantics in (
-      'explicit_user_mark',
-      'explicit_user_correction',
-      'imported_explicit',
-      'system_rule_declared',
-      'ambiguous_import'
-    )),
-
-  recorded_at timestamptz not null,
-  effective_at timestamptz,
-  local_date date not null,
-  timezone text not null default 'America/New_York',
-
-  source_capture_method text not null default 'manual_tap'
-    check (source_capture_method in (
-      'manual_tap',
-      'manual_text',
-      'system_generated',
-      'imported',
-      'inferred',
-      'derived',
-      'ai_generated',
-      'unknown'
-    )),
-  source_confidence text not null default 'high'
-    check (source_confidence in (
-      'high',
-      'medium',
-      'low',
-      'ambiguous',
-      'unknown'
-    )),
-  revises_event_id uuid,
-  reason_code text,
-
-  created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now(),
-
-  unique (user_id, id),
-  foreign key (user_id, revises_event_id)
-    references occurrence_status_events(user_id, id)
-    on delete set null (revises_event_id),
-  foreign key (user_id, occurrence_id, behavior_id)
-    references occurrences(user_id, id, behavior_id)
-    on delete cascade
-);
-```
 
 This table is the internal append-only status history used for BehaviorLog
 alignment. On first manual resolution, store `explicit_user_mark`. When a user
@@ -1384,51 +995,6 @@ User-approved merge apply rules:
 
 ### `behaviorlog_import_runs`
 
-```sql
-create table behaviorlog_import_runs (
-  id uuid primary key default gen_random_uuid(),
-  user_id uuid not null references auth.users(id) on delete cascade,
-
-  bundle_format text not null,
-  schema_version text,
-  manifest_sha256 text,
-  bundle_fingerprint text,
-  accepted_preview_run_id uuid,
-  accepted_preview_fingerprint text,
-
-  producer_name text,
-  producer_version text,
-  subject_id_strategy text,
-  privacy_redaction_level text,
-
-  import_mode text not null
-    check (
-      import_mode in (
-        'preview_only',
-        'create_missing_only',
-        'merge_preview',
-        'merge_by_user_approved_plan',
-        'restore_preview',
-        'restore_apply'
-      )
-    ),
-  dry_run_summary jsonb not null default '{}'::jsonb,
-  status text not null default 'previewed'
-    check (status in ('previewed', 'applied', 'failed', 'cancelled')),
-  failure_message text,
-
-  started_at timestamptz not null default now(),
-  completed_at timestamptz,
-  created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now(),
-
-  unique (user_id, id),
-  foreign key (user_id, accepted_preview_run_id)
-    references behaviorlog_import_runs(user_id, id)
-    on delete restrict
-);
-```
-
 This table is the auditable import ledger. It records BehaviorLog bundle and
 schema metadata, manifest/fingerprint hashes, producer information, privacy
 profile hints, the requested import mode, a dry-run summary snapshot, status,
@@ -1519,34 +1085,6 @@ data.
 
 ### `behaviorlog_import_record_mappings`
 
-```sql
-create table behaviorlog_import_record_mappings (
-  id uuid primary key default gen_random_uuid(),
-  user_id uuid not null references auth.users(id) on delete cascade,
-  import_run_id uuid not null,
-
-  record_type text not null
-    check (
-      record_type in (
-        'behavior',
-        'schedule',
-        'occurrence',
-        'status_event',
-        'behavior_definition_event',
-        'time_session',
-        'note',
-        'intervention'
-      )
-    ),
-  external_id text not null,
-  local_id uuid not null,
-
-  created_at timestamptz not null default now(),
-
-  unique (import_run_id, record_type, external_id)
-);
-```
-
 Mapping rows connect external BehaviorLog record ids to local Cadence ids for a
 single import run. The unique constraint makes repeated mapping inserts
 idempotent for the same run, record type, and external id. The table supports
@@ -1557,65 +1095,6 @@ BehaviorLog ids and may be non-UUID values; restore apply may map ids such as
 original external id here.
 
 ### `imported_notes`
-
-```sql
-create table imported_notes (
-  id uuid primary key default gen_random_uuid(),
-  user_id uuid not null references auth.users(id) on delete cascade,
-  import_run_id uuid not null,
-  external_id text not null,
-
-  target_type text not null
-    check (target_type in ('behavior', 'occurrence', 'status_event', 'review')),
-  target_external_id text not null,
-  target_local_id uuid,
-
-  body_markdown text not null,
-  note_role text not null
-    check (note_role in ('user', 'imported', 'system', 'ai_generated')),
-  sensitivity text
-    check (
-      sensitivity is null
-      or sensitivity in ('low', 'medium', 'high', 'restricted')
-  ),
-  source_original_id text,
-  source_capture_method text not null
-    check (
-      source_capture_method in (
-        'manual_tap',
-        'manual_text',
-        'system_generated',
-        'imported',
-        'inferred',
-        'derived',
-        'ai_generated',
-        'unknown'
-      )
-    ),
-  source_confidence text not null
-    check (
-      source_confidence in (
-        'high',
-        'medium',
-        'low',
-        'ambiguous',
-        'unknown'
-      )
-    ),
-  imported_created_at timestamptz not null,
-  imported_updated_at timestamptz,
-  metadata jsonb not null default '{}'::jsonb,
-
-  created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now(),
-
-  unique (user_id, id),
-  unique (import_run_id, external_id),
-  foreign key (user_id, import_run_id)
-    references behaviorlog_import_runs(user_id, id)
-    on delete cascade
-);
-```
 
 `imported_notes` stores passive BehaviorLog note context for behavior,
 occurrence, status-event, and review attachments. `target_local_id` points to
@@ -1632,54 +1111,6 @@ High and restricted sensitivity notes are allowed only after preview warnings
 and explicit apply acknowledgement. AI-generated notes are skipped in v1.
 
 ### `imported_interventions`
-
-```sql
-create table imported_interventions (
-  id uuid primary key default gen_random_uuid(),
-  user_id uuid not null references auth.users(id) on delete cascade,
-  import_run_id uuid not null,
-  external_id text not null,
-
-  behavior_external_id text not null,
-  occurrence_external_id text not null,
-  behavior_id uuid,
-  occurrence_id uuid,
-
-  intervention_type text,
-  channel text not null check (channel in (
-    'browser_push', 'email', 'sms', 'mobile_push', 'in_app',
-    'calendar_notification', 'voice_assistant', 'webhook', 'other', 'none'
-  )),
-  delivery_status text not null
-    check (delivery_status in (
-      'pending', 'sent', 'delivered', 'failed', 'cancelled', 'suppressed', 'unknown'
-    )),
-  scheduled_send_at timestamptz not null,
-  sent_at timestamptz,
-  failure_reason text,
-
-  source_original_id text,
-  source_capture_method text not null,
-  source_confidence text not null,
-  redacted_sensitivity_indicators jsonb not null default '{}'::jsonb,
-  metadata jsonb not null default '{}'::jsonb,
-
-  created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now(),
-
-  unique (user_id, id),
-  unique (import_run_id, external_id),
-  foreign key (user_id, import_run_id)
-    references behaviorlog_import_runs(user_id, id)
-    on delete cascade,
-  foreign key (user_id, behavior_id)
-    references behaviors(user_id, id)
-    on delete set null (behavior_id),
-  foreign key (user_id, occurrence_id)
-    references occurrences(user_id, id)
-    on delete set null (occurrence_id)
-);
-```
 
 `imported_interventions` stores passive BehaviorLog Intervention Profile
 history. It records the BehaviorLog intervention id, external behavior and
@@ -1713,27 +1144,6 @@ history.
 
 ### `reminder_deliveries`
 
-```sql
-create table reminder_deliveries (
-  id uuid primary key default gen_random_uuid(),
-  user_id uuid not null references auth.users(id) on delete cascade,
-  occurrence_id uuid not null references occurrences(id) on delete cascade,
-
-  channel text not null check (channel in ('browser_push', 'email')),
-  scheduled_send_at timestamptz not null,
-  sent_at timestamptz,
-  processing_started_at timestamptz,
-  import_run_id uuid,
-  imported_intervention_id uuid,
-  status text not null default 'pending'
-    check (status in ('pending', 'sent', 'failed', 'cancelled')),
-
-  error text,
-  created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now()
-);
-```
-
 `import_run_id` and `imported_intervention_id` are nullable provenance fields
 used only for explicit imported-intervention promotion. App-generated reminder
 deliveries keep both fields null. Promoted deliveries must set both fields and
@@ -1748,33 +1158,7 @@ before-update guard prevents non-`service_role` callers from moving `sent` or
 `processing_started_at`. Server-only reminder processing retains the
 `service_role` exception for provider-result recording and claim maintenance.
 
-### `account_sync_apply_receipts`
-
-Ticket 120 adds an immutable owner-scoped receipt for desktop account-sync
-idempotency. Its primary key is `(user_id, idempotency_key)`. It binds the
-request, baseline, local, hosted, and result fingerprints to the exact result
-JSON. Authenticated clients may select only their own receipts. They receive no
-insert, update, or delete grant. The authenticated-only atomic apply function
-writes the receipt in the same transaction as accepted hosted product changes.
-
-The hosted snapshot function reads the Ticket 116 boundary in one transaction,
-orders typed entities deterministically, rejects more than 100,000 rows in any
-collection, and rejects a complete result above 64 MiB. It excludes Auth
-secrets, push subscriptions, occurrence-generation state, device-local
-native notification state, and the hosted-only leave reminder tables (Ticket 275).
-
 ### `launch_rate_limits`
-
-```sql
-create table launch_rate_limits (
-  user_id uuid not null references auth.users(id) on delete cascade,
-  action text not null check (action in ('export_download', 'push_subscription_registration', 'travel_home_lookup')),
-  window_started_at timestamptz not null,
-  attempt_count integer not null check (attempt_count > 0),
-  updated_at timestamptz not null default now(),
-  primary key (user_id, action)
-);
-```
 
 `launch_rate_limits` is operational account data. It stores no behavior text,
 Note, request body, export content, IP address, recipient, endpoint, or billing
@@ -1793,23 +1177,6 @@ counter stores no position, address or request body. A denied attempt makes no s
 reservation and no provider call.
 
 ### `push_subscriptions`
-
-```sql
-create table push_subscriptions (
-  id uuid primary key default gen_random_uuid(),
-  user_id uuid not null references auth.users(id) on delete cascade,
-
-  endpoint text not null,
-  p256dh text not null,
-  auth text not null,
-
-  user_agent text,
-  active boolean not null default true,
-
-  created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now()
-);
-```
 
 An active push endpoint belongs to at most one account. The database enforces
 this with a partial unique index on `endpoint` where `active = true`, while the
@@ -1854,19 +1221,6 @@ when available and deactivates only the matching RLS-visible active row before
 the local Auth session is cleared. A missing endpoint or missing row is a no-op.
 Existing browser subscriptions need no stored client migration because
 PushManager supplies their endpoint at submit time.
-
-### `exports`
-
-Optional. Only implement if useful for export history.
-
-```sql
-create table exports (
-  id uuid primary key default gen_random_uuid(),
-  user_id uuid not null references auth.users(id) on delete cascade,
-  export_type text not null check (export_type in ('jsonl', 'csv', 'json_backup', 'behaviorlog_bundle')),
-  created_at timestamptz not null default now()
-);
-```
 
 ### Account deletion
 
@@ -1999,17 +1353,7 @@ When a behavior changes:
 
 ## Occurrence uniqueness
 
-Use:
-
-```sql
-create unique index occurrences_schedule_identity_key on occurrences (
-  behavior_id,
-  local_date,
-  schedule_start_time,
-  schedule_range_identity
-) where origin = 'scheduled';
-unique (user_id, id, behavior_id)
-```
+Columns, types, defaults and indexes: `supabase/migrations/` and the generated `lib/db/database.types.ts`.
 
 The schedule identity covers scheduled rows only, so an opportunity Occurrence never
 blocks a planned one. Generation names the index with
@@ -2190,10 +1534,7 @@ Analytics and Export do not use it for historical ranges.
 
 ### `public.list_my_occurrence_time_session_history(date, date, boolean, timestamptz, timestamptz, uuid, integer)`
 
-Ticket 094 adds this separately named historical read. Its parameters are
-`range_start_local_date`, `range_end_local_date`, `include_archived`,
-`through_started_at`, `cursor_started_at`, `cursor_session_id`, and
-`page_size`, in that order.
+Ticket 094 adds this separately named historical read.
 
 The function joins `occurrences` to `occurrence_time_sessions` on owner,
 Occurrence, and Behavior identity. It joins `behaviors` to apply the current
@@ -2400,21 +1741,7 @@ ends therefore never remove an opportunity row.
 Functions (both `security definer`, `authenticated` only, owner from `auth.uid()`, one
 per-account advisory lock):
 
-```sql
-public.add_opportunity_occurrence(
-  target_behavior_id uuid,
-  planned_local_date date,
-  planned_start_time time,
-  planned_end_time time default null,     -- null: exact time; set: time range
-  planned_preset text default null,       -- range only: morning, afternoon, evening, night
-  planned_added_by text default 'user',   -- user, daily_brief, chat, mcp
-  mark_completed boolean default false,   -- "Done now"
-  planned_occurrence_id uuid default null -- idempotent replay key
-) returns jsonb  -- {created, occurrence, status_event}
-
-public.remove_opportunity_occurrence(target_occurrence_id uuid)
-  returns jsonb  -- {removed, occurrence, cancelled_reminder_count}
-```
+Function signatures: `supabase/migrations/` and the generated `lib/db/database.types.ts`.
 
 `add_opportunity_occurrence` requires the Behavior to be the caller's, an opportunity,
 active and not archived, and running both now and at the planned time
@@ -2745,8 +2072,7 @@ or place key. Ticket 357 added the column and its read path.
 composite primary key is `(user_id, id)`. `id` is `global` with null `behavior_id`,
 or the exact Behavior UUID text with that owned `behavior_id`. Composite ownership
 foreign keys and RLS reject foreign Behaviors; account/Behavior deletion cascades.
-Fields are `enabled boolean`, `entries jsonb`, `excluded_occurrence_ids jsonb`,
-`revision integer`, and `updated_at timestamptz`. Global arrays must be empty.
+Global arrays must be empty.
 Since Ticket 305 an absent global state means on, and only a stored global
 `enabled = false` turns the feature off. Behavior rows keep `enabled` for storage
 and synchronization, but it no longer gates matching or quick-fill. Migration
@@ -2836,14 +2162,7 @@ full preview. No historical product records are omitted.
 
 `day_notes` stores one note per user and calendar date:
 
-| Column | Type | Notes |
-| --- | --- | --- |
-| `id` | uuid | Primary key. Stable across sync and exports. |
-| `user_id` | uuid | Owner; references `profiles(id)`, cascades on account deletion. |
-| `local_date` | date | Calendar date in the user's timezone. Unique per user. |
-| `note` | text, nullable | Normalized like Occurrence notes; non-blank, at most 2,000 characters, or null when cleared. |
-| `revision` | integer | Starts at 1 and increases on each change. |
-| `created_at`, `updated_at` | timestamptz | Server time. |
+Columns, types, defaults and indexes: `supabase/migrations/` and the generated `lib/db/database.types.ts`.
 
 RLS allows the owner to select rows. Direct writes are revoked.
 `public.save_day_note(target_local_date, expected_note, next_note)` binds ownership
