@@ -4,7 +4,7 @@
 > implementation. No iOS code, real ticket or ticket number exists. Mobile work stays out
 > of scope in `AGENTS.md` until the owner activates the track.
 >
-> **Synced through:** `a91f32dd` (`origin/main`, December 1, 2026).
+> **Synced through:** `2ed46141` (`origin/main`, December 2, 2026).
 >
 > **Not a source of truth.** Product behavior is owned by `docs/UI_SPEC.md`,
 > `docs/USER_FLOWS.md`, `docs/ROUTE_MAP.md`, `interaction-registry.json` and
@@ -25,7 +25,7 @@
    Onboarding sit in front of them.
 3. **Explicit sizing** across three iPhone width tiers and Dynamic Type through AX5
    (Section 4).
-4. **Every web feature shipped or decided through `a91f32dd`** is mapped (Sections 5–10).
+4. **Every web feature shipped or decided through `2ed46141`** is mapped (Sections 5–10).
    Features behind a production-off flag on web port behind the same server flag; iPhone
    never turns on a feature that web has off. `CADENCE_ALONGSIDE` is on in Production
    since November 28, 2026.
@@ -199,6 +199,22 @@ Rules for every tier:
   a full-height sheet grouped by local day ("2 left to decide" / "None left to decide").
   Rows resolved today stay in their original day group until local midnight, derived from
   `status_marked_at`.
+- **Mark details** (`INT-TIMELINE-018`, `components/timeline/OccurrenceMarkDetails.tsx`;
+  thresholds `MARK_DETAIL_PROMPTS` in `status.resolver.ts`, rows MRK-01 and MRK-02).
+  Right after a Completed mark, one quiet line next to the title:
+  - **Late** (120+ minutes after the set time, or after a range ends): **Done at** {set
+    time} · **Just now** · **Other time**; a range reads "Done earlier? Just now · Other
+    time".
+  - **Early** (60+ minutes before the set time, or before a range starts, since
+    `2ed46141`): "Done early? **Just now** · **Other time**".
+  - **Just now** now writes a confirmed `done_at` event at the tap time (it no longer
+    only closes the line). **Other time** is an inline time picker with **Save**. Saves
+    show `timeline.done-at-saved` ("Saved as done at {time}."). A time after the tap or
+    before the item's day, or a change from another device, shows Not changed.
+  - After Not Completed: "Why?" with No time · Forgot · Low energy · Away · Chose not
+    to; one tap saves.
+  - Works offline: the Mac writes it locally (`recordLocalDoneAt`, `"just_now"` accepted)
+    and the iPhone uses the same command.
 
 ### 6.3 Notes
 
@@ -369,7 +385,12 @@ no copy makes it read as a pause. Reference: `components/periods/PeriodControl.t
     slot arrives re-planned with its reason. Refusals name the cause. **Don't suggest
     moving this** after No or Undo on four different days. Moves change today only.
   - **Coach:** daily tips, past tips drilldown, and schedule proposals ("Try for two
-    weeks") that the person confirms.
+    weeks") that the person confirms. Since `2ed46141` a time proposal can also come
+    from completion times (coach signal `completion_time_shift`, evidence source
+    `completion_time`, rows SIG-21 and PROP-09): confirmed done-at times count fully,
+    unconfirmed taps 60+ minutes early count half, unconfirmed late taps not at all.
+    The server writes the reason line ("You finished it around 7:00 AM on 4 of the last
+    28 days."), so the card needs no client change.
   - The brief and tips also read day notes and Period labels and dates (D35). Hosted;
     no client change.
 - The banner never blocks tracking or steals focus.
