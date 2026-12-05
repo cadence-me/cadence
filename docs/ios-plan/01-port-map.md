@@ -47,7 +47,7 @@ this file. Messaging impact: none.
 | Notices | Every notice's words come from `packages/core/src/notices/catalog/*.json` through `noticeText(id)`. Swift never hard-codes notice text. | `components/feedback/Notice.tsx` |
 | Avatar | States and gestures come from `packages/core/src/advisor-avatar/catalog.json`; one resolver picks the state. Assets are generated from `assets/advisor-avatar/master.svg`. | `components/advisor/AdvisorAvatar.tsx` |
 | Hosted features | AI (Daily Brief, Coach, Chat, AI Notes), connectors, travel routing and place search call the same hosted routes as the Mac, with a Bearer session. | `docs/ROUTE_MAP.md` |
-| Interaction inventory | Each `interaction-registry.json` intent with mobile status `deferred` becomes `implemented` with an iOS reference at build time. `not_applicable` intents stay so. | `docs/INTERACTION_REGISTRY.md` |
+| Interaction inventory | Each `interaction-registry.json` intent with mobile status `deferred` becomes `implemented` with an iOS reference at build time. `not_applicable` intents stay so. | `interaction-registry.json`; `npm run interactions:check` |
 
 ### 2.1 Design tokens
 

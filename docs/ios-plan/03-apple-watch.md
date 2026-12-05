@@ -163,7 +163,7 @@ model. The watch shows it immediately and never decides a status rule
 - Input: SwiftUI `TextField`, which offers dictation, Scribble and the
   keyboard on supported models. The system dictation sheet is the fallback.
   Speech recognition runs in the system; Cadence adds no speech feature and no
-  audio recording (speech features stay out of scope in `AGENTS.md`).
+  audio recording (AI speech features stay out of scope in `docs/PRODUCT_SPEC.md`).
 - Target: an Occurrence Note or a day Note. Both already accept an expected
   value in core: `updateOccurrenceNote({ occurrenceId, expectedNote, note })`
   and `DayNoteSaveCommit { localDate, expectedNote, note }`
