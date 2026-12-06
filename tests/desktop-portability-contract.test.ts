@@ -7,13 +7,9 @@ import { createBehavior, updateBehavior } from "@cadence/core/services/behavior.
 import { createLocalBehaviorStore } from "../apps/desktop/src/local-behavior.service";
 import { getLocalExportDownload, getLocalExportPageData } from "../apps/desktop/src/local-export.service";
 import { ensureLocalOccurrencesFresh } from "../apps/desktop/src/local-generation.service";
-import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
-import { copyFile, mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import path from "node:path";
-import { createInterface } from "node:readline";
+import { copyFile, writeFile } from "node:fs/promises";
 import { Temporal } from "@js-temporal/polyfill";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { localCommand } from "../apps/desktop/src/local-store";
 import { previewLocalBehaviorLogImport, applyLocalBehaviorLogImport } from "../apps/desktop/src/local-import.service";
 import { previewLocalBehaviorLogRestore, applyLocalBehaviorLogRestore } from "../apps/desktop/src/local-restore.service";
@@ -35,48 +31,21 @@ import { resolveBehaviorLogRestorePreview } from "@cadence/core/resolvers/behavi
 import { existingRecords } from "@cadence/core/services/behaviorlog-write-plan";
 import { accountSyncFingerprint } from "@cadence/core/resolvers/account-sync.resolver";
 import { portabilityEntities } from "../apps/desktop/src/account/account-sync";
+import { useSqliteContractRunner } from "./helpers/desktop-sqlite-contract";
 
 const NOW = Temporal.Instant.from("2026-08-30T12:00:00Z");
 describe.skipIf(!process.env.CADENCE_SQLITE_CONTRACT)("BehaviorLog clients against real SQLite", () => {
-  let directory: string;
-  let child: ChildProcessWithoutNullStreams;
-  let stopped: Promise<void>;
   let maximumRequestBytes = 0;
-  async function start() {
-    child = spawn(path.resolve("apps/desktop/src-tauri/target/debug/local-store-contract"), [path.join(directory, "contract.sqlite3")]);
-    const pending: { resolve: (value: unknown) => void; reject: (error: Error) => void }[] = [];
-    let stderr = "";
-    child.stderr.on("data", (chunk) => { stderr += chunk.toString(); });
-    createInterface({ input: child.stdout }).on("line", (line) => {
-      const waiter = pending.shift();
-      if (!waiter) return;
-      try {
-        const response = JSON.parse(line);
-        if (response.error) waiter.reject(new Error(response.error));
-        else waiter.resolve(response.result);
-      } catch (error) { waiter.reject(error as Error); }
-    });
-    child.on("error", (error) => { for (const waiter of pending.splice(0)) waiter.reject(error); });
-    stopped = new Promise((resolve) => child.on("close", () => {
-      for (const waiter of pending.splice(0)) waiter.reject(new Error(`SQLite runner exited: ${stderr}`));
-      resolve();
-    }));
-    transport.send = (request) => new Promise((resolve, reject) => {
-      pending.push({ resolve, reject });
-      const payload = JSON.stringify(request);
-      maximumRequestBytes = Math.max(maximumRequestBytes, Buffer.byteLength(payload));
-      if (process.env.CADENCE_CAPACITY_TRACE === "1") console.info(JSON.stringify({ nativeRequestBytes: Buffer.byteLength(payload) }));
-      child.stdin.write(`${payload}\n`);
-    });
-  }
-  async function stop() { child.stdin.end(); await stopped; }
-  beforeEach(async () => { maximumRequestBytes = 0; directory = await mkdtemp(path.join(tmpdir(), "cadence-ts-sqlite-")); await start(); });
-  afterEach(async () => { vi.restoreAllMocks(); await stop(); await rm(directory, { recursive: true, force: true }); });
+  const runner = useSqliteContractRunner(transport, { onRequest: (bytes) => {
+    maximumRequestBytes = Math.max(maximumRequestBytes, bytes);
+    if (process.env.CADENCE_CAPACITY_TRACE === "1") console.info(JSON.stringify({ nativeRequestBytes: bytes }));
+  } });
+  beforeEach(() => { maximumRequestBytes = 0; });
 
   it.skipIf(!process.env.CADENCE_PRIVATE_DATABASE)("previews the private all-time database copy without applying writes", async () => {
-    await stop();
-    await copyFile(process.env.CADENCE_PRIVATE_DATABASE!, path.join(directory, "contract.sqlite3"));
-    await start();
+    await runner.stop();
+    await copyFile(process.env.CADENCE_PRIVATE_DATABASE!, runner.databasePath);
+    await runner.start();
     const profile = await localCommand("readProfile", {});
     const bundle = await getLocalExportPageData(profile, { range: "all", includeNotes: true, includeTimeTracking: true });
     const existing = existingRecords(await localCommand("readImportSnapshot", { profileId: profile.id }));
@@ -158,7 +127,7 @@ describe.skipIf(!process.env.CADENCE_SQLITE_CONTRACT)("BehaviorLog clients again
     const form = accepted(zip, preview, "import"); form.set("confirm_sensitive_notes", "yes");
     const applied = await applyLocalBehaviorLogImport(profile, form, NOW);
     expect(applied.status, applied.message ?? "").toBe("applied");
-    await stop(); await start();
+    await runner.restart();
     const stored = await localCommand("readImportSnapshot", { profileId: profile.id });
     expect(stored.occurrences).toHaveLength(2);
     expect(stored.occurrences.every((row) => row.behavior_configuration_event_id === null)).toBe(true);

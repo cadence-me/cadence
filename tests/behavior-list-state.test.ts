@@ -10,48 +10,22 @@ import type { BehaviorView } from "../lib/types/behavior";
 
 describe("behavior list state", () => {
   it("inserts a server-confirmed behavior in visible list order", () => {
-    const created = behaviorView({
-      id: "created",
-      title: "Brush teeth",
-      scheduledTime: "07:00",
-    });
+    const created = behaviorView({ id: "created", title: "Brush teeth", scheduledTime: "07:00" });
     const result = upsertBehaviorView(
       [
-        behaviorView({
-          id: "later",
-          title: "Evening reset",
-          scheduledTime: "21:00",
-        }),
-        behaviorView({
-          id: "same-time-later-title",
-          title: "Read",
-          scheduledTime: "07:00",
-        }),
+        behaviorView({ id: "later", title: "Evening reset", scheduledTime: "21:00" }),
+        behaviorView({ id: "same-time-later-title", title: "Read", scheduledTime: "07:00" }),
       ],
       created,
     );
 
-    expect(result.map((behavior) => behavior.id)).toEqual([
-      "created",
-      "same-time-later-title",
-      "later",
-    ]);
+    expect(result.map((behavior) => behavior.id)).toEqual(["created", "same-time-later-title", "later"]);
   });
 
   it("replaces an existing behavior instead of duplicating it", () => {
     const result = upsertBehaviorView(
-      [
-        behaviorView({
-          id: "existing",
-          title: "Old title",
-          scheduledTime: "10:00",
-        }),
-      ],
-      behaviorView({
-        id: "existing",
-        title: "New title",
-        scheduledTime: "09:00",
-      }),
+      [behaviorView({ id: "existing", title: "Old title", scheduledTime: "10:00" })],
+      behaviorView({ id: "existing", title: "New title", scheduledTime: "09:00" }),
     );
 
     expect(result).toHaveLength(1);
@@ -59,69 +33,36 @@ describe("behavior list state", () => {
   });
 
   it("removes a behavior by id", () => {
-    const result = removeBehaviorView(
-      [behaviorView({ id: "keep" }), behaviorView({ id: "remove" })],
-      "remove",
-    );
+    const result = removeBehaviorView([behaviorView({ id: "keep" }), behaviorView({ id: "remove" })], "remove");
 
     expect(result.map((behavior) => behavior.id)).toEqual(["keep"]);
   });
 
   it("keeps a client-created behavior visible until either server list owns its id", () => {
-    const created = behaviorView({
-      id: "created",
-      title: "Client-created title",
-    });
+    const created = behaviorView({ id: "created", title: "Client-created title" });
 
     expect(reconcileCreatedBehaviorViews([created], [], [])).toEqual([created]);
 
-    expect(
-      reconcileCreatedBehaviorViews(
-        [created],
-        [
-          behaviorView({
-            id: "created",
-            title: "Server-confirmed title",
-          }),
-        ],
-        [],
-      ),
-    ).toEqual([]);
+    expect(reconcileCreatedBehaviorViews([created], [behaviorView({ id: "created", title: "Server-confirmed title" })], [])).toEqual([]);
   });
 
   it("discards a stale client-created row across archive and restore server transitions", () => {
     const created = behaviorView({ id: "created", active: true });
-    const archived = behaviorView({
-      id: "created",
-      active: false,
-      archivedAt: "2026-06-27T12:00:00Z",
-    });
+    const archived = behaviorView({ id: "created", active: false, archivedAt: "2026-06-27T12:00:00Z" });
 
-    const afterArchive = reconcileCreatedBehaviorViews(
-      [created],
-      [],
-      [archived],
-    );
+    const afterArchive = reconcileCreatedBehaviorViews([created], [], [archived]);
     expect(afterArchive).toEqual([]);
 
     const afterRestore = reconcileCreatedBehaviorViews(
       afterArchive,
-      [
-        behaviorView({
-          id: "created",
-          active: true,
-          updatedAt: "2026-06-28T12:00:00Z",
-        }),
-      ],
+      [behaviorView({ id: "created", active: true, updatedAt: "2026-06-28T12:00:00Z" })],
       [],
     );
     expect(afterRestore).toEqual([]);
   });
 });
 
-function behaviorView(
-  overrides: Partial<BehaviorView> & Pick<BehaviorView, "id">,
-): BehaviorView {
+function behaviorView(overrides: Partial<BehaviorView> & Pick<BehaviorView, "id">): BehaviorView {
   return {
     id: overrides.id,
     title: overrides.title ?? "Behavior",
@@ -168,8 +109,11 @@ function behaviorView(
 describe("category projection", () => {
   it("filters by identity, sorts deterministically, and preserves source rows", () => {
     const categories = [{ id: "b" }, { id: "a" }];
-    const rows = [behaviorView({ id: "3", title: "A", categoryId: "" }),
-      behaviorView({ id: "2", title: "A", categoryId: "a" }), behaviorView({ id: "1", title: "Z", categoryId: "b" })];
+    const rows = [
+      behaviorView({ id: "3", title: "A", categoryId: "" }),
+      behaviorView({ id: "2", title: "A", categoryId: "a" }),
+      behaviorView({ id: "1", title: "Z", categoryId: "b" }),
+    ];
     const before = structuredClone(rows);
     expect(projectBehaviorList(rows, categories, "all", "category").rows.map((row) => row.id)).toEqual(["1", "2", "3"]);
     expect([...projectBehaviorList(rows, categories, "a", "name").visibleIds]).toEqual(["2"]);

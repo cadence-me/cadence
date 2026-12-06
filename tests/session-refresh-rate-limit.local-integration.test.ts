@@ -1,9 +1,8 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
 import { randomUUID } from "node:crypto";
 import { createClient, type Session } from "@supabase/supabase-js";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { writeEvidence } from "./helpers/local-integration-harness";
 
 // Ticket 339: Cadence's proxy refreshes expired sessions from its server, so Supabase
 // Auth's per-address /token limit was shared by everyone, and a refused refresh
@@ -115,9 +114,7 @@ run(`session refresh limits per person (expect ${expectMode})`, () => {
 
   afterAll(async () => {
     for (const id of userIds) await admin().auth.admin.deleteUser(id).catch(() => {});
-    if (!evidencePath) return;
-    mkdirSync(dirname(evidencePath), { recursive: true });
-    writeFileSync(evidencePath, `${JSON.stringify({ at: new Date().toISOString(), expect: expectMode, evidence }, null, 2)}\n`);
+    writeEvidence(evidencePath, { at: new Date().toISOString(), expect: expectMode, evidence });
   });
 
   it("keeps a valid session without calling /token, and refreshes an expired one", async () => {

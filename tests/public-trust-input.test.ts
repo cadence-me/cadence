@@ -1,12 +1,16 @@
-import { spawnSync } from "node:child_process";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { expect, it } from "vitest";
 
-it.each(["application", "marketing"].flatMap((operation) =>
-  [401, 403, 404, 409, 429, 500, 503].map((status) => ({ operation, status })),
-))("reports only $operation HTTP $status when Preview access fails", async ({ operation, status }) => {
+const execFileAsync = promisify(execFile);
+
+it.concurrent.each([
+  { operation: "application", status: 403 },
+  { operation: "marketing", status: 503 },
+])("reports only $operation HTTP $status when Preview access fails", async ({ operation, status }) => {
   const directory = await mkdtemp(path.join(os.tmpdir(), "cadence-trust-input-"));
   const output = path.join(directory, "input.json");
   const trace = path.join(directory, "requests.json");
@@ -34,31 +38,42 @@ it.each(["application", "marketing"].flatMap((operation) =>
     };
   `;
   try {
-    const result = spawnSync(process.execPath, [
-      "--import", `data:text/javascript,${encodeURIComponent(preload)}`,
-      "scripts/prepare-public-trust-input.mjs", "--output", output,
-    ], {
-      encoding: "utf8",
-      timeout: 10_000,
-      env: {
-        NODE_ENV: "test",
-        TRUST_SOURCE_COMMIT: "a".repeat(40), TRUST_TARGET: "preview",
-        TRUST_APPLICATION_DEPLOYMENT_ID: "app-deployment",
-        TRUST_APPLICATION_DEPLOYMENT_URL: "https://app.example.com",
-        TRUST_MARKETING_DEPLOYMENT_ID: "marketing-deployment",
-        TRUST_MARKETING_DEPLOYMENT_URL: "https://marketing.example.com",
-        VERCEL_APPLICATION_PROJECT_ID: "app-project",
-        VERCEL_MARKETING_PROJECT_ID: "marketing-project",
-        VERCEL_TOKEN: "private-test-token",
-        TRUST_PAGES_ORIGIN: "https://example.github.io/cadence/",
-        GITHUB_REPOSITORY: "example/cadence", GITHUB_RUN_ID: "123",
-        GITHUB_SERVER_URL: "https://github.com",
-      },
-    });
-    expect(result.error).toBeUndefined();
-    expect(result.status).toBe(1);
-    expect(result.stdout).toBe("");
-    expect(result.stderr).toBe(`Unable to create a temporary Preview access boundary for ${operation} (HTTP ${status}).\n`);
+    let statusCode = 0;
+    let stdout = "";
+    let stderr = "";
+    try {
+      const ok = await execFileAsync(process.execPath, [
+        "--import", `data:text/javascript,${encodeURIComponent(preload)}`,
+        "scripts/prepare-public-trust-input.mjs", "--output", output,
+      ], {
+        encoding: "utf8",
+        timeout: 10_000,
+        env: {
+          NODE_ENV: "test",
+          TRUST_SOURCE_COMMIT: "a".repeat(40), TRUST_TARGET: "preview",
+          TRUST_APPLICATION_DEPLOYMENT_ID: "app-deployment",
+          TRUST_APPLICATION_DEPLOYMENT_URL: "https://app.example.com",
+          TRUST_MARKETING_DEPLOYMENT_ID: "marketing-deployment",
+          TRUST_MARKETING_DEPLOYMENT_URL: "https://marketing.example.com",
+          VERCEL_APPLICATION_PROJECT_ID: "app-project",
+          VERCEL_MARKETING_PROJECT_ID: "marketing-project",
+          VERCEL_TOKEN: "private-test-token",
+          TRUST_PAGES_ORIGIN: "https://example.github.io/cadence/",
+          GITHUB_REPOSITORY: "example/cadence", GITHUB_RUN_ID: "123",
+          GITHUB_SERVER_URL: "https://github.com",
+        },
+      });
+      stdout = ok.stdout;
+      stderr = ok.stderr;
+    } catch (error) {
+      const failed = error as { code?: number; stdout?: string; stderr?: string };
+      statusCode = failed.code ?? 1;
+      stdout = failed.stdout ?? "";
+      stderr = failed.stderr ?? "";
+    }
+    expect(statusCode).toBe(1);
+    expect(stdout).toBe("");
+    expect(stderr).toBe(`Unable to create a temporary Preview access boundary for ${operation} (HTTP ${status}).\n`);
     const requests = JSON.parse(await readFile(trace, "utf8"));
     expect(requests).toEqual([
       { url: "https://api.vercel.com/v13/deployments/app-deployment", method: "GET" },

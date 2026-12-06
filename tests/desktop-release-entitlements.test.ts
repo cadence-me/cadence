@@ -1,8 +1,8 @@
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { spawnSync } from "node:child_process";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { spawn } from "node:child_process";
+import { afterAll, describe, expect, it } from "vitest";
 
 // Runs the real verifier with stubbed codesign/security output. Signed-artifact evidence comes from release runs.
 const script = path.resolve("apps/desktop/scripts/verify-entitlements.py");
@@ -38,62 +38,70 @@ function profile({ teamId = team, groups = [`${team}.*`], expires = "2031-09-17T
 </dict>`);
 }
 
-describe.skipIf(process.platform === "win32")("production entitlement verifier", () => {
-  let directory: string;
-  let app: string;
-  let expected: string;
-  let env: NodeJS.ProcessEnv;
-  beforeEach(() => {
-    directory = mkdtempSync(path.join(tmpdir(), "cadence-entitlements-"));
-    app = path.join(directory, "Cadence.app");
-    mkdirSync(path.join(app, "Contents"), { recursive: true });
-    mkdirSync(path.join(directory, "bin"));
-    expected = path.join(directory, "Entitlements.plist");
-    writeFileSync(expected, plist(entitlements()));
-    writeFileSync(path.join(directory, "signed.plist"), plist(entitlements()));
-    writeFileSync(path.join(directory, "profile.plist"), profile());
-    writeFileSync(path.join(app, "Contents", "embedded.provisionprofile"), "synthetic signed profile");
-    // codesign prints signed entitlements; security prints the decoded profile.
-    for (const [tool, source] of [["codesign", "signed.plist"], ["security", "profile.plist"]]) {
-      const stub = path.join(directory, "bin", tool);
-      writeFileSync(stub, `#!${process.execPath}
-const fs = require("node:fs");
-process.stdout.write(fs.readFileSync(${JSON.stringify(path.join(directory, source))}));
-`);
-      chmodSync(stub, 0o700);
-    }
-    env = { ...process.env, PATH: `${path.join(directory, "bin")}:${process.env.PATH}` };
-  });
-  afterEach(() => rmSync(directory, { recursive: true, force: true }));
-  const verify = () => spawnSync("python3", ["-I", script, app, expected], { env, encoding: "utf8" });
+const directories: string[] = [];
+afterAll(() => { for (const directory of directories) rmSync(directory, { recursive: true, force: true }); });
 
-  it("accepts signed entitlements that match and a profile that authorizes them", () => {
-    const result = verify();
+// Every test has its own directory, so they run concurrently.
+function setup() {
+  const directory = mkdtempSync(path.join(tmpdir(), "cadence-entitlements-"));
+  directories.push(directory);
+  const app = path.join(directory, "Cadence.app");
+  mkdirSync(path.join(app, "Contents"), { recursive: true });
+  mkdirSync(path.join(directory, "bin"));
+  const expected = path.join(directory, "Entitlements.plist");
+  writeFileSync(expected, plist(entitlements()));
+  writeFileSync(path.join(directory, "signed.plist"), plist(entitlements()));
+  writeFileSync(path.join(directory, "profile.plist"), profile());
+  writeFileSync(path.join(app, "Contents", "embedded.provisionprofile"), "synthetic signed profile");
+  // codesign prints signed entitlements; security prints the decoded profile.
+  for (const [tool, source] of [["codesign", "signed.plist"], ["security", "profile.plist"]]) {
+    const stub = path.join(directory, "bin", tool);
+    writeFileSync(stub, `#!/bin/sh\nexec cat '${path.join(directory, source)}'\n`);
+    chmodSync(stub, 0o700);
+  }
+  const env = { ...process.env, PATH: `${path.join(directory, "bin")}:${process.env.PATH}` };
+  const verify = () => new Promise<{ status: number | null; stderr: string }>((resolve, reject) => {
+    const child = spawn("python3", ["-I", script, app, expected], { env, stdio: ["ignore", "ignore", "pipe"] });
+    let stderr = "";
+    child.stderr.setEncoding("utf8").on("data", (chunk) => { stderr += chunk; });
+    child.on("error", reject);
+    child.on("close", (status) => resolve({ status, stderr }));
+  });
+  return { directory, app, expected, verify };
+}
+
+type Context = ReturnType<typeof setup>;
+
+describe.skipIf(process.platform === "win32")("production entitlement verifier", () => {
+  it.concurrent("accepts signed entitlements that match and a profile that authorizes them", async () => {
+    const { verify } = setup();
+    const result = await verify();
     expect(result.status, result.stderr).toBe(0);
   });
 
-  it.each([
-    ["missing signed entitlements", () => writeFileSync(path.join(directory, "signed.plist"), ""), "could not be read"],
-    ["a different Keychain group", () => writeFileSync(path.join(directory, "signed.plist"), plist(entitlements([`${team}.other`]))), "do not exactly match"],
-    ["no embedded profile", () => rmSync(path.join(app, "Contents", "embedded.provisionprofile")), "must embed"],
-    ["a symlinked profile", () => {
+  it.concurrent.each([
+    ["missing signed entitlements", ({ directory }: Context) => writeFileSync(path.join(directory, "signed.plist"), ""), "could not be read"],
+    ["a different Keychain group", ({ directory }: Context) => writeFileSync(path.join(directory, "signed.plist"), plist(entitlements([`${team}.other`]))), "do not exactly match"],
+    ["no embedded profile", ({ app }: Context) => rmSync(path.join(app, "Contents", "embedded.provisionprofile")), "must embed"],
+    ["a symlinked profile", ({ directory, app }: Context) => {
       rmSync(path.join(app, "Contents", "embedded.provisionprofile"));
       symlinkSync(path.join(directory, "profile.plist"), path.join(app, "Contents", "embedded.provisionprofile"));
     }, "must embed"],
-    ["another team's profile", () => writeFileSync(path.join(directory, "profile.plist"), profile({ teamId: "ABCDEFGHIJ" })), "different team"],
-    ["an expired profile", () => writeFileSync(path.join(directory, "profile.plist"), profile({ expires: "2020-01-01T00:00:00Z" })), "expired"],
-    ["a profile without the Keychain group", () => writeFileSync(path.join(directory, "profile.plist"), profile({ groups: ["ABCDEFGHIJ.*"] })), "keychain-access-groups"],
-    ["a false location entitlement", () => {
+    ["another team's profile", ({ directory }: Context) => writeFileSync(path.join(directory, "profile.plist"), profile({ teamId: "ABCDEFGHIJ" })), "different team"],
+    ["an expired profile", ({ directory }: Context) => writeFileSync(path.join(directory, "profile.plist"), profile({ expires: "2020-01-01T00:00:00Z" })), "expired"],
+    ["a profile without the Keychain group", ({ directory }: Context) => writeFileSync(path.join(directory, "profile.plist"), profile({ groups: ["ABCDEFGHIJ.*"] })), "keychain-access-groups"],
+    ["a false location entitlement", ({ directory, expected }: Context) => {
       const value = plist(entitlements([identifier], "<key>com.apple.security.personal-information.location</key><false/>"));
       writeFileSync(expected, value); writeFileSync(path.join(directory, "signed.plist"), value);
     }, "must be true"],
-    ["another runtime exception the profile does not authorize", () => {
+    ["another runtime exception the profile does not authorize", ({ directory, expected }: Context) => {
       const value = plist(entitlements([identifier], "<key>com.apple.security.cs.disable-library-validation</key><true/>"));
       writeFileSync(expected, value); writeFileSync(path.join(directory, "signed.plist"), value);
     }, "does not authorize com.apple.security.cs.disable-library-validation"],
-  ])("rejects %s", (_name, change, message) => {
-    change();
-    const result = verify();
+  ] as const)("rejects %s", async (_name, change, message) => {
+    const context = setup();
+    change(context);
+    const result = await context.verify();
     expect(result.status).toBe(1);
     expect(result.stderr).toContain(message);
   });

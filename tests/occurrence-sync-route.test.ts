@@ -7,16 +7,13 @@ import { processOccurrenceSyncHorizons } from "@/lib/services/occurrence.service
 import { runOAuthMaintenance } from "@/lib/services/oauth-maintenance.service";
 import { GET, POST } from "../app/api/occurrences/sync/route";
 
-vi.mock("@/lib/services/occurrence.service", () => ({
-  processOccurrenceSyncHorizons: vi.fn(),
-}));
+vi.mock("@/lib/services/occurrence.service", () => ({ processOccurrenceSyncHorizons: vi.fn() }));
 
 vi.mock("@/lib/services/oauth-maintenance.service", () => ({ runOAuthMaintenance: vi.fn() }));
 
 const ORIGINAL_SECRET = process.env.REMINDER_PROCESS_SECRET;
 const ORIGINAL_CRON_SECRET = process.env.CRON_SECRET;
-const ORIGINAL_BATCH_BREAKER =
-  process.env.CADENCE_DISABLE_OCCURRENCE_SYNC_BATCHES;
+const ORIGINAL_BATCH_BREAKER = process.env.CADENCE_DISABLE_OCCURRENCE_SYNC_BATCHES;
 
 describe("occurrence sync route", () => {
   beforeEach(() => {
@@ -25,42 +22,28 @@ describe("occurrence sync route", () => {
     resetAuthFailureRateLimitersForTests();
     process.env.REMINDER_PROCESS_SECRET = "process-secret";
     process.env.CRON_SECRET = "";
-    restoreEnv(
-      "CADENCE_DISABLE_OCCURRENCE_SYNC_BATCHES",
-      ORIGINAL_BATCH_BREAKER,
-    );
-    vi.mocked(processOccurrenceSyncHorizons).mockResolvedValue({
-      checked: 2,
-      synced: 1,
-      skipped: 1,
-      failed: 0,
-    });
+    restoreEnv("CADENCE_DISABLE_OCCURRENCE_SYNC_BATCHES", ORIGINAL_BATCH_BREAKER);
+    vi.mocked(processOccurrenceSyncHorizons).mockResolvedValue({ checked: 2, synced: 1, skipped: 1, failed: 0 });
   });
 
-  afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs(); });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllEnvs();
+  });
 
   afterAll(() => {
     restoreEnv("REMINDER_PROCESS_SECRET", ORIGINAL_SECRET);
     restoreEnv("CRON_SECRET", ORIGINAL_CRON_SECRET);
-    restoreEnv(
-      "CADENCE_DISABLE_OCCURRENCE_SYNC_BATCHES",
-      ORIGINAL_BATCH_BREAKER,
-    );
+    restoreEnv("CADENCE_DISABLE_OCCURRENCE_SYNC_BATCHES", ORIGINAL_BATCH_BREAKER);
   });
 
   it("does no work when the process secret is not configured", async () => {
     delete process.env.REMINDER_PROCESS_SECRET;
     delete process.env.CRON_SECRET;
 
-    const response = await POST(
-      new NextRequest("http://localhost:3000/api/occurrences/sync", {
-        method: "POST",
-      }),
-    );
+    const response = await POST(new NextRequest("http://localhost:3000/api/occurrences/sync", { method: "POST" }));
 
-    await expect(response.json()).resolves.toMatchObject({
-      ok: false,
-    });
+    await expect(response.json()).resolves.toMatchObject({ ok: false });
     expect(response.status).toBe(503);
     expect(processOccurrenceSyncHorizons).not.toHaveBeenCalled();
     expect(runOAuthMaintenance).not.toHaveBeenCalled();
@@ -68,17 +51,10 @@ describe("occurrence sync route", () => {
 
   it("rejects requests without the configured secret", async () => {
     const response = await POST(
-      new NextRequest("http://localhost:3000/api/occurrences/sync", {
-        method: "POST",
-        headers: {
-          "x-reminder-process-secret": "wrong-secret",
-        },
-      }),
+      new NextRequest("http://localhost:3000/api/occurrences/sync", { method: "POST", headers: { "x-reminder-process-secret": "wrong-secret" } }),
     );
 
-    await expect(response.json()).resolves.toMatchObject({
-      ok: false,
-    });
+    await expect(response.json()).resolves.toMatchObject({ ok: false });
     expect(response.status).toBe(401);
     expect(processOccurrenceSyncHorizons).not.toHaveBeenCalled();
     expect(runOAuthMaintenance).not.toHaveBeenCalled();
@@ -86,64 +62,35 @@ describe("occurrence sync route", () => {
 
   it("syncs horizons with the configured secret", async () => {
     const response = await POST(
-      new NextRequest("http://localhost:3000/api/occurrences/sync?limit=3", {
-        method: "POST",
-        headers: {
-          authorization: "Bearer process-secret",
-        },
-      }),
+      new NextRequest("http://localhost:3000/api/occurrences/sync?limit=3", { method: "POST", headers: { authorization: "Bearer process-secret" } }),
     );
 
-    await expect(response.json()).resolves.toEqual({
-      ok: true,
-      result: {
-        checked: 2,
-        synced: 1,
-        skipped: 1,
-        failed: 0,
-      },
-    });
+    await expect(response.json()).resolves.toEqual({ ok: true, result: { checked: 2, synced: 1, skipped: 1, failed: 0 } });
     expect(response.status).toBe(200);
-    expect(processOccurrenceSyncHorizons).toHaveBeenCalledWith({
-      limit: 3,
-    });
+    expect(processOccurrenceSyncHorizons).toHaveBeenCalledWith({ limit: 3 });
   });
 
   it("bounds the manual processing limit", async () => {
     const response = await POST(
       new NextRequest("http://localhost:3000/api/occurrences/sync?limit=10000", {
         method: "POST",
-        headers: {
-          authorization: "Bearer process-secret",
-        },
+        headers: { authorization: "Bearer process-secret" },
       }),
     );
 
-    await expect(response.json()).resolves.toMatchObject({
-      ok: true,
-    });
+    await expect(response.json()).resolves.toMatchObject({ ok: true });
     expect(response.status).toBe(200);
-    expect(processOccurrenceSyncHorizons).toHaveBeenCalledWith({
-      limit: 100,
-    });
+    expect(processOccurrenceSyncHorizons).toHaveBeenCalledWith({ limit: 100 });
   });
 
   it("stops only occurrence batches when the launch breaker is open", async () => {
     process.env.CADENCE_DISABLE_OCCURRENCE_SYNC_BATCHES = "1";
 
     const response = await POST(
-      new NextRequest("http://localhost:3000/api/occurrences/sync", {
-        method: "POST",
-        headers: {
-          authorization: "Bearer process-secret",
-        },
-      }),
+      new NextRequest("http://localhost:3000/api/occurrences/sync", { method: "POST", headers: { authorization: "Bearer process-secret" } }),
     );
 
-    await expect(response.json()).resolves.toEqual({
-      ok: false,
-      error: "Occurrence sync is temporarily unavailable.",
-    });
+    await expect(response.json()).resolves.toEqual({ ok: false, error: "Occurrence sync is temporarily unavailable." });
     expect(response.status).toBe(503);
     expect(response.headers.get("retry-after")).toBe("300");
     expect(runOAuthMaintenance).toHaveBeenCalledOnce();
@@ -155,26 +102,15 @@ describe("occurrence sync route", () => {
     process.env.CRON_SECRET = "cron-secret";
 
     const response = await GET(
-      new NextRequest("http://localhost:3000/api/occurrences/sync", {
-        method: "GET",
-        headers: {
-          authorization: "Bearer cron-secret",
-        },
-      }),
+      new NextRequest("http://localhost:3000/api/occurrences/sync", { method: "GET", headers: { authorization: "Bearer cron-secret" } }),
     );
 
-    await expect(response.json()).resolves.toMatchObject({
-      ok: true,
-    });
+    await expect(response.json()).resolves.toMatchObject({ ok: true });
     expect(response.status).toBe(200);
-    expect(processOccurrenceSyncHorizons).toHaveBeenCalledWith({
-      limit: undefined,
-    });
+    expect(processOccurrenceSyncHorizons).toHaveBeenCalledWith({ limit: undefined });
   });
   function authorizedRequest() {
-    return new NextRequest("http://localhost:4321/api/occurrences/sync", {
-      headers: { authorization: "Bearer process-secret" },
-    });
+    return new NextRequest("http://localhost:4321/api/occurrences/sync", { headers: { authorization: "Bearer process-secret" } });
   }
 
   it("does not purge after authentication rate limiting", async () => {
@@ -208,20 +144,36 @@ describe("occurrence sync route", () => {
   });
 
   it.each(["success", "breaker", "sync failure", "unexpected breaker failure"])(
-    "starts independently and awaits maintenance on %s exit", async (path) => {
+    "starts independently and awaits maintenance on %s exit",
+    async (path) => {
       let finish!: () => void;
-      vi.mocked(runOAuthMaintenance).mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+      vi.mocked(runOAuthMaintenance).mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finish = resolve;
+          }),
+      );
       const unexpected = new Error("unexpected breaker");
       if (path === "breaker") process.env.CADENCE_DISABLE_OCCURRENCE_SYNC_BATCHES = "1";
       if (path === "sync failure") vi.mocked(processOccurrenceSyncHorizons).mockRejectedValueOnce(new Error("failure"));
-      if (path === "unexpected breaker failure") vi.spyOn(breakers, "assertLaunchCircuitBreakerClosed").mockImplementationOnce(() => {
-        expect(runOAuthMaintenance).toHaveBeenCalledOnce();
-        throw unexpected;
-      });
+      if (path === "unexpected breaker failure")
+        vi.spyOn(breakers, "assertLaunchCircuitBreakerClosed").mockImplementationOnce(() => {
+          expect(runOAuthMaintenance).toHaveBeenCalledOnce();
+          throw unexpected;
+        });
       let settled = false;
       const request = GET(authorizedRequest());
-      const observed = request.then(() => { settled = true; }, () => { settled = true; });
-      await Promise.resolve(); await Promise.resolve(); await Promise.resolve();
+      const observed = request.then(
+        () => {
+          settled = true;
+        },
+        () => {
+          settled = true;
+        },
+      );
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
       expect(runOAuthMaintenance).toHaveBeenCalledOnce();
       if (path === "success" || path === "sync failure") expect(processOccurrenceSyncHorizons).toHaveBeenCalledOnce();
       else expect(processOccurrenceSyncHorizons).not.toHaveBeenCalled();
@@ -232,7 +184,6 @@ describe("occurrence sync route", () => {
       else expect((await request).status).toBe(path === "breaker" ? 503 : path === "sync failure" ? 500 : 200);
     },
   );
-
 });
 
 function restoreEnv(key: string, value: string | undefined) {

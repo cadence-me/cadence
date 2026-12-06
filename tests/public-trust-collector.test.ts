@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 // @ts-expect-error Operational JavaScript module intentionally has no declarations.
 import { aggregateAudit, aggregateSbom, buildSnapshot, codeqlAnalysisComplete, codeScanningFact, deploymentOwnsOrigin, provenanceSummary, readHostedMigrationBoundary, readIgnorePaths, verifySurfaceProvenance } from "../scripts/collect-public-trust-evidence.mjs";
@@ -142,46 +142,48 @@ describe("Vercel ignore path lists", () => {
 });
 
 describe("per-surface deployment provenance", () => {
-  const repos: string[] = [];
   // Hook and worktree variables such as GIT_DIR would point git at this checkout.
   const env: NodeJS.ProcessEnv = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_"))) as NodeJS.ProcessEnv;
+  let cwd = "";
+  let base = "";
 
-  function git(cwd: string, ...args: string[]): string {
-    const result = spawnSync("git", args, { cwd, encoding: "utf8", env: { ...env, GIT_CONFIG_NOSYSTEM: "1", HOME: cwd } });
+  function git(dir: string, ...args: string[]): string {
+    const result = spawnSync("git", args, { cwd: dir, encoding: "utf8", env: { ...env, GIT_CONFIG_NOSYSTEM: "1", HOME: dir } });
     if (result.status !== 0) throw new Error(`git ${args.join(" ")} failed: ${result.stderr}`);
     return result.stdout.trim();
   }
 
-  function commitFile(cwd: string, file: string, content: string): string {
-    mkdirSync(dirname(join(cwd, file)), { recursive: true });
-    writeFileSync(join(cwd, file), content);
-    git(cwd, "add", "--all");
-    git(cwd, "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "-c", "commit.gpgsign=false", "commit", "--quiet", "--no-verify", "-m", file);
-    return git(cwd, "rev-parse", "HEAD");
+  function commitFile(dir: string, file: string, content: string): string {
+    mkdirSync(dirname(join(dir, file)), { recursive: true });
+    writeFileSync(join(dir, file), content);
+    git(dir, "add", "--all");
+    git(dir, "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "-c", "commit.gpgsign=false", "commit", "--quiet", "--no-verify", "-m", file);
+    return git(dir, "rev-parse", "HEAD");
   }
 
-  function makeRepo() {
-    const cwd = mkdtempSync(join(tmpdir(), "cadence-provenance-"));
-    repos.push(cwd);
+  beforeAll(() => {
+    cwd = mkdtempSync(join(tmpdir(), "cadence-provenance-"));
     git(cwd, "init", "--quiet", "--initial-branch=main");
     git(cwd, "config", "core.hooksPath", "/dev/null");
-    const base = commitFile(cwd, "app/page.tsx", "export default 1;\n");
+    commitFile(cwd, "app/page.tsx", "export default 1;\n");
     commitFile(cwd, "packages/ui/tokens.css", ":root {}\n");
-    commitFile(cwd, "apps/marketing/src/index.astro", "<p>one</p>\n");
-    return { cwd, base: git(cwd, "rev-parse", "HEAD"), root: base };
-  }
-
-  afterEach(() => {
-    for (const cwd of repos.splice(0)) rmSync(cwd, { recursive: true, force: true });
+    base = commitFile(cwd, "apps/marketing/src/index.astro", "<p>one</p>\n");
   });
 
+  afterAll(() => {
+    if (cwd) rmSync(cwd, { recursive: true, force: true });
+  });
+
+  function startBranch(name: string) {
+    git(cwd, "checkout", "--quiet", "-B", name, base);
+  }
+
   it("passes an exact commit match", () => {
-    const { cwd, base } = makeRepo();
     expect(verifySurfaceProvenance({ ready: true, commit: base, sourceCommit: base, paths: APP_PATHS, cwd })).toEqual({ passed: true, exactMatch: true });
   });
 
   it("passes an ancestor when only files outside the surface changed", () => {
-    const { cwd, base } = makeRepo();
+    startBranch("outside");
     commitFile(cwd, "docs/notes.md", "docs only\n");
     const appOnly = commitFile(cwd, "app/other.tsx", "export const x = 2;\n");
     const docsOnly = git(cwd, "rev-parse", "HEAD~1");
@@ -190,7 +192,7 @@ describe("per-surface deployment provenance", () => {
   });
 
   it("fails an ancestor when a surface dependency changed", () => {
-    const { cwd, base } = makeRepo();
+    startBranch("dep-change");
     const appChange = commitFile(cwd, "app/page.tsx", "export default 2;\n");
     expect(verifySurfaceProvenance({ ready: true, commit: base, sourceCommit: appChange, paths: APP_PATHS, cwd })).toEqual({ passed: false, exactMatch: false });
     const tokensChange = commitFile(cwd, "packages/ui/tokens.css", ":root { --x: 1; }\n");
@@ -198,17 +200,15 @@ describe("per-surface deployment provenance", () => {
   });
 
   it("fails a diverged commit and a commit newer than the source", () => {
-    const { cwd, base } = makeRepo();
-    git(cwd, "switch", "--quiet", "-c", "side");
+    startBranch("side");
     const side = commitFile(cwd, "docs/side.md", "side\n");
-    git(cwd, "switch", "--quiet", "main");
+    startBranch("main-docs");
     const mainDocs = commitFile(cwd, "docs/main.md", "main\n");
     expect(verifySurfaceProvenance({ ready: true, commit: side, sourceCommit: mainDocs, paths: APP_PATHS, cwd })).toEqual({ passed: false, exactMatch: false });
     expect(verifySurfaceProvenance({ ready: true, commit: mainDocs, sourceCommit: base, paths: APP_PATHS, cwd })).toEqual({ passed: false, exactMatch: false });
   });
 
   it("fails a commit the repository does not contain", () => {
-    const { cwd, base } = makeRepo();
     expect(verifySurfaceProvenance({ ready: true, commit: "a".repeat(40), sourceCommit: base, paths: APP_PATHS, cwd })).toEqual({ passed: false, exactMatch: false });
   });
 

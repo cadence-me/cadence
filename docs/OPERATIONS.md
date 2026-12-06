@@ -2677,7 +2677,7 @@ Open **Glossary: statuses and settings** for searchable contract definitions.
 `docs/ontology/briefing-workbench.json` gives each term a stable ID, its owning code
 symbols and related terms. Definitions explain runtime contracts; they do not replace
 the types, validators or resolvers. Preserve term IDs when wording changes. Update
-the ontology with contract changes; `tests/briefing-ontology.test.ts` checks coverage
+the ontology with contract changes; `tests/briefing-pipeline.test.ts` checks coverage
 and trace targets. A glossary fragment such as `#briefing-term-config.tone` opens
 the definition directly.
 
@@ -2688,7 +2688,7 @@ installed. These are repository documents, separate from browser drafts. Editing
 ordinary review and deployment for hosted promotion. Reference edits must retain
 unique IDs, valid dates, HTTPS sources, provenance and limitations. Bump the entry
 revision and catalog version. Reference kinds and statuses are validated on import.
-After editing, run `npm run test -- tests/briefing-config.test.ts tests/briefing-references.test.ts tests/briefing-ontology.test.ts`,
+After editing, run `npm run test -- tests/briefing-config.test.ts tests/advice-library.test.ts tests/briefing-pipeline.test.ts`,
 then reload the workbench. Viewing documents never captures account context or
 generates a comparison. Original-source links open only when explicitly clicked.
 

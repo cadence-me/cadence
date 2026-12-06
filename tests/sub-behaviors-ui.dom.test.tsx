@@ -1,8 +1,7 @@
 // @vitest-environment jsdom
 import { LinkProvider, RefreshProvider } from "@cadence/ui/runtime";
 import { Temporal } from "@js-temporal/polyfill";
-import { act } from "react";
-import { createRoot, type Root } from "react-dom/client";
+import { act, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { BehaviorForm } from "../components/behaviors/BehaviorForm";
@@ -18,6 +17,7 @@ import { resolveAnalytics } from "@cadence/core/resolvers/analytics.resolver";
 import { parseBehaviorFormData } from "../lib/services/behavior-form";
 import type { AnalyticsParentSummary, AnalyticsView } from "../lib/types/analytics";
 import type { BehaviorActionState, BehaviorFormAction, BehaviorView } from "../lib/types/behavior";
+import { createDomMount, setValue, type DomMount } from "./helpers/dom-test-harness";
 import { storedBehavior } from "./helpers/export-row-fixture";
 
 // Sub-behaviors on Behaviors (depth 1): drafting a routine with its steps, the parent
@@ -30,21 +30,19 @@ const RETINOL = "44444444-4444-4444-8444-444444444444";
 const WALK = "55555555-5555-4555-8555-555555555555";
 const ARCHIVED = "66666666-6666-4666-8666-666666666666";
 
-let root: Root;
+let mounted: DomMount;
 let container: HTMLDivElement;
+const render = (node: ReactNode) => mounted.render(node);
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date(NOW.epochMilliseconds));
-  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
-  container = document.createElement("div");
-  document.body.append(container);
-  root = createRoot(container);
+  mounted = createDomMount();
+  container = mounted.container;
 });
 
 afterEach(async () => {
-  await act(() => root.unmount());
-  container.remove();
+  await mounted.unmount();
   vi.useRealTimers();
 });
 
@@ -61,12 +59,6 @@ const retinol = view(RETINOL, "Retinol", {
 });
 const walk = view(WALK, "Morning walk");
 const archived = view(ARCHIVED, "Old habit", { active: false, archived_at: "2026-10-01T12:00:00Z" });
-
-function setValue(element: HTMLInputElement | HTMLSelectElement, value: string) {
-  const prototype = element instanceof HTMLSelectElement ? HTMLSelectElement.prototype : HTMLInputElement.prototype;
-  Object.getOwnPropertyDescriptor(prototype, "value")!.set!.call(element, value);
-  element.dispatchEvent(new Event(element instanceof HTMLSelectElement ? "change" : "input", { bubbles: true }));
-}
 
 function byLabel<T extends HTMLElement>(label: string, scope: ParentNode = container): T {
   const labelled = [...scope.querySelectorAll<HTMLElement>("[aria-label]")].find((node) => node.getAttribute("aria-label") === label);
@@ -123,8 +115,8 @@ async function choose(label: string, scope?: ParentNode) {
 describe("named parent schedules", () => {
   it.each(["web", "desktop"] as const)("submits Morning, Evening and a separate noon sub-behavior on %s", async (runtime) => {
     const save = vi.fn<BehaviorFormAction>(async () => ({ status: "error", message: "Try again." }));
-    await act(() => root.render(<BehaviorForm mode="create" action={save} categories={[]} parentOptions={[]}
-      allowSubBehaviorDrafts reminderRuntime={runtime} />));
+    await render(<BehaviorForm mode="create" action={save} categories={[]} parentOptions={[]}
+      allowSubBehaviorDrafts reminderRuntime={runtime} />);
     const form = container.querySelector("form")!;
     await fill("title", "Supplements and medications");
     await choose("Use a parent schedule");
@@ -169,8 +161,8 @@ describe("named parent schedules", () => {
   });
 
   it("creates an empty parent and adds independent drafts with multiple rules and times", async () => {
-    await act(() => root.render(<BehaviorForm mode="create" action={async (state) => state} categories={[]}
-      parentOptions={[]} allowSubBehaviorDrafts />));
+    await render(<BehaviorForm mode="create" action={async (state) => state} categories={[]}
+      parentOptions={[]} allowSubBehaviorDrafts />);
     const form = container.querySelector("form")!;
     await fill("title", "Supplements and medications");
     expect(parseBehaviorFormData(new FormData(form), { mode: "create" }).routineSchedule).toBeUndefined();
@@ -207,8 +199,8 @@ describe("named parent schedules", () => {
     const repeatNames = { ...namedParent, routineSchedule: { kind: "parent" as const, times: [
       { slotId: MORNING, name: "08:00" }, { slotId: EVENING, name: "08:00" },
     ] } };
-    await act(() => root.render(<BehaviorForm mode="edit" action={async (state) => state} categories={[]} behavior={repeatNames}
-      parentOptions={[]} parentLocked childrenOfParent={[supplementA]} />));
+    await render(<BehaviorForm mode="edit" action={async (state) => state} categories={[]} behavior={repeatNames}
+      parentOptions={[]} parentLocked childrenOfParent={[supplementA]} />);
     const form = container.querySelector("form")!;
     await fill("title", "New title");
     expect(parseBehaviorFormData(new FormData(form), { mode: "update" }).routineSchedule).toEqual(repeatNames.routineSchedule);
@@ -218,16 +210,14 @@ describe("named parent schedules", () => {
     expect(formField("behavior_schedule_count").value).toBe("1");
     await choose("Use sub-behavior schedules");
     await click("Keep times and remove schedule");
-    expect(parseBehaviorFormData(new FormData(form), { mode: "update" })).toMatchObject({
-      schedules: [], routineSchedule: { kind: "parent", times: [] },
-    });
+    expect(parseBehaviorFormData(new FormData(form), { mode: "update" })).toMatchObject({ schedules: [], routineSchedule: { kind: "parent", times: [] }, });
   });
 
   it("keeps follow-all on older forms and clears the selection when a child detaches or uses its own schedule", async () => {
     const options = [parentOption(namedParent)];
     const formFor = async (behavior: BehaviorView) => {
-      await act(() => root.render(<BehaviorForm key={behavior.title} mode="edit" action={async (state) => state}
-        categories={[]} behavior={behavior} parentOptions={options} />));
+      await render(<BehaviorForm key={behavior.title} mode="edit" action={async (state) => state}
+        categories={[]} behavior={behavior} parentOptions={options} />);
       return () => parseBehaviorFormData(new FormData(container.querySelector("form")!), { mode: "update" });
     };
     const legacy = await formFor(cerave);
@@ -253,9 +243,7 @@ describe("named parent schedules", () => {
 describe("drafting a routine in the create form", () => {
   it("submits the parent and its sub-behaviors in order, with Retinol on its own schedule", async () => {
     const action = vi.fn<BehaviorFormAction>(async () => ({ status: "idle", message: "" }));
-    await act(() => root.render(
-      <BehaviorForm mode="create" action={action} categories={[]} parentOptions={[{ id: WALK, title: "Morning walk" }]} allowSubBehaviorDrafts />,
-    ));
+    await render(<BehaviorForm mode="create" action={action} categories={[]} parentOptions={[{ id: WALK, title: "Morning walk" }]} allowSubBehaviorDrafts />);
     const form = container.querySelector("form")!;
     await act(() => setValue(byLabel<HTMLInputElement>("Title"), "Skin routine"));
     expect(byLabel<HTMLSelectElement>("Part of")).toBeTruthy();
@@ -295,27 +283,17 @@ describe("drafting a routine in the create form", () => {
 
   it("names the drafted sub-behavior when its custom schedule is not valid", () => {
     const form = new FormData();
-    form.set("title", "Skin routine");
-    form.set("behavior_schedule_count", "1");
-    form.set("schedule_0_recurrence_kind", "daily");
-    form.set("schedule_0_daily_interval", "1");
-    form.set("schedule_0_time_entry_count", "1");
-    form.set("schedule_0_time_entry_kind_0", "exact");
-    form.set("schedule_0_time_entry_exact_time_0", "21:00");
-    form.set("sub_behavior_count", "2");
-    form.set("sub_behavior_0_title", "Cerave");
-    form.set("sub_behavior_0_inherit", "true");
-    form.set("sub_behavior_1_title", "Retinol");
-    form.set("sub_behavior_1_inherit", "false");
-    form.set("sub_behavior_1_recurrence_kind", "daily");
-    form.set("sub_behavior_1_time", "99:99");
+    for (const [name, value] of Object.entries({
+      title: "Skin routine", behavior_schedule_count: "1", schedule_0_recurrence_kind: "daily", schedule_0_daily_interval: "1",
+      schedule_0_time_entry_count: "1", schedule_0_time_entry_kind_0: "exact", schedule_0_time_entry_exact_time_0: "21:00",
+      sub_behavior_count: "2", sub_behavior_0_title: "Cerave", sub_behavior_0_inherit: "true", sub_behavior_1_title: "Retinol",
+      sub_behavior_1_inherit: "false", sub_behavior_1_recurrence_kind: "daily", sub_behavior_1_time: "99:99",
+    })) form.set(name, value);
     expect(() => parseBehaviorGroupFormData(form)).toThrow(/^Check sub-behavior 2: /u);
   });
 
   it("hides the drafts once a parent is chosen, and shows Follow parent schedule", async () => {
-    await act(() => root.render(
-      <BehaviorForm mode="create" action={async (state) => state} categories={[]} parentOptions={[{ id: SKIN, title: "Skin routine" }]} allowSubBehaviorDrafts />,
-    ));
+    await render(<BehaviorForm mode="create" action={async (state) => state} categories={[]} parentOptions={[{ id: SKIN, title: "Skin routine" }]} allowSubBehaviorDrafts />);
     await act(() => setValue(byLabel<HTMLSelectElement>("Part of"), SKIN));
     expect(container.querySelector('[data-sub-behavior-editor="draft"]')).toBeNull();
     expect(container.textContent).toContain("Uses the schedule of Skin routine.");
@@ -326,9 +304,7 @@ describe("drafting a routine in the create form", () => {
 describe("editing a sub-behavior", () => {
   it("hides the schedule while it follows the parent and shows it when overridden", async () => {
     const options = parentChoices(CERAVE, [skin, cerave, facewash, walk]).options;
-    await act(() => root.render(
-      <BehaviorForm mode="edit" action={async (state) => state} categories={[]} behavior={cerave} parentOptions={options} />,
-    ));
+    await render(<BehaviorForm mode="edit" action={async (state) => state} categories={[]} behavior={cerave} parentOptions={options} />);
     const rows = () => container.querySelector<HTMLElement>(".divide-y.divide-line")!;
     expect(byLabel<HTMLSelectElement>("Part of").value).toBe(SKIN);
     expect(rows().hidden).toBe(true);
@@ -343,9 +319,7 @@ describe("editing a sub-behavior", () => {
   it("offers no parent field to a Behavior that has sub-behaviors", async () => {
     const choices = parentChoices(SKIN, [skin, cerave, walk]);
     expect(choices).toEqual({ options: [], locked: true });
-    await act(() => root.render(
-      <BehaviorForm mode="edit" action={async (state) => state} categories={[]} behavior={skin} parentOptions={choices.options} parentLocked={choices.locked} />,
-    ));
+    await render(<BehaviorForm mode="edit" action={async (state) => state} categories={[]} behavior={skin} parentOptions={choices.options} parentLocked={choices.locked} />);
     expect(container.textContent).not.toContain("Part of");
   });
 });
@@ -376,39 +350,26 @@ describe("depth-1 choices", () => {
 
 describe("the Behaviors list", () => {
   const parentSummary: AnalyticsParentSummary = {
-    parentBehaviorId: SKIN, title: "Skin routine", categoryName: "No category",
-    subBehaviorIds: [FACEWASH, CERAVE, RETINOL],
-    completedCount: 5, notCompletedCount: 1, unresolvedCount: 0, totalCount: 6, resolvedCount: 6,
+    parentBehaviorId: SKIN, title: "Skin routine", categoryName: "No category", subBehaviorIds: [FACEWASH, CERAVE, RETINOL], completedCount: 5, notCompletedCount: 1, unresolvedCount: 0, totalCount: 6, resolvedCount: 6,
     rate: 5 / 6, percentLabel: "83%", detailLabel: "5 of 6",
-    slotCounts: { totalSlots: 3, completedSlots: 2, partialSlots: 1, notCompletedSlots: 0, unresolvedSlots: 0 },
-    dailyCells: [],
+    slotCounts: { totalSlots: 3, completedSlots: 2, partialSlots: 1, notCompletedSlots: 0, unresolvedSlots: 0 }, dailyCells: [],
   } as unknown as AnalyticsParentSummary;
 
-  function analytics(): AnalyticsView {
-    return { ...resolveAnalytics({ occurrences: [], now: NOW, timezone: "America/New_York" }), parentSummaries: [parentSummary] };
-  }
+  const analytics = (): AnalyticsView => ({ ...resolveAnalytics({ occurrences: [], now: NOW, timezone: "America/New_York" }), parentSummaries: [parentSummary] });
 
   async function renderList(actions: Partial<Record<"update" | "reorder" | "create", BehaviorFormAction>> = {},
     activeBehaviors = [cerave, walk, retinol, skin, facewash], runtime: "desktop" | "web" = "web") {
     const unchanged = async <T,>(state: T) => state;
-    await act(() => root.render(
-      <LinkProvider component={(props) => <a {...props} />}>
-        <RefreshProvider onRefresh={() => undefined}>
-          <BehaviorList
-            activeBehaviors={activeBehaviors}
-            reminderRuntime={runtime}
-            archivedBehaviors={[]}
-            categories={[]}
-            analytics={analytics()}
-            updateAction={actions.update ?? unchanged} archiveAction={unchanged} restoreAction={unchanged} archiveNoteAction={unchanged}
-            statusAction={unchanged} noteAction={unchanged} stopTimeTrackingAction={unchanged} resetTimeTrackingAction={unchanged}
-            reorderAction={actions.reorder} createAction={actions.create}
-          />
-        </RefreshProvider>
-      </LinkProvider>,
-    ));
+    await render(<LinkProvider component={(props) => <a {...props} />}><RefreshProvider onRefresh={() => undefined}>
+      <BehaviorList activeBehaviors={activeBehaviors} reminderRuntime={runtime} archivedBehaviors={[]} categories={[]} analytics={analytics()}
+        updateAction={actions.update ?? unchanged} archiveAction={unchanged} restoreAction={unchanged} archiveNoteAction={unchanged}
+        statusAction={unchanged} noteAction={unchanged} stopTimeTrackingAction={unchanged} resetTimeTrackingAction={unchanged}
+        reorderAction={actions.reorder} createAction={actions.create} />
+    </RefreshProvider></LinkProvider>);
   }
 
+  const savedAction = () => vi.fn<BehaviorFormAction>(async () => ({ status: "success", message: "Behavior saved." }));
+  const createdAction = () => vi.fn<BehaviorFormAction>(async () => ({ status: "success", message: "Behavior created." }));
   const nestedTitles = () => [...container.querySelectorAll('[data-sub-behavior="true"] h4')].map((node) => node.textContent);
   const managed = () => container.querySelector<HTMLElement>('[data-sub-behavior-editor="manage"]')!;
 
@@ -451,8 +412,8 @@ describe("the Behaviors list", () => {
   });
 
   it("detaches a sub-behavior and adds existing or new ones through the injected actions", async () => {
-    const update = vi.fn<BehaviorFormAction>(async () => ({ status: "success", message: "Behavior saved." }));
-    const create = vi.fn<BehaviorFormAction>(async () => ({ status: "success", message: "Behavior created." }));
+    const update = savedAction();
+    const create = createdAction();
     await renderList({ update, create, reorder: async (state) => state });
     await openParentSettings();
 
@@ -490,8 +451,8 @@ describe("the Behaviors list", () => {
   });
 
   it("creates and attaches independent children from an empty parent", async () => {
-    const create = vi.fn<BehaviorFormAction>(async () => ({ status: "success", message: "Behavior created." }));
-    const update = vi.fn<BehaviorFormAction>(async () => ({ status: "success", message: "Behavior saved." }));
+    const create = createdAction();
+    const update = savedAction();
     await renderList({ create, update }, [unscheduledParent, walk], "desktop");
     const parent = container.querySelector<HTMLElement>(`[data-behavior-id="${SKIN}"]`)!;
     expect(parent.textContent).toContain("No sub-behaviors.");
@@ -512,22 +473,18 @@ describe("the Behaviors list", () => {
   });
 
   it("attaches a Behavior to one named time and confirms the last child's detachment", async () => {
-    const update = vi.fn<BehaviorFormAction>(async () => ({ status: "success", message: "Behavior saved." }));
+    const update = savedAction();
     await renderList({ update }, [namedParent, supplementA, walk]);
     await openParentSettings();
     await act(() => setValue(byLabel<HTMLSelectElement>("Add an existing behavior", managed()), WALK));
     await choose("Follow parent schedule", managed());
     await choose("Morning · 8:00 AM", managed());
     await click("Add", managed());
-    expect(parseBehaviorFormData(update.mock.calls[0]![1], { mode: "update" })).toMatchObject({
-      inheritParentSchedule: true, routineSchedule: { kind: "follow", slotIds: [EVENING] },
-    });
+    expect(parseBehaviorFormData(update.mock.calls[0]![1], { mode: "update" })).toMatchObject({ inheritParentSchedule: true, routineSchedule: { kind: "follow", slotIds: [EVENING] }, });
     await click("Detach Supplement A", managed());
     expect(managed().textContent).toContain("Supplements and medications will have no sub-behaviors or scheduled Occurrences.");
     await click("Detach sub-behavior", managed());
-    expect(parseBehaviorFormData(update.mock.calls[1]![1], { mode: "update" })).toMatchObject({
-      parentBehaviorId: null, routineSchedule: null, scheduledTime: "08:00",
-    });
+    expect(parseBehaviorFormData(update.mock.calls[1]![1], { mode: "update" })).toMatchObject({ parentBehaviorId: null, routineSchedule: null, scheduledTime: "08:00", });
   });
 
   it("shows no reorder controls without a reorder action", async () => {

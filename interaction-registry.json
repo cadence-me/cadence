@@ -2036,7 +2036,7 @@
         "level": "indirect",
         "references": [
           "tests/desktop-updater.test.ts",
-          "tests/desktop-update-panel.test.tsx",
+          "tests/desktop-settings-ui.test.tsx",
           "tests/desktop-restart.test.tsx"
         ],
         "notes": "Controller and UI contracts cover automatic download, retained candidates, retry, snooze, and restart guards. Ticket 131 installed acceptance remains pending."
@@ -2057,7 +2057,7 @@
           ],
           "evidence": [
             "tests/desktop-updater.test.ts",
-            "tests/desktop-update-panel.test.tsx",
+            "tests/desktop-settings-ui.test.tsx",
             "tests/desktop-restart.test.tsx"
           ],
           "reason": "Ticket 131 implementation; installed release acceptance remains pending."
@@ -3719,7 +3719,7 @@
           "evidence": [
             "tests/sign-out-shell.test.tsx",
             "tests/desktop-navigation.test.ts",
-            "tests/desktop-ui.test.tsx",
+            "tests/desktop-settings-ui.test.tsx",
             "tests/desktop-render-recovery.dom.test.tsx",
             "docs/qa/2026-08-30-desktop-native-boundary.md",
             "docs/qa/2026-08-30-desktop-native-boundary.md#final-packaged-keyboard-and-artifact-checks",
@@ -3808,7 +3808,7 @@
           ],
           "evidence": [
             "tests/sign-out-shell.test.tsx",
-            "tests/desktop-ui.test.tsx",
+            "tests/desktop-settings-ui.test.tsx",
             "tests/desktop-navigation.test.ts",
             "docs/qa/2026-08-30-desktop-native-boundary.md",
             "docs/qa/2026-08-30-desktop-native-boundary.md#final-packaged-keyboard-and-artifact-checks"
@@ -4081,7 +4081,7 @@
             "apps/desktop/src/desktop-app.tsx"
           ],
           "evidence": [
-            "tests/desktop-ui.test.tsx",
+            "tests/desktop-settings-ui.test.tsx",
             "tests/desktop-navigation.test.ts",
             "docs/qa/2026-08-30-desktop-native-boundary.md",
             "docs/qa/2026-08-30-desktop-native-boundary.md#final-packaged-keyboard-and-artifact-checks",
@@ -4181,7 +4181,7 @@
             "apps/desktop/src/desktop-app.tsx"
           ],
           "evidence": [
-            "tests/desktop-ui.test.tsx",
+            "tests/desktop-settings-ui.test.tsx",
             "tests/desktop-navigation.test.ts",
             "docs/qa/2026-08-30-desktop-native-boundary.md",
             "docs/qa/2026-08-30-desktop-native-boundary.md#final-packaged-keyboard-and-artifact-checks",
@@ -4428,7 +4428,7 @@
       "test_coverage": {
         "level": "indirect",
         "references": [
-          "tests/ux-ticket-049-052-ui.test.tsx",
+          "tests/settings-interactions-ui.test.tsx",
           "tests/desktop-settings-ui.test.tsx"
         ],
         "notes": "Notification-state handling is automated, but rendering and activating the client-only dismissal controls remains browser QA."
@@ -4441,7 +4441,7 @@
             "components/onboarding/FirstRunOnboardingPanel.tsx"
           ],
           "evidence": [
-            "tests/ux-ticket-049-052-ui.test.tsx"
+            "tests/settings-interactions-ui.test.tsx"
           ]
         },
         "desktop": {
@@ -4555,7 +4555,7 @@
         "level": "indirect",
         "references": [
           "tests/onboarding.service.test.ts",
-          "tests/ux-ticket-049-052-ui.test.tsx",
+          "tests/settings-interactions-ui.test.tsx",
           "tests/desktop-settings-ui.test.tsx",
           "tests/desktop-navigation.test.ts",
           "tests/onboarding-travel.dom.test.tsx"
@@ -4571,7 +4571,7 @@
           ],
           "evidence": [
             "tests/onboarding.service.test.ts",
-            "tests/ux-ticket-049-052-ui.test.tsx",
+            "tests/settings-interactions-ui.test.tsx",
             "tests/onboarding-travel.dom.test.tsx"
           ]
         },
@@ -4583,7 +4583,7 @@
           ],
           "evidence": [
             "tests/onboarding.service.test.ts",
-            "tests/ux-ticket-049-052-ui.test.tsx",
+            "tests/settings-interactions-ui.test.tsx",
             "tests/desktop-settings-ui.test.tsx",
             "tests/desktop-navigation.test.ts",
             "tests/onboarding-travel.dom.test.tsx",
@@ -4819,7 +4819,7 @@
       "test_coverage": {
         "level": "manual",
         "references": [
-          "tests/ux-ticket-049-052-ui.test.tsx"
+          "tests/timeline-interactions-ui.test.tsx"
         ],
         "notes": "Structure is automated; focus restoration and Escape behavior are browser-verified."
       },
@@ -4831,7 +4831,7 @@
             "components/timeline/NeedsDecisionDialog.tsx"
           ],
           "evidence": [
-            "tests/ux-ticket-049-052-ui.test.tsx"
+            "tests/timeline-interactions-ui.test.tsx"
           ]
         },
         "desktop": {
@@ -5786,7 +5786,7 @@
           ],
           "evidence": [
             "tests/behavior-review-ui.test.tsx",
-            "tests/desktop-ui.test.tsx",
+            "tests/desktop-settings-ui.test.tsx",
             "tests/desktop-store-contract.test.ts",
             "docs/qa/2026-08-30-desktop-native-boundary.md"
           ],
@@ -5870,7 +5870,7 @@
           ],
           "evidence": [
             "tests/behavior-review-ui.test.tsx",
-            "tests/desktop-ui.test.tsx",
+            "tests/desktop-settings-ui.test.tsx",
             "tests/desktop-store-contract.test.ts",
             "docs/qa/2026-08-30-desktop-native-boundary.md"
           ],
@@ -5955,7 +5955,7 @@
           ],
           "evidence": [
             "tests/behavior-review-ui.test.tsx",
-            "tests/desktop-ui.test.tsx",
+            "tests/desktop-settings-ui.test.tsx",
             "tests/desktop-store-contract.test.ts",
             "docs/qa/2026-08-30-desktop-native-boundary.md"
           ],
@@ -6039,7 +6039,7 @@
           ],
           "evidence": [
             "tests/behavior-review-ui.test.tsx",
-            "tests/desktop-ui.test.tsx",
+            "tests/desktop-settings-ui.test.tsx",
             "tests/desktop-store-contract.test.ts",
             "docs/qa/2026-08-30-desktop-native-boundary.md"
           ],
@@ -6123,7 +6123,7 @@
           ],
           "evidence": [
             "tests/behavior-review-ui.test.tsx",
-            "tests/desktop-ui.test.tsx",
+            "tests/desktop-settings-ui.test.tsx",
             "tests/desktop-store-contract.test.ts",
             "docs/qa/2026-08-30-desktop-native-boundary.md"
           ],
@@ -6213,7 +6213,7 @@
           ],
           "evidence": [
             "tests/behavior-review-ui.test.tsx",
-            "tests/desktop-ui.test.tsx",
+            "tests/desktop-settings-ui.test.tsx",
             "tests/desktop-store-contract.test.ts",
             "docs/qa/2026-08-30-desktop-native-boundary.md"
           ],
@@ -6999,7 +6999,7 @@
       "test_coverage": {
         "level": "direct",
         "references": [
-          "tests/reminder-editor-ui.test.tsx"
+          "tests/settings-interactions-ui.test.tsx"
         ],
         "notes": "The reminder-editor UI test renders the browser-reminder checkbox."
       },
@@ -7011,7 +7011,7 @@
             "components/behaviors/ReminderEditor.tsx"
           ],
           "evidence": [
-            "tests/reminder-editor-ui.test.tsx"
+            "tests/settings-interactions-ui.test.tsx"
           ]
         },
         "desktop": {
@@ -7084,7 +7084,7 @@
       "test_coverage": {
         "level": "direct",
         "references": [
-          "tests/reminder-editor-ui.test.tsx"
+          "tests/settings-interactions-ui.test.tsx"
         ],
         "notes": "The reminder-editor UI test renders the email-reminder checkbox."
       },
@@ -7096,7 +7096,7 @@
             "components/behaviors/ReminderEditor.tsx"
           ],
           "evidence": [
-            "tests/reminder-editor-ui.test.tsx"
+            "tests/settings-interactions-ui.test.tsx"
           ]
         },
         "desktop": {
@@ -7187,7 +7187,7 @@
       "test_coverage": {
         "level": "direct",
         "references": [
-          "tests/reminder-editor-ui.test.tsx"
+          "tests/settings-interactions-ui.test.tsx"
         ],
         "notes": "The reminder-editor UI test renders the reminder-offset select."
       },
@@ -7199,7 +7199,7 @@
             "components/behaviors/ReminderEditor.tsx"
           ],
           "evidence": [
-            "tests/reminder-editor-ui.test.tsx"
+            "tests/settings-interactions-ui.test.tsx"
           ]
         },
         "desktop": {
@@ -7306,7 +7306,7 @@
           "evidence": [
             "tests/behavior-review-ui.test.tsx",
             "tests/desktop-store-contract.test.ts",
-            "tests/desktop-ui.test.tsx",
+            "tests/desktop-settings-ui.test.tsx",
             "docs/qa/2026-08-30-desktop-native-boundary.md"
           ],
           "reason": "Shared Behavior form/review tests and real SQLite create/edit/archive/restore contracts pass. Representative native create, selected-day review, disclosures, archive, and restore passed."
@@ -7399,7 +7399,7 @@
           "evidence": [
             "tests/behavior-review-ui.test.tsx",
             "tests/desktop-store-contract.test.ts",
-            "tests/desktop-ui.test.tsx",
+            "tests/desktop-settings-ui.test.tsx",
             "docs/qa/2026-08-30-desktop-native-boundary.md"
           ],
           "reason": "Shared Behavior form/review tests and real SQLite create/edit/archive/restore contracts pass. Representative native create, selected-day review, disclosures, archive, and restore passed."
@@ -7577,7 +7577,7 @@
             "tests/behavior-actions.test.ts",
             "tests/occurrence-sync-state.service.test.ts",
             "tests/desktop-store-contract.test.ts",
-            "tests/desktop-ui.test.tsx",
+            "tests/desktop-settings-ui.test.tsx",
             "tests/behavior-review-ui.test.tsx",
             "docs/qa/2026-08-30-desktop-native-boundary.md"
           ],
@@ -7671,7 +7671,7 @@
           "evidence": [
             "tests/behavior-review-ui.test.tsx",
             "tests/desktop-store-contract.test.ts",
-            "tests/desktop-ui.test.tsx",
+            "tests/desktop-settings-ui.test.tsx",
             "docs/qa/2026-08-30-desktop-native-boundary.md"
           ],
           "reason": "Shared Behavior form/review tests and real SQLite create/edit/archive/restore contracts pass. Representative native create, selected-day review, disclosures, archive, and restore passed."
@@ -11072,9 +11072,8 @@
       "test_coverage": {
         "level": "direct",
         "references": [
-          "tests/desktop-account-sync-ui.test.tsx",
+          "tests/desktop-settings-ui.test.tsx",
           "tests/desktop-account-sync-adapter.test.ts",
-          "tests/desktop-sync-engine.test.ts",
           "tests/desktop-retry.dom.test.tsx",
           "tests/account-sync.resolver.test.ts"
         ],
@@ -11095,7 +11094,7 @@
             "apps/desktop/src-tauri/src/local_store/sync_apply.rs"
           ],
           "evidence": [
-            "tests/desktop-account-sync-ui.test.tsx",
+            "tests/desktop-settings-ui.test.tsx",
             "tests/desktop-account-sync-adapter.test.ts"
           ]
         },
@@ -11155,7 +11154,7 @@
       "test_coverage": {
         "level": "direct",
         "references": [
-          "tests/desktop-account-sync-ui.test.tsx"
+          "tests/desktop-settings-ui.test.tsx"
         ],
         "notes": "UI tests cover the conflict count and review controls."
       },
@@ -11174,7 +11173,7 @@
             "apps/desktop/src/account/account-section-state.ts"
           ],
           "evidence": [
-            "tests/desktop-account-sync-ui.test.tsx",
+            "tests/desktop-settings-ui.test.tsx",
             "tests/desktop-settings-groups.dom.test.tsx"
           ]
         },
@@ -11236,7 +11235,7 @@
         "level": "direct",
         "references": [
           "tests/account-sync.resolver.test.ts",
-          "tests/desktop-account-sync-ui.test.tsx"
+          "tests/desktop-settings-ui.test.tsx"
         ],
         "notes": "Tests cover both winners, stale reviews, history branches, and invalid Keep both."
       },
@@ -11315,7 +11314,7 @@
         "level": "direct",
         "references": [
           "tests/desktop-auth.test.tsx",
-          "tests/desktop-account-sync-ui.test.tsx"
+          "tests/desktop-settings-ui.test.tsx"
         ],
         "notes": "Tests prove secret-first ordering and the explicit keep control; Rust tests prove product-row preservation."
       },
@@ -11334,7 +11333,7 @@
           ],
           "evidence": [
             "tests/desktop-auth.test.tsx",
-            "tests/desktop-account-sync-ui.test.tsx"
+            "tests/desktop-settings-ui.test.tsx"
           ]
         },
         "marketing": {
@@ -11397,7 +11396,7 @@
       "test_coverage": {
         "level": "direct",
         "references": [
-          "tests/desktop-account-sync-ui.test.tsx",
+          "tests/desktop-settings-ui.test.tsx",
           "tests/desktop-auth.test.tsx"
         ],
         "notes": "Tests cover typed confirmation and secret-first ordering; Rust tests cover protected backup, fresh profile, and local restore gating."
@@ -11416,7 +11415,7 @@
             "apps/desktop/src-tauri/src/files.rs"
           ],
           "evidence": [
-            "tests/desktop-account-sync-ui.test.tsx",
+            "tests/desktop-settings-ui.test.tsx",
             "tests/desktop-auth.test.tsx"
           ]
         },
@@ -11482,7 +11481,7 @@
         "level": "direct",
         "references": [
           "tests/desktop-auth.test.tsx",
-          "tests/desktop-account-sync-ui.test.tsx"
+          "tests/desktop-settings-ui.test.tsx"
         ],
         "notes": "Tests cover local-session-only cleanup, the explicit reconnect control, and revoked retry suppression."
       },
@@ -11501,7 +11500,7 @@
           ],
           "evidence": [
             "tests/desktop-auth.test.tsx",
-            "tests/desktop-account-sync-ui.test.tsx"
+            "tests/desktop-settings-ui.test.tsx"
           ]
         },
         "marketing": {
@@ -13144,7 +13143,7 @@
           "tests/settings-sections.dom.test.tsx",
           "tests/settings-sections.test.ts",
           "tests/desktop-settings-groups.dom.test.tsx",
-          "tests/desktop-account-section-state.test.ts",
+          "tests/desktop-settings-ui.test.tsx",
           "tests/desktop-navigation.test.ts"
         ],
         "notes": "Unit tests cover every state function; DOM tests cover Checking…, self-opening on attention and failed reads, drawer labels, one heading per section, and anchor links. Desktop DOM tests cover the Mac groups, local-mode row state, the self-opening account drawer and in-app anchor navigation."
@@ -13178,7 +13177,7 @@
           ],
           "evidence": [
             "tests/desktop-settings-groups.dom.test.tsx",
-            "tests/desktop-account-section-state.test.ts",
+            "tests/desktop-settings-ui.test.tsx",
             "tests/settings-sections.test.ts",
             "tests/desktop-navigation.test.ts"
           ],
@@ -13430,7 +13429,7 @@
       "test_coverage": {
         "level": "direct",
         "references": [
-          "tests/desktop-chatgpt-plan.dom.test.tsx",
+          "tests/desktop-settings-groups.dom.test.tsx",
           "tests/desktop-chatgpt-connection.test.ts",
           "tests/daily-brief-ui.dom.test.tsx"
         ],
@@ -13452,7 +13451,7 @@
             "apps/desktop/src-tauri/src/chatgpt/mod.rs"
           ],
           "evidence": [
-            "tests/desktop-chatgpt-plan.dom.test.tsx",
+            "tests/desktop-settings-groups.dom.test.tsx",
             "tests/desktop-chatgpt-connection.test.ts",
             "tests/daily-brief-ui.dom.test.tsx"
           ],
@@ -13517,7 +13516,7 @@
       "test_coverage": {
         "level": "direct",
         "references": [
-          "tests/desktop-chatgpt-plan.dom.test.tsx",
+          "tests/desktop-settings-groups.dom.test.tsx",
           "tests/daily-brief-ui.dom.test.tsx"
         ],
         "notes": "Synthetic UI tests prove each Manage usage control calls the usage opener."
@@ -13537,7 +13536,7 @@
             "components/briefing/DailyBriefBubble.tsx#DailyBriefBubble"
           ],
           "evidence": [
-            "tests/desktop-chatgpt-plan.dom.test.tsx",
+            "tests/desktop-settings-groups.dom.test.tsx",
             "tests/daily-brief-ui.dom.test.tsx"
           ],
           "reason": "Gated off by default; installed acceptance is Ticket 300."
@@ -13601,7 +13600,7 @@
       "test_coverage": {
         "level": "direct",
         "references": [
-          "tests/desktop-chatgpt-plan.dom.test.tsx",
+          "tests/desktop-settings-groups.dom.test.tsx",
           "tests/desktop-chatgpt-connection.test.ts"
         ],
         "notes": "Mocked Rust tests prove revoke-then-clear; the UI test proves the control and message."
@@ -13621,7 +13620,7 @@
             "apps/desktop/src-tauri/src/chatgpt/mod.rs"
           ],
           "evidence": [
-            "tests/desktop-chatgpt-plan.dom.test.tsx",
+            "tests/desktop-settings-groups.dom.test.tsx",
             "tests/desktop-chatgpt-connection.test.ts"
           ],
           "reason": "Gated off by default; installed acceptance is Ticket 300."
@@ -15447,7 +15446,7 @@
         "references": [
           "tests/daily-brief-ui.dom.test.tsx",
           "tests/daily-brief-lifecycle.dom.test.tsx",
-          "tests/desktop-daily-brief.test.ts"
+          "tests/desktop-alongside.test.ts"
         ],
         "notes": "DOM coverage verifies one automatic request, remount reattachment, source-change withdrawal, parallel-tab claims, client deadlines, pending retry, and focus revalidation."
       },
@@ -15632,8 +15631,7 @@
         "references": [
           "tests/daily-brief-ui.dom.test.tsx",
           "tests/daily-brief-lifecycle.dom.test.tsx",
-          "tests/daily-brief.service.test.ts",
-          "tests/daily-brief-migration-recovery.test.ts"
+          "tests/daily-brief.service.test.ts"
         ],
         "notes": "DOM coverage verifies retry only after explicit activation, retry timing, refresh after source change and recovery after reload; service and migration coverage verify the bounded retry allowance."
       },
@@ -15749,7 +15747,7 @@
           "tests/ai-settings.test.ts",
           "tests/daily-brief-ui.dom.test.tsx",
           "tests/daily-brief.service.test.ts",
-          "tests/daily-brief-sources.test.ts",
+          "tests/daily-brief.repo.test.ts",
           "tests/briefing-account-context.test.ts"
         ],
         "notes": "DOM coverage verifies the one choice, its coverage line, Advanced rows with each statement of what is sent, a later-connected source shown as used, exclusion and restore of one source, disabled rows while the choice is off, and withdrawal on disable; service coverage verifies the new shape, older two-, four- and seven-field saves mapped to exclusions, and per-source status; SQL smoke (tests/sql/ticket-306-daily-brief-connected-sources-smoke.sql) verifies the migration mapping, v4 save, withdrawal and admission for a later-connected source."
@@ -19207,7 +19205,7 @@
         "references": [
           "tests/connector-completion-ui.dom.test.tsx",
           "tests/connector-completion.service.test.ts",
-          "tests/desktop-source-links.test.tsx"
+          "tests/desktop-controls.dom.test.tsx"
         ],
         "notes": "Synthetic UI, service and SQL checks; live Hevy and deployed acceptance remain in Ticket 323. The SQL fixture tests/sql/ticket-314-connector-completion-smoke.sql covers the database limits."
       },
@@ -19231,7 +19229,7 @@
             "apps/desktop/src/behaviors-screen.tsx"
           ],
           "evidence": [
-            "tests/desktop-source-links.test.tsx"
+            "tests/desktop-controls.dom.test.tsx"
           ]
         },
         "marketing": {
@@ -20203,7 +20201,7 @@
           "tests/brief-opportunity-lines.dom.test.tsx",
           "tests/brief-opportunities.service.test.ts",
           "tests/brief-opportunity.resolver.test.ts",
-          "tests/desktop-daily-brief.test.ts"
+          "tests/desktop-alongside.test.ts"
         ],
         "notes": "DOM checks cover each answer's body with the screen's context, the added time and Undo, refusals with free times, Re-plan, re-check on open and the opt-in gate; the service test covers the slot check, added_by daily_brief, replay, Undo refusals and Re-check; the resolver test covers the free-slot rule, caps, order and Where."
       },
@@ -20227,7 +20225,7 @@
             "lib/ui/daily-brief-opportunities.ts"
           ],
           "evidence": [
-            "tests/desktop-daily-brief.test.ts"
+            "tests/desktop-alongside.test.ts"
           ]
         },
         "marketing": {
@@ -20291,7 +20289,7 @@
         "references": [
           "tests/alongside-question.dom.test.tsx",
           "tests/alongside-question.service.test.ts",
-          "tests/daily-brief-alongside.test.ts",
+          "tests/daily-brief.service.test.ts",
           "tests/alongside.resolver.test.ts"
         ],
         "notes": "DOM checks cover the question, Yes and No with the sent body, the saved outcome, a remount, a refusal and the bubble's gate; the service tests cover the pick, the saved question on reopen, the flag and the client opt-in, the strict body and the error codes."
@@ -20305,7 +20303,7 @@
           ],
           "evidence": [
             "tests/alongside-question.dom.test.tsx",
-            "tests/daily-brief-alongside.test.ts"
+            "tests/daily-brief.service.test.ts"
           ],
           "reason": "Behind CADENCE_ALONGSIDE, off in production until Ticket 365's acceptance passes."
         },
@@ -20725,7 +20723,7 @@
         "level": "direct",
         "references": [
           "tests/advisor-ui.dom.test.tsx",
-          "tests/advice-card-alongside.test.ts"
+          "tests/advice-library.test.ts"
         ],
         "notes": "DOM checks cover the link label and the editor address it opens."
       },
@@ -20843,8 +20841,8 @@
             "apps/desktop/src-tauri/src/local_store/behavior.rs"
           ],
           "evidence": [
-            "tests/desktop-run-ui.dom.test.tsx",
-            "tests/desktop-run-actions.test.ts"
+            "tests/desktop-opportunity.dom.test.tsx",
+            "tests/desktop-sub-behaviors.test.ts"
           ],
           "reason": "Ticket 342: the shared run controls post to the Mac local run action; the SQLite store keeps the five run columns."
         },
@@ -20953,8 +20951,8 @@
             "apps/desktop/src-tauri/src/local_store/behavior.rs"
           ],
           "evidence": [
-            "tests/desktop-run-ui.dom.test.tsx",
-            "tests/desktop-run-actions.test.ts"
+            "tests/desktop-opportunity.dom.test.tsx",
+            "tests/desktop-sub-behaviors.test.ts"
           ],
           "reason": "Ticket 342: the shared Pause range picker posts to the Mac local run action."
         },
@@ -21036,8 +21034,8 @@
             "apps/desktop/src/local-behaviors-read.service.ts"
           ],
           "evidence": [
-            "tests/desktop-run-ui.dom.test.tsx",
-            "tests/desktop-run-actions.test.ts"
+            "tests/desktop-opportunity.dom.test.tsx",
+            "tests/desktop-sub-behaviors.test.ts"
           ],
           "reason": "Ticket 342: Mac Behavior views carry runState, so the shared list groups Not running items."
         },
@@ -21127,7 +21125,7 @@
             "apps/desktop/src-tauri/src/local_store/db.rs"
           ],
           "evidence": [
-            "tests/desktop-run-actions.test.ts"
+            "tests/desktop-sub-behaviors.test.ts"
           ],
           "reason": "Ticket 342: the shared form saves end_time through the local store; SQLite checks whole minutes."
         },
@@ -22071,8 +22069,8 @@
             "apps/desktop/src/local-actions.ts"
           ],
           "evidence": [
-            "tests/desktop-run-ui.dom.test.tsx",
-            "tests/desktop-run-actions.test.ts"
+            "tests/desktop-opportunity.dom.test.tsx",
+            "tests/desktop-sub-behaviors.test.ts"
           ],
           "reason": "Ticket 342: the Mac Timeline renders the shared notices from local run fields with the local run action."
         },
@@ -22139,7 +22137,7 @@
           "tests/behavior-opportunity-ui.dom.test.tsx",
           "tests/behavior-form.test.ts",
           "tests/desktop-opportunity.dom.test.tsx",
-          "tests/desktop-opportunity-contract.test.ts"
+          "tests/desktop-store-contract.test.ts"
         ],
         "notes": "DOM test toggles the control on create and edit and checks the posted fields; server parsing and validation are covered separately."
       },
@@ -22166,7 +22164,7 @@
           ],
           "evidence": [
             "tests/desktop-opportunity.dom.test.tsx",
-            "tests/desktop-opportunity-contract.test.ts"
+            "tests/desktop-store-contract.test.ts"
           ]
         },
         "marketing": {
@@ -22233,7 +22231,7 @@
           "tests/behavior-opportunity-ui.dom.test.tsx",
           "tests/behavior-form.test.ts",
           "tests/desktop-opportunity.dom.test.tsx",
-          "tests/desktop-opportunity-contract.test.ts"
+          "tests/desktop-store-contract.test.ts"
         ],
         "notes": "DOM test covers No fixed schedule and back, the no-schedule notice, the Opportunity group and Done N times; parsing is covered separately."
       },
@@ -22261,7 +22259,7 @@
           ],
           "evidence": [
             "tests/desktop-opportunity.dom.test.tsx",
-            "tests/desktop-opportunity-contract.test.ts"
+            "tests/desktop-store-contract.test.ts"
           ]
         },
         "marketing": {
@@ -22325,7 +22323,7 @@
           "tests/timeline-opportunity-ui.dom.test.tsx",
           "tests/opportunity.service.test.ts",
           "tests/desktop-opportunity.dom.test.tsx",
-          "tests/desktop-opportunity-contract.test.ts"
+          "tests/desktop-store-contract.test.ts"
         ],
         "notes": "DOM test covers the hidden state, open, Close and Escape with focus return; the pool payload is covered by the service test."
       },
@@ -22351,7 +22349,7 @@
           ],
           "evidence": [
             "tests/desktop-opportunity.dom.test.tsx",
-            "tests/desktop-opportunity-contract.test.ts"
+            "tests/desktop-store-contract.test.ts"
           ]
         },
         "marketing": {
@@ -22419,7 +22417,7 @@
           "tests/timeline-opportunity-ui.dom.test.tsx",
           "tests/opportunity.service.test.ts",
           "tests/desktop-opportunity.dom.test.tsx",
-          "tests/desktop-opportunity-contract.test.ts"
+          "tests/desktop-store-contract.test.ts"
         ],
         "notes": "DOM test posts the exact-time default and a window preset with a fresh client_occurrence_id and shows the notice; the service test covers placements, refusals, replay and reminder planning."
       },
@@ -22448,7 +22446,7 @@
           ],
           "evidence": [
             "tests/desktop-opportunity.dom.test.tsx",
-            "tests/desktop-opportunity-contract.test.ts"
+            "tests/desktop-store-contract.test.ts"
           ]
         },
         "marketing": {
@@ -22514,7 +22512,7 @@
           "tests/timeline-opportunity-ui.dom.test.tsx",
           "tests/opportunity.service.test.ts",
           "tests/desktop-opportunity.dom.test.tsx",
-          "tests/desktop-opportunity-contract.test.ts"
+          "tests/desktop-store-contract.test.ts"
         ],
         "notes": "DOM test checks that each tap posts done_now with a new client_occurrence_id and shows the logged notice or a refusal; the service test covers the call."
       },
@@ -22543,7 +22541,7 @@
           ],
           "evidence": [
             "tests/desktop-opportunity.dom.test.tsx",
-            "tests/desktop-opportunity-contract.test.ts"
+            "tests/desktop-store-contract.test.ts"
           ]
         },
         "marketing": {
@@ -22614,7 +22612,7 @@
           "tests/timeline-opportunity-ui.dom.test.tsx",
           "tests/opportunity.service.test.ts",
           "tests/desktop-opportunity.dom.test.tsx",
-          "tests/desktop-opportunity-contract.test.ts"
+          "tests/desktop-store-contract.test.ts"
         ],
         "notes": "DOM test shows Remove only when canRemove is true, on today and in Needs decision, and renders removed and refused notices; the service test covers removal and each refusal."
       },
@@ -22645,7 +22643,7 @@
           ],
           "evidence": [
             "tests/desktop-opportunity.dom.test.tsx",
-            "tests/desktop-opportunity-contract.test.ts"
+            "tests/desktop-store-contract.test.ts"
           ]
         },
         "marketing": {

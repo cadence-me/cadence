@@ -285,7 +285,7 @@ The Daily Brief proposes moves as lines and applies one when the person answers 
   Calendar read. An event whose location matches neither is unknown, so the rule
   allows the overlap as before. The label is computed where the location text already
   is, lives for that request only, and is never stored, logged or sent to a model
-  (`tests/calendar-event-place.boundary.test.ts`):
+  (`tests/calendar-event-place.test.ts`):
 
   | Path | Events from | Location text there | Label |
   |---|---|---|---|

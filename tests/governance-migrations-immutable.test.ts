@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import {
   findMigrationViolations,
@@ -41,23 +41,44 @@ function write(root: string, file: string, text: string) {
   fs.writeFileSync(path.join(root, file), text);
 }
 
-/** A repository whose origin/main holds one hosted and one desktop migration. */
+let baseRepo = "";
+
+beforeAll(() => {
+  baseRepo = fs.mkdtempSync(path.join(os.tmpdir(), "cadence-migrations-base-"));
+  temporary.push(baseRepo);
+  git(baseRepo, "init", "--quiet", "--initial-branch=main");
+  write(baseRepo, "supabase/migrations/20260101000000_first.sql", "create table public.a (id uuid);\n");
+  write(baseRepo, "apps/desktop/src-tauri/migrations/0001_first.sql", "create table a (id text);\n");
+  write(baseRepo, "README.md", "x\n");
+  git(baseRepo, "add", ".");
+  git(baseRepo, "commit", "--quiet", "-m", "base");
+  git(baseRepo, "update-ref", "refs/remotes/origin/main", "HEAD");
+  git(baseRepo, "switch", "--quiet", "-c", "feature");
+});
+
+/** Copies the base repository whose origin/main holds one hosted and one desktop migration. */
 function repository() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "cadence-migrations-"));
   temporary.push(root);
-  git(root, "init", "--quiet", "--initial-branch=main");
-  write(root, "supabase/migrations/20260101000000_first.sql", "create table public.a (id uuid);\n");
-  write(root, "apps/desktop/src-tauri/migrations/0001_first.sql", "create table a (id text);\n");
-  write(root, "README.md", "x\n");
-  git(root, "add", ".");
-  git(root, "commit", "--quiet", "-m", "base");
-  git(root, "update-ref", "refs/remotes/origin/main", "HEAD");
-  git(root, "switch", "--quiet", "-c", "feature");
+  fs.cpSync(baseRepo, root, { recursive: true });
   return root;
 }
 
-function run(root: string) {
-  return spawnSync(process.execPath, [script], { cwd: root, env: gitEnv, encoding: "utf8" });
+function runInProcess(root: string) {
+  let stdout = "";
+  let stderr = "";
+  const log = vi.spyOn(console, "log").mockImplementation((...args) => { stdout += `${args.join(" ")}\n`; });
+  const err = vi.spyOn(console, "error").mockImplementation((...args) => { stderr += `${args.join(" ")}\n`; });
+  try {
+    return { status: main(root), stdout, stderr };
+  } finally {
+    log.mockRestore();
+    err.mockRestore();
+  }
+}
+
+function runCli(root: string, extraEnv: Record<string, string | undefined> = {}) {
+  return spawnSync(process.execPath, [script], { cwd: root, env: { ...gitEnv, ...extraEnv }, encoding: "utf8" });
 }
 
 afterAll(() => {
@@ -119,22 +140,22 @@ describe("check-migrations-immutable.mjs", () => {
     git(root, "add", ".");
     git(root, "commit", "--quiet", "-m", "add");
     write(root, "apps/desktop/src-tauri/migrations/0002_second.sql", "select 1;\n"); // untracked
-    const result = run(root);
+    const result = runInProcess(root);
     expect(result.status).toBe(0);
     expect(result.stdout).toContain("no existing migration changed");
   });
 
-  it("fails on a committed edit, an uncommitted edit, a deletion and a rename", () => {
+  it("fails on a committed edit, an uncommitted edit, a deletion and a rename (including CLI exit code)", () => {
     const committed = repository();
     write(committed, "supabase/migrations/20260101000000_first.sql", "create table public.a (id uuid, b int);\n");
     git(committed, "commit", "--quiet", "-am", "edit");
-    const committedResult = run(committed);
+    const committedResult = runCli(committed);
     expect(committedResult.status).toBe(1);
     expect(committedResult.stderr).toContain("supabase/migrations/20260101000000_first.sql (modified)");
 
     const uncommitted = repository();
     write(uncommitted, "apps/desktop/src-tauri/migrations/0001_first.sql", "create table a (id text) strict;\n");
-    const uncommittedResult = run(uncommitted);
+    const uncommittedResult = runInProcess(uncommitted);
     expect(uncommittedResult.status).toBe(1);
     expect(uncommittedResult.stderr).toContain("apps/desktop/src-tauri/migrations/0001_first.sql (modified)");
 
@@ -142,7 +163,7 @@ describe("check-migrations-immutable.mjs", () => {
     git(renamed, "mv", "supabase/migrations/20260101000000_first.sql", "supabase/migrations/20260101000001_first.sql");
     git(renamed, "rm", "--quiet", "apps/desktop/src-tauri/migrations/0001_first.sql");
     git(renamed, "commit", "--quiet", "-m", "move");
-    const renamedResult = run(renamed);
+    const renamedResult = runInProcess(renamed);
     expect(renamedResult.status).toBe(1);
     expect(renamedResult.stderr).toContain("supabase/migrations/20260101000000_first.sql (deleted)");
     expect(renamedResult.stderr).toContain("apps/desktop/src-tauri/migrations/0001_first.sql (deleted)");
@@ -151,23 +172,15 @@ describe("check-migrations-immutable.mjs", () => {
   it("exits 0 with a note outside a Git checkout or without origin/main", () => {
     const plain = fs.mkdtempSync(path.join(os.tmpdir(), "cadence-migrations-plain-"));
     temporary.push(plain);
-    const plainResult = spawnSync(process.execPath, [script], {
-      cwd: plain,
-      env: { ...gitEnv, GIT_CEILING_DIRECTORIES: path.dirname(plain) },
-      encoding: "utf8",
-    });
+    const plainResult = runCli(plain, { GIT_CEILING_DIRECTORIES: path.dirname(plain) });
     expect(plainResult.status).toBe(0);
     expect(plainResult.stdout).toContain("skipped");
 
     const noRemote = repository();
     git(noRemote, "update-ref", "-d", "refs/remotes/origin/main");
     write(noRemote, "supabase/migrations/20260101000000_first.sql", "changed\n");
-    const noRemoteResult = run(noRemote);
+    const noRemoteResult = runInProcess(noRemote);
     expect(noRemoteResult.status).toBe(0);
     expect(noRemoteResult.stdout).toContain("origin/main is not available");
-  });
-
-  it("exports main for callers that already hold a root", () => {
-    expect(typeof main).toBe("function");
   });
 });

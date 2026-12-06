@@ -56,19 +56,22 @@ function git(cwd: string, ...args: string[]) {
 
 let pruneMod: PruneModule;
 let tmp: string;
+let template: string;
+const WORKTREES = ["wt-clean-merged", "wt-dirty-merged", "wt-unmerged", "wt-fresh-at-origin"];
 
 beforeAll(async () => {
   // @ts-expect-error The command is a plain Node ESM script.
   pruneMod = await import("../scripts/git-prune.mjs");
-  tmp = fs.mkdtempSync(path.join(os.tmpdir(), "cadence-git-prune-"));
+  tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "cadence-git-prune-")));
+  template = path.join(tmp, "template");
+  buildFixture(template);
 });
 
 afterAll(() => {
   fs.rmSync(tmp, { recursive: true, force: true });
 });
 
-function makeFixture(name: string) {
-  const dir = path.join(tmp, name);
+function buildFixture(dir: string) {
   fs.mkdirSync(dir);
   git(dir, "init", "--quiet", "--bare", "-b", "main", "origin.git");
   git(dir, "clone", "--quiet", "origin.git", "repo");
@@ -79,13 +82,11 @@ function makeFixture(name: string) {
   git(repo, "push", "--quiet", "origin", "main");
 
   // Clean merged worktree (strictly behind origin/main once remote advances)
-  const wtCleanMerged = path.join(dir, "wt-clean-merged");
-  git(repo, "worktree", "add", "--quiet", "-b", "feat/clean-merged", wtCleanMerged, "origin/main");
+  git(repo, "worktree", "add", "--quiet", "-b", "feat/clean-merged", path.join(dir, "wt-clean-merged"), "origin/main");
 
   // Dirty merged worktree (must never be removed)
-  const wtDirtyMerged = path.join(dir, "wt-dirty-merged");
-  git(repo, "worktree", "add", "--quiet", "-b", "feat/dirty-merged", wtDirtyMerged, "origin/main");
-  fs.writeFileSync(path.join(wtDirtyMerged, "scratch.txt"), "uncommitted\n");
+  git(repo, "worktree", "add", "--quiet", "-b", "feat/dirty-merged", path.join(dir, "wt-dirty-merged"), "origin/main");
+  fs.writeFileSync(path.join(dir, "wt-dirty-merged", "scratch.txt"), "uncommitted\n");
 
   // Clean unmerged worktree (must never be removed)
   const wtUnmerged = path.join(dir, "wt-unmerged");
@@ -108,9 +109,17 @@ function makeFixture(name: string) {
   git(repo, "fetch", "--quiet", "origin");
 
   // Freshly created worktree sitting directly at origin/main (must never be removed)
-  const wtFreshAtOrigin = path.join(dir, "wt-fresh-at-origin");
-  git(repo, "worktree", "add", "--quiet", "-b", "feat/fresh-at-origin", wtFreshAtOrigin, "origin/main");
+  git(repo, "worktree", "add", "--quiet", "-b", "feat/fresh-at-origin", path.join(dir, "wt-fresh-at-origin"), "origin/main");
+}
 
+/** A private copy of the template fixture, with its remote and worktree links repointed. */
+function makeFixture(name: string) {
+  const dir = path.join(tmp, name);
+  fs.cpSync(template, dir, { recursive: true });
+  const repo = path.join(dir, "repo");
+  const [wtCleanMerged, wtDirtyMerged, wtUnmerged, wtFreshAtOrigin] = WORKTREES.map((wt) => path.join(dir, wt));
+  git(repo, "remote", "set-url", "origin", path.join(dir, "origin.git"));
+  git(repo, "worktree", "repair", wtCleanMerged, wtDirtyMerged, wtUnmerged, wtFreshAtOrigin);
   return { dir, repo, wtCleanMerged, wtDirtyMerged, wtUnmerged, wtFreshAtOrigin };
 }
 

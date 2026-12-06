@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process";
+import { execFile } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -67,52 +67,65 @@ afterAll(() => {
   fs.rmSync(tmp, { recursive: true, force: true });
 });
 
-function run(cwd: string, args: string[], env: Record<string, string> = {}) {
-  const result = spawnSync("git", args, {
-    cwd,
-    encoding: "utf8",
-    env: { ...baseEnv, PATH: `${stubBin}:${process.env.PATH}`, ...env },
+type Result = { status: number; stdout: string; stderr: string };
+
+function run(cwd: string, args: string[], env: Record<string, string> = {}): Promise<Result> {
+  const childEnv = { ...baseEnv, PATH: `${stubBin}:${process.env.PATH}`, ...env };
+  return new Promise((resolve) => {
+    execFile("git", args, { cwd, encoding: "utf8", env: childEnv }, (error, stdout, stderr) => {
+      const code = (error as { code?: unknown } | null)?.code;
+      resolve({ status: error ? (typeof code === "number" ? code : -1) : 0, stdout, stderr });
+    });
   });
-  return { status: result.status, stdout: result.stdout, stderr: result.stderr };
 }
 
-function git(cwd: string, ...args: string[]) {
+async function git(cwd: string, ...args: string[]) {
   // Setup commands bypass both hooks; the orphan branch case needs the branch guard off.
-  const result = run(cwd, args, { CADENCE_SKIP_PRE_PUSH: "1", CADENCE_ALLOW_STALE_BRANCH: "1" });
+  const result = await run(cwd, args, { CADENCE_SKIP_PRE_PUSH: "1", CADENCE_ALLOW_STALE_BRANCH: "1" });
   if (result.status !== 0) throw new Error(`git ${args.join(" ")} failed: ${result.stderr}`);
   return result.stdout.trim();
 }
 
+let template: string;
+
 /** A clone with origin/main, a feature branch with one .ts change, and node_modules. */
-function makeRepo(name: string) {
-  const dir = path.join(tmp, name);
-  fs.mkdirSync(dir);
-  git(dir, "init", "--quiet", "--bare", "-b", "main", "origin.git");
-  git(dir, "clone", "--quiet", "origin.git", "work");
-  const work = path.join(dir, "work");
+beforeAll(async () => {
+  template = path.join(tmp, "template");
+  fs.mkdirSync(template);
+  await git(template, "init", "--quiet", "--bare", "-b", "main", "origin.git");
+  await git(template, "clone", "--quiet", "origin.git", "work");
+  const work = path.join(template, "work");
   fs.mkdirSync(path.join(work, "tests"));
   fs.writeFileSync(path.join(work, "tests", "scheduled-for-drift.test.ts"), "// governance\n");
   fs.writeFileSync(path.join(work, "README.md"), "base\n");
-  git(work, "add", ".");
-  git(work, "commit", "--quiet", "-m", "base");
-  git(work, "push", "--quiet", "origin", "main");
-  git(work, "config", "core.hooksPath", hooksDir);
-  git(work, "switch", "--quiet", "-c", "feature", "origin/main");
+  await git(work, "add", ".");
+  await git(work, "commit", "--quiet", "-m", "base");
+  await git(work, "push", "--quiet", "origin", "main");
+  await git(work, "config", "core.hooksPath", hooksDir);
+  await git(work, "switch", "--quiet", "-c", "feature", "origin/main");
   fs.mkdirSync(path.join(work, "src"));
   fs.writeFileSync(path.join(work, "src", "a.ts"), "export const a = 1;\n");
   fs.writeFileSync(path.join(work, "README.md"), "changed\n");
-  git(work, "add", ".");
-  git(work, "commit", "--quiet", "-m", "feature");
+  await git(work, "add", ".");
+  await git(work, "commit", "--quiet", "-m", "feature");
   fs.mkdirSync(path.join(work, "node_modules"));
+});
+
+/** A private copy of the template whose clone pushes to the copy's own origin. */
+async function makeRepo(name: string) {
+  const dir = path.join(tmp, name);
+  fs.cpSync(template, dir, { recursive: true });
+  const work = path.join(dir, "work");
+  await git(work, "remote", "set-url", "origin", path.join(dir, "origin.git"));
   const log = path.join(dir, "calls.log");
   fs.writeFileSync(log, "");
   return { work, log, calls: () => fs.readFileSync(log, "utf8") };
 }
 
 describe("pre-push hook", () => {
-  it("runs the fast checks, the governance tests and vitest related, one line per step", () => {
-    const repo = makeRepo("pass");
-    const result = run(repo.work, ["push", "--quiet", "origin", "feature"], { STUB_LOG: repo.log });
+  it.concurrent("runs the fast checks, the governance tests and vitest related, one line per step", async () => {
+    const repo = await makeRepo("pass");
+    const result = await run(repo.work, ["push", "--quiet", "origin", "feature"], { STUB_LOG: repo.log });
     expect(result.status).toBe(0);
     const calls = repo.calls();
     for (const check of ["agents:check", "map:check", "resolvers:check", "migrations:check", "changes:check"]) {
@@ -130,12 +143,12 @@ describe("pre-push hook", () => {
     );
     expect(result.stderr).toContain("pre-push: ok   vitest related for 1 changed file(s)");
     expect(result.stderr).not.toContain(BLOCKED);
-    expect(git(repo.work, "ls-remote", "origin", "refs/heads/feature")).not.toBe("");
+    expect(await git(repo.work, "ls-remote", "origin", "refs/heads/feature")).not.toBe("");
   });
 
-  it("blocks the push when a check fails and prints that check's output", () => {
-    const repo = makeRepo("fail");
-    const result = run(repo.work, ["push", "--quiet", "origin", "feature"], {
+  it.concurrent("blocks the push when a check fails and prints that check's output", async () => {
+    const repo = await makeRepo("fail");
+    const result = await run(repo.work, ["push", "--quiet", "origin", "feature"], {
       STUB_LOG: repo.log,
       STUB_FAIL: "map:check",
     });
@@ -145,12 +158,12 @@ describe("pre-push hook", () => {
     expect(result.stderr).toContain(BLOCKED);
     // The other checks still ran, so one push shows every failure.
     expect(repo.calls()).toContain("npm run --silent resolvers:check");
-    expect(git(repo.work, "ls-remote", "origin", "refs/heads/feature")).toBe("");
+    expect(await git(repo.work, "ls-remote", "origin", "refs/heads/feature")).toBe("");
   });
 
-  it("blocks the push when the related tests fail", () => {
-    const repo = makeRepo("fail-related");
-    const result = run(repo.work, ["push", "--quiet", "origin", "feature"], {
+  it.concurrent("blocks the push when the related tests fail", async () => {
+    const repo = await makeRepo("fail-related");
+    const result = await run(repo.work, ["push", "--quiet", "origin", "feature"], {
       STUB_LOG: repo.log,
       STUB_FAIL: "related",
     });
@@ -159,22 +172,22 @@ describe("pre-push hook", () => {
     expect(result.stderr).toContain(BLOCKED);
   });
 
-  it("lets a push that only deletes refs through without running checks", () => {
-    const repo = makeRepo("delete");
-    git(repo.work, "push", "--quiet", "origin", "feature");
-    const result = run(repo.work, ["push", "--quiet", "origin", ":feature"], {
+  it.concurrent("lets a push that only deletes refs through without running checks", async () => {
+    const repo = await makeRepo("delete");
+    await git(repo.work, "push", "--quiet", "origin", "feature");
+    const result = await run(repo.work, ["push", "--quiet", "origin", ":feature"], {
       STUB_LOG: repo.log,
       STUB_FAIL: "agents:check",
     });
     expect(result.status).toBe(0);
     expect(repo.calls()).toBe("");
-    expect(git(repo.work, "ls-remote", "origin", "refs/heads/feature")).toBe("");
+    expect(await git(repo.work, "ls-remote", "origin", "refs/heads/feature")).toBe("");
   });
 
-  it("skips with a note when origin/main does not exist", () => {
-    const repo = makeRepo("no-base");
-    git(repo.work, "update-ref", "-d", "refs/remotes/origin/main");
-    const result = run(repo.work, ["push", "--quiet", "origin", "feature"], {
+  it.concurrent("skips with a note when origin/main does not exist", async () => {
+    const repo = await makeRepo("no-base");
+    await git(repo.work, "update-ref", "-d", "refs/remotes/origin/main");
+    const result = await run(repo.work, ["push", "--quiet", "origin", "feature"], {
       STUB_LOG: repo.log,
       STUB_FAIL: "agents:check",
     });
@@ -183,11 +196,11 @@ describe("pre-push hook", () => {
     expect(repo.calls()).toBe("");
   });
 
-  it("skips with a note when merge-base finds no common commit", () => {
-    const repo = makeRepo("no-merge-base");
-    git(repo.work, "switch", "--quiet", "--orphan", "unrelated");
-    git(repo.work, "commit", "--quiet", "--allow-empty", "-m", "unrelated");
-    const result = run(repo.work, ["push", "--quiet", "origin", "unrelated"], {
+  it.concurrent("skips with a note when merge-base finds no common commit", async () => {
+    const repo = await makeRepo("no-merge-base");
+    await git(repo.work, "switch", "--quiet", "--orphan", "unrelated");
+    await git(repo.work, "commit", "--quiet", "--allow-empty", "-m", "unrelated");
+    const result = await run(repo.work, ["push", "--quiet", "origin", "unrelated"], {
       STUB_LOG: repo.log,
       STUB_FAIL: "agents:check",
     });
@@ -196,9 +209,9 @@ describe("pre-push hook", () => {
     expect(repo.calls()).toBe("");
   });
 
-  it("honors CADENCE_SKIP_PRE_PUSH=1", () => {
-    const repo = makeRepo("skip");
-    const result = run(repo.work, ["push", "--quiet", "origin", "feature"], {
+  it.concurrent("honors CADENCE_SKIP_PRE_PUSH=1", async () => {
+    const repo = await makeRepo("skip");
+    const result = await run(repo.work, ["push", "--quiet", "origin", "feature"], {
       STUB_LOG: repo.log,
       STUB_FAIL: "agents:check",
       CADENCE_SKIP_PRE_PUSH: "1",
@@ -208,9 +221,9 @@ describe("pre-push hook", () => {
     expect(repo.calls()).toBe("");
   });
 
-  it("skips in Claude Code cloud sessions and without node_modules", () => {
-    const repo = makeRepo("cloud");
-    const cloud = run(repo.work, ["push", "--quiet", "origin", "feature"], {
+  it.concurrent("skips in Claude Code cloud sessions and without node_modules", async () => {
+    const repo = await makeRepo("cloud");
+    const cloud = await run(repo.work, ["push", "--quiet", "origin", "feature"], {
       STUB_LOG: repo.log,
       STUB_FAIL: "agents:check",
       CLAUDE_CODE_REMOTE: "true",
@@ -218,9 +231,9 @@ describe("pre-push hook", () => {
     expect(cloud.status).toBe(0);
     expect(repo.calls()).toBe("");
 
-    git(repo.work, "push", "--quiet", "origin", ":feature");
+    await git(repo.work, "push", "--quiet", "origin", ":feature");
     fs.rmSync(path.join(repo.work, "node_modules"), { recursive: true });
-    const bare = run(repo.work, ["push", "--quiet", "origin", "feature"], {
+    const bare = await run(repo.work, ["push", "--quiet", "origin", "feature"], {
       STUB_LOG: repo.log,
       STUB_FAIL: "agents:check",
     });
@@ -229,12 +242,12 @@ describe("pre-push hook", () => {
     expect(repo.calls()).toBe("");
   });
 
-  it("skips vitest related when no .ts, .tsx or .mjs file changed", () => {
-    const repo = makeRepo("docs-only");
-    git(repo.work, "switch", "--quiet", "-c", "docs", "origin/main");
+  it.concurrent("skips vitest related when no .ts, .tsx or .mjs file changed", async () => {
+    const repo = await makeRepo("docs-only");
+    await git(repo.work, "switch", "--quiet", "-c", "docs", "origin/main");
     fs.writeFileSync(path.join(repo.work, "README.md"), "docs only\n");
-    git(repo.work, "commit", "--quiet", "-am", "docs");
-    const result = run(repo.work, ["push", "--quiet", "origin", "docs"], { STUB_LOG: repo.log });
+    await git(repo.work, "commit", "--quiet", "-am", "docs");
+    const result = await run(repo.work, ["push", "--quiet", "origin", "docs"], { STUB_LOG: repo.log });
     expect(result.status).toBe(0);
     expect(repo.calls()).not.toContain("vitest related");
     expect(result.stderr).toContain("pre-push: skip vitest related");

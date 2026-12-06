@@ -105,6 +105,15 @@ Check the cited entry before acting on a row.
 
 ## Recent entries
 
+## Ticket 394 complete: test runtime cut 72% and low-signal test noise pruned — December 6, 2026
+
+Benchmarked and categorized all 694 test files, deleted 38 immutable-migration-text / redundant static-markup files, merged 112 fragmented suites into cohesive domain targets, extracted 12 shared helpers in `tests/helpers/`, sped up the slowest CLI/git/DOM suites (`desktop-release-acceptance.mjs` via `node:sqlite`, template git repos, `/bin/sh` stubs, injectable `OAUTH_MAINTENANCE_TIMEOUT_MS`), and tuned `vitest.config.ts` (`pool: "threads"`, non-isolated pure-Node project, excluding 41 always-skipped gated suites from default discovery).
+
+- **Metrics:** `npm run test` wall-clock `48.69s` → `13.65s` (−72.0%; Vitest `48.09s` → `13.23s`), test files `694` → `544` (−150), test LOC `164,444` → `132,555` (−31,889 / −19.4%; −30,393 net across `tests/`). Pushed back on forcing 40% LOC deletion to avoid dropping real behavioral, resolver, security, or contract regression coverage.
+- **Verification:** `npm run verify -- --fast` passed all steps (`agents:check`, `map:check`, `resolvers:check`, `migrations:check`, `changes:check`, `lint`, `typecheck`, `test`, `test:web-client`, `desktop:typecheck`).
+
+Platform impact: Ticket 394 table (no product behavior change). Messaging impact: none.
+
 ## Agent instruction audit and ablation — December 3, 2026
 
 Ticket 392, in review (PR #487). `AGENTS.md` shrank from 49,047 to 3,143 bytes after a pre-registered ablation found no score

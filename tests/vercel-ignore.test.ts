@@ -1,8 +1,9 @@
-import { spawnSync } from "node:child_process";
+import { execFile, spawnSync } from "node:child_process";
 import {
   accessSync,
   constants,
   copyFileSync,
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -13,13 +14,22 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, relative, resolve } from "node:path";
+import { dirname, join } from "node:path";
 
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-const SOURCE_ROOT = resolve(__dirname, "..");
+import {
+  covered,
+  listSourceFiles,
+  reachableFrom,
+  readIgnoreScriptPaths,
+  REPO_ROOT as SOURCE_ROOT,
+} from "./helpers/repo-import-scan";
+
 const APP_SCRIPT = "scripts/vercel-ignore-app.sh";
 const MARKETING_SCRIPT = "scripts/vercel-ignore-marketing.sh";
+const MISSING_SHA = "0123456789abcdef0123456789abcdef01234567";
+const MARKETING_PAGE = "apps/marketing/src/pages/index.astro";
 
 const SEED_FILES: readonly string[] = [
   "app/page.tsx",
@@ -36,7 +46,7 @@ const SEED_FILES: readonly string[] = [
   "design-system.manifest.json",
   "STATUS.md",
   "apps/desktop/src/main.ts",
-  "apps/marketing/src/pages/index.astro",
+  MARKETING_PAGE,
   "tests/example.test.ts",
   "scripts/tool.mjs",
   ".github/workflows/ci.yml",
@@ -49,285 +59,191 @@ type ScriptEnv = {
   VERCEL_GIT_PREVIOUS_SHA?: string;
   VERCEL_GIT_COMMIT_MESSAGE?: string;
 };
+type Outcome = { app: number; marketing: number };
 
-let repo = "";
-
-function cleanEnv(): Record<string, string | undefined> {
-  const env: Record<string, string | undefined> = {};
+const BASE_ENV = (() => {
+  const env: Record<string, string | undefined> = { GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" };
   for (const [key, value] of Object.entries(process.env)) {
-    if (key.startsWith("VERCEL_") || key.startsWith("GIT_")) continue;
-    env[key] = value;
+    if (!key.startsWith("VERCEL_") && !key.startsWith("GIT_")) env[key] = value;
   }
-  env.GIT_CONFIG_NOSYSTEM = "1";
-  env.GIT_CONFIG_GLOBAL = "/dev/null";
-  return env;
+  return env as NodeJS.ProcessEnv;
+})();
+
+function exec(file: string, args: readonly string[], cwd: string, env = BASE_ENV) {
+  return new Promise<{ status: number; stdout: string; stderr: string }>((done) => {
+    execFile(file, args, { cwd, env, encoding: "utf8" }, (error, stdout, stderr) => {
+      const code = (error as { code?: unknown } | null)?.code;
+      done({ status: error ? (typeof code === "number" ? code : -1) : 0, stdout, stderr });
+    });
+  });
 }
 
-function git(...args: string[]): string {
-  return gitIn(repo, ...args);
+const tempDirs: string[] = [];
+function tempDir(prefix: string): string {
+  const dir = mkdtempSync(join(tmpdir(), prefix));
+  tempDirs.push(dir);
+  return dir;
 }
 
-function gitIn(cwd: string, ...args: string[]): string {
-  const result = spawnSync("git", args, { cwd, env: cleanEnv() as NodeJS.ProcessEnv, encoding: "utf8" });
-  if (result.status !== 0) {
-    throw new Error(`git ${args.join(" ")} failed: ${result.stderr}`);
-  }
-  return result.stdout.trim();
-}
-
-function writeRepoFile(path: string, content: string): void {
-  const full = join(repo, path);
-  mkdirSync(dirname(full), { recursive: true });
-  writeFileSync(full, content);
-}
-
-function commit(paths: readonly string[], message: string): string {
+function writeFiles(root: string, paths: readonly string[]): void {
   for (const path of paths) {
-    writeRepoFile(path, `${path} ${Math.random()}\n`);
+    mkdirSync(dirname(join(root, path)), { recursive: true });
+    writeFileSync(join(root, path), `${path} ${Math.random()}\n`);
   }
-  git("add", "-A");
-  git("commit", "-q", "-m", message);
-  return git("rev-parse", "HEAD");
 }
 
-function run(script: typeof APP_SCRIPT | typeof MARKETING_SCRIPT, env: ScriptEnv, root = repo): number {
-  // Vercel runs each ignoreCommand from its project's root directory.
-  const cwd = script === MARKETING_SCRIPT ? join(root, "apps/marketing") : root;
-  const command = script === MARKETING_SCRIPT ? `bash ../../${script}` : `bash ${script}`;
-  const childEnv = cleanEnv();
-  for (const [key, value] of Object.entries(env)) {
-    if (value !== undefined) childEnv[key] = value;
+let template = "";
+let seed = "";
+
+// One seeded repository; each test works on its own copy.
+beforeAll(() => {
+  template = tempDir("cadence-vercel-ignore-template-");
+  mkdirSync(join(template, "scripts"));
+  for (const script of [APP_SCRIPT, MARKETING_SCRIPT]) copyFileSync(join(SOURCE_ROOT, script), join(template, script));
+  writeFiles(template, SEED_FILES);
+  const steps = [
+    ["init", "-q", "-b", "main"],
+    ["config", "user.email", "test@example.com"],
+    ["config", "user.name", "Test"],
+    ["config", "commit.gpgsign", "false"],
+    ["add", "-A"],
+    ["commit", "-q", "-m", "seed"],
+  ];
+  for (const args of steps) {
+    const result = spawnSync("git", args, { cwd: template, env: BASE_ENV, encoding: "utf8" });
+    if (result.status !== 0) throw new Error(`git ${args.join(" ")} failed: ${result.stderr}`);
   }
-  const result = spawnSync("bash", ["-c", command], {
-    cwd,
-    env: childEnv as NodeJS.ProcessEnv,
-    encoding: "utf8",
-  });
-  if (result.status === null) throw new Error(`${script} did not exit: ${result.stderr}`);
-  return result.status;
-}
-
-function runBoth(env: ScriptEnv, root = repo): { app: number; marketing: number } {
-  return { app: run(APP_SCRIPT, env, root), marketing: run(MARKETING_SCRIPT, env, root) };
-}
-
-// Vercel clones with --depth=10. A file:// URL makes git honor --depth locally.
-function shallowClone(extra: readonly string[] = []): string {
-  const target = mkdtempSync(join(tmpdir(), "cadence-vercel-ignore-clone-"));
-  rmSync(target, { recursive: true, force: true });
-  const result = spawnSync("git", ["clone", "-q", "--depth=10", ...extra, `file://${repo}`, target], {
-    env: cleanEnv() as NodeJS.ProcessEnv,
-    encoding: "utf8",
-  });
-  if (result.status !== 0) throw new Error(`git clone failed: ${result.stderr}`);
-  clones.push(target);
-  return target;
-}
-
-const clones: string[] = [];
-
-beforeEach(() => {
-  repo = mkdtempSync(join(tmpdir(), "cadence-vercel-ignore-"));
-  git("init", "-q", "-b", "main");
-  git("config", "user.email", "test@example.com");
-  git("config", "user.name", "Test");
-  git("config", "commit.gpgsign", "false");
-  for (const script of [APP_SCRIPT, MARKETING_SCRIPT]) {
-    mkdirSync(join(repo, "scripts"), { recursive: true });
-    copyFileSync(join(SOURCE_ROOT, script), join(repo, script));
-  }
-  commit(SEED_FILES, "seed");
+  seed = spawnSync("git", ["rev-parse", "HEAD"], { cwd: template, env: BASE_ENV, encoding: "utf8" }).stdout.trim();
 });
 
-afterEach(() => {
-  rmSync(repo, { recursive: true, force: true });
-  for (const clone of clones.splice(0)) rmSync(clone, { recursive: true, force: true });
+afterAll(() => {
+  for (const dir of tempDirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
-function branchCommit(branch: string, paths: readonly string[], message: string) {
-  const base = git("rev-parse", "HEAD");
-  git("switch", "-q", "-c", branch);
-  const head = commit(paths, message);
-  return { base, head };
+class Repo {
+  readonly root = tempDir("cadence-vercel-ignore-");
+
+  constructor() {
+    cpSync(template, this.root, { recursive: true });
+  }
+
+  async git(...args: string[]): Promise<string> {
+    const result = await exec("git", args, this.root);
+    if (result.status !== 0) throw new Error(`git ${args.join(" ")} failed: ${result.stderr}`);
+    return result.stdout.trim();
+  }
+
+  async commit(paths: readonly string[], message: string): Promise<string> {
+    writeFiles(this.root, paths);
+    await this.git("add", "-A");
+    await this.git("commit", "-q", "-m", message);
+    return this.git("rev-parse", "HEAD");
+  }
+
+  async docsCommits(count: number): Promise<string> {
+    for (let index = 0; index < count; index += 1) await this.commit([`docs/note-${index}.md`], `docs ${index}`);
+    return this.git("rev-parse", "HEAD");
+  }
+
+  // Vercel clones with --depth=10. A file:// URL makes git honor --depth locally.
+  async shallowClone(extra: readonly string[] = []): Promise<string> {
+    const target = join(tempDir("cadence-vercel-ignore-clone-"), "clone");
+    const result = await exec("git", ["clone", "-q", "--depth=10", ...extra, `file://${this.root}`, target], tmpdir());
+    if (result.status !== 0) throw new Error(`git clone failed: ${result.stderr}`);
+    return target;
+  }
 }
 
-function productionCommit(paths: readonly string[], message = "change") {
-  const base = git("rev-parse", "HEAD");
-  const head = commit(paths, message);
-  const env: ScriptEnv = {
+// Vercel runs each ignoreCommand from its project's root directory. The scripts run one
+// after the other because both may fetch into the same shallow clone.
+async function runBoth(env: ScriptEnv, root: string): Promise<Outcome> {
+  const childEnv = { ...BASE_ENV };
+  for (const [key, value] of Object.entries(env)) if (value !== undefined) childEnv[key] = value;
+  const app = await exec("bash", [APP_SCRIPT], root, childEnv);
+  const marketing = await exec("bash", [`../../${MARKETING_SCRIPT}`], join(root, "apps/marketing"), childEnv);
+  for (const result of [app, marketing]) if (result.status < 0) throw new Error(`script did not exit: ${result.stderr}`);
+  return { app: app.status, marketing: marketing.status };
+}
+
+function production(head: string, message: string, base = seed): ScriptEnv {
+  return {
     VERCEL_ENV: "production",
     VERCEL_GIT_COMMIT_REF: "main",
     VERCEL_GIT_COMMIT_SHA: head,
     VERCEL_GIT_PREVIOUS_SHA: base,
     VERCEL_GIT_COMMIT_MESSAGE: message,
   };
-  return { base, head, env };
 }
 
 describe("vercel ignore scripts: previews", () => {
-  it("skips both on a default branch push without opt-in, even when both surfaces change", () => {
-    const { base, head } = branchCommit(
-      "feat/thing",
-      ["app/page.tsx", "apps/marketing/src/pages/index.astro"],
-      "feat: thing",
-    );
-    expect(
-      runBoth({
-        VERCEL_ENV: "preview",
-        VERCEL_GIT_COMMIT_REF: "feat/thing",
-        VERCEL_GIT_COMMIT_SHA: head,
-        VERCEL_GIT_PREVIOUS_SHA: base,
-        VERCEL_GIT_COMMIT_MESSAGE: "feat: thing",
-      }),
-    ).toEqual({ app: 0, marketing: 0 });
-  });
+  // [name, branch, changed paths, commit message, message sent by Vercel?, previous SHA, expected]
+  const cases: Array<[string, string, readonly string[], string, boolean, "base" | "head" | "" | undefined, Outcome]> = [
+    ["skips both on a default branch push without opt-in, even when both surfaces change", "feat/thing", ["app/page.tsx", MARKETING_PAGE], "feat: thing", true, "base", { app: 0, marketing: 0 }],
+    ["builds only the app for a preview/* branch that touches app/", "preview/app", ["app/page.tsx"], "app change", false, "base", { app: 1, marketing: 0 }],
+    ["builds only marketing for a preview/* branch that touches apps/marketing/", "preview/site", [MARKETING_PAGE], "site change", false, "base", { app: 0, marketing: 1 }],
+    ["reads the commit message from git when Vercel does not supply it", "feat/git-msg", ["app/page.tsx"], "app [vercel preview]", false, undefined, { app: 1, marketing: 0 }],
+    ["matches [Vercel Preview] case-insensitively and diffs a first deploy against the main merge-base", "feat/opt-in", [MARKETING_PAGE], "site [Vercel Preview]", true, "", { app: 0, marketing: 1 }],
+    ["[vercel preview app] forces the app on a docs-only commit", "feat/docs", ["docs/IOS_PLAN.md"], "docs [vercel preview app]", true, "base", { app: 1, marketing: 0 }],
+    ["[vercel preview marketing] forces marketing on a docs-only commit", "feat/docs", ["docs/IOS_PLAN.md"], "docs [vercel preview marketing]", true, "base", { app: 0, marketing: 1 }],
+    ["builds a same-commit manual redeploy on a preview branch without opt-in", "feat/redeploy", ["docs/IOS_PLAN.md"], "docs", true, "head", { app: 1, marketing: 1 }],
+  ];
 
-  it("builds only the app for a preview/* branch that touches app/", () => {
-    const { base, head } = branchCommit("preview/app", ["app/page.tsx"], "app change");
-    expect(
-      runBoth({
-        VERCEL_ENV: "preview",
-        VERCEL_GIT_COMMIT_REF: "preview/app",
-        VERCEL_GIT_COMMIT_SHA: head,
-        VERCEL_GIT_PREVIOUS_SHA: base,
-      }),
-    ).toEqual({ app: 1, marketing: 0 });
-  });
-
-  it("builds only marketing for a preview/* branch that touches apps/marketing/", () => {
-    const { base, head } = branchCommit(
-      "preview/site",
-      ["apps/marketing/src/pages/index.astro"],
-      "site change",
-    );
-    expect(
-      runBoth({
-        VERCEL_ENV: "preview",
-        VERCEL_GIT_COMMIT_REF: "preview/site",
-        VERCEL_GIT_COMMIT_SHA: head,
-        VERCEL_GIT_PREVIOUS_SHA: base,
-      }),
-    ).toEqual({ app: 0, marketing: 1 });
-  });
-
-  it("reads the commit message from git when Vercel does not supply it", () => {
-    const { head } = branchCommit("feat/git-msg", ["app/page.tsx"], "app [vercel preview]");
-    expect(
-      runBoth({ VERCEL_ENV: "preview", VERCEL_GIT_COMMIT_REF: "feat/git-msg", VERCEL_GIT_COMMIT_SHA: head }),
-    ).toEqual({ app: 1, marketing: 0 });
-  });
-
-  it("matches [Vercel Preview] case-insensitively and diffs a first deploy against the main merge-base", () => {
-    const { head } = branchCommit(
-      "feat/opt-in",
-      ["apps/marketing/src/pages/index.astro"],
-      "site [Vercel Preview]",
-    );
-    expect(
-      runBoth({
-        VERCEL_ENV: "preview",
-        VERCEL_GIT_COMMIT_REF: "feat/opt-in",
-        VERCEL_GIT_COMMIT_SHA: head,
-        VERCEL_GIT_PREVIOUS_SHA: "",
-        VERCEL_GIT_COMMIT_MESSAGE: "site [Vercel Preview]",
-      }),
-    ).toEqual({ app: 0, marketing: 1 });
-  });
-
-  it("[vercel preview app] forces the app on a docs-only commit", () => {
-    const { base, head } = branchCommit("feat/docs", ["docs/IOS_PLAN.md"], "docs [vercel preview app]");
-    expect(
-      runBoth({
-        VERCEL_ENV: "preview",
-        VERCEL_GIT_COMMIT_REF: "feat/docs",
-        VERCEL_GIT_COMMIT_SHA: head,
-        VERCEL_GIT_PREVIOUS_SHA: base,
-        VERCEL_GIT_COMMIT_MESSAGE: "docs [vercel preview app]",
-      }),
-    ).toEqual({ app: 1, marketing: 0 });
-  });
-
-  it("[vercel preview marketing] forces marketing on a docs-only commit", () => {
-    const { base, head } = branchCommit("feat/docs", ["docs/IOS_PLAN.md"], "docs [vercel preview marketing]");
-    expect(
-      runBoth({
-        VERCEL_ENV: "preview",
-        VERCEL_GIT_COMMIT_REF: "feat/docs",
-        VERCEL_GIT_COMMIT_SHA: head,
-        VERCEL_GIT_PREVIOUS_SHA: base,
-        VERCEL_GIT_COMMIT_MESSAGE: "docs [vercel preview marketing]",
-      }),
-    ).toEqual({ app: 0, marketing: 1 });
+  it.concurrent.each(cases)("%s", async (_name, branch, paths, message, sendMessage, previous, expected) => {
+    const repo = new Repo();
+    await repo.git("switch", "-q", "-c", branch);
+    const head = await repo.commit(paths, message);
+    const env: ScriptEnv = { VERCEL_ENV: "preview", VERCEL_GIT_COMMIT_REF: branch, VERCEL_GIT_COMMIT_SHA: head };
+    if (sendMessage) env.VERCEL_GIT_COMMIT_MESSAGE = message;
+    if (previous !== undefined) {
+      env.VERCEL_GIT_PREVIOUS_SHA = previous === "base" ? seed : previous === "head" ? head : previous;
+    }
+    expect(await runBoth(env, repo.root)).toEqual(expected);
   });
 });
 
 describe("vercel ignore scripts: production", () => {
-  it.each([
-    ["docs/IOS_PLAN.md"],
-    ["STATUS.md"],
-    ["apps/desktop/src/main.ts"],
-    ["tests/example.test.ts"],
-    ["scripts/tool.mjs"],
-    [".github/workflows/ci.yml"],
-  ])("skips both when only %s changes", (path) => {
-    const { env } = productionCommit([path]);
-    expect(runBoth(env)).toEqual({ app: 0, marketing: 0 });
+  const none = { app: 0, marketing: 0 };
+  const appOnly = { app: 1, marketing: 0 };
+  const both = { app: 1, marketing: 1 };
+  const changes: Array<[string, Outcome]> = [
+    ...["docs/IOS_PLAN.md", "STATUS.md", "apps/desktop/src/main.ts", "tests/example.test.ts", "scripts/tool.mjs", ".github/workflows/ci.yml"].map(
+      (path): [string, Outcome] => [path, none],
+    ),
+    ...["app/page.tsx", "components/Button.tsx", "lib/services/foo.ts", "docs/ontology/briefing-workbench.json", "design-system.manifest.json"].map(
+      (path): [string, Outcome] => [path, appOnly],
+    ),
+    [MARKETING_PAGE, { app: 0, marketing: 1 }],
+    // Shared dependencies build both.
+    ...["packages/ui/tokens.css", "public/brand/google-calendar.svg", "lib/resolvers/export.resolver.ts", "packages/core/src/resolvers/export.resolver.ts", "lib/services/zip.ts", "package-lock.json"].map(
+      (path): [string, Outcome] => [path, both],
+    ),
+  ];
+
+  it.concurrent.each(changes)("when only %s changes, builds %o", async (path, expected) => {
+    const repo = new Repo();
+    const head = await repo.commit([path], "change");
+    expect(await runBoth(production(head, "change"), repo.root)).toEqual(expected);
   });
 
-  it.each([
-    ["app/page.tsx"],
-    ["components/Button.tsx"],
-    ["lib/services/foo.ts"],
-    ["docs/ontology/briefing-workbench.json"],
-    ["design-system.manifest.json"],
-  ])("builds only the app when %s changes", (path) => {
-    const { env } = productionCommit([path]);
-    expect(runBoth(env)).toEqual({ app: 1, marketing: 0 });
-  });
+  const docsCases: Array<[string, string, (env: ScriptEnv, head: string) => ScriptEnv, Outcome]> = [
+    ["detects production from the main ref when VERCEL_ENV is absent", "change", (env) => ({ ...env, VERCEL_ENV: undefined }), none],
+    ["fails open when VERCEL_GIT_PREVIOUS_SHA is empty", "change", (env) => ({ ...env, VERCEL_GIT_PREVIOUS_SHA: "" }), both],
+    ["fails open when VERCEL_GIT_PREVIOUS_SHA is missing", "change", (env) => ({ ...env, VERCEL_GIT_PREVIOUS_SHA: undefined }), both],
+    ["fails open when VERCEL_GIT_PREVIOUS_SHA is not in the clone", "change", (env) => ({ ...env, VERCEL_GIT_PREVIOUS_SHA: MISSING_SHA }), both],
+    ["builds a same-commit redeploy", "change", (env, head) => ({ ...env, VERCEL_GIT_PREVIOUS_SHA: head }), both],
+    ["[vercel force] builds both on a docs-only main commit", "docs [vercel force]", (env) => env, both],
+    [
+      "ignores preview force markers in a squash-merge body on main",
+      "docs: squash (#1)\n\n* docs [vercel preview app]\n* docs [vercel preview marketing]",
+      (env) => env,
+      none,
+    ],
+  ];
 
-  it("builds only marketing when apps/marketing/src/pages/index.astro changes", () => {
-    const { env } = productionCommit(["apps/marketing/src/pages/index.astro"]);
-    expect(runBoth(env)).toEqual({ app: 0, marketing: 1 });
-  });
-
-  it.each([
-    ["packages/ui/tokens.css"],
-    ["public/brand/google-calendar.svg"],
-    ["lib/resolvers/export.resolver.ts"],
-    ["packages/core/src/resolvers/export.resolver.ts"],
-    ["lib/services/zip.ts"],
-    ["package-lock.json"],
-  ])("builds both when shared dependency %s changes", (path) => {
-    const { env } = productionCommit([path]);
-    expect(runBoth(env)).toEqual({ app: 1, marketing: 1 });
-  });
-
-  it("detects production from the main ref when VERCEL_ENV is absent", () => {
-    const { env } = productionCommit(["docs/IOS_PLAN.md"]);
-    expect(runBoth({ ...env, VERCEL_ENV: undefined })).toEqual({ app: 0, marketing: 0 });
-  });
-
-  it("fails open when VERCEL_GIT_PREVIOUS_SHA is missing or empty", () => {
-    const { env } = productionCommit(["docs/IOS_PLAN.md"]);
-    expect(runBoth({ ...env, VERCEL_GIT_PREVIOUS_SHA: "" })).toEqual({ app: 1, marketing: 1 });
-    expect(runBoth({ ...env, VERCEL_GIT_PREVIOUS_SHA: undefined })).toEqual({ app: 1, marketing: 1 });
-  });
-
-  it("fails open when VERCEL_GIT_PREVIOUS_SHA is not in the clone", () => {
-    const { env } = productionCommit(["docs/IOS_PLAN.md"]);
-    expect(
-      runBoth({ ...env, VERCEL_GIT_PREVIOUS_SHA: "0123456789abcdef0123456789abcdef01234567" }),
-    ).toEqual({ app: 1, marketing: 1 });
-  });
-
-  it("builds a same-commit redeploy", () => {
-    const { head, env } = productionCommit(["docs/IOS_PLAN.md"]);
-    expect(runBoth({ ...env, VERCEL_GIT_PREVIOUS_SHA: head })).toEqual({ app: 1, marketing: 1 });
-  });
-
-  it("[vercel force] builds both on a docs-only main commit", () => {
-    const { env } = productionCommit(["docs/IOS_PLAN.md"], "docs [vercel force]");
-    expect(runBoth(env)).toEqual({ app: 1, marketing: 1 });
+  it.concurrent.each(docsCases)("docs-only commit: %s", async (_name, message, adjust, expected) => {
+    const repo = new Repo();
+    const head = await repo.commit(["docs/IOS_PLAN.md"], message);
+    expect(await runBoth(adjust(production(head, message), head), repo.root)).toEqual(expected);
   });
 });
 
@@ -364,257 +280,72 @@ describe("vercel ignore wiring", () => {
 });
 
 describe("vercel ignore scripts: clone shape and merges", () => {
-  function docsCommits(count: number): void {
-    for (let index = 0; index < count; index += 1) commit([`docs/note-${index}.md`], `docs ${index}`);
-  }
-
-  it("fetches a base commit older than the shallow clone depth", () => {
-    const base = git("rev-parse", "HEAD");
-    docsCommits(12);
-    const head = git("rev-parse", "HEAD");
-    const clone = shallowClone();
-    expect(
-      spawnSync("git", ["cat-file", "-e", `${base}^{commit}`], {
-        cwd: clone,
-        env: cleanEnv() as NodeJS.ProcessEnv,
-      }).status,
-    ).not.toBe(0);
-    const env: ScriptEnv = {
-      VERCEL_ENV: "production",
-      VERCEL_GIT_COMMIT_REF: "main",
-      VERCEL_GIT_COMMIT_SHA: head,
-      VERCEL_GIT_PREVIOUS_SHA: base,
-      VERCEL_GIT_COMMIT_MESSAGE: "docs 11",
-    };
-    expect(runBoth(env, clone)).toEqual({ app: 0, marketing: 0 });
+  it.concurrent("fetches a base commit older than the shallow clone depth", async () => {
+    const repo = new Repo();
+    const head = await repo.docsCommits(12);
+    const clone = await repo.shallowClone();
+    expect((await exec("git", ["cat-file", "-e", `${seed}^{commit}`], clone)).status).not.toBe(0);
+    expect(await runBoth(production(head, "docs 11"), clone)).toEqual({ app: 0, marketing: 0 });
   });
 
-  it("builds after a targeted fetch when a dependency changed beyond the clone depth", () => {
-    const base = git("rev-parse", "HEAD");
-    commit(["lib/services/zip.ts"], "zip change");
-    docsCommits(12);
-    const head = git("rev-parse", "HEAD");
-    const clone = shallowClone();
-    const env: ScriptEnv = {
-      VERCEL_ENV: "production",
-      VERCEL_GIT_COMMIT_REF: "main",
-      VERCEL_GIT_COMMIT_SHA: head,
-      VERCEL_GIT_PREVIOUS_SHA: base,
-      VERCEL_GIT_COMMIT_MESSAGE: "docs 11",
-    };
-    expect(runBoth(env, clone)).toEqual({ app: 1, marketing: 1 });
+  it.concurrent("builds after a targeted fetch when a dependency changed beyond the clone depth", async () => {
+    const repo = new Repo();
+    await repo.commit(["lib/services/zip.ts"], "zip change");
+    const head = await repo.docsCommits(12);
+    const clone = await repo.shallowClone();
+    expect(await runBoth(production(head, "docs 11"), clone)).toEqual({ app: 1, marketing: 1 });
   });
 
-  it("fails open when the base commit does not exist on the remote", () => {
-    docsCommits(12);
-    const head = git("rev-parse", "HEAD");
-    const clone = shallowClone();
-    expect(
-      runBoth(
-        {
-          VERCEL_ENV: "production",
-          VERCEL_GIT_COMMIT_REF: "main",
-          VERCEL_GIT_COMMIT_SHA: head,
-          VERCEL_GIT_PREVIOUS_SHA: "0123456789abcdef0123456789abcdef01234567",
-          VERCEL_GIT_COMMIT_MESSAGE: "docs 11",
-        },
-        clone,
-      ),
-    ).toEqual({ app: 1, marketing: 1 });
+  it.concurrent("fails open when the base commit does not exist on the remote", async () => {
+    const repo = new Repo();
+    const head = await repo.docsCommits(12);
+    const clone = await repo.shallowClone();
+    expect(await runBoth(production(head, "docs 11", MISSING_SHA), clone)).toEqual({ app: 1, marketing: 1 });
   });
 
-  it.each([
+  it.concurrent.each([
     ["preview/app", ["app/page.tsx"], { app: 1, marketing: 0 }],
-    ["preview/site", ["apps/marketing/src/pages/index.astro"], { app: 0, marketing: 1 }],
-  ] as const)("fetches origin/main in a single-branch clone of %s", (branch, paths, expected) => {
-    git("switch", "-q", "-c", branch);
-    commit(paths, "surface change");
-    docsCommits(12);
-    const head = git("rev-parse", "HEAD");
-    git("switch", "-q", "main");
-    commit(["docs/main-only.md"], "main moves on");
-    const clone = shallowClone(["--single-branch", "--branch", branch]);
-    expect(
-      spawnSync("git", ["rev-parse", "--verify", "--quiet", "origin/main"], {
-        cwd: clone,
-        env: cleanEnv() as NodeJS.ProcessEnv,
-      }).status,
-    ).not.toBe(0);
-    expect(
-      runBoth(
-        {
-          VERCEL_ENV: "preview",
-          VERCEL_GIT_COMMIT_REF: branch,
-          VERCEL_GIT_COMMIT_SHA: head,
-          VERCEL_GIT_PREVIOUS_SHA: "",
-          VERCEL_GIT_COMMIT_MESSAGE: "docs 11",
-        },
-        clone,
-      ),
-    ).toEqual(expected);
+    ["preview/site", [MARKETING_PAGE], { app: 0, marketing: 1 }],
+  ] as const)("fetches origin/main in a single-branch clone of %s", async (branch, paths, expected) => {
+    const repo = new Repo();
+    await repo.git("switch", "-q", "-c", branch);
+    await repo.commit(paths, "surface change");
+    const head = await repo.docsCommits(12);
+    await repo.git("switch", "-q", "main");
+    await repo.commit(["docs/main-only.md"], "main moves on");
+    const clone = await repo.shallowClone(["--single-branch", "--branch", branch]);
+    expect((await exec("git", ["rev-parse", "--verify", "--quiet", "origin/main"], clone)).status).not.toBe(0);
+    const env: ScriptEnv = {
+      VERCEL_ENV: "preview",
+      VERCEL_GIT_COMMIT_REF: branch,
+      VERCEL_GIT_COMMIT_SHA: head,
+      VERCEL_GIT_PREVIOUS_SHA: "",
+      VERCEL_GIT_COMMIT_MESSAGE: "docs 11",
+    };
+    expect(await runBoth(env, clone)).toEqual(expected);
   });
 
-  it("detects a dependency change brought in by a --no-ff merge commit on main", () => {
-    const base = git("rev-parse", "HEAD");
-    git("switch", "-q", "-c", "feat/zip");
-    commit(["lib/services/zip.ts"], "zip change");
-    git("switch", "-q", "main");
-    git("merge", "-q", "--no-ff", "-m", "Merge feat/zip", "feat/zip");
-    const head = git("rev-parse", "HEAD");
-    expect(
-      runBoth({
-        VERCEL_ENV: "production",
-        VERCEL_GIT_COMMIT_REF: "main",
-        VERCEL_GIT_COMMIT_SHA: head,
-        VERCEL_GIT_PREVIOUS_SHA: base,
-        VERCEL_GIT_COMMIT_MESSAGE: "Merge feat/zip",
-      }),
-    ).toEqual({ app: 1, marketing: 1 });
-  });
-
-  it("ignores preview force markers in a squash-merge body on main", () => {
-    const message = "docs: squash (#1)\n\n* docs [vercel preview app]\n* docs [vercel preview marketing]";
-    const { env } = productionCommit(["docs/IOS_PLAN.md"], message);
-    expect(runBoth(env)).toEqual({ app: 0, marketing: 0 });
-  });
-
-  it("builds a same-commit manual redeploy on a preview branch without opt-in", () => {
-    const { head } = branchCommit("feat/redeploy", ["docs/IOS_PLAN.md"], "docs");
-    expect(
-      runBoth({
-        VERCEL_ENV: "preview",
-        VERCEL_GIT_COMMIT_REF: "feat/redeploy",
-        VERCEL_GIT_COMMIT_SHA: head,
-        VERCEL_GIT_PREVIOUS_SHA: head,
-        VERCEL_GIT_COMMIT_MESSAGE: "docs",
-      }),
-    ).toEqual({ app: 1, marketing: 1 });
+  it.concurrent("detects a dependency change brought in by a --no-ff merge commit on main", async () => {
+    const repo = new Repo();
+    await repo.git("switch", "-q", "-c", "feat/zip");
+    await repo.commit(["lib/services/zip.ts"], "zip change");
+    await repo.git("switch", "-q", "main");
+    await repo.git("merge", "-q", "--no-ff", "-m", "Merge feat/zip", "feat/zip");
+    const head = await repo.git("rev-parse", "HEAD");
+    expect(await runBoth(production(head, "Merge feat/zip"), repo.root)).toEqual({ app: 1, marketing: 1 });
   });
 });
 
 // Drift guard: every file a build reads must sit inside its script's PATHS.
-const SOURCE_EXTENSIONS = [".ts", ".tsx", ".mts", ".mjs", ".js", ".jsx", ".astro", ".json", ".css"];
-const IMPORT_PATTERNS: readonly RegExp[] = [
-  /\b(?:import|export)\s+(?:type\s+)?[^'";]*?\bfrom\s*["']([^"']+)["']/g,
-  /\bimport\s*["']([^"']+)["']/g,
-  /\bimport\s*\(\s*["']([^"']+)["']\s*\)/g,
-  /\brequire\s*\(\s*["']([^"']+)["']\s*\)/g,
-  /@import\s+(?:url\()?["']([^"']+)["']/g,
-];
-const RUNNER_IMPORT = /\brunnerImport\s*\(\s*["']([^"']+)["']/g;
-
-function readPaths(script: string): string[] {
-  const text = readFileSync(join(SOURCE_ROOT, script), "utf8");
-  const block = /^PATHS=\(\n([\s\S]*?)^\)/m.exec(text);
-  if (!block) throw new Error(`${script} has no PATHS=( ... ) block`);
-  return block[1]
-    .split("\n")
-    .map((line) => line.trim())
-    .filter((line) => line.length > 0 && !line.startsWith("#"));
-}
-
-function covered(file: string, paths: readonly string[]): boolean {
-  return paths.some((path) => file === path || file.startsWith(`${path}/`));
-}
-
-function resolveFile(candidate: string): string | null {
-  const attempts = [candidate, ...SOURCE_EXTENSIONS.map((ext) => `${candidate}${ext}`)];
-  attempts.push(...SOURCE_EXTENSIONS.map((ext) => join(candidate, `index${ext}`)));
-  for (const attempt of attempts) {
-    if (existsSync(attempt) && statSync(attempt).isFile()) return attempt;
-  }
-  return null;
-}
-
-type PackageExports = Record<string, string>;
-const WORKSPACE_PACKAGES: Record<string, string> = {
-  "@cadence/core": "packages/core",
-  "@cadence/ui": "packages/ui",
-};
-
-function resolveWorkspace(specifier: string): string | null {
-  for (const [name, dir] of Object.entries(WORKSPACE_PACKAGES)) {
-    if (specifier !== name && !specifier.startsWith(`${name}/`)) continue;
-    const subpath = specifier === name ? "." : `./${specifier.slice(name.length + 1)}`;
-    const manifest = JSON.parse(readFileSync(join(SOURCE_ROOT, dir, "package.json"), "utf8")) as {
-      exports?: PackageExports;
-    };
-    for (const [key, target] of Object.entries(manifest.exports ?? {})) {
-      if (key === subpath) return resolveFile(join(SOURCE_ROOT, dir, target));
-      if (key.endsWith("/*") && subpath.startsWith(key.slice(0, -1))) {
-        const rest = subpath.slice(key.length - 1);
-        return resolveFile(join(SOURCE_ROOT, dir, target.replace("*", rest)));
-      }
-    }
-    return resolveFile(join(SOURCE_ROOT, dir, subpath));
-  }
-  return null;
-}
-
-// "@/..." means apps/marketing/src inside the marketing site and the repository root elsewhere.
-function resolveSpecifier(specifier: string, importer: string): string | null {
-  const bare = specifier.split("?")[0];
-  if (bare.startsWith("./") || bare.startsWith("../")) return resolveFile(resolve(dirname(importer), bare));
-  if (bare.startsWith("@/")) {
-    const marketingSrc = join(SOURCE_ROOT, "apps/marketing/src");
-    const base = importer.startsWith(`${marketingSrc}/`) ? marketingSrc : SOURCE_ROOT;
-    return resolveFile(join(base, bare.slice(2)));
-  }
-  return resolveWorkspace(bare);
-}
-
-function importsOf(file: string): string[] {
-  if (file.endsWith(".json")) return [];
-  const text = readFileSync(file, "utf8");
-  const found: string[] = [];
-  for (const pattern of IMPORT_PATTERNS) {
-    for (const match of text.matchAll(pattern)) {
-      const target = resolveSpecifier(match[1], file);
-      if (target) found.push(target);
-    }
-  }
-  for (const match of text.matchAll(RUNNER_IMPORT)) {
-    const target = resolveFile(join(SOURCE_ROOT, match[1]));
-    if (target) found.push(target);
-  }
-  return found;
-}
-
-function listFiles(dir: string): string[] {
-  const absolute = join(SOURCE_ROOT, dir);
-  if (!existsSync(absolute)) return [];
-  if (statSync(absolute).isFile()) return [absolute];
-  const files: string[] = [];
-  for (const entry of readdirSync(absolute, { withFileTypes: true })) {
-    if (entry.name === "node_modules" || entry.name === "dist" || entry.name.startsWith(".")) continue;
-    const child = join(dir, entry.name);
-    if (entry.isDirectory()) files.push(...listFiles(child));
-    else if (SOURCE_EXTENSIONS.some((ext) => entry.name.endsWith(ext))) files.push(join(SOURCE_ROOT, child));
-  }
-  return files;
-}
-
-function walk(entries: readonly string[]): Set<string> {
-  const seen = new Set<string>();
-  const queue = [...entries];
-  while (queue.length > 0) {
-    const file = queue.pop() as string;
-    if (seen.has(file)) continue;
-    seen.add(file);
-    queue.push(...importsOf(file));
-  }
-  return new Set([...seen].map((file) => relative(SOURCE_ROOT, file)));
-}
-
 describe("vercel ignore scripts: dependency boundary", () => {
   it("covers every file the marketing build imports from outside apps/marketing", () => {
-    const paths = readPaths(MARKETING_SCRIPT);
+    const paths = readIgnoreScriptPaths(MARKETING_SCRIPT);
     const entries = [
-      ...listFiles("apps/marketing/src"),
+      ...listSourceFiles("apps/marketing/src"),
       join(SOURCE_ROOT, "apps/marketing/scripts/build-example-bundle.mjs"),
       join(SOURCE_ROOT, "apps/marketing/astro.config.mjs"),
     ];
-    const reached = [...walk(entries)].filter((file) => !file.startsWith("apps/marketing/"));
+    const reached = [...reachableFrom(entries)].filter((file) => !file.startsWith("apps/marketing/"));
     expect(reached.length).toBeGreaterThan(0);
     expect(reached.filter((file) => !covered(file, paths)).sort()).toEqual([]);
     const workspaceManifests = ["package.json", "package-lock.json", "packages/core/package.json", "packages/ui/package.json"];
@@ -622,11 +353,10 @@ describe("vercel ignore scripts: dependency boundary", () => {
   });
 
   it("covers every file the app imports from outside its source roots", () => {
-    const paths = readPaths(APP_SCRIPT);
-    const roots = ["app", "components", "lib", "packages", "proxy.ts", "next.config.ts"];
-    const entries = roots.flatMap((root) => listFiles(root));
+    const paths = readIgnoreScriptPaths(APP_SCRIPT);
+    const entries = ["app", "components", "lib", "packages", "proxy.ts", "next.config.ts"].flatMap(listSourceFiles);
     const coreRoots = ["app", "components", "lib", "packages", "public", "proxy.ts", "next.config.ts"];
-    const outside = [...walk(entries)].filter((rel) => !covered(rel, coreRoots));
+    const outside = [...reachableFrom(entries)].filter((rel) => !covered(rel, coreRoots));
     expect(outside.length).toBeGreaterThan(0);
     expect(outside.filter((file) => !covered(file, paths)).sort()).toEqual([]);
   });
@@ -661,24 +391,18 @@ describe(".vercelignore keeps build inputs", () => {
     const absolute = join(SOURCE_ROOT, path);
     if (!existsSync(absolute)) throw new Error(`${path} does not exist`);
     if (statSync(absolute).isFile()) return [path];
-    const files: string[] = [];
-    for (const entry of readdirSync(absolute, { withFileTypes: true })) {
-      if (entry.isDirectory() && SKIPPED_DIRS.has(entry.name)) continue;
-      const child = `${path}/${entry.name}`;
-      if (entry.isDirectory()) files.push(...filesUnder(child));
-      else files.push(child);
-    }
-    return files;
+    return readdirSync(absolute, { withFileTypes: true })
+      .filter((entry) => !(entry.isDirectory() && SKIPPED_DIRS.has(entry.name)))
+      .flatMap((entry) => (entry.isDirectory() ? filesUnder(`${path}/${entry.name}`) : [`${path}/${entry.name}`]));
   }
 
   function ignoredBy(paths: readonly string[]): string[] {
-    const matcher = mkdtempSync(join(tmpdir(), "cadence-vercelignore-"));
-    clones.push(matcher);
-    gitIn(matcher, "init", "-q");
+    const matcher = tempDir("cadence-vercelignore-");
     copyFileSync(join(SOURCE_ROOT, ".vercelignore"), join(matcher, ".gitignore"));
+    spawnSync("git", ["init", "-q"], { cwd: matcher, env: BASE_ENV });
     const result = spawnSync("git", ["check-ignore", "--no-index", "--stdin"], {
       cwd: matcher,
-      env: cleanEnv() as NodeJS.ProcessEnv,
+      env: BASE_ENV,
       input: paths.join("\n"),
       encoding: "utf8",
     });
@@ -688,7 +412,7 @@ describe(".vercelignore keeps build inputs", () => {
   }
 
   it("ignores no protected file or file an ignore script lists as a build input", () => {
-    const inputs = [...PROTECTED, ...readPaths(APP_SCRIPT), ...readPaths(MARKETING_SCRIPT)];
+    const inputs = [...PROTECTED, ...readIgnoreScriptPaths(APP_SCRIPT), ...readIgnoreScriptPaths(MARKETING_SCRIPT)];
     const files = [...new Set(inputs.flatMap((path) => filesUnder(path)))];
     expect(files).toContain("tests/fixtures/advisor-day-context.valid.json");
     expect(ignoredBy(files)).toEqual([]);

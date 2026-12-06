@@ -1,7 +1,8 @@
+import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 
-import { isClientModule, sourceCode, stripComments, type SourceFile } from "./helpers/governance-source-files";
+import { isClientModule, REPO_ROOT, sourceCode, stripComments, type SourceFile } from "./helpers/governance-source-files";
 
 /**
  * The Supabase service role bypasses Row Level Security. Two rules:
@@ -138,9 +139,11 @@ function formatClientSide(problems: string[]): string {
   ].join("\n");
 }
 
+const SHARED_SOURCES = sourceCode();
+
 describe("service-role boundary", () => {
   // Comments are blanked: a sentence that names the service role is not a use of it.
-  const sources = sourceCode();
+  const sources = SHARED_SOURCES;
 
   it("ignores comments and keeps strings when it blanks comments", () => {
     const text = 'const url = "https://x.test/a"; // SUPABASE_SERVICE_ROLE_KEY\n/* createAdminClient\n */ call();\n';
@@ -210,5 +213,76 @@ describe("service-role boundary", () => {
     expect(problems).toHaveLength(1);
     expect(formatClientSide(problems)).toContain("No allowlist entry");
     expect(clientSideUses([{ file: "app/x/actions.ts", text: `"use server";\n${importAdmin}` }])).toEqual([]);
+  });
+});
+
+// Public environment variable names (NEXT_PUBLIC_, VITE_, PUBLIC_) that look like credentials
+// must be on PUBLIC_BY_DESIGN below. Shares SHARED_SOURCES so the repo walk runs once.
+const PUBLIC_NAME = /\b(?:NEXT_PUBLIC|VITE|PUBLIC)_[A-Z0-9_]+/g;
+const LOOKS_SECRET = /KEY|SECRET|TOKEN|PASSWORD|SERVICE_ROLE/;
+const PUBLIC_BY_DESIGN: Record<string, string> = {
+  NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "Supabase publishable key; access is limited by RLS.",
+  NEXT_PUBLIC_SUPABASE_ANON_KEY: "Supabase legacy anon key; access is limited by RLS.",
+  VITE_SUPABASE_PUBLISHABLE_KEY: "Supabase publishable key in the Mac bundle; access is limited by RLS.",
+  VITE_SUPABASE_ANON_KEY: "Supabase legacy anon key in the Mac bundle; access is limited by RLS.",
+  NEXT_PUBLIC_VAPID_PUBLIC_KEY: "Web Push VAPID public key; the browser must have it to subscribe.",
+};
+
+function secretLookingPublicNames(inputs: Array<{ file: string; text: string }>): Map<string, string> {
+  const found = new Map<string, string>();
+  for (const { file, text } of inputs) {
+    for (const [name] of text.matchAll(PUBLIC_NAME)) {
+      if (LOOKS_SECRET.test(name) && !found.has(name)) found.set(name, file);
+    }
+  }
+  return found;
+}
+
+function unlistedPublicNames(found: Map<string, string>, allowed: Record<string, string>): string[] {
+  return [...found].filter(([name]) => !(name in allowed)).map(([name, file]) => `${name} (first seen in ${file})`);
+}
+
+function formatPublicEnvProblems(problems: string[]): string {
+  if (problems.length === 0) return "";
+  return [
+    "These environment variable names are public and look like credentials:",
+    ...problems.map((problem) => `  - ${problem}`),
+    "",
+    "A NEXT_PUBLIC_, VITE_ or PUBLIC_ prefix ships the value to every browser and into every installed copy of Cadence for Mac.",
+    "Drop the prefix for secrets, or add public-by-design names to PUBLIC_BY_DESIGN in tests/governance-service-role-boundary.test.ts.",
+  ].join("\n");
+}
+
+describe("public environment variable names", () => {
+  const envExample = { file: ".env.example", text: fs.readFileSync(path.join(REPO_ROOT, ".env.example"), "utf8") };
+  const found = secretLookingPublicNames([envExample, ...SHARED_SOURCES]);
+
+  it("finds the known public keys, allows only public-by-design names, and keeps the list current", () => {
+    expect(found.has("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY")).toBe(true);
+    expect(found.has("VITE_SUPABASE_PUBLISHABLE_KEY")).toBe(true);
+    expect(found.has("NEXT_PUBLIC_VAPID_PUBLIC_KEY")).toBe(true);
+    expect(formatPublicEnvProblems(unlistedPublicNames(found, PUBLIC_BY_DESIGN))).toBe("");
+    expect(Object.keys(PUBLIC_BY_DESIGN).filter((name) => !found.has(name))).toEqual([]);
+  });
+
+  it("fails on new secret-looking public names and ignores non-secret or server-only names", () => {
+    const bad = secretLookingPublicNames([
+      { file: ".env.example", text: "NEXT_PUBLIC_SEQUENZY_API_KEY=\nVITE_HEVY_TOKEN=\nPUBLIC_SIGNING_SECRET=\n" },
+      { file: "lib/x.ts", text: "process.env.NEXT_PUBLIC_SUPABASE_SERVICE_ROLE; import.meta.env.VITE_DB_PASSWORD" },
+    ]);
+    const problems = unlistedPublicNames(bad, PUBLIC_BY_DESIGN);
+    expect(problems).toEqual([
+      "NEXT_PUBLIC_SEQUENZY_API_KEY (first seen in .env.example)",
+      "VITE_HEVY_TOKEN (first seen in .env.example)",
+      "PUBLIC_SIGNING_SECRET (first seen in .env.example)",
+      "NEXT_PUBLIC_SUPABASE_SERVICE_ROLE (first seen in lib/x.ts)",
+      "VITE_DB_PASSWORD (first seen in lib/x.ts)",
+    ]);
+    expect(formatPublicEnvProblems(problems)).toContain("ships the value to every browser");
+
+    const fine = secretLookingPublicNames([
+      { file: ".env.example", text: "NEXT_PUBLIC_SITE_URL=\nVITE_CADENCE_ALONGSIDE=\nPUBLIC_CADENCE_APP_URL=\nSEQUENZY_API_KEY=\nCADENCE_LOCAL_SUPABASE_PUBLISHABLE_KEY=\n" },
+    ]);
+    expect([...fine.keys()]).toEqual([]);
   });
 });

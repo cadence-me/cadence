@@ -41,13 +41,7 @@ async function fixture() {
 }
 
 function workout(startTime: unknown, endTime: unknown, extra: Partial<Record<"providerWorkoutId" | "updatedAt", unknown>> = {}) {
-  return normalizeRecordedWorkout({
-    providerWorkoutId: "workout-1",
-    startTime,
-    endTime,
-    updatedAt: null,
-    ...extra,
-  }, context);
+  return normalizeRecordedWorkout({ providerWorkoutId: "workout-1", startTime, endTime, updatedAt: null, ...extra }, context);
 }
 
 describe("recorded activity normalization", () => {
@@ -91,10 +85,14 @@ describe("recorded activity normalization", () => {
     expect(workout("2026-10-30T22:45:00Z", "2026-10-30T22:00:00Z")).toEqual({ status: "quarantined", reason: "reversed_interval" });
     expect(workout("2026-10-30T22:00:00Z", "2026-10-30T22:00:00Z")).toEqual({ status: "quarantined", reason: "reversed_interval" });
     expect(workout("2026-11-01T14:30:00Z", "2026-11-01T15:30:00Z")).toEqual({ status: "quarantined", reason: "future_interval" });
-    expect(workout("2026-10-30T22:00:00Z", "2026-10-30T22:45:00Z", { providerWorkoutId: "" }))
-      .toEqual({ status: "quarantined", reason: "missing_identity" });
-    expect(workout("2026-10-30T22:00:00Z", "2026-10-30T22:45:00Z", { updatedAt: "yesterday" }))
-      .toEqual({ status: "quarantined", reason: "malformed_revision" });
+    expect(workout("2026-10-30T22:00:00Z", "2026-10-30T22:45:00Z", { providerWorkoutId: "" })).toEqual({
+      status: "quarantined",
+      reason: "missing_identity",
+    });
+    expect(workout("2026-10-30T22:00:00Z", "2026-10-30T22:45:00Z", { updatedAt: "yesterday" })).toEqual({
+      status: "quarantined",
+      reason: "malformed_revision",
+    });
     expect(workout("2026-09-01T22:00:00Z", "2026-09-01T22:45:00Z")).toEqual({ status: "outside_range" });
     expect(workout("2026-10-02T03:30:00Z", "2026-10-02T04:30:00Z")).toMatchObject({ status: "accepted" });
   });
@@ -119,23 +117,23 @@ describe("recorded activity snapshot contract", () => {
         expect(activity).not.toHaveProperty(key);
       }
     }
-    expect(() => validateRecordedActivitySnapshot(value, { now: now.subtract({ seconds: 1 }) }))
-      .toThrow("fetchedAt: cannot be in the future");
+    expect(() => validateRecordedActivitySnapshot(value, { now: now.subtract({ seconds: 1 }) })).toThrow("fetchedAt: cannot be in the future");
   });
 
   it("rejects excluded Hevy fields, inferred location, and raw provider IDs", async () => {
     const value = await fixture();
     const [first] = value.activities;
     for (const extra of [{ title: "Push day" }, { exercises: [] }, { notes: "felt good" }, { routineId: "r1" }]) {
-      expect(() => validateRecordedActivitySnapshot({ ...value, activities: [{ ...first, ...extra }] }, { now }))
-        .toThrow("must contain exactly");
+      expect(() => validateRecordedActivitySnapshot({ ...value, activities: [{ ...first, ...extra }] }, { now })).toThrow("must contain exactly");
     }
     expect(() => validateRecordedActivitySnapshot({ ...value, title: "Push day" }, { now })).toThrow("must contain exactly");
-    expect(() => validateRecordedActivitySnapshot({
-      ...value, activities: [{ ...first, fieldAvailability: { location: "available", sourceTimezone: "unsupported" } }],
-    }, { now })).toThrow("fieldAvailability.location");
-    expect(() => validateRecordedActivitySnapshot({ ...value, activities: [{ ...first, id: "hevy/workout-45" }] }, { now }))
-      .toThrow("opaque");
+    expect(() =>
+      validateRecordedActivitySnapshot(
+        { ...value, activities: [{ ...first, fieldAvailability: { location: "available", sourceTimezone: "unsupported" } }] },
+        { now },
+      ),
+    ).toThrow("fieldAvailability.location");
+    expect(() => validateRecordedActivitySnapshot({ ...value, activities: [{ ...first, id: "hevy/workout-45" }] }, { now })).toThrow("opaque");
   });
 
   it("rejects unknown, wall-clock, reversed, future, and out-of-range intervals", async () => {
@@ -159,9 +157,9 @@ describe("recorded activity snapshot contract", () => {
 
   it("rejects duplicate IDs and complete claims without unchanged matching counts", async () => {
     const value = await fixture();
-    expect(() => validateRecordedActivitySnapshot({
-      ...value, activities: [value.activities[0], value.activities[0]],
-    }, { now })).toThrow("must be unique");
+    expect(() => validateRecordedActivitySnapshot({ ...value, activities: [value.activities[0], value.activities[0]] }, { now })).toThrow(
+      "must be unique",
+    );
     const coverage = value.coverage;
     const invalidCoverage: Array<[unknown, string]> = [
       [{ ...coverage, countAfter: 5 }, "unchanged matching counts"],
@@ -175,9 +173,9 @@ describe("recorded activity snapshot contract", () => {
     for (const [nextCoverage, message] of invalidCoverage) {
       expect(() => validateRecordedActivitySnapshot({ ...value, coverage: nextCoverage }, { now })).toThrow(message);
     }
-    expect(() => validateRecordedActivitySnapshot({
-      ...value, coverage: { ...coverage, countBefore: 2, countAfter: 2, itemCount: 2 },
-    }, { now })).toThrow("cannot exceed coverage.itemCount");
+    expect(() =>
+      validateRecordedActivitySnapshot({ ...value, coverage: { ...coverage, countBefore: 2, countAfter: 2, itemCount: 2 } }, { now }),
+    ).toThrow("cannot exceed coverage.itemCount");
   });
 
   it("represents incomplete reads with a stable failure and never projects their activities", async () => {
@@ -217,12 +215,15 @@ describe("recorded activity snapshot contract", () => {
         expect((error as RecordedActivityValidationError).code).toBe("unsupported_schema_version");
       }
     }
-    expect(() => validateRecordedActivitySnapshot({
-      ...value, requestedRange: { ...value.requestedRange, startLocalDate: "2026-10-01" },
-    }, { now })).toThrow("cannot exceed 31 days");
-    expect(() => validateRecordedActivitySnapshot({
-      ...value, requestedRange: { ...value.requestedRange, startLocalDate: "2026-10-03", endLocalDate: "2026-11-02" },
-    }, { now })).toThrow("local fetch date");
+    expect(() =>
+      validateRecordedActivitySnapshot({ ...value, requestedRange: { ...value.requestedRange, startLocalDate: "2026-10-01" } }, { now }),
+    ).toThrow("cannot exceed 31 days");
+    expect(() =>
+      validateRecordedActivitySnapshot(
+        { ...value, requestedRange: { ...value.requestedRange, startLocalDate: "2026-10-03", endLocalDate: "2026-11-02" } },
+        { now },
+      ),
+    ).toThrow("local fetch date");
   });
 
   it("scopes caches by source, account, generation, and range", async () => {
@@ -319,18 +320,16 @@ describe("recorded activity contract 1.1 (Ticket 312)", () => {
     const v10 = await fixture();
     const v11 = await fixture11();
     expect(code(() => validateRecordedActivitySnapshot(v11, { now }))).toBe("malformed_provider_response");
-    expect(code(() => validateRecordedActivitySnapshot({ ...v10, schemaVersion: "1.1.0" }, { now })))
-      .toBe("unsupported_schema_version");
-    expect(code(() => validateRecordedActivitySnapshotV1_1({ ...v10, selectorKeysRequested: false }, { now })))
-      .toBe("unsupported_schema_version");
+    expect(code(() => validateRecordedActivitySnapshot({ ...v10, schemaVersion: "1.1.0" }, { now }))).toBe("unsupported_schema_version");
+    expect(code(() => validateRecordedActivitySnapshotV1_1({ ...v10, selectorKeysRequested: false }, { now }))).toBe("unsupported_schema_version");
   });
 
   it("rejects an unknown source and an adapter version that is not the source's", async () => {
     const value = await fixture11();
-    expect(code(() => validateRecordedActivitySnapshotV1_1({ ...value, source: "strava" }, { now })))
-      .toBe("unsupported_schema_version");
-    expect(code(() => validateRecordedActivitySnapshotV1_1({ ...value, adapterVersion: HEVY_WORKOUTS_ADAPTER_VERSION }, { now })))
-      .toBe("unsupported_schema_version");
+    expect(code(() => validateRecordedActivitySnapshotV1_1({ ...value, source: "strava" }, { now }))).toBe("unsupported_schema_version");
+    expect(code(() => validateRecordedActivitySnapshotV1_1({ ...value, adapterVersion: HEVY_WORKOUTS_ADAPTER_VERSION }, { now }))).toBe(
+      "unsupported_schema_version",
+    );
   });
 
   it("rejects non-digest, duplicate and too many selector keys", async () => {
@@ -345,27 +344,23 @@ describe("recorded activity contract 1.1 (Ticket 312)", () => {
       ["not-an-array", "must be an array"],
     ];
     for (const [selectorKeys, message] of invalid) {
-      expect(() => validateRecordedActivitySnapshotV1_1({ ...value, activities: [{ ...first, selectorKeys }] }, { now }))
-        .toThrow(message);
+      expect(() => validateRecordedActivitySnapshotV1_1({ ...value, activities: [{ ...first, selectorKeys }] }, { now })).toThrow(message);
     }
     const max = Array.from({ length: 32 }, (_, index) => index.toString(16).padStart(64, "0"));
-    expect(() => validateRecordedActivitySnapshotV1_1({ ...value, activities: [{ ...first, selectorKeys: max }] }, { now }))
-      .not.toThrow();
+    expect(() => validateRecordedActivitySnapshotV1_1({ ...value, activities: [{ ...first, selectorKeys: max }] }, { now })).not.toThrow();
   });
 
   it("carries selector keys only when the read asked for them", async () => {
     const value = await fixture11();
     const [first] = value.activities;
     const { selectorKeys: _omitted, ...bare } = first;
-    expect(() => validateRecordedActivitySnapshotV1_1({ ...value, activities: [bare] }, { now }))
-      .toThrow("must contain exactly");
-    expect(() => validateRecordedActivitySnapshotV1_1({ ...value, selectorKeysRequested: false }, { now }))
-      .toThrow("must contain exactly");
-    expect(validateRecordedActivitySnapshotV1_1({ ...value, selectorKeysRequested: false, activities: [bare] }, { now })
-      .activities[0]).not.toHaveProperty("selectorKeys");
+    expect(() => validateRecordedActivitySnapshotV1_1({ ...value, activities: [bare] }, { now })).toThrow("must contain exactly");
+    expect(() => validateRecordedActivitySnapshotV1_1({ ...value, selectorKeysRequested: false }, { now })).toThrow("must contain exactly");
+    expect(
+      validateRecordedActivitySnapshotV1_1({ ...value, selectorKeysRequested: false, activities: [bare] }, { now }).activities[0],
+    ).not.toHaveProperty("selectorKeys");
     expect(withSelectorKeys(bare, undefined)).not.toHaveProperty("selectorKeys");
-    expect(withSelectorKeys(bare, ["b".repeat(64), "a".repeat(64), "b".repeat(64)]).selectorKeys)
-      .toEqual(["a".repeat(64), "b".repeat(64)]);
+    expect(withSelectorKeys(bare, ["b".repeat(64), "a".repeat(64), "b".repeat(64)]).selectorKeys).toEqual(["a".repeat(64), "b".repeat(64)]);
   });
 
   it("derives selector keys that differ across provider accounts and hide the provider key", () => {
@@ -389,8 +384,7 @@ describe("recorded activity contract 1.1 (Ticket 312)", () => {
     expect(schema.properties.source.enum).toEqual([...RECORDED_ACTIVITY_SOURCES_1_1]);
     expect(schema.properties.adapterVersion.enum).toEqual(Object.values(RECORDED_ACTIVITY_ADAPTER_VERSIONS_1_1));
     expect(new Set(schema.required)).toEqual(new Set(Object.keys(value)));
-    expect(new Set(Object.keys(schema.$defs.activity.properties)))
-      .toEqual(new Set(Object.keys(value.activities[0])));
+    expect(new Set(Object.keys(schema.$defs.activity.properties))).toEqual(new Set(Object.keys(value.activities[0])));
     expect(schema.$defs.activity.properties.selectorKeys.maxItems).toBe(RECORDED_ACTIVITY_MAX_SELECTOR_KEYS);
   });
 });

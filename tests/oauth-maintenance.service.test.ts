@@ -1,7 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as repository from "@/lib/db/oauth.repo";
-import { runOAuthMaintenance } from "@/lib/services/oauth-maintenance.service";
+import { runOAuthMaintenance, OAUTH_MAINTENANCE_TIMEOUT_MS } from "@/lib/services/oauth-maintenance.service";
 import { createServiceRoleClient } from "@/lib/supabase/admin";
+import { createServer } from "node:http";
+import { once } from "node:events";
+import type { AddressInfo } from "node:net";
+import { createClient } from "@supabase/supabase-js";
+import type { Database } from "@/lib/db/database.types";
 
 vi.mock("@/lib/supabase/admin", () => ({ createServiceRoleClient: vi.fn() }));
 
@@ -84,4 +89,50 @@ describe("OAuth maintenance", () => {
     expect(console.info).not.toHaveBeenCalled();
     expect(JSON.parse(vi.mocked(console.error).mock.calls[0][0]).name).toBe("oauth_maintenance_timed_out");
   });
+});
+
+describe("oauth-maintenance.transport", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it("keeps the production deadline at eight seconds", () => {
+    expect(OAUTH_MAINTENANCE_TIMEOUT_MS).toBe(8000);
+  });
+
+  it("settles the actual Supabase/Node transport at the deadline, including a stalled response body", async () => {
+    let calls = 0;
+    let disconnected!: () => void;
+    const closed = new Promise<void>((resolve) => { disconnected = resolve; });
+    const server = createServer((request, response) => {
+      calls++;
+      expect(request.method).toBe("POST");
+      expect(request.url).toBe("/rest/v1/rpc/oauth_purge_expired");
+      response.writeHead(200, { "content-type": "application/json" });
+      response.write('{"authorization_codes":');
+      response.on("close", disconnected);
+    });
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    const { port } = server.address() as AddressInfo;
+    vi.mocked(createServiceRoleClient).mockReturnValue(createClient<Database>(
+      `http://127.0.0.1:${port}`, "synthetic-local-test-key",
+      { auth: { persistSession: false, autoRefreshToken: false } },
+    ));
+    vi.spyOn(console, "info").mockImplementation(() => {});
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const started = performance.now();
+      await runOAuthMaintenance(150);
+      expect(performance.now() - started).toBeGreaterThanOrEqual(140);
+      expect(performance.now() - started).toBeLessThan(2000);
+      await closed;
+      expect(calls).toBe(1);
+      expect(console.info).not.toHaveBeenCalled();
+      expect(JSON.parse(vi.mocked(console.error).mock.calls[0][0])).toMatchObject({
+        name: "oauth_maintenance_timed_out", context: { outcome: "unknown" },
+      });
+    } finally {
+      server.closeAllConnections();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  }, 5000);
 });

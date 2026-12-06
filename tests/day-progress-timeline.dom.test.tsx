@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
-import { act } from "react";
-import { createRoot, type Root } from "react-dom/client";
+import { act, type ComponentProps } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { RefreshProvider } from "@cadence/ui/runtime";
+import { DayProgressBench } from "@/app/design-system/DayProgressBench";
 
 import { eventTimeLabel } from "@/components/timeline/ExternalEventDetails";
 import { validateExternalEventSnapshot } from "@cadence/core/services/external-event-validation";
@@ -15,15 +15,32 @@ import { leaveReminderTripDigest } from "@cadence/core/services/leave-reminder-p
 import { useBriefTravel } from "@/lib/ui/brief-travel";
 import type { TravelResolvedLegEvidence } from "@cadence/core/types/travel";
 import type { BehaviorDurationEstimate } from "@cadence/core/types/day-progress";
+import { createDomMount, installDomStubs, type DomMount } from "./helpers/dom-test-harness";
 
 const action = vi.fn(async () => ({ status: "idle" as const, message: "" }));
+let mounted: DomMount;
 let container: HTMLDivElement;
-let root: Root;
+let restoreStubs: () => void;
 let hidden = false;
 let observers: (() => void)[];
+type TimelineProps = ReturnType<typeof props>;
+type TimelineContext = Partial<ComponentProps<typeof DayProgressTimeline>["context"]>;
 
+/** Renders the Timeline with `input`, merging `context` into its context and spreading `extra` props. */
+const draw = (input: TimelineProps = props(), context: TimelineContext = {}, extra: Partial<ComponentProps<typeof DayProgressTimeline>> = {},
+  onRefresh = () => {}) => mounted.render(<RefreshProvider onRefresh={onRefresh}>
+  <DayProgressTimeline {...input} {...extra} context={{ ...input.context, ...context }} /></RefreshProvider>);
+const dialog = () => container.querySelector("dialog");
+const pressEscape = () => act(() => window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+function button(label: string, scope: ParentNode = container) {
+  const found = [...scope.querySelectorAll<HTMLButtonElement>("button")].find((element) =>
+    element.getAttribute("aria-label") === label || element.textContent?.trim() === label);
+  if (!found) throw new Error(`Missing button: ${label}`);
+  return found;
+}
+
+describe("DayProgressTimeline", () => {
 beforeEach(async () => {
-  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   vi.useFakeTimers();
   vi.setSystemTime(new Date("2026-09-16T14:00:00Z"));
   observers = [];
@@ -38,39 +55,25 @@ beforeEach(async () => {
     const height = isSection ? 260 : isTime ? 20 : 48;
     return { top, bottom: top + height, left: 160, right: 760, width: isTime ? 64 : 600, height, x: 160, y: top, toJSON() {} };
   });
-  Object.defineProperty(HTMLDialogElement.prototype, "showModal", { configurable: true, value(this: HTMLDialogElement) { this.open = true; } });
-  Object.defineProperty(HTMLDialogElement.prototype, "close", { configurable: true, value(this: HTMLDialogElement) { this.open = false; this.dispatchEvent(new Event("close")); } });
-  container = document.createElement("div");
-  document.body.append(container);
-  root = createRoot(container);
-  await act(() => root.render(<RefreshProvider onRefresh={() => {}}><DayProgressTimeline {...props()} /></RefreshProvider>));
-  await act(async () => {
-    observers.forEach((callback) => callback());
-    await Promise.resolve();
-  });
+  restoreStubs = installDomStubs({ dialog: true });
+  mounted = createDomMount();
+  container = mounted.container;
+  await draw();
+  await act(async () => { observers.forEach((callback) => callback()); await Promise.resolve(); });
 });
 
 afterEach(async () => {
-  await act(() => root.unmount());
-  container.remove();
+  await mounted.unmount();
+  restoreStubs();
   vi.restoreAllMocks();
   vi.useRealTimers();
   vi.unstubAllGlobals();
   hidden = false;
 });
 
-function button(label: string) {
-  const found = [...container.querySelectorAll<HTMLButtonElement>("button")].find((element) =>
-    element.getAttribute("aria-label") === label || element.textContent?.trim() === label);
-  if (!found) throw new Error(`Missing button: ${label}`);
-  return found;
-}
-
-describe("DayProgressTimeline", () => {
   it("shows travel timing when a located Behavior expands without Calendar events", async () => {
     const input = props();
-    await act(() => root.render(<RefreshProvider onRefresh={() => {}}><DayProgressTimeline {...input}
-      context={{ ...input.context, events: [], travel: travelBenchEvidence("occurrence-1", true) }} /></RefreshProvider>));
+    await draw(input, { events: [], travel: travelBenchEvidence("occurrence-1", true) });
     const toggle = container.querySelector<HTMLElement>('article[data-occurrence-id="occurrence-1"] summary');
     expect(toggle).not.toBeNull();
     await act(() => toggle!.click());
@@ -90,8 +93,8 @@ describe("DayProgressTimeline", () => {
     // The fixture's estimates expired at 13:05Z; the clock reads 14:00Z.
     const evidence = { ...routed, legs: routed.legs.map((item) => ({ ...item, leg: { ...item.leg,
       provenance: { ...item.leg.provenance, destinationSource: item.leg.destinationCommitmentRef === "occurrence-1" ? "behavior" as const : item.leg.provenance.destinationSource } } })) };
-    await act(() => root.render(<RefreshProvider onRefresh={() => {}}><DayProgressTimeline {...input}
-      context={{ ...input.context, events: [], travel: evidence, travelMode: "transit", navigationPreference: "google_maps" }} /></RefreshProvider>));
+    const drawRouted = () => draw(input, { events: [], travel: evidence, travelMode: "transit", navigationPreference: "google_maps" });
+    await drawRouted();
     await act(() => container.querySelector<HTMLElement>('article[data-occurrence-id="occurrence-1"] summary')!.click());
     const link = container.querySelector<HTMLAnchorElement>('article[data-occurrence-id="occurrence-1"] [data-travel-navigation]')!;
     expect(link.textContent).toBe("Directions in Google Maps");
@@ -101,8 +104,7 @@ describe("DayProgressTimeline", () => {
 
     // No place text, no link: the row never builds one from route content.
     input.timeline.daySections[0]!.occurrences = [occurrence];
-    await act(() => root.render(<RefreshProvider onRefresh={() => {}}><DayProgressTimeline {...input}
-      context={{ ...input.context, events: [], travel: evidence, travelMode: "transit", navigationPreference: "google_maps" }} /></RefreshProvider>));
+    await drawRouted();
     expect(container.querySelector('[aria-label="Travel timing"]')).not.toBeNull();
     expect(container.querySelector('article[data-occurrence-id="occurrence-1"] [data-travel-navigation]')).toBeNull();
   });
@@ -111,11 +113,9 @@ describe("DayProgressTimeline", () => {
     const evidence = { ...travelBenchEvidence("occurrence-1", true),
       behaviorSources: [{ ref: "occurrence-1", behaviorId: "behavior-1", unresolved: false }] };
     const refresh = vi.fn();
-    await act(() => root.render(<RefreshProvider onRefresh={() => {}}><DayProgressTimeline {...input}
-      context={{ ...input.context, events: [], travel: evidence, travelStatus: {
-        view: { accountId: "owner", evidence, mode: "walking", navigationPreference: "google_maps", settingsRevision: "one", expiresAt: null },
-        message: null, stale: false, pending: false, observedAt: "2026-09-16T14:00:00Z", resumesAt: null, refresh,
-      } }} /></RefreshProvider>));
+    await draw(input, { events: [], travel: evidence, travelStatus: {
+      view: { accountId: "owner", evidence, mode: "walking", navigationPreference: "google_maps", settingsRevision: "one", expiresAt: null },
+      message: null, stale: false, pending: false, observedAt: "2026-09-16T14:00:00Z", resumesAt: null, refresh } });
     expect(container.textContent).toContain("Travel changed. Refresh travel to update estimates.");
     const toggle = container.querySelector<HTMLElement>('article[data-occurrence-id="occurrence-1"] summary');
     await act(() => toggle!.click());
@@ -146,7 +146,7 @@ describe("DayProgressTimeline", () => {
         return { legId: leg.id, provenance: leg.provenance, estimate: { durationSeconds: 1200, departureAt, arrivalAt: new Date(Date.parse(departureAt) + 1_200_000).toISOString().replace(".000Z", "Z"), warnings: [], fallback: false, attribution: "Google Maps", observedAt: now, expiresAt: "2026-09-16T23:00:00Z" } };
       }) });
     expect(evidence.legs.filter(({ leg }) => leg.originCommitmentRef === "occurrence-1")).toHaveLength(1);
-    await act(() => root.render(<RefreshProvider onRefresh={() => {}}><DayProgressTimeline {...input} context={{ ...input.context, travel: evidence }} /></RefreshProvider>));
+    await draw(input, { travel: evidence });
 
     const summary = (id: string) => container.querySelector<HTMLElement>(`article[data-occurrence-id="${id}"] summary`)!;
     await act(() => summary("occurrence-1").click());
@@ -162,7 +162,7 @@ describe("DayProgressTimeline", () => {
 
     await act(() => button("All day: Design offsite").click());
     await act(() => button("View details: Design offsite").click());
-    const drawer = container.querySelector("dialog");
+    const drawer = dialog();
     expect(drawer?.textContent).toContain("Head home");
     expect(drawer?.textContent).not.toContain("timing unavailable");
   });
@@ -170,7 +170,7 @@ describe("DayProgressTimeline", () => {
   it("names untitled events in accessible previews and details", async () => {
     const input = props();
     input.context.events[0]!.title = "";
-    await act(() => root.render(<RefreshProvider onRefresh={() => {}}><DayProgressTimeline {...input} /></RefreshProvider>));
+    await draw(input);
     await act(() => button("All day: Untitled event").click());
     await act(() => button("View details: Untitled event").click());
     expect(container.querySelector("#calendar-details-title")?.textContent).toBe("Untitled event");
@@ -186,27 +186,9 @@ describe("DayProgressTimeline", () => {
   it("shows AI description duration estimates and opens the inline intended duration form", async () => {
     const input = props();
     const saveDuration = vi.fn(async () => ({ status: "success" as const, message: "Intended duration saved.", minutes: 25 }));
-    await act(() => root.render(
-      <RefreshProvider onRefresh={() => {}}>
-        <DayProgressTimeline
-          {...input}
-          defaultDurationAction={saveDuration}
-          context={{
-            ...input.context,
-            durationEstimates: {
-              "behavior-1": {
-                kind: "known",
-                seconds: 1200,
-                durationLabel: "20m 0s",
-                sampleCount: 0,
-                lookbackDays: null,
-                provenance: "description_estimate",
-              },
-            },
-          }}
-        />
-      </RefreshProvider>,
-    ));
+    await draw(input, { durationEstimates: { "behavior-1": {
+      kind: "known", seconds: 1200, durationLabel: "20m 0s", sampleCount: 0, lookbackDays: null, provenance: "description_estimate",
+    } } }, { defaultDurationAction: saveDuration });
     expect(container.textContent).toContain("About 20m 0s · Estimated from description");
     const setDefaultButton = [...container.querySelectorAll("button")].find((item) => item.textContent === "Set intended duration");
     expect(setDefaultButton).toBeDefined();
@@ -220,12 +202,7 @@ describe("DayProgressTimeline", () => {
     const input = props();
     const saveDuration = vi.fn(async () => ({ status: "success" as const, message: "Intended duration saved.", minutes: 25 }));
     const tracked = { kind: "known" as const, seconds: 1320, durationLabel: "22m 0s", lookbackDays: null, provenance: "completed_stopped_occurrence_mean" as const };
-    const render = (estimate: BehaviorDurationEstimate) => act(() => root.render(
-      <RefreshProvider onRefresh={() => {}}>
-        <DayProgressTimeline {...input} defaultDurationAction={saveDuration}
-          context={{ ...input.context, durationEstimates: { "behavior-1": estimate } }} />
-      </RefreshProvider>,
-    ));
+    const render = (estimate: BehaviorDurationEstimate) => draw(input, { durationEstimates: { "behavior-1": estimate } }, { defaultDurationAction: saveDuration });
     const durationButton = () => [...container.querySelectorAll("button")]
       .find((item) => item.textContent === "Set intended duration" || item.textContent === "Change");
 
@@ -242,14 +219,14 @@ describe("DayProgressTimeline", () => {
   it("accepts a running mutation between display-clock ticks", async () => {
     const input = props();
     input.timeline.daySections[0]!.occurrences[0]!.timeTracking = { recordedSeconds: 0, runningStartedAt: "2026-09-16T14:00:01Z" };
-    await act(() => root.render(<RefreshProvider onRefresh={() => {}}><DayProgressTimeline {...input} /></RefreshProvider>));
+    await draw(input);
     expect(container.textContent).toContain("Tracking now");
   });
 
   it("refreshes at local midnight without status writes", async () => {
     const refresh = vi.fn();
     vi.setSystemTime(new Date("2026-09-17T03:59:59Z"));
-    await act(() => root.render(<RefreshProvider onRefresh={refresh}><DayProgressTimeline {...props()} /></RefreshProvider>));
+    await draw(props(), {}, {}, refresh);
     await act(async () => { window.dispatchEvent(new Event("focus")); await vi.advanceTimersByTimeAsync(61_000); });
     expect(refresh).toHaveBeenCalledTimes(1);
     expect(action).not.toHaveBeenCalled();
@@ -266,28 +243,24 @@ describe("DayProgressTimeline", () => {
 
   it("shows the last refresh time when Calendar context is stale", async () => {
     const input = props();
-    await act(() => root.render(<RefreshProvider onRefresh={() => {}}><DayProgressTimeline {...input} context={{
-      ...input.context,
-      freshness: { state: "stale", refreshedAt: "2026-09-16T14:00:00Z", label: "Calendar context may be out of date", canAssertNoOverlap: false },
-    }} /></RefreshProvider>));
+    await draw(input, { freshness: { state: "stale", refreshedAt: "2026-09-16T14:00:00Z", label: "Calendar context may be out of date", canAssertNoOverlap: false } });
     expect(container.textContent).toContain("Last refreshed Sep 16");
   });
 
   it("opens an event's drawer once per request and reports today's departure model to the Mac (Ticket 280)", async () => {
     const input = props();
     const onDeparture = vi.fn();
-    const render = (requestKey: number) => root.render(<RefreshProvider onRefresh={() => {}}><DayProgressTimeline {...input} context={{
-      ...input.context, onDeparture, openEvent: { eventId: "event-offsite", requestKey } }} /></RefreshProvider>);
-    await act(() => render(1));
-    expect(container.querySelector("dialog")?.open).toBe(true);
+    const render = (requestKey: number) => draw(input, { onDeparture, openEvent: { eventId: "event-offsite", requestKey } });
+    await render(1);
+    expect(dialog()?.open).toBe(true);
     expect(onDeparture).toHaveBeenLastCalledWith({ localDate: "2026-09-16", preparationSeconds: expect.any(Number), trips: null,
       stops: [{ ref: "occurrence-1", label: "Morning walk", startAt: "2026-09-16T13:00:00Z", endAt: null }] });
     await act(() => button("Close Calendar details").click());
-    expect(container.querySelector("dialog")?.open).toBe(false);
-    await act(() => render(1));
-    expect(container.querySelector("dialog")?.open).toBe(false);
-    await act(() => render(2));
-    expect(container.querySelector("dialog")?.open).toBe(true);
+    expect(dialog()?.open).toBe(false);
+    await render(1);
+    expect(dialog()?.open).toBe(false);
+    await render(2);
+    expect(dialog()?.open).toBe(true);
   });
 
   it("shows tomorrow's first trip once today has none, and keeps it from the Mac reminders and the Daily Brief (Ticket 282)", async () => {
@@ -307,31 +280,27 @@ describe("DayProgressTimeline", () => {
     const onDeparture = vi.fn();
     const brief = vi.fn();
     function BriefProbe() { brief(useBriefTravel()); return null; }
-    await act(() => root.render(<RefreshProvider onRefresh={() => {}}><BriefProbe /><DayProgressTimeline {...input} context={{ ...input.context,
-      events: [allDayEvent(), dentist], travel: empty, onDeparture, travelStatus: { view: view(empty), message: null, stale: false, pending: false,
-        observedAt: "2026-09-16T23:00:00Z", resumesAt: null, refresh: () => undefined,
-        tomorrow: { localDate: "2026-09-17", view: view({ ...empty, journeyRef: "tomorrow", legs: [routed] }) } } }} /></RefreshProvider>));
+    const render = (tomorrowDate: string, context: TimelineContext = {}, probe = true) => mounted.render(<RefreshProvider onRefresh={() => {}}>
+      {probe ? <BriefProbe /> : null}<DayProgressTimeline {...input} context={{ ...input.context, events: [allDayEvent(), dentist], travel: empty,
+        travelStatus: { view: view(empty), message: null, stale: false, pending: false, observedAt: "2026-09-16T23:00:00Z", resumesAt: null,
+          refresh: () => undefined, tomorrow: { localDate: tomorrowDate, view: view({ ...empty, journeyRef: "tomorrow", legs: [routed] }) } }, ...context }} />
+    </RefreshProvider>);
+    await render("2026-09-17", { onDeparture });
     expect(container.querySelector("[data-departure-line]")?.textContent).toBe("Tomorrow: leave by 8:10 AM for Dentist.");
     // Today's departure model, which feeds Mac reminders and the Daily Brief, has no trip.
     expect(onDeparture).toHaveBeenLastCalledWith(expect.objectContaining({ localDate: "2026-09-16", trips: [] }));
     expect(JSON.stringify(brief.mock.lastCall?.[0] ?? null)).not.toMatch(/event-dentist|12:10|8:10|Dentist/);
     // Ticket 284 finding: the event's own dialog shows the same leave time, with Directions.
-    await act(() => root.render(<RefreshProvider onRefresh={() => {}}><BriefProbe /><DayProgressTimeline {...input} context={{ ...input.context,
-      events: [allDayEvent(), dentist], travel: empty, onDeparture, openEvent: { eventId: "event-dentist", requestKey: 1 },
-      travelStatus: { view: view(empty), message: null, stale: false, pending: false, observedAt: "2026-09-16T23:00:00Z", resumesAt: null, refresh: () => undefined,
-        tomorrow: { localDate: "2026-09-17", view: view({ ...empty, journeyRef: "tomorrow", legs: [routed] }) } } }} /></RefreshProvider>));
-    const dialog = container.querySelector("dialog")!;
-    expect(dialog.open).toBe(true);
-    expect(dialog.querySelector("[data-departure-lead]")?.textContent).toBe("Leave by Sep 17, 8:10 AM from Home · walking, arrive Sep 17, 8:50 AM.");
-    expect(dialog.querySelector("[data-travel-navigation]")?.getAttribute("data-travel-navigation")).toBe("directions");
-    expect(dialog.textContent).not.toContain("Free again");
+    await render("2026-09-17", { onDeparture, openEvent: { eventId: "event-dentist", requestKey: 1 } });
+    const drawer = dialog()!;
+    expect(drawer.open).toBe(true);
+    expect(drawer.querySelector("[data-departure-lead]")?.textContent).toBe("Leave by Sep 17, 8:10 AM from Home · walking, arrive Sep 17, 8:50 AM.");
+    expect(drawer.querySelector("[data-travel-navigation]")?.getAttribute("data-travel-navigation")).toBe("directions");
+    expect(drawer.textContent).not.toContain("Free again");
     expect(onDeparture).toHaveBeenLastCalledWith(expect.objectContaining({ localDate: "2026-09-16", trips: [] }));
     expect(JSON.stringify(brief.mock.lastCall?.[0] ?? null)).not.toMatch(/event-dentist|12:10|8:10|Dentist/);
     // A view for another day is not tomorrow's.
-    await act(() => root.render(<RefreshProvider onRefresh={() => {}}><DayProgressTimeline {...input} context={{ ...input.context,
-      events: [allDayEvent(), dentist], travel: empty, travelStatus: { view: view(empty), message: null, stale: false, pending: false,
-        observedAt: "2026-09-16T23:00:00Z", resumesAt: null, refresh: () => undefined,
-        tomorrow: { localDate: "2026-09-18", view: view({ ...empty, journeyRef: "tomorrow", legs: [routed] }) } } }} /></RefreshProvider>));
+    await render("2026-09-18", {}, false);
     expect(container.querySelector("[data-departure-line]")).toBeNull();
   });
 
@@ -348,42 +317,37 @@ describe("DayProgressTimeline", () => {
         attribution: "Google Maps", observedAt: "2026-09-16T12:00:00Z", expiresAt: "2026-09-16T12:05:00Z" } };
     const evidence = { version: "1.0" as const, journeyRef: "today", legs: [routed], segments: [], occupiedSpans: [], collisions: [], completeTrip: false, finalAvailabilityAt: null };
     const onDeparture = vi.fn();
-    await act(() => root.render(<RefreshProvider onRefresh={() => {}}><DayProgressTimeline {...input} context={{ ...input.context,
-      events: [allDayEvent(), planning], travel: evidence, onDeparture }} /></RefreshProvider>));
+    await draw(input, { events: [allDayEvent(), planning], travel: evidence, onDeparture });
     expect(container.querySelector("[data-departure-line]")?.textContent).toContain("Planning review");
-    expect(onDeparture).toHaveBeenLastCalledWith(expect.objectContaining({
-      trips: [expect.objectContaining({ destinationRef: planning.id })],
-      stops: expect.arrayContaining([expect.objectContaining({ ref: planning.id, label: "Planning review" })]),
-    }));
+    expect(onDeparture).toHaveBeenLastCalledWith(expect.objectContaining({ trips: [expect.objectContaining({ destinationRef: planning.id })],
+      stops: expect.arrayContaining([expect.objectContaining({ ref: planning.id, label: "Planning review" })]) }));
   });
 
   it("opens a web leave reminder's event drawer once from its trip digest (Ticket 278)", async () => {
     const input = props();
     const dentist = { ...outlookEvent(), id: "event-dentist", providerEventId: "event-dentist", logicalInstanceId: "event-dentist",
       source: "google_calendar" as const, title: "Dentist", location: "Main St" };
-    const render = (events: readonly (typeof dentist)[], digest: string | null) => root.render(<RefreshProvider onRefresh={() => {}}>
-      <DayProgressTimeline {...input} context={{ ...input.context, events: [allDayEvent(), ...events] }} leaveReminderDigest={digest} /></RefreshProvider>);
+    const render = (events: readonly (typeof dentist)[], digest: string | null) => draw(input, { events: [allDayEvent(), ...events] }, { leaveReminderDigest: digest });
     const digest = leaveReminderTripDigest("calendar", "event-dentist", dentist.startAt);
     // The event moved: the digest covers the start, so nothing opens.
-    await act(() => render([{ ...dentist, startAt: "2026-09-16T15:30:00Z" }], digest));
-    expect(container.querySelector("dialog")?.open).not.toBe(true);
+    await render([{ ...dentist, startAt: "2026-09-16T15:30:00Z" }], digest);
+    expect(dialog()?.open).not.toBe(true);
     // Once the Calendar read has the event at the same start, its drawer opens.
-    await act(() => render([dentist], digest));
-    expect(container.querySelector("dialog")?.open).toBe(true);
-    expect(container.querySelector("dialog")?.textContent).toContain("Dentist");
+    await render([dentist], digest);
+    expect(dialog()?.open).toBe(true);
+    expect(dialog()?.textContent).toContain("Dentist");
     await act(() => button("Close Calendar details").click());
-    await act(() => render([dentist], digest));
-    expect(container.querySelector("dialog")?.open).toBe(false);
+    await render([dentist], digest);
+    expect(dialog()?.open).toBe(false);
   });
 
   it("scrolls to a web leave reminder's Occurrence from its trip digest (Ticket 278)", async () => {
     const scrolled = vi.fn();
     Object.defineProperty(HTMLElement.prototype, "scrollIntoView", { configurable: true, value(this: HTMLElement) { scrolled(this.dataset.occurrenceId); } });
     const input = props();
-    await act(() => root.render(<RefreshProvider onRefresh={() => {}}><DayProgressTimeline {...input}
-      leaveReminderDigest={leaveReminderTripDigest("behavior", "occurrence-1", "2026-09-16T13:00:00Z")} /></RefreshProvider>));
+    await draw(input, {}, { leaveReminderDigest: leaveReminderTripDigest("behavior", "occurrence-1", "2026-09-16T13:00:00Z") });
     expect(scrolled).toHaveBeenCalledWith("occurrence-1");
-    expect(container.querySelector("dialog")?.open).not.toBe(true);
+    expect(dialog()?.open).not.toBe(true);
     delete (HTMLElement.prototype as { scrollIntoView?: unknown }).scrollIntoView;
   });
 
@@ -392,19 +356,19 @@ describe("DayProgressTimeline", () => {
     await act(() => launcher.focus());
     expect(container.querySelector('[data-calendar-drawer="preview"]')).not.toBeNull();
     expect(document.activeElement).toBe(launcher);
-    await act(() => window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+    await pressEscape();
     expect(container.querySelector('[data-calendar-drawer="preview"]')).toBeNull();
     expect(document.activeElement).toBe(launcher);
     await act(() => launcher.click());
     await act(() => button("View details: Design offsite").click());
-    expect(container.querySelector("dialog")?.open).toBe(true);
+    expect(dialog()?.open).toBe(true);
     expect(container.querySelector("[data-drawer-open]" )).toBeNull();
     await act(() => button("Dismiss all-day event: Design offsite").focus());
     await act(() => button("Dismiss all-day event: Design offsite").click());
     expect(container.querySelector('[data-calendar-drawer="preview"]')).toBeNull();
     expect(document.activeElement).toBe(launcher);
     expect(launcher.textContent).toBe("Restore All Day Events");
-    expect(container.querySelector("dialog")?.open).toBe(false);
+    expect(dialog()?.open).toBe(false);
     await act(() => launcher.click());
     expect(launcher.textContent).toBe("All day: Design offsite");
   });
@@ -414,7 +378,7 @@ describe("DayProgressTimeline", () => {
     const before = marker();
     const input = props();
     input.timeline.daySections[0]!.occurrences[0]!.scheduledFor = "2026-09-16T15:00:00Z";
-    await act(() => root.render(<RefreshProvider onRefresh={() => {}}><DayProgressTimeline {...input} /></RefreshProvider>));
+    await draw(input);
     await act(() => { observers.forEach((callback) => callback()); });
     expect(marker()).not.toBe(before);
   });
@@ -433,7 +397,7 @@ describe("DayProgressTimeline", () => {
       return { top: y, bottom: y + height + 0.001, left: 160, right: 760, width: 600, height, x: 160, y, toJSON() {} };
     });
     observers = [];
-    await act(() => root.render(<RefreshProvider onRefresh={() => {}}><DayProgressTimeline {...input} /></RefreshProvider>));
+    await draw(input);
     firstHeight = 320;
     // A single observer callback must refresh the entire range, including moved siblings.
     await act(() => observers[0]!());
@@ -445,8 +409,7 @@ describe("DayProgressTimeline", () => {
     const input = props();
     const recordedActivity = { state: "ready" as const, error: null, day: { localDate: "2026-09-16", state: "current" as const, fetchedAt: "2026-09-16T13:55:00Z",
       items: [{ id: "hevy/workout-1", startAt: "2026-09-16T11:00:00Z", endAt: "2026-09-16T11:45:00Z", durationSeconds: 2700 }] } };
-    await act(() => root.render(<RefreshProvider onRefresh={() => {}}><DayProgressTimeline {...input}
-      context={{ ...input.context, events: [allDayEvent(), outlookEvent()], recordedActivity, sourceMessages: ["Outlook Calendar context is incomplete; some events may be missing."] }} /></RefreshProvider>));
+    await draw(input, { events: [allDayEvent(), outlookEvent()], recordedActivity, sourceMessages: ["Outlook Calendar context is incomplete; some events may be missing."] });
     await act(async () => { observers.forEach((callback) => callback()); await Promise.resolve(); });
     const marker = container.querySelector<HTMLButtonElement>('[data-calendar-node="outlook_calendar/calendar-1/planning"]');
     expect(marker?.getAttribute("aria-label")).toBe("Preview Outlook Calendar event: Planning review");
@@ -485,15 +448,9 @@ describe("DayProgressTimeline", () => {
 function props() {
   return {
     timeline: timeline(),
-    context: {
-      events: [allDayEvent()],
-      freshness: { state: "current" as const, refreshedAt: "2026-09-16T14:00:00Z", label: "Calendar current", canAssertNoOverlap: true },
-    },
-    statusAction: action,
-    noteAction: action,
-    startTimeTrackingAction: action,
-    stopTimeTrackingAction: action,
-    resetTimeTrackingAction: action,
+    context: { events: [allDayEvent()] as ReturnType<typeof allDayEvent>[],
+      freshness: { state: "current" as const, refreshedAt: "2026-09-16T14:00:00Z", label: "Calendar current", canAssertNoOverlap: true } },
+    statusAction: action, noteAction: action, startTimeTrackingAction: action, stopTimeTrackingAction: action, resetTimeTrackingAction: action,
   };
 }
 
@@ -520,3 +477,206 @@ function allDayEvent() {
     id: "event-offsite", providerEventId: "event-offsite", logicalInstanceId: "event-offsite", calendarId: "calendar-1", source: "google_calendar" as const, calendarName: "Work", sourceTimezone: "America/New_York", sourceTimezoneFallback: "none" as const, state: "confirmed" as const, availability: "busy" as const, currentUserResponse: null, revision: { availability: "available" as const, providerUpdatedAt: null, providerEtag: null }, title: "Design offsite", description: "Design review.", location: "Studio", sourceUrl: "https://calendar.google.com/", fieldAvailability: {}, detailCompleteness: {}, organizer: null, attendees: null, attendeesOmitted: false, conference: null, recurrence: null, attachments: null, kind: "all_day" as const, startLocalDate: "2026-09-16", endLocalDate: "2026-09-17", duration: { kind: "calendar_days" as const, days: 1 },
   };
 }
+
+// The dev-only bench drives the same DayProgressTimeline with a fixed three-day scene.
+describe("DayProgressBench", () => {
+  let style: HTMLStyleElement;
+  let rowWidth: number;
+  let resizeCallbacks: (() => void)[];
+  const originalRangeRect = Object.getOwnPropertyDescriptor(Range.prototype, "getBoundingClientRect");
+
+  beforeEach(async () => {
+    rowWidth = 720;
+    resizeCallbacks = [];
+    vi.stubGlobal("ResizeObserver", class { constructor(callback: () => void) { resizeCallbacks.push(callback); } observe() {} disconnect() {} });
+    Object.defineProperty(Range.prototype, "getBoundingClientRect", { configurable: true, value(this: Range) { return { width: this.toString().length * 8 }; } });
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      const ids = ["morning-water", "morning-journal", "morning-stretch", "midday-walk", "evening-water"];
+      const index = Math.max(0, ids.indexOf(this.closest("[data-bench-occurrence]")?.getAttribute("data-bench-occurrence") ?? ""));
+      const isTime = this.tagName === "TIME";
+      const isRoot = this.hasAttribute("data-day-progress-date");
+      const section = this.closest('section[aria-labelledby$="-proposed-title"]');
+      const dayIndex = ["2026-06-08-proposed-title", "2026-06-09-proposed-title", "2026-06-10-proposed-title"].indexOf(section?.getAttribute("aria-labelledby") ?? "");
+      const dayTop = Math.max(0, dayIndex) * 420;
+      const top = this === section ? dayTop : isRoot ? dayTop + 100 : dayTop + 116 + index * 52 + (isTime ? 14 : 0);
+      const height = this === section ? 420 : isRoot ? 292 : isTime ? 20 : 48;
+      return { top, bottom: top + height, left: 0, right: rowWidth, width: isTime ? 64 : rowWidth, height, x: 0, y: top, toJSON() {} };
+    });
+    style = document.createElement("style");
+    style.textContent = "[data-day-progress-date] { --calendar-node-x: -96px; --timeline-gap: 24px; --status-icons-only: 0; } summary { padding-left: 12px; } .timeline-occurrence-main { column-gap: 8px; }";
+    document.head.append(style);
+    restoreStubs = installDomStubs({ dialog: true, popover: true });
+    action.mockClear();
+    mounted = createDomMount();
+    container = mounted.container;
+    await mounted.render(<RefreshProvider onRefresh={() => {}}><DayProgressBench statusAction={action} noteAction={action}
+      startTimeTrackingAction={action} stopTimeTrackingAction={action} resetTimeTrackingAction={action} /></RefreshProvider>);
+  });
+
+  afterEach(async () => {
+    await mounted.unmount();
+    restoreStubs();
+    style.remove();
+    vi.restoreAllMocks();
+    if (originalRangeRect) Object.defineProperty(Range.prototype, "getBoundingClientRect", originalRangeRect);
+    else Reflect.deleteProperty(Range.prototype, "getBoundingClientRect");
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it("dismisses and restores all-day events without product writes", async () => {
+    const launcher = container.querySelector<HTMLButtonElement>("[data-all-day-control]")!;
+    await act(() => launcher.click());
+    expect(dialog()?.open).toBe(false);
+    await act(() => button("View details: Design offsite").click());
+    expect(dialog()?.open).toBe(true);
+    await act(() => button("Dismiss all-day event: Design offsite").click());
+    expect(dialog()?.open).toBe(false);
+    expect(document.activeElement).toBe(launcher);
+    expect(launcher.textContent).toBe("Restore All Day Events");
+    await act(() => launcher.click());
+    expect(launcher.textContent).toBe("All day: Design offsite");
+    expect(action).not.toHaveBeenCalled();
+  });
+
+  it("shows desktop labels by default and hides them only for a long title or narrow layout", async () => {
+    const labels = () => [...container.querySelectorAll('[data-bench-occurrence="morning-water"] [data-status-region="actions"] button span')];
+    expect(labels().every((label) => !label.classList.contains("sr-only"))).toBe(true);
+    const longTitle = [...container.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')].find((input) => input.parentElement?.textContent?.includes("Long Behavior title"))!;
+    await act(() => longTitle.click());
+    expect(labels().every((label) => label.classList.contains("sr-only"))).toBe(true);
+    await act(() => longTitle.click());
+    expect(labels().every((label) => !label.classList.contains("sr-only"))).toBe(true);
+    rowWidth = 286;
+    style.textContent += "[data-day-progress-date] { --status-icons-only: 1; }";
+    await act(() => resizeCallbacks.forEach((callback) => callback()));
+    expect(labels().every((label) => label.classList.contains("sr-only"))).toBe(true);
+    const actions = container.querySelectorAll('[data-bench-occurrence="morning-water"] [data-status-region="actions"] button');
+    expect([...actions].map((element) => element.getAttribute("title"))).toEqual(["Completed", "Not Completed"]);
+    const reference = [...container.querySelectorAll("button")].find((element) => element.textContent === "Completed" && !element.closest("[data-day-progress-date]"));
+    expect(reference?.querySelector(".sr-only")).toBeNull();
+  });
+
+  it("opens all-day preview on focus without taking focus and opens details from that preview", async () => {
+    const launcher = button("All day: Design offsite +1 more");
+    await act(() => launcher.focus());
+    const preview = container.querySelector('[aria-label="All Day Events preview"]')!;
+    expect(preview.textContent).toContain("Design offsite");
+    expect(preview.textContent).toContain("School holiday");
+    expect(document.activeElement).toBe(launcher);
+    expect(preview.querySelector("h2")).toBeNull();
+    expect(preview.querySelectorAll('button[aria-label^="View details:"]')).toHaveLength(2);
+    await act(() => button("View details: School holiday").click());
+    expect(dialog()?.open).toBe(true);
+    expect(dialog()?.textContent).toContain("School holiday");
+    expect(dialog()?.textContent).not.toContain("Design offsite");
+    expect(container.querySelector('[popover="manual"]')).toBeNull();
+    await act(() => button("Close Calendar details").click());
+    expect(document.activeElement).toBe(launcher);
+    expect(container.querySelector("[data-drawer-open]")).toBeNull();
+    expect(action).not.toHaveBeenCalled();
+  });
+
+  it("outlines only the inspected event overlaps and joins overnight duration at the displayed stem", async () => {
+    const highlighted = () => [...container.querySelectorAll('[data-event-highlight="true"]')].map((row) => row.getAttribute("data-bench-occurrence"));
+    expect(highlighted()).toEqual([]);
+    expect(container.querySelector('[data-external-overlap]')).toBeNull();
+    expect(container.querySelector('[data-current-time]')).toBeNull();
+    expect(container.querySelector('[data-behavior-tick]')).toBeNull();
+    expect(container.querySelector('[data-calendar-anchor]')).toBeNull();
+    expect(container.querySelector('[data-current-time-marker]')?.getAttribute("fill")).toBe("var(--primary)");
+    await act(() => button("Preview Calendar event: School run").focus());
+    expect(highlighted()).toEqual(["morning-water", "morning-journal", "morning-stretch"]);
+    const schoolDuration = container.querySelector('[data-event-duration="event-school-run"]')!;
+    expect(schoolDuration.getAttribute("y1")).toBe(container.querySelector('[data-calendar-stem="event-school-run"]')?.getAttribute("y1"));
+    const launcher = button("Preview Calendar event: Overnight train");
+    await act(() => launcher.focus());
+    expect(highlighted()).toEqual([]); // Point activation at 21:30 precedes the train.
+    const duration = [...container.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')].find((input) => input.parentElement?.textContent?.includes("Evening Behavior duration"))!;
+    await act(() => duration.click());
+    expect(highlighted()).toEqual(["evening-water"]);
+    const segments = [...container.querySelectorAll('[data-event-duration="event-overnight"]')];
+    expect(segments).toHaveLength(2);
+    const rootTop = (element: Element) => element.closest('[data-day-progress-date]')!.getBoundingClientRect().top;
+    expect(segments[0].getAttribute("y1")).toBe(container.querySelector('[data-calendar-stem="event-overnight"]')?.getAttribute("y1"));
+    expect(rootTop(segments[0]) + Number(segments[0].getAttribute("y2")))
+      .toBe(rootTop(segments[1]) + Number(segments[1].getAttribute("y1")));
+    expect(container.querySelectorAll('[data-calendar-node="event-overnight"]')).toHaveLength(1);
+    expect(container.querySelector('[data-day-progress-date="2026-06-09"] [data-calendar-stem]')).toBeNull();
+    expect(container.querySelector('[data-calendar-drawer="preview"]')?.textContent).toContain("Jun 8");
+    expect(container.querySelector('[data-calendar-drawer="preview"]')?.textContent).toContain("Jun 9");
+    await pressEscape();
+    expect(container.querySelector('[data-event-duration]')).toBeNull();
+    expect(highlighted()).toEqual([]);
+    expect(container.querySelector('[data-drawer-open]')).toBeNull();
+    expect(action).not.toHaveBeenCalled();
+  });
+
+  it("uses Calendar badges for exact same starts and preserves separate nearby events", async () => {
+    const pair = button("Preview 2 Calendar events starting at the same time");
+    const triple = button("Preview 3 Calendar events starting at the same time");
+    expect(pair.textContent).toBe("×2");
+    expect(triple.textContent).toBe("×3");
+    expect(button("Preview Calendar event: School run")).toBeDefined();
+    expect(button("Preview Calendar event: Delivery window")).toBeDefined();
+    expect(pair.querySelector('[data-group-variant="badge"] svg')).not.toBeNull();
+    expect(triple.querySelector('[data-group-variant="badge"] svg')).not.toBeNull();
+    expect([...container.querySelectorAll('button')].some((item) => item.textContent === "Stack")).toBe(false);
+    await act(() => pair.focus());
+    const preview = container.querySelector('[popover="manual"]')!;
+    expect(preview.textContent).toContain("Team stand-up");
+    expect(preview.textContent).toContain("Project check-in");
+    const stem = pair.closest('[data-day-progress-date]')!.querySelector(`[data-calendar-stem="${pair.dataset.calendarNode}"]`)!;
+    for (const duration of container.querySelectorAll('[data-event-duration]')) {
+      expect(duration.getAttribute("y1")).toBe(stem.getAttribute("y1"));
+      expect(Number(duration.getAttribute("y2"))).toBeGreaterThan(Number(duration.getAttribute("y1")));
+    }
+    expect(action).not.toHaveBeenCalled();
+  });
+
+  it("opens a non-modal focus preview without moving focus and restores the launcher when Escape closes it", async () => {
+    const launcher = container.querySelector<HTMLButtonElement>("[data-calendar-node]")!;
+    await act(() => launcher.focus());
+    expect(container.querySelector('[popover="manual"]')).not.toBeNull();
+    expect(document.activeElement).toBe(launcher);
+    await act(() => button("View details: School run").focus());
+    await pressEscape();
+    expect(container.querySelector('[popover="manual"]')).toBeNull();
+    expect(document.activeElement).toBe(launcher);
+    expect(action).not.toHaveBeenCalled();
+  });
+
+  it("keeps the drawer reachable after pointer leave and replaces it across days", async () => {
+    vi.useFakeTimers();
+    const launcher = container.querySelector<HTMLButtonElement>("[data-calendar-node]")!;
+    await act(() => launcher.dispatchEvent(new MouseEvent("pointerover", { bubbles: true })));
+    expect(container.querySelector('[data-drawer-open="true"]')).not.toBeNull();
+    const drawer = container.querySelector<HTMLElement>('[data-calendar-drawer="preview"]')!;
+    expect(container.querySelector("main")?.style.getPropertyValue("--drawer-height")).toBe(`${drawer.getBoundingClientRect().height}px`);
+    await act(() => launcher.dispatchEvent(new MouseEvent("pointerout", { bubbles: true, relatedTarget: document.body })));
+    await act(() => vi.advanceTimersByTime(1000));
+    expect(container.querySelector('[popover="manual"]')).not.toBeNull();
+    await act(() => button("All day: Design offsite +1 more").focus());
+    expect(container.querySelectorAll('[popover="manual"]')).toHaveLength(1);
+    expect(container.querySelector('[popover="manual"]')?.getAttribute("aria-label")).toBe("All Day Events preview");
+    await act(() => button("Dismiss Calendar preview").click());
+    expect(container.querySelector('[popover="manual"]')).toBeNull();
+    expect(action).not.toHaveBeenCalled();
+  });
+
+  it("shows all-day titles only on applicable days and opens persistent previews by click", async () => {
+    expect([...container.querySelectorAll("[data-all-day-control]")].map((item) => item.textContent))
+      .toEqual(["All day: Design offsite", "All day: Design offsite +1 more"]);
+    const launcher = button("Preview 2 Calendar events starting at the same time");
+    await act(() => launcher.click());
+    expect(dialog()?.open).toBe(false);
+    expect(container.querySelector('[popover="manual"]')?.textContent).toContain("Team stand-up");
+    await act(() => button("View details: Project check-in").click());
+    expect(dialog()?.open).toBe(true);
+    expect(dialog()?.textContent).toContain("Project check-in");
+    expect(dialog()?.textContent).not.toContain("Team stand-up");
+    await act(() => button("Close Calendar details").click());
+    expect(document.activeElement).toBe(launcher);
+    expect(action).not.toHaveBeenCalled();
+  });
+});

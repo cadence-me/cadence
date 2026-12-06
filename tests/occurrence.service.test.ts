@@ -3,11 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { requireCurrentUserId } from "@/lib/auth/current-user";
 import { matchRepeatedNotesAfterNoteSave } from "@/lib/services/note-shortcut.service";
-import {
-  getBehaviorById,
-  listBehaviorScheduleSlots,
-  listUserBehaviors,
-} from "@/lib/db/behaviors.repo";
+import { getBehaviorById, listBehaviorScheduleSlots, listUserBehaviors } from "@/lib/db/behaviors.repo";
 import {
   applyOccurrenceGenerationPlan,
   getOccurrenceWithBehaviorTimezoneById,
@@ -15,18 +11,11 @@ import {
   updateOccurrenceById,
   updateOccurrenceNoteIfExpected,
 } from "@/lib/db/occurrences.repo";
-import {
-  applyOccurrenceStatusTransitionRpc,
-  getLatestOccurrenceStatusEventForOccurrence,
-} from "@/lib/db/occurrenceStatusEvents.repo";
+import { applyOccurrenceStatusTransitionRpc, getLatestOccurrenceStatusEventForOccurrence } from "@/lib/db/occurrenceStatusEvents.repo";
 import { listProfileOccurrenceSyncTargets } from "@/lib/db/profiles.repo";
 import { listOccurrenceIdsWithTimeSessions } from "@/lib/db/timeSessions.repo";
 import { reportMonitoringError } from "@/lib/monitoring/privacy-safe-events";
-import {
-  markOccurrenceSyncFreshForPlans,
-  markOccurrenceSyncStale,
-  readOccurrenceSyncState,
-} from "@/lib/services/occurrence-sync-state.service";
+import { markOccurrenceSyncFreshForPlans, markOccurrenceSyncStale, readOccurrenceSyncState } from "@/lib/services/occurrence-sync-state.service";
 import {
   applyOccurrenceStatusTransition,
   ensureUserOccurrencesFresh,
@@ -36,48 +25,20 @@ import {
   updateOccurrenceNote,
   updateOccurrenceNoteFromFormData,
 } from "@/lib/services/occurrence.service";
-import {
-  syncReminderDeliveriesForBehavior,
-  syncReminderDeliveriesForBehaviors,
-} from "@/lib/services/reminder.service";
+import { syncReminderDeliveriesForBehavior, syncReminderDeliveriesForBehaviors } from "@/lib/services/reminder.service";
 import { createClient } from "@/lib/supabase/server";
-import type {
-  Behavior,
-  BehaviorScheduleSlot,
-  Category,
-  Occurrence,
-  OccurrenceSyncState,
-  OccurrenceStatusEvent,
-} from "@/lib/types/database";
+import type { Behavior, BehaviorScheduleSlot, Category, Occurrence, OccurrenceSyncState, OccurrenceStatusEvent } from "@/lib/types/database";
 
-vi.mock("@/lib/auth/current-user", () => ({
-  requireCurrentUserId: vi.fn(),
+vi.mock("@/lib/auth/current-user", () => ({ requireCurrentUserId: vi.fn() }));
+vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
+vi.mock("@/lib/db/behaviors.repo", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/db/behaviors.repo")>()),
+  getBehaviorById: vi.fn(),
+  listBehaviorScheduleSlots: vi.fn(),
+  listUserBehaviors: vi.fn(),
 }));
-
-vi.mock("@/lib/supabase/server", () => ({
-  createClient: vi.fn(),
-}));
-
-vi.mock("@/lib/db/behaviors.repo", async (importOriginal) => {
-  const actual =
-    await importOriginal<typeof import("@/lib/db/behaviors.repo")>();
-
-  return {
-    ...actual,
-    getBehaviorById: vi.fn(),
-    listBehaviorScheduleSlots: vi.fn(),
-    listUserBehaviors: vi.fn(),
-  };
-});
-
-vi.mock("@/lib/db/profiles.repo", () => ({
-  listProfileOccurrenceSyncTargets: vi.fn(),
-}));
-
-vi.mock("@/lib/db/timeSessions.repo", () => ({
-  listOccurrenceIdsWithTimeSessions: vi.fn(),
-}));
-
+vi.mock("@/lib/db/profiles.repo", () => ({ listProfileOccurrenceSyncTargets: vi.fn() }));
+vi.mock("@/lib/db/timeSessions.repo", () => ({ listOccurrenceIdsWithTimeSessions: vi.fn() }));
 vi.mock("@/lib/db/occurrences.repo", () => ({
   applyOccurrenceGenerationPlan: vi.fn(),
   getOccurrenceById: vi.fn(),
@@ -86,80 +47,92 @@ vi.mock("@/lib/db/occurrences.repo", () => ({
   updateOccurrenceById: vi.fn(),
   updateOccurrenceNoteIfExpected: vi.fn(),
 }));
-
 vi.mock("@/lib/db/occurrenceStatusEvents.repo", () => ({
   applyOccurrenceStatusTransitionRpc: vi.fn(),
   getLatestOccurrenceStatusEventForOccurrence: vi.fn(),
 }));
-
 vi.mock("@/lib/services/occurrence-move.service", () => ({ syncMoveConflicts: async () => 0 }));
-vi.mock("@/lib/services/reminder.service", () => ({
-  syncReminderDeliveriesForBehavior: vi.fn(),
-  syncReminderDeliveriesForBehaviors: vi.fn(),
+vi.mock("@/lib/services/reminder.service", () => ({ syncReminderDeliveriesForBehavior: vi.fn(), syncReminderDeliveriesForBehaviors: vi.fn() }));
+vi.mock("@/lib/monitoring/privacy-safe-events", () => ({ reportMonitoringError: vi.fn() }));
+vi.mock("@/lib/services/note-shortcut.service", () => ({ matchRepeatedNotesAfterNoteSave: vi.fn() }));
+vi.mock("@/lib/services/occurrence-sync-state.service", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/services/occurrence-sync-state.service")>()),
+  markOccurrenceSyncFreshForPlans: vi.fn(),
+  markOccurrenceSyncStale: vi.fn(),
+  readOccurrenceSyncState: vi.fn(),
 }));
-
-
-vi.mock("@/lib/monitoring/privacy-safe-events", () => ({
-  reportMonitoringError: vi.fn(),
-}));
-
-vi.mock("@/lib/services/note-shortcut.service", () => ({
-  matchRepeatedNotesAfterNoteSave: vi.fn(),
-}));
-
-vi.mock(
-  "@/lib/services/occurrence-sync-state.service",
-  async (importOriginal) => {
-    const actual =
-      await importOriginal<
-        typeof import("@/lib/services/occurrence-sync-state.service")
-      >();
-
-    return {
-      ...actual,
-      markOccurrenceSyncFreshForPlans: vi.fn(),
-      markOccurrenceSyncStale: vi.fn(),
-      readOccurrenceSyncState: vi.fn(),
-    };
-  },
-);
 
 const NOW = Temporal.Instant.from("2026-06-08T14:30:00Z");
+const TZ = "America/New_York";
+const CREATED = "2026-06-01T00:00:00Z";
+const EARLIER = "2026-06-07T12:00:00Z";
 const SUPABASE = { kind: "supabase" } as never;
-const CATEGORY: Pick<Category, "id" | "name"> = {
-  id: "category-1",
-  name: "General",
-};
+const CATEGORY: Pick<Category, "id" | "name"> = { id: "category-1", name: "General" };
 const FORM_OCCURRENCE_ID = "11111111-1111-4111-8111-111111111111";
+const STALE_AFTER_FAILURE = { userId: "user-1", reason: "sync_failed", timezone: TZ };
+const DAY_START = "2026-06-08T04:00:00Z";
+type Status = "unresolved" | "completed" | "not_completed";
+
+const storeOccurrence = (occurrence: Occurrence) =>
+  vi.mocked(getOccurrenceWithBehaviorTimezoneById).mockResolvedValue({ ...occurrence, behavior: { timezone: TZ } });
+const occurrenceAt = (scheduledFor = "2026-06-08T14:00:00Z", startTime = "10:00:00") => buildOccurrence("occurrence-1", "behavior-1", scheduledFor, startTime);
+/** An occurrence already marked `status` at `markedAt`. */
+const marked = (status: Status, markedAt = EARLIER, base = occurrenceAt()) => ({
+  ...base,
+  status,
+  completed_at: status === "completed" ? markedAt : null,
+  status_marked_at: markedAt,
+});
+const eventOf = (previousStatus: Status, status: Status, semantics: "explicit_user_mark" | "explicit_user_correction", effectiveAt: string | null) =>
+  buildStatusEvent({ previousStatus, status, semantics, effectiveAt });
+const latestEvent = (event: OccurrenceStatusEvent) => vi.mocked(getLatestOccurrenceStatusEventForOccurrence).mockResolvedValue(event);
+const rpcReturns = (occurrence: Occurrence, statusEvent: OccurrenceStatusEvent | null, statusChanged = true) => {
+  const result = { statusChanged, concurrentDuplicate: false, occurrence, statusEvent };
+  vi.mocked(applyOccurrenceStatusTransitionRpc).mockResolvedValue(result);
+  return result;
+};
+const transition = (occurrence: Occurrence, nextStatus: Status) =>
+  applyOccurrenceStatusTransition(SUPABASE, "user-1", { occurrenceId: occurrence.id, nextStatus, now: NOW });
+const coveredState = () => buildSyncState({ last_synced_local_date: "2026-06-08", synced_through_local_date: "2026-07-08" });
+const ensure = (options: Partial<Parameters<typeof ensureUserOccurrencesFresh>[2]>) =>
+  ensureUserOccurrencesFresh(SUPABASE, "user-1", { behaviors: [buildBehavior("behavior-1")], now: NOW, timezone: TZ, horizonDays: 0, ...options });
+const plannedReminders = (behavior: unknown, occurrences: Occurrence[]) =>
+  expect(syncReminderDeliveriesForBehaviors).toHaveBeenCalledWith(SUPABASE, "user-1", [{ behavior, occurrences }], { now: NOW });
+const form = (fields: Record<string, string | undefined>) => {
+  const formData = new FormData();
+  for (const [key, value] of Object.entries(fields)) if (value !== undefined) formData.set(key, value);
+  return formData;
+};
+const noteSaved = (expectedNote: string | null, note: string | null, extra: object = {}) =>
+  expect(updateOccurrenceNoteIfExpected).toHaveBeenCalledWith(SUPABASE, { userId: "user-1", occurrenceId: FORM_OCCURRENCE_ID, expectedNote, note, ...extra });
 
 beforeEach(() => {
+  vi.clearAllMocks();
   vi.mocked(listOccurrenceIdsWithTimeSessions).mockResolvedValue([]);
+  vi.mocked(applyOccurrenceGenerationPlan).mockResolvedValue({ insertedCount: 0, updatedCount: 0, deletedCount: 0 });
+  vi.mocked(markOccurrenceSyncFreshForPlans).mockResolvedValue({} as never);
+  vi.mocked(markOccurrenceSyncStale).mockResolvedValue({} as never);
+  vi.mocked(readOccurrenceSyncState).mockResolvedValue(null);
+  vi.mocked(syncReminderDeliveriesForBehaviors).mockResolvedValue();
+  vi.mocked(syncReminderDeliveriesForBehavior).mockResolvedValue();
+  vi.mocked(getLatestOccurrenceStatusEventForOccurrence).mockResolvedValue(null);
+  vi.mocked(getBehaviorById).mockResolvedValue(buildBehavior("behavior-1", "11:00:00"));
+  vi.mocked(createClient).mockResolvedValue(SUPABASE);
+  vi.mocked(requireCurrentUserId).mockResolvedValue("user-1");
 });
 
 describe("syncUserOccurrences", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    vi.mocked(applyOccurrenceGenerationPlan).mockResolvedValue({
-      insertedCount: 0,
-      updatedCount: 0,
-      deletedCount: 0,
-    });
-    vi.mocked(markOccurrenceSyncFreshForPlans).mockResolvedValue({} as never);
-    vi.mocked(markOccurrenceSyncStale).mockResolvedValue({} as never);
-    vi.mocked(readOccurrenceSyncState).mockResolvedValue(null);
-    vi.mocked(syncReminderDeliveriesForBehaviors).mockResolvedValue();
-  });
-
   it("keeps an empty parent out of generation after its last child detaches", async () => {
-    const parent = buildBehavior({ id: "parent", title: "Routine", scheduledTime: "08:00:00" });
-    const child = buildBehavior({ id: "child", title: "Walk", scheduledTime: "13:00:00" });
+    const parent = buildBehavior("parent", "08:00:00");
     vi.mocked(listBehaviorOccurrencesFrom).mockResolvedValue([]);
     await syncUserOccurrences(SUPABASE, "user-1", {
       behaviors: [
         { ...parent, routine_schedule: { kind: "parent", times: [] }, recurrence_rule: null, scheduled_time: null, schedule_slots: [] },
-        child,
+        buildBehavior("child", "13:00:00"),
       ],
-      now: NOW, horizonDays: 0, timezone: "America/New_York",
+      now: NOW,
+      horizonDays: 0,
+      timezone: TZ,
     });
     const plans = new Map(vi.mocked(applyOccurrenceGenerationPlan).mock.calls.map(([, { behaviorId, plan }]) => [behaviorId, plan]));
     expect(plans.get("parent")?.create).toEqual([]);
@@ -168,606 +141,182 @@ describe("syncUserOccurrences", () => {
 
   it("schedules interval followers created on different days on the parent's local calendar phase", async () => {
     const rule = { frequency: "interval_days", intervalDays: 2 };
-    const parent = { ...buildBehavior({ id: "parent", title: "Routine", scheduledTime: "08:00:00" }),
-      recurrence_rule: rule, created_at: "2026-06-02T01:00:00Z" }; // June 1 in New York.
-    const child = { ...buildBehavior({ id: "child", title: "Step", scheduledTime: "08:00:00" }),
-      recurrence_rule: rule, created_at: "2026-06-02T13:00:00Z", parent_behavior_id: parent.id, inherit_parent_schedule: true };
+    const parent = { ...buildBehavior("parent", "08:00:00"), recurrence_rule: rule, created_at: "2026-06-02T01:00:00Z" }; // June 1 in New York.
+    const child = {
+      ...buildBehavior("child", "08:00:00"),
+      recurrence_rule: rule,
+      created_at: "2026-06-02T13:00:00Z",
+      parent_behavior_id: parent.id,
+      inherit_parent_schedule: true,
+    };
     vi.mocked(listBehaviorOccurrencesFrom).mockResolvedValue([]);
-    const [, plan] = await syncUserOccurrences(SUPABASE, "user-1", { behaviors: [parent, child],
-      now: Temporal.Instant.from("2026-06-03T10:00:00Z"), horizonDays: 2, timezone: "America/New_York" });
-    expect(plan!.create.map(row => row.localDate)).toEqual(["2026-06-03", "2026-06-05"]);
+    const [, plan] = await syncUserOccurrences(SUPABASE, "user-1", {
+      behaviors: [parent, child],
+      now: Temporal.Instant.from("2026-06-03T10:00:00Z"),
+      horizonDays: 2,
+      timezone: TZ,
+    });
+    expect(plan!.create.map((row) => row.localDate)).toEqual(["2026-06-03", "2026-06-05"]);
   });
 
   it("uses parallel occurrence reads and one grouped reminder sync", async () => {
-    const behaviors = [
-      buildBehavior({
-        id: "behavior-1",
-        title: "Morning behavior",
-        scheduledTime: "10:00:00",
-      }),
-      buildBehavior({
-        id: "behavior-2",
-        title: "Afternoon behavior",
-        scheduledTime: "15:00:00",
-      }),
-    ];
-    const occurrences = [
-      buildOccurrence({
-        id: "occurrence-1",
-        behaviorId: "behavior-1",
-        scheduledFor: "2026-06-08T14:00:00Z",
-        startTime: "10:00:00",
-      }),
-      buildOccurrence({
-        id: "occurrence-2",
-        behaviorId: "behavior-2",
-        scheduledFor: "2026-06-08T19:00:00Z",
-        startTime: "15:00:00",
-      }),
-    ];
+    const behaviors = [buildBehavior("behavior-1"), buildBehavior("behavior-2", "15:00:00")];
+    const occurrences = [occurrenceAt(), buildOccurrence("occurrence-2", "behavior-2", "2026-06-08T19:00:00Z", "15:00:00")];
+    vi.mocked(listBehaviorOccurrencesFrom).mockResolvedValueOnce([occurrences[0]]).mockResolvedValueOnce([occurrences[1]]);
 
-    vi.mocked(listBehaviorOccurrencesFrom)
-      .mockResolvedValueOnce([occurrences[0]])
-      .mockResolvedValueOnce([occurrences[1]]);
-
-    await syncUserOccurrences(SUPABASE, "user-1", {
-      behaviors,
-      now: NOW,
-      horizonDays: 0,
-    });
+    await syncUserOccurrences(SUPABASE, "user-1", { behaviors, now: NOW, horizonDays: 0 });
 
     expect(listBehaviorOccurrencesFrom).toHaveBeenCalledTimes(2);
-    expect(listBehaviorOccurrencesFrom).toHaveBeenNthCalledWith(
-      1,
-      SUPABASE,
-      "user-1",
-      "behavior-1",
-      "2026-06-08T04:00:00Z",
-    );
-    expect(listBehaviorOccurrencesFrom).toHaveBeenNthCalledWith(
-      2,
-      SUPABASE,
-      "user-1",
-      "behavior-2",
-      "2026-06-08T04:00:00Z",
-    );
+    expect(listBehaviorOccurrencesFrom).toHaveBeenNthCalledWith(1, SUPABASE, "user-1", "behavior-1", DAY_START);
+    expect(listBehaviorOccurrencesFrom).toHaveBeenNthCalledWith(2, SUPABASE, "user-1", "behavior-2", DAY_START);
     expect(listBehaviorScheduleSlots).not.toHaveBeenCalled();
     expect(applyOccurrenceGenerationPlan).toHaveBeenCalledTimes(2);
     expect(applyOccurrenceGenerationPlan).toHaveBeenNthCalledWith(
       1,
       SUPABASE,
-      expect.objectContaining({
-        userId: "user-1",
-        behaviorId: "behavior-1",
-        expectedConfigurationEventId: "behavior-1-configuration-event",
-        now: NOW.toString(),
-      }),
+      expect.objectContaining({ userId: "user-1", behaviorId: "behavior-1", expectedConfigurationEventId: "behavior-1-configuration-event", now: NOW.toString() }),
     );
     expect(syncReminderDeliveriesForBehaviors).toHaveBeenCalledOnce();
     expect(syncReminderDeliveriesForBehaviors).toHaveBeenCalledWith(
       SUPABASE,
       "user-1",
-      [
-        { behavior: behaviors[0], occurrences: [occurrences[0]] },
-        { behavior: behaviors[1], occurrences: [occurrences[1]] },
-      ],
+      behaviors.map((behavior, index) => ({ behavior, occurrences: [occurrences[index]] })),
       { now: NOW },
     );
     expect(markOccurrenceSyncFreshForPlans).toHaveBeenCalledWith(SUPABASE, {
       userId: "user-1",
       plans: expect.any(Array),
       coverageWindows: expect.any(Array),
-      fallbackWindow: expect.objectContaining({
-        startLocalDate: "2026-06-08",
-        endLocalDate: "2026-06-08",
-        timezone: "America/New_York",
-      }),
+      fallbackWindow: expect.objectContaining({ startLocalDate: "2026-06-08", endLocalDate: "2026-06-08", timezone: TZ }),
       syncedAt: NOW.toString(),
-      timezone: "America/New_York",
-      expectedBehaviorConfigurationEvents: [
-        {
-          behaviorId: "behavior-1",
-          configurationEventId: "behavior-1-configuration-event",
-        },
-        {
-          behaviorId: "behavior-2",
-          configurationEventId: "behavior-2-configuration-event",
-        },
-      ],
+      timezone: TZ,
+      expectedBehaviorConfigurationEvents: ["behavior-1", "behavior-2"].map((behaviorId) => ({ behaviorId, configurationEventId: `${behaviorId}-configuration-event` })),
       expectedSyncState: null,
     });
   });
 
   it("fences archived Behaviors without using their old timezone for active coverage", async () => {
-    const active = buildBehavior({ id: "active", title: "Active", scheduledTime: "10:00:00" });
-    const archived = { ...buildBehavior({ id: "archived", title: "Archived", scheduledTime: "10:00:00" }), active: false, timezone: "America/Los_Angeles" };
+    const archived = { ...buildBehavior("archived"), active: false, timezone: "America/Los_Angeles" };
     vi.mocked(listBehaviorOccurrencesFrom).mockResolvedValue([]);
-    await syncUserOccurrences(SUPABASE, "user-1", { behaviors: [active, archived], now: NOW, horizonDays: 0, timezone: "America/New_York" });
+    await syncUserOccurrences(SUPABASE, "user-1", { behaviors: [buildBehavior("active"), archived], now: NOW, horizonDays: 0, timezone: TZ });
     const input = vi.mocked(markOccurrenceSyncFreshForPlans).mock.calls[0]![1];
     expect(input.plans).toHaveLength(2);
     expect(input.expectedBehaviorConfigurationEvents).toHaveLength(2);
-    expect(input.coverageWindows).toEqual([expect.objectContaining({ timezone: "America/New_York" })]);
+    expect(input.coverageWindows).toEqual([expect.objectContaining({ timezone: TZ })]);
   });
 
   it("threads occurrence notes and time-session presence into deletion planning", async () => {
-    const behavior = buildBehavior({
-      id: "behavior-1",
-      title: "Morning behavior",
-      scheduledTime: "10:00:00",
-    });
-    const desired = buildOccurrence({
-      id: "desired-occurrence",
-      behaviorId: behavior.id,
-      scheduledFor: "2026-06-08T14:00:00Z",
-      startTime: "10:00:00",
-    });
-    const deletable = buildOccurrence({
-      id: "deletable-occurrence",
-      behaviorId: behavior.id,
-      scheduledFor: "2026-06-08T18:00:00Z",
-      startTime: "14:00:00",
-    });
-    const noted = {
-      ...buildOccurrence({
-        id: "noted-occurrence",
-        behaviorId: behavior.id,
-        scheduledFor: "2026-06-08T19:00:00Z",
-        startTime: "15:00:00",
-      }),
-      note: "Taken after breakfast",
-    };
-    const timed = buildOccurrence({
-      id: "timed-occurrence",
-      behaviorId: behavior.id,
-      scheduledFor: "2026-06-08T20:00:00Z",
-      startTime: "16:00:00",
-    });
-
-    vi.mocked(listBehaviorOccurrencesFrom).mockResolvedValue([
-      desired,
-      deletable,
-      noted,
-      timed,
-    ]);
+    const behavior = buildBehavior("behavior-1");
+    const desired = buildOccurrence("desired-occurrence", behavior.id, "2026-06-08T14:00:00Z", "10:00:00");
+    const deletable = buildOccurrence("deletable-occurrence", behavior.id, "2026-06-08T18:00:00Z", "14:00:00");
+    const noted = { ...buildOccurrence("noted-occurrence", behavior.id, "2026-06-08T19:00:00Z", "15:00:00"), note: "Taken after breakfast" };
+    const timed = buildOccurrence("timed-occurrence", behavior.id, "2026-06-08T20:00:00Z", "16:00:00");
+    vi.mocked(listBehaviorOccurrencesFrom).mockResolvedValue([desired, deletable, noted, timed]);
     vi.mocked(listOccurrenceIdsWithTimeSessions).mockResolvedValue([timed.id]);
 
-    await syncUserOccurrences(SUPABASE, "user-1", {
-      behaviors: [behavior],
-      now: NOW,
-      horizonDays: 0,
-    });
+    await syncUserOccurrences(SUPABASE, "user-1", { behaviors: [behavior], now: NOW, horizonDays: 0 });
 
-    expect(listOccurrenceIdsWithTimeSessions).toHaveBeenCalledWith(SUPABASE, {
-      userId: "user-1",
-      occurrenceIds: [desired.id, deletable.id, noted.id, timed.id],
-    });
-    expect(
-      vi.mocked(applyOccurrenceGenerationPlan).mock.calls[0]?.[1].plan
-        .deleteUnresolved.map((occurrence) => occurrence.id),
-    ).toEqual([deletable.id]);
+    expect(listOccurrenceIdsWithTimeSessions).toHaveBeenCalledWith(SUPABASE, { userId: "user-1", occurrenceIds: [desired.id, deletable.id, noted.id, timed.id] });
+    expect(vi.mocked(applyOccurrenceGenerationPlan).mock.calls[0]?.[1].plan.deleteUnresolved.map((occurrence) => occurrence.id)).toEqual([deletable.id]);
   });
 
   it("fails an ambiguous schedule graph before occurrence writes and keeps sync stale", async () => {
     const behavior = {
-      ...buildBehavior({
-        id: "behavior-1",
-        title: "Friday behavior",
-        scheduledTime: "11:30:00",
-      }),
-      schedules: [
-        buildSchedule({
-          id: "schedule-valid",
-          behaviorId: "behavior-1",
-          startTime: "11:30:00",
-        }),
-        buildSchedule({
-          id: "schedule-empty",
-          behaviorId: "behavior-1",
-          startTime: null,
-          sortOrder: 1,
-        }),
-      ],
+      ...buildBehavior("behavior-1", "11:30:00"),
+      schedules: [buildSchedule("schedule-valid", "11:30:00"), buildSchedule("schedule-empty", null, 1)],
     };
-
-    await expect(
-      syncUserOccurrences(SUPABASE, "user-1", {
-        behaviors: [behavior],
-        now: NOW,
-        horizonDays: 0,
-      }),
-    ).rejects.toThrow("schedule needs repair");
-
+    await expect(syncUserOccurrences(SUPABASE, "user-1", { behaviors: [behavior], now: NOW, horizonDays: 0 })).rejects.toThrow("schedule needs repair");
     expect(listBehaviorOccurrencesFrom).not.toHaveBeenCalled();
     expect(applyOccurrenceGenerationPlan).not.toHaveBeenCalled();
     expect(markOccurrenceSyncFreshForPlans).not.toHaveBeenCalled();
-    expect(markOccurrenceSyncStale).toHaveBeenCalledWith(SUPABASE, {
-      userId: "user-1",
-      reason: "sync_failed",
-      timezone: "America/New_York",
-    });
+    expect(markOccurrenceSyncStale).toHaveBeenCalledWith(SUPABASE, STALE_AFTER_FAILURE);
   });
 });
 
 describe("ensureUserOccurrencesFresh", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    vi.mocked(applyOccurrenceGenerationPlan).mockResolvedValue({
-      insertedCount: 0,
-      updatedCount: 0,
-      deletedCount: 0,
-    });
-    vi.mocked(markOccurrenceSyncFreshForPlans).mockResolvedValue({} as never);
-    vi.mocked(markOccurrenceSyncStale).mockResolvedValue({} as never);
-    vi.mocked(syncReminderDeliveriesForBehaviors).mockResolvedValue();
-  });
-
-  it("skips occurrence sync when the stored freshness state covers the route horizon", async () => {
-    vi.mocked(readOccurrenceSyncState).mockResolvedValue(
-      buildSyncState({
-        last_synced_local_date: "2026-06-08",
-        synced_through_local_date: "2026-07-08",
-      }),
-    );
-
-    const result = await ensureUserOccurrencesFresh(SUPABASE, "user-1", {
-      behaviors: [
-        buildBehavior({
-          id: "behavior-1",
-          title: "Morning behavior",
-          scheduledTime: "10:00:00",
-        }),
-      ],
-      now: NOW,
-      timezone: "America/New_York",
-      horizonDays: 30,
-    });
-
+  it.each([
+    ["the stored freshness state covers the route horizon", false],
+    ["the caller provides freshness state instead of reading it again", true],
+  ])("skips occurrence sync when %s", async (_case, provided) => {
+    if (!provided) vi.mocked(readOccurrenceSyncState).mockResolvedValue(coveredState());
+    const result = await ensure({ horizonDays: 30, ...(provided ? { behaviors: [], syncState: coveredState() } : {}) });
     expect(result.synced).toBe(false);
     expect(result.coverage).toEqual({ covered: true, reason: "covered" });
+    expect(readOccurrenceSyncState).toHaveBeenCalledTimes(provided ? 0 : 1);
     expect(listBehaviorOccurrencesFrom).not.toHaveBeenCalled();
     expect(markOccurrenceSyncFreshForPlans).not.toHaveBeenCalled();
   });
 
   it("does not trust covered freshness when an active schedule has no persisted time entry", async () => {
-    const behavior = {
-      ...buildBehavior({
-        id: "behavior-1",
-        title: "Friday behavior",
-        scheduledTime: "11:30:00",
-      }),
-      schedules: [
-        buildSchedule({
-          id: "schedule-empty",
-          behaviorId: "behavior-1",
-          startTime: null,
-        }),
-      ],
-    };
-    vi.mocked(readOccurrenceSyncState).mockResolvedValue(
-      buildSyncState({
-        last_synced_local_date: "2026-06-08",
-        synced_through_local_date: "2026-07-08",
-      }),
-    );
-
-    await expect(
-      ensureUserOccurrencesFresh(SUPABASE, "user-1", {
-        behaviors: [behavior],
-        now: NOW,
-        timezone: "America/New_York",
-        horizonDays: 30,
-      }),
-    ).rejects.toThrow("schedule needs repair");
-
+    const behavior = { ...buildBehavior("behavior-1", "11:30:00"), schedules: [buildSchedule("schedule-empty", null)] };
+    vi.mocked(readOccurrenceSyncState).mockResolvedValue(coveredState());
+    await expect(ensure({ behaviors: [behavior], horizonDays: 30 })).rejects.toThrow("schedule needs repair");
     expect(markOccurrenceSyncFreshForPlans).not.toHaveBeenCalled();
-    expect(markOccurrenceSyncStale).toHaveBeenCalledWith(SUPABASE, {
-      userId: "user-1",
-      reason: "sync_failed",
-      timezone: "America/New_York",
-    });
-  });
-
-  it("uses caller-provided freshness state instead of reading it again", async () => {
-    const result = await ensureUserOccurrencesFresh(SUPABASE, "user-1", {
-      behaviors: [],
-      now: NOW,
-      timezone: "America/New_York",
-      horizonDays: 30,
-      syncState: buildSyncState({
-        last_synced_local_date: "2026-06-08",
-        synced_through_local_date: "2026-07-08",
-      }),
-    });
-
-    expect(result.synced).toBe(false);
-    expect(result.coverage).toEqual({ covered: true, reason: "covered" });
-    expect(readOccurrenceSyncState).not.toHaveBeenCalled();
-    expect(listBehaviorOccurrencesFrom).not.toHaveBeenCalled();
-    expect(markOccurrenceSyncFreshForPlans).not.toHaveBeenCalled();
+    expect(markOccurrenceSyncStale).toHaveBeenCalledWith(SUPABASE, STALE_AFTER_FAILURE);
   });
 
   it("runs occurrence sync when the stored horizon is stale or insufficient", async () => {
-    const behavior = buildBehavior({
-      id: "behavior-1",
-      title: "Morning behavior",
-      scheduledTime: "10:00:00",
-    });
-
-    vi.mocked(readOccurrenceSyncState).mockResolvedValue(
-      buildSyncState({
-        stale: true,
-        stale_reason: "behavior_changed",
-      }),
-    );
+    vi.mocked(readOccurrenceSyncState).mockResolvedValue(buildSyncState({ stale: true, stale_reason: "behavior_changed" }));
     vi.mocked(listBehaviorOccurrencesFrom).mockResolvedValue([]);
-
-    const result = await ensureUserOccurrencesFresh(SUPABASE, "user-1", {
-      behaviors: [behavior],
-      now: NOW,
-      timezone: "America/New_York",
-      horizonDays: 0,
-    });
-
+    const result = await ensure({});
     expect(result.synced).toBe(true);
     expect(result.coverage).toEqual({ covered: false, reason: "stale" });
-    expect(listBehaviorOccurrencesFrom).toHaveBeenCalledWith(
-      SUPABASE,
-      "user-1",
-      "behavior-1",
-      "2026-06-08T04:00:00Z",
-    );
+    expect(listBehaviorOccurrencesFrom).toHaveBeenCalledWith(SUPABASE, "user-1", "behavior-1", DAY_START);
     expect(markOccurrenceSyncFreshForPlans).not.toHaveBeenCalled();
     expect(syncReminderDeliveriesForBehaviors).not.toHaveBeenCalled();
   });
 
   it("can explicitly plan reminders when repairing an insufficient horizon", async () => {
-    const behavior = buildBehavior({
-      id: "behavior-1",
-      title: "Morning behavior",
-      scheduledTime: "10:00:00",
-    });
-    const occurrence = buildOccurrence({
-      id: "occurrence-1",
-      behaviorId: "behavior-1",
-      scheduledFor: "2026-06-08T14:00:00Z",
-      startTime: "10:00:00",
-    });
-
-    vi.mocked(readOccurrenceSyncState).mockResolvedValue(null);
+    const behavior = buildBehavior("behavior-1");
+    const occurrence = occurrenceAt();
     vi.mocked(listBehaviorOccurrencesFrom).mockResolvedValue([occurrence]);
-
-    await expect(
-      ensureUserOccurrencesFresh(SUPABASE, "user-1", {
-        behaviors: [behavior],
-        now: NOW,
-        timezone: "America/New_York",
-        horizonDays: 0,
-        planReminderDeliveries: true,
-      }),
-    ).resolves.toMatchObject({
-      synced: true,
-    });
-
-    expect(syncReminderDeliveriesForBehaviors).toHaveBeenCalledWith(
-      SUPABASE,
-      "user-1",
-      [{ behavior, occurrences: [occurrence] }],
-      { now: NOW },
-    );
+    await expect(ensure({ behaviors: [behavior], planReminderDeliveries: true })).resolves.toMatchObject({ synced: true });
+    plannedReminders(behavior, [occurrence]);
   });
 
   it("marks freshness stale on sync failure and rethrows the original error", async () => {
     const failure = new Error("write failed");
-
-    vi.mocked(readOccurrenceSyncState).mockResolvedValue(null);
     vi.mocked(listBehaviorOccurrencesFrom).mockResolvedValue([]);
     vi.mocked(applyOccurrenceGenerationPlan).mockRejectedValue(failure);
-
-    await expect(
-      ensureUserOccurrencesFresh(SUPABASE, "user-1", {
-        behaviors: [
-          buildBehavior({
-            id: "behavior-1",
-            title: "Morning behavior",
-            scheduledTime: "10:00:00",
-          }),
-        ],
-        now: NOW,
-        timezone: "America/New_York",
-        horizonDays: 0,
-      }),
-    ).rejects.toThrow(failure);
-
-    expect(markOccurrenceSyncStale).toHaveBeenCalledWith(SUPABASE, {
-      userId: "user-1",
-      reason: "sync_failed",
-      timezone: "America/New_York",
-    });
+    await expect(ensure({})).rejects.toThrow(failure);
+    expect(markOccurrenceSyncStale).toHaveBeenCalledWith(SUPABASE, STALE_AFTER_FAILURE);
   });
 });
 
 describe("processOccurrenceSyncHorizons", () => {
+  const behavior = buildBehavior("behavior-1");
+  const occurrence = occurrenceAt();
   beforeEach(() => {
-    vi.clearAllMocks();
-    vi.mocked(applyOccurrenceGenerationPlan).mockResolvedValue({
-      insertedCount: 0,
-      updatedCount: 0,
-      deletedCount: 0,
-    });
-    vi.mocked(markOccurrenceSyncFreshForPlans).mockResolvedValue({} as never);
-    vi.mocked(markOccurrenceSyncStale).mockResolvedValue({} as never);
-    vi.mocked(syncReminderDeliveriesForBehaviors).mockResolvedValue();
+    vi.mocked(listProfileOccurrenceSyncTargets).mockResolvedValue([{ id: "user-1", timezone: TZ }]);
+    vi.mocked(listUserBehaviors).mockResolvedValue([behavior]);
+    vi.mocked(listBehaviorOccurrencesFrom).mockResolvedValue([occurrence]);
   });
 
   it("reconciles reminders even when occurrence coverage is already fresh", async () => {
-    const behavior = buildBehavior({
-      id: "behavior-1",
-      title: "Morning behavior",
-      scheduledTime: "10:00:00",
-    });
-    const occurrence = buildOccurrence({
-      id: "occurrence-1",
-      behaviorId: "behavior-1",
-      scheduledFor: "2026-06-08T14:00:00Z",
-      startTime: "10:00:00",
-    });
-
-    vi.mocked(listProfileOccurrenceSyncTargets).mockResolvedValue([
-      {
-        id: "user-1",
-        timezone: "America/New_York",
-      },
-    ]);
-    vi.mocked(listUserBehaviors).mockResolvedValue([behavior]);
-    vi.mocked(readOccurrenceSyncState).mockResolvedValue(
-      buildSyncState({
-        last_synced_local_date: "2026-06-08",
-        synced_through_local_date: "2026-07-08",
-      }),
-    );
-    vi.mocked(listBehaviorOccurrencesFrom).mockResolvedValue([occurrence]);
-
-    await expect(
-      processOccurrenceSyncHorizons({
-        supabase: SUPABASE,
-        now: NOW,
-        horizonDays: 30,
-        limit: 5,
-      }),
-    ).resolves.toEqual({
-      checked: 1,
-      synced: 0,
-      skipped: 1,
-      failed: 0,
-    });
-    expect(listProfileOccurrenceSyncTargets).toHaveBeenCalledWith(SUPABASE, {
-      limit: 5,
-    });
+    vi.mocked(readOccurrenceSyncState).mockResolvedValue(coveredState());
+    await expect(processOccurrenceSyncHorizons({ supabase: SUPABASE, now: NOW, horizonDays: 30, limit: 5 })).resolves.toEqual({ checked: 1, synced: 0, skipped: 1, failed: 0 });
+    expect(listProfileOccurrenceSyncTargets).toHaveBeenCalledWith(SUPABASE, { limit: 5 });
     expect(listUserBehaviors).toHaveBeenCalledWith(SUPABASE, "user-1");
-    expect(listBehaviorOccurrencesFrom).toHaveBeenCalledWith(
-      SUPABASE,
-      "user-1",
-      "behavior-1",
-      "2026-06-08T04:00:00Z",
-    );
-    expect(syncReminderDeliveriesForBehaviors).toHaveBeenCalledWith(
-      SUPABASE,
-      "user-1",
-      [{ behavior, occurrences: [occurrence] }],
-      { now: NOW },
-    );
+    expect(listBehaviorOccurrencesFrom).toHaveBeenCalledWith(SUPABASE, "user-1", "behavior-1", DAY_START);
+    plannedReminders(behavior, [occurrence]);
   });
 
   it("uses the background horizon process to plan reminder deliveries after occurrence sync", async () => {
-    const behavior = buildBehavior({
-      id: "behavior-1",
-      title: "Morning behavior",
-      scheduledTime: "10:00:00",
-    });
-    const occurrence = buildOccurrence({
-      id: "occurrence-1",
-      behaviorId: "behavior-1",
-      scheduledFor: "2026-06-08T14:00:00Z",
-      startTime: "10:00:00",
-    });
-
-    vi.mocked(listProfileOccurrenceSyncTargets).mockResolvedValue([
-      {
-        id: "user-1",
-        timezone: "America/New_York",
-      },
-    ]);
-    vi.mocked(listUserBehaviors).mockResolvedValue([behavior]);
-    vi.mocked(readOccurrenceSyncState).mockResolvedValue(
-      buildSyncState({
-        synced_through_local_date: "2026-06-07",
-      }),
-    );
-    vi.mocked(listBehaviorOccurrencesFrom).mockResolvedValue([occurrence]);
-
-    await expect(
-      processOccurrenceSyncHorizons({
-        supabase: SUPABASE,
-        now: NOW,
-        horizonDays: 0,
-        limit: 5,
-      }),
-    ).resolves.toEqual({
-      checked: 1,
-      synced: 1,
-      skipped: 0,
-      failed: 0,
-    });
-    expect(syncReminderDeliveriesForBehaviors).toHaveBeenCalledWith(
-      SUPABASE,
-      "user-1",
-      [{ behavior, occurrences: [occurrence] }],
-      { now: NOW },
-    );
+    vi.mocked(readOccurrenceSyncState).mockResolvedValue(buildSyncState({ synced_through_local_date: "2026-06-07" }));
+    await expect(processOccurrenceSyncHorizons({ supabase: SUPABASE, now: NOW, horizonDays: 0, limit: 5 })).resolves.toEqual({ checked: 1, synced: 1, skipped: 0, failed: 0 });
+    plannedReminders(behavior, [occurrence]);
   });
 });
 
 describe("applyOccurrenceStatusTransition", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    vi.mocked(getLatestOccurrenceStatusEventForOccurrence).mockResolvedValue(
-      null,
-    );
-    vi.mocked(getBehaviorById).mockResolvedValue(
-      buildBehavior({
-        id: "behavior-1",
-        title: "Morning behavior",
-        scheduledTime: "11:00:00",
-      }),
-    );
-    vi.mocked(syncReminderDeliveriesForBehavior).mockResolvedValue();
-    vi.mocked(markOccurrenceSyncStale).mockResolvedValue({} as never);
-  });
-
   it("atomically applies a first Completed mark and its explicit-mark event", async () => {
-    const occurrence = buildOccurrence({
-      id: "occurrence-1",
-      behaviorId: "behavior-1",
-      scheduledFor: "2026-06-08T14:00:00Z",
-      startTime: "10:00:00",
-    });
-    const updatedOccurrence = {
-      ...occurrence,
-      status: "completed" as const,
-      completed_at: NOW.toString(),
-      status_marked_at: NOW.toString(),
-    };
-    const statusEvent = buildStatusEvent({
-      previousStatus: "unresolved",
-      status: "completed",
-      semantics: "explicit_user_mark",
-      effectiveAt: NOW.toString(),
-    });
-
-    vi.mocked(getOccurrenceWithBehaviorTimezoneById).mockResolvedValue({
-      ...occurrence,
-      behavior: { timezone: "America/New_York" },
-    });
-    vi.mocked(applyOccurrenceStatusTransitionRpc).mockResolvedValue({
-      statusChanged: true,
-      concurrentDuplicate: false,
-      occurrence: updatedOccurrence,
-      statusEvent,
-    });
+    const occurrence = occurrenceAt();
+    storeOccurrence(occurrence);
+    const result = rpcReturns(marked("completed", NOW.toString()), eventOf("unresolved", "completed", "explicit_user_mark", NOW.toString()));
 
     await expect(
-      applyOccurrenceStatusTransition(SUPABASE, "user-1", {
-        occurrenceId: occurrence.id,
-        expectedStatus: "unresolved",
-        nextStatus: "completed",
-        now: NOW,
-      }),
-    ).resolves.toEqual({
-      statusChanged: true,
-      concurrentDuplicate: false,
-      occurrence: updatedOccurrence,
-      statusEvent,
-    });
+      applyOccurrenceStatusTransition(SUPABASE, "user-1", { occurrenceId: occurrence.id, expectedStatus: "unresolved", nextStatus: "completed", now: NOW }),
+    ).resolves.toEqual(result);
 
     expect(applyOccurrenceStatusTransitionRpc).toHaveBeenCalledWith(SUPABASE, {
       occurrenceId: occurrence.id,
@@ -788,93 +337,25 @@ describe("applyOccurrenceStatusTransition", () => {
       },
     });
     expect(updateOccurrenceById).not.toHaveBeenCalled();
-    expect(getLatestOccurrenceStatusEventForOccurrence).toHaveBeenCalledWith(
-      SUPABASE,
-      "user-1",
-      occurrence.id,
-    );
+    expect(getLatestOccurrenceStatusEventForOccurrence).toHaveBeenCalledWith(SUPABASE, "user-1", occurrence.id);
   });
 
   it("rejects a stale rendered status before the transactional RPC", async () => {
-    const occurrence = {
-      ...buildOccurrence({
-        id: "occurrence-1",
-        behaviorId: "behavior-1",
-        scheduledFor: "2026-06-08T14:00:00Z",
-        startTime: "10:00:00",
-      }),
-      status: "completed" as const,
-      completed_at: "2026-06-08T14:05:00Z",
-      status_marked_at: "2026-06-08T14:05:00Z",
-    };
-
-    vi.mocked(getOccurrenceWithBehaviorTimezoneById).mockResolvedValue({
-      ...occurrence,
-      behavior: { timezone: "America/New_York" },
-    });
-
+    const occurrence = marked("completed", "2026-06-08T14:05:00Z");
+    storeOccurrence(occurrence);
     await expect(
-      applyOccurrenceStatusTransition(SUPABASE, "user-1", {
-        occurrenceId: occurrence.id,
-        expectedStatus: "unresolved",
-        nextStatus: "not_completed",
-        now: NOW,
-      }),
-    ).rejects.toThrow(
-      "Occurrence status changed. Review the latest status and try again.",
-    );
-
+      applyOccurrenceStatusTransition(SUPABASE, "user-1", { occurrenceId: occurrence.id, expectedStatus: "unresolved", nextStatus: "not_completed", now: NOW }),
+    ).rejects.toThrow("Occurrence status changed. Review the latest status and try again.");
     expect(applyOccurrenceStatusTransitionRpc).not.toHaveBeenCalled();
   });
 
   it("plans a correction from Completed to Not Completed for the transactional RPC", async () => {
-    const occurrence = {
-      ...buildOccurrence({
-        id: "occurrence-1",
-        behaviorId: "behavior-1",
-        scheduledFor: "2026-06-08T14:00:00Z",
-        startTime: "10:00:00",
-      }),
-      status: "completed" as const,
-      completed_at: "2026-06-07T12:00:00Z",
-      status_marked_at: "2026-06-07T12:00:00Z",
-    };
-    const updatedOccurrence = {
-      ...occurrence,
-      status: "not_completed" as const,
-      completed_at: null,
-      status_marked_at: NOW.toString(),
-    };
+    const occurrence = marked("completed");
+    storeOccurrence(occurrence);
+    latestEvent(eventOf("unresolved", "completed", "explicit_user_mark", EARLIER));
+    rpcReturns(marked("not_completed", NOW.toString(), occurrence), eventOf("completed", "not_completed", "explicit_user_correction", NOW.toString()));
 
-    vi.mocked(getOccurrenceWithBehaviorTimezoneById).mockResolvedValue({
-      ...occurrence,
-      behavior: { timezone: "America/New_York" },
-    });
-    vi.mocked(getLatestOccurrenceStatusEventForOccurrence).mockResolvedValue(
-      buildStatusEvent({
-        previousStatus: "unresolved",
-        status: "completed",
-        semantics: "explicit_user_mark",
-        effectiveAt: "2026-06-07T12:00:00Z",
-      }),
-    );
-    vi.mocked(applyOccurrenceStatusTransitionRpc).mockResolvedValue({
-      statusChanged: true,
-      concurrentDuplicate: false,
-      occurrence: updatedOccurrence,
-      statusEvent: buildStatusEvent({
-        previousStatus: "completed",
-        status: "not_completed",
-        semantics: "explicit_user_correction",
-        effectiveAt: NOW.toString(),
-      }),
-    });
-
-    await applyOccurrenceStatusTransition(SUPABASE, "user-1", {
-      occurrenceId: occurrence.id,
-      nextStatus: "not_completed",
-      now: NOW,
-    });
+    await transition(occurrence, "not_completed");
 
     expect(applyOccurrenceStatusTransitionRpc).toHaveBeenCalledWith(SUPABASE, {
       occurrenceId: occurrence.id,
@@ -895,51 +376,14 @@ describe("applyOccurrenceStatusTransition", () => {
   });
 
   it("allows a legacy resolved snapshot without an event to start real correction history", async () => {
-    const occurrence = {
-      ...buildOccurrence({
-        id: "occurrence-1",
-        behaviorId: "behavior-1",
-        scheduledFor: "2026-06-08T14:00:00Z",
-        startTime: "10:00:00",
-      }),
-      status: "completed" as const,
-      completed_at: "2026-06-07T12:00:00Z",
-      status_marked_at: "2026-06-07T12:00:00Z",
-    };
-    const updatedOccurrence = {
-      ...occurrence,
-      status: "not_completed" as const,
-      completed_at: null,
-      status_marked_at: NOW.toString(),
-    };
-    const correctionEvent = {
-      ...buildStatusEvent({
-        previousStatus: "completed",
-        status: "not_completed",
-        semantics: "explicit_user_correction",
-        effectiveAt: NOW.toString(),
-      }),
+    const occurrence = marked("completed");
+    storeOccurrence(occurrence);
+    rpcReturns(marked("not_completed", NOW.toString(), occurrence), {
+      ...eventOf("completed", "not_completed", "explicit_user_correction", NOW.toString()),
       revises_event_id: null,
-    };
-
-    vi.mocked(getOccurrenceWithBehaviorTimezoneById).mockResolvedValue({
-      ...occurrence,
-      behavior: { timezone: "America/New_York" },
-    });
-    vi.mocked(applyOccurrenceStatusTransitionRpc).mockResolvedValue({
-      statusChanged: true,
-      concurrentDuplicate: false,
-      occurrence: updatedOccurrence,
-      statusEvent: correctionEvent,
     });
 
-    await expect(
-      applyOccurrenceStatusTransition(SUPABASE, "user-1", {
-        occurrenceId: occurrence.id,
-        nextStatus: "not_completed",
-        now: NOW,
-      }),
-    ).resolves.toMatchObject({ statusEvent: { revises_event_id: null } });
+    await expect(transition(occurrence, "not_completed")).resolves.toMatchObject({ statusEvent: { revises_event_id: null } });
 
     expect(applyOccurrenceStatusTransitionRpc).toHaveBeenCalledWith(
       SUPABASE,
@@ -947,60 +391,25 @@ describe("applyOccurrenceStatusTransition", () => {
         expectedStatus: "completed",
         expectedLatestEventId: null,
         cancelPendingReminders: true,
-        event: expect.objectContaining({
-          statusSemantics: "explicit_user_correction",
-        }),
+        event: expect.objectContaining({ statusSemantics: "explicit_user_correction" }),
       }),
     );
   });
 
+  /** A Not Completed occurrence whose decision is cleared back to Unresolved. */
+  function clearDecision(scheduledFor: string, startTime: string) {
+    const occurrence = { ...occurrenceAt(scheduledFor, startTime), status: "not_completed" as const, status_marked_at: EARLIER };
+    const updatedOccurrence = { ...occurrence, status: "unresolved" as const, completed_at: null, status_marked_at: null };
+    storeOccurrence(occurrence);
+    latestEvent(eventOf("unresolved", "not_completed", "explicit_user_mark", EARLIER));
+    const result = rpcReturns(updatedOccurrence, eventOf("not_completed", "unresolved", "explicit_user_correction", null));
+    return { occurrence, updatedOccurrence, result };
+  }
+
   it("replans a still-future reminder when Timeline Unmark returns an occurrence to Unresolved", async () => {
-    const occurrence = {
-      ...buildOccurrence({
-        id: "occurrence-1",
-        behaviorId: "behavior-1",
-        scheduledFor: "2026-06-08T18:00:00Z",
-        startTime: "14:00:00",
-      }),
-      status: "not_completed" as const,
-      status_marked_at: "2026-06-07T12:00:00Z",
-    };
-    const updatedOccurrence = {
-      ...occurrence,
-      status: "unresolved" as const,
-      completed_at: null,
-      status_marked_at: null,
-    };
+    const { occurrence, updatedOccurrence } = clearDecision("2026-06-08T18:00:00Z", "14:00:00");
 
-    vi.mocked(getOccurrenceWithBehaviorTimezoneById).mockResolvedValue({
-      ...occurrence,
-      behavior: { timezone: "America/New_York" },
-    });
-    vi.mocked(getLatestOccurrenceStatusEventForOccurrence).mockResolvedValue(
-      buildStatusEvent({
-        previousStatus: "unresolved",
-        status: "not_completed",
-        semantics: "explicit_user_mark",
-        effectiveAt: "2026-06-07T12:00:00Z",
-      }),
-    );
-    vi.mocked(applyOccurrenceStatusTransitionRpc).mockResolvedValue({
-      statusChanged: true,
-      concurrentDuplicate: false,
-      occurrence: updatedOccurrence,
-      statusEvent: buildStatusEvent({
-        previousStatus: "not_completed",
-        status: "unresolved",
-        semantics: "explicit_user_correction",
-        effectiveAt: null,
-      }),
-    });
-
-    await applyOccurrenceStatusTransition(SUPABASE, "user-1", {
-      occurrenceId: occurrence.id,
-      nextStatus: "unresolved",
-      now: NOW,
-    });
+    await transition(occurrence, "unresolved");
 
     expect(applyOccurrenceStatusTransitionRpc).toHaveBeenCalledWith(SUPABASE, {
       occurrenceId: occurrence.id,
@@ -1010,303 +419,97 @@ describe("applyOccurrenceStatusTransition", () => {
       completedAt: null,
       statusMarkedAt: null,
       cancelPendingReminders: false,
-      event: expect.objectContaining({
-        statusSemantics: "explicit_user_correction",
-        recordedAt: NOW.toString(),
-        effectiveAt: null,
-      }),
+      event: expect.objectContaining({ statusSemantics: "explicit_user_correction", recordedAt: NOW.toString(), effectiveAt: null }),
     });
-    expect(getBehaviorById).toHaveBeenCalledWith(
-      SUPABASE,
-      "user-1",
-      "behavior-1",
-    );
-    expect(syncReminderDeliveriesForBehavior).toHaveBeenCalledWith(
-      SUPABASE,
-      "user-1",
-      expect.objectContaining({ id: "behavior-1" }),
-      {
-        scheduledFrom: "2026-06-08T18:00:00Z",
-        occurrences: [updatedOccurrence],
-        now: NOW,
-      },
-    );
+    expect(getBehaviorById).toHaveBeenCalledWith(SUPABASE, "user-1", "behavior-1");
+    expect(syncReminderDeliveriesForBehavior).toHaveBeenCalledWith(SUPABASE, "user-1", expect.objectContaining({ id: "behavior-1" }), {
+      scheduledFrom: "2026-06-08T18:00:00Z",
+      occurrences: [updatedOccurrence],
+      now: NOW,
+    });
     expect(markOccurrenceSyncStale).not.toHaveBeenCalled();
   });
 
   it("keeps a cleared decision committed and marks retry state when reminder repair fails", async () => {
-    const occurrence = {
-      ...buildOccurrence({
-        id: "occurrence-1",
-        behaviorId: "behavior-1",
-        scheduledFor: "2026-06-08T15:00:00Z",
-        startTime: "11:00:00",
-      }),
-      status: "not_completed" as const,
-      status_marked_at: "2026-06-07T12:00:00Z",
-    };
-    const updatedOccurrence = {
-      ...occurrence,
-      status: "unresolved" as const,
-      completed_at: null,
-      status_marked_at: null,
-    };
-    const transitionResult = {
-      statusChanged: true,
-      concurrentDuplicate: false,
-      occurrence: updatedOccurrence,
-      statusEvent: buildStatusEvent({
-        previousStatus: "not_completed",
-        status: "unresolved",
-        semantics: "explicit_user_correction",
-        effectiveAt: null,
-      }),
-    };
+    const { occurrence, result } = clearDecision("2026-06-08T15:00:00Z", "11:00:00");
     const repairFailure = new Error("reminder repair failed");
+    vi.mocked(syncReminderDeliveriesForBehavior).mockRejectedValueOnce(repairFailure);
 
-    vi.mocked(getOccurrenceWithBehaviorTimezoneById).mockResolvedValue({
-      ...occurrence,
-      behavior: { timezone: "America/New_York" },
-    });
-    vi.mocked(getLatestOccurrenceStatusEventForOccurrence).mockResolvedValue(
-      buildStatusEvent({
-        previousStatus: "unresolved",
-        status: "not_completed",
-        semantics: "explicit_user_mark",
-        effectiveAt: "2026-06-07T12:00:00Z",
-      }),
-    );
-    vi.mocked(applyOccurrenceStatusTransitionRpc).mockResolvedValue(
-      transitionResult,
-    );
-    vi.mocked(syncReminderDeliveriesForBehavior).mockRejectedValueOnce(
-      repairFailure,
-    );
-
-    await expect(
-      applyOccurrenceStatusTransition(SUPABASE, "user-1", {
-        occurrenceId: occurrence.id,
-        nextStatus: "unresolved",
-        now: NOW,
-      }),
-    ).resolves.toEqual(transitionResult);
-    expect(markOccurrenceSyncStale).toHaveBeenCalledWith(SUPABASE, {
-      userId: "user-1",
-      reason: "sync_failed",
-      timezone: "America/New_York",
-    });
-    expect(reportMonitoringError).toHaveBeenCalledWith(
-      "clear_decision_reminder_repair_failed",
-      repairFailure,
-      { operation: "clear_decision" },
-    );
+    await expect(transition(occurrence, "unresolved")).resolves.toEqual(result);
+    expect(markOccurrenceSyncStale).toHaveBeenCalledWith(SUPABASE, STALE_AFTER_FAILURE);
+    expect(reportMonitoringError).toHaveBeenCalledWith("clear_decision_reminder_repair_failed", repairFailure, { operation: "clear_decision" });
   });
 
   it("treats resolution after a cleared decision as a correction", async () => {
-    const occurrence = buildOccurrence({
-      id: "occurrence-1",
-      behaviorId: "behavior-1",
-      scheduledFor: "2026-06-08T14:00:00Z",
-      startTime: "10:00:00",
-    });
+    const occurrence = occurrenceAt();
+    storeOccurrence(occurrence);
+    latestEvent(eventOf("completed", "unresolved", "explicit_user_correction", null));
+    rpcReturns(marked("completed", NOW.toString(), occurrence), eventOf("unresolved", "completed", "explicit_user_correction", NOW.toString()));
 
-    vi.mocked(getOccurrenceWithBehaviorTimezoneById).mockResolvedValue({
-      ...occurrence,
-      behavior: { timezone: "America/New_York" },
-    });
-    vi.mocked(getLatestOccurrenceStatusEventForOccurrence).mockResolvedValue(
-      buildStatusEvent({
-        previousStatus: "completed",
-        status: "unresolved",
-        semantics: "explicit_user_correction",
-        effectiveAt: null,
-      }),
-    );
-    vi.mocked(applyOccurrenceStatusTransitionRpc).mockResolvedValue({
-      statusChanged: true,
-      concurrentDuplicate: false,
-      occurrence: {
-        ...occurrence,
-        status: "completed",
-        completed_at: NOW.toString(),
-        status_marked_at: NOW.toString(),
-      },
-      statusEvent: buildStatusEvent({
-        previousStatus: "unresolved",
-        status: "completed",
-        semantics: "explicit_user_correction",
-        effectiveAt: NOW.toString(),
-      }),
-    });
-
-    await applyOccurrenceStatusTransition(SUPABASE, "user-1", {
-      occurrenceId: occurrence.id,
-      nextStatus: "completed",
-      now: NOW,
-    });
+    await transition(occurrence, "completed");
 
     expect(applyOccurrenceStatusTransitionRpc).toHaveBeenCalledWith(
       SUPABASE,
       expect.objectContaining({
         expectedStatus: "unresolved",
         expectedLatestEventId: "status-event-1",
-        event: expect.objectContaining({
-          statusSemantics: "explicit_user_correction",
-        }),
+        event: expect.objectContaining({ statusSemantics: "explicit_user_correction" }),
       }),
     );
   });
 
   it("keeps a repeated status mark event-free and idempotent", async () => {
-    const occurrence = {
-      ...buildOccurrence({
-        id: "occurrence-1",
-        behaviorId: "behavior-1",
-        scheduledFor: "2026-06-08T14:00:00Z",
-        startTime: "10:00:00",
-      }),
-      status: "completed" as const,
-      completed_at: "2026-06-07T12:00:00Z",
-      status_marked_at: "2026-06-07T12:00:00Z",
-    };
+    const occurrence = marked("completed");
+    storeOccurrence(occurrence);
+    latestEvent(eventOf("unresolved", "completed", "explicit_user_mark", EARLIER));
+    rpcReturns(occurrence, null, false);
 
-    vi.mocked(getOccurrenceWithBehaviorTimezoneById).mockResolvedValue({
-      ...occurrence,
-      behavior: { timezone: "America/New_York" },
-    });
-    vi.mocked(getLatestOccurrenceStatusEventForOccurrence).mockResolvedValue(
-      buildStatusEvent({
-        previousStatus: "unresolved",
-        status: "completed",
-        semantics: "explicit_user_mark",
-        effectiveAt: "2026-06-07T12:00:00Z",
-      }),
-    );
-    vi.mocked(applyOccurrenceStatusTransitionRpc).mockResolvedValue({
-      statusChanged: false,
-      concurrentDuplicate: false,
-      occurrence,
-      statusEvent: null,
-    });
-
-    await expect(
-      applyOccurrenceStatusTransition(SUPABASE, "user-1", {
-        occurrenceId: occurrence.id,
-        nextStatus: "completed",
-        now: NOW,
-      }),
-    ).resolves.toMatchObject({
-      statusChanged: false,
-      concurrentDuplicate: false,
-      statusEvent: null,
-    });
+    await expect(transition(occurrence, "completed")).resolves.toMatchObject({ statusChanged: false, concurrentDuplicate: false, statusEvent: null });
 
     expect(applyOccurrenceStatusTransitionRpc).toHaveBeenCalledWith(SUPABASE, {
       occurrenceId: occurrence.id,
       expectedStatus: "completed",
       expectedLatestEventId: "status-event-1",
       status: "completed",
-      completedAt: "2026-06-07T12:00:00Z",
-      statusMarkedAt: "2026-06-07T12:00:00Z",
+      completedAt: EARLIER,
+      statusMarkedAt: EARLIER,
       cancelPendingReminders: true,
       event: null,
     });
   });
 
   it("keeps resolver-planned reminder cancellation inside a failing status RPC", async () => {
-    const occurrence = buildOccurrence({
-      id: "occurrence-1",
-      behaviorId: "behavior-1",
-      scheduledFor: "2026-06-08T14:00:00Z",
-      startTime: "10:00:00",
-    });
+    const occurrence = occurrenceAt();
     const failure = new Error("status event insert failed");
-
-    vi.mocked(getOccurrenceWithBehaviorTimezoneById).mockResolvedValue({
-      ...occurrence,
-      behavior: { timezone: "America/New_York" },
-    });
+    storeOccurrence(occurrence);
     vi.mocked(applyOccurrenceStatusTransitionRpc).mockRejectedValue(failure);
 
-    await expect(
-      applyOccurrenceStatusTransition(SUPABASE, "user-1", {
-        occurrenceId: occurrence.id,
-        nextStatus: "completed",
-        now: NOW,
-      }),
-    ).rejects.toThrow(failure);
+    await expect(transition(occurrence, "completed")).rejects.toThrow(failure);
 
-    expect(applyOccurrenceStatusTransitionRpc).toHaveBeenCalledWith(
-      SUPABASE,
-      expect.objectContaining({
-        expectedLatestEventId: null,
-        cancelPendingReminders: true,
-      }),
-    );
+    expect(applyOccurrenceStatusTransitionRpc).toHaveBeenCalledWith(SUPABASE, expect.objectContaining({ expectedLatestEventId: null, cancelPendingReminders: true }));
     expect(updateOccurrenceById).not.toHaveBeenCalled();
   });
 });
 
 describe("markOccurrenceStatusFromFormData", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    vi.mocked(createClient).mockResolvedValue(SUPABASE);
-    vi.mocked(requireCurrentUserId).mockResolvedValue("user-1");
-  });
-
   it.each([
     ["missing", undefined],
     ["unsupported", "missed"],
-  ])(
-    "rejects a %s expected status before reading or mutating the occurrence",
-    async (_case, expectedStatus) => {
-      const formData = new FormData();
-      formData.set("occurrence_id", FORM_OCCURRENCE_ID);
-      formData.set("status", "completed");
-
-      if (expectedStatus) {
-        formData.set("expected_status", expectedStatus);
-      }
-
-      await expect(markOccurrenceStatusFromFormData(formData)).rejects.toThrow(
-        "Refresh this occurrence and try again.",
-      );
-
-      expect(
-        getOccurrenceWithBehaviorTimezoneById,
-      ).not.toHaveBeenCalled();
-      expect(applyOccurrenceStatusTransitionRpc).not.toHaveBeenCalled();
-    },
-  );
+  ])("rejects a %s expected status before reading or mutating the occurrence", async (_case, expectedStatus) => {
+    const formData = form({ occurrence_id: FORM_OCCURRENCE_ID, status: "completed", expected_status: expectedStatus });
+    await expect(markOccurrenceStatusFromFormData(formData)).rejects.toThrow("Refresh this occurrence and try again.");
+    expect(getOccurrenceWithBehaviorTimezoneById).not.toHaveBeenCalled();
+    expect(applyOccurrenceStatusTransitionRpc).not.toHaveBeenCalled();
+  });
 });
 
 describe("updateOccurrenceNote", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-  });
-
   it("updates only the normalized note without appending a status event", async () => {
-    const occurrence = {
-      ...buildOccurrence({
-        id: "occurrence-1",
-        behaviorId: "behavior-1",
-        scheduledFor: "2026-06-08T14:00:00Z",
-        startTime: "10:00:00",
-      }),
-      status: "completed" as const,
-      completed_at: "2026-06-07T12:00:00Z",
-      status_marked_at: "2026-06-07T12:00:00Z",
-      note: "First line\nSecond line",
-    };
-
+    const occurrence = { ...marked("completed"), note: "First line\nSecond line" };
     vi.mocked(updateOccurrenceNoteIfExpected).mockResolvedValue(occurrence);
 
     await expect(
-      updateOccurrenceNote(SUPABASE, "user-1", {
-        occurrenceId: occurrence.id,
-        expectedNote: "First line\nSecond line",
-        note: "  First line\r\nSecond line  ",
-      }),
+      updateOccurrenceNote(SUPABASE, "user-1", { occurrenceId: occurrence.id, expectedNote: "First line\nSecond line", note: "  First line\r\nSecond line  " }),
     ).resolves.toEqual(occurrence);
 
     expect(updateOccurrenceNoteIfExpected).toHaveBeenCalledWith(SUPABASE, {
@@ -1321,32 +524,15 @@ describe("updateOccurrenceNote", () => {
 
   it("reports a conflict instead of overwriting a changed note", async () => {
     vi.mocked(updateOccurrenceNoteIfExpected).mockResolvedValue(null);
-
-    await expect(
-      updateOccurrenceNote(SUPABASE, "user-1", {
-        occurrenceId: "occurrence-1",
-        expectedNote: "Old note",
-        note: "My edit",
-      }),
-    ).rejects.toThrow("note changed elsewhere");
+    await expect(updateOccurrenceNote(SUPABASE, "user-1", { occurrenceId: "occurrence-1", expectedNote: "Old note", note: "My edit" })).rejects.toThrow(
+      "note changed elsewhere",
+    );
   });
 
   it("forwards shortcut provenance only when the user chose a shortcut", async () => {
-    const occurrence = buildOccurrence({
-      id: "occurrence-1",
-      behaviorId: "behavior-1",
-      scheduledFor: "2026-06-08T14:00:00Z",
-      startTime: "10:00:00",
-    });
+    const occurrence = occurrenceAt();
     vi.mocked(updateOccurrenceNoteIfExpected).mockResolvedValue(occurrence);
-
-    await updateOccurrenceNote(SUPABASE, "user-1", {
-      occurrenceId: occurrence.id,
-      expectedNote: "",
-      note: "Wore aligners overnight",
-      usedShortcut: true,
-    });
-
+    await updateOccurrenceNote(SUPABASE, "user-1", { occurrenceId: occurrence.id, expectedNote: "", note: "Wore aligners overnight", usedShortcut: true });
     expect(updateOccurrenceNoteIfExpected).toHaveBeenCalledWith(SUPABASE, {
       userId: "user-1",
       occurrenceId: occurrence.id,
@@ -1359,15 +545,7 @@ describe("updateOccurrenceNote", () => {
 
 describe("updateOccurrenceNoteFromFormData", () => {
   beforeEach(() => {
-    vi.clearAllMocks();
-    vi.mocked(createClient).mockResolvedValue(SUPABASE);
-    vi.mocked(requireCurrentUserId).mockResolvedValue("user-1");
-    vi.mocked(updateOccurrenceNoteIfExpected).mockResolvedValue(buildOccurrence({
-      id: FORM_OCCURRENCE_ID,
-      behaviorId: "behavior-1",
-      scheduledFor: "2026-06-08T14:00:00Z",
-      startTime: "10:00:00",
-    }));
+    vi.mocked(updateOccurrenceNoteIfExpected).mockResolvedValue(buildOccurrence(FORM_OCCURRENCE_ID, "behavior-1", "2026-06-08T14:00:00Z", "10:00:00"));
   });
 
   it.each([
@@ -1375,176 +553,98 @@ describe("updateOccurrenceNoteFromFormData", () => {
     ["false", false],
     ["TRUE", false],
   ])("parses used_shortcut=%s without trusting truthy text", async (value, used) => {
-    const formData = new FormData();
-    formData.set("occurrence_id", FORM_OCCURRENCE_ID);
-    formData.set("expected_note", "");
-    formData.set("note", "Wore aligners overnight");
-    formData.set("used_shortcut", value);
-
-    await updateOccurrenceNoteFromFormData(formData);
-
-    expect(updateOccurrenceNoteIfExpected).toHaveBeenCalledWith(SUPABASE, {
-      userId: "user-1",
-      occurrenceId: FORM_OCCURRENCE_ID,
-      expectedNote: null,
-      note: "Wore aligners overnight",
-      ...(used ? { usedShortcut: true } : {}),
-    });
+    await updateOccurrenceNoteFromFormData(form({ occurrence_id: FORM_OCCURRENCE_ID, expected_note: "", note: "Wore aligners overnight", used_shortcut: value }));
+    noteSaved(null, "Wore aligners overnight", used ? { usedShortcut: true } : {});
     // Ticket 305: repeated Notes are matched after every in-app save.
     expect(matchRepeatedNotesAfterNoteSave).toHaveBeenCalledWith(SUPABASE, "user-1", "behavior-1");
   });
 
-  it("compares a multi-line note that the browser submitted with CRLF line breaks", async () => {
-    const formData = new FormData();
-    formData.set("occurrence_id", FORM_OCCURRENCE_ID);
-    formData.set("expected_note", "First line\r\nSecond line");
-    formData.set("note", "First line\r\nThird line");
-
-    await updateOccurrenceNoteFromFormData(formData);
-
-    expect(updateOccurrenceNoteIfExpected).toHaveBeenCalledWith(SUPABASE, {
-      userId: "user-1",
-      occurrenceId: FORM_OCCURRENCE_ID,
-      expectedNote: "First line\nSecond line",
-      note: "First line\nThird line",
-    });
-  });
-
-  it("clears a multi-line note submitted with CRLF line breaks", async () => {
-    const formData = new FormData();
-    formData.set("occurrence_id", FORM_OCCURRENCE_ID);
-    formData.set("expected_note", "First line\r\n\r\nSecond line");
-    formData.set("note", "");
-
-    await updateOccurrenceNoteFromFormData(formData);
-
-    expect(updateOccurrenceNoteIfExpected).toHaveBeenCalledWith(SUPABASE, {
-      userId: "user-1",
-      occurrenceId: FORM_OCCURRENCE_ID,
-      expectedNote: "First line\n\nSecond line",
-      note: null,
-    });
+  it.each([
+    ["compares a multi-line note that the browser submitted", "First line\r\nSecond line", "First line\r\nThird line", "First line\nSecond line", "First line\nThird line"],
+    ["clears a multi-line note submitted", "First line\r\n\r\nSecond line", "", "First line\n\nSecond line", null],
+  ])("%s with CRLF line breaks", async (_case, expectedNote, note, savedExpected, savedNote) => {
+    await updateOccurrenceNoteFromFormData(form({ occurrence_id: FORM_OCCURRENCE_ID, expected_note: expectedNote, note }));
+    noteSaved(savedExpected, savedNote);
   });
 });
 
-function buildBehavior(input: {
-  id: string;
-  title: string;
-  scheduledTime: string;
-}): Behavior & {
-  category: Pick<Category, "id" | "name"> | null;
-  schedule_slots: BehaviorScheduleSlot[];
-} {
+function slot(id: string, behaviorId: string, startTime: string, scheduleId: string | null): BehaviorScheduleSlot {
   return {
-    id: input.id,
+    id,
+    user_id: "user-1",
+    behavior_id: behaviorId,
+    behavior_schedule_id: scheduleId,
+    kind: "exact",
+    preset: null,
+    start_time: startTime,
+    end_time: null,
+    sort_order: 0,
+    created_at: CREATED,
+    updated_at: CREATED,
+  };
+}
+
+function buildBehavior(id: string, scheduledTime = "10:00:00"): Behavior & { category: Pick<Category, "id" | "name"> | null; schedule_slots: BehaviorScheduleSlot[] } {
+  return {
+    id,
     user_id: "user-1",
     category_id: CATEGORY.id,
     category: CATEGORY,
-    title: input.title,
+    title: `${id} behavior`,
     description: null,
     recurrence_rule: { frequency: "daily", interval: 1 },
-    scheduled_time: input.scheduledTime,
-    timezone: "America/New_York",
+    scheduled_time: scheduledTime,
+    timezone: TZ,
     browser_reminder_enabled: true,
     email_reminder_enabled: false,
     reminder_offset_minutes: 0,
     active: true,
     archive_notes: [],
     archived_at: null,
-    current_configuration_event_id: `${input.id}-configuration-event`,
-    created_at: "2026-06-01T00:00:00Z",
-    updated_at: "2026-06-01T00:00:00Z",
-    schedule_slots: [
-      {
-        id: `${input.id}-slot-1`,
-        user_id: "user-1",
-        behavior_id: input.id,
-        behavior_schedule_id: null,
-        kind: "exact",
-        preset: null,
-        start_time: input.scheduledTime,
-        end_time: null,
-        sort_order: 0,
-        created_at: "2026-06-01T00:00:00Z",
-        updated_at: "2026-06-01T00:00:00Z",
-      },
-    ],
+    current_configuration_event_id: `${id}-configuration-event`,
+    created_at: CREATED,
+    updated_at: CREATED,
+    schedule_slots: [slot(`${id}-slot-1`, id, scheduledTime, null)],
   };
 }
 
-function buildSchedule(input: {
-  id: string;
-  behaviorId: string;
-  startTime: string | null;
-  sortOrder?: number;
-}) {
+function buildSchedule(id: string, startTime: string | null, sortOrder = 0) {
   return {
-    id: input.id,
+    id,
     user_id: "user-1",
-    behavior_id: input.behaviorId,
-    recurrence_rule: {
-      frequency: "weekly",
-      interval: 1,
-      daysOfWeek: ["friday"],
-    },
-    sort_order: input.sortOrder ?? 0,
-    created_at: "2026-06-01T00:00:00Z",
-    updated_at: "2026-06-01T00:00:00Z",
-    schedule_slots: input.startTime
-      ? [
-          {
-            id: `${input.id}-slot-1`,
-            user_id: "user-1",
-            behavior_id: input.behaviorId,
-            behavior_schedule_id: input.id,
-            kind: "exact",
-            preset: null,
-            start_time: input.startTime,
-            end_time: null,
-            sort_order: 0,
-            created_at: "2026-06-01T00:00:00Z",
-            updated_at: "2026-06-01T00:00:00Z",
-          },
-        ]
-      : [],
+    behavior_id: "behavior-1",
+    recurrence_rule: { frequency: "weekly", interval: 1, daysOfWeek: ["friday"] },
+    sort_order: sortOrder,
+    created_at: CREATED,
+    updated_at: CREATED,
+    schedule_slots: startTime ? [slot(`${id}-slot-1`, "behavior-1", startTime, id)] : [],
   };
 }
 
-function buildOccurrence(input: {
-  id: string;
-  behaviorId: string;
-  scheduledFor: string;
-  startTime: string;
-}): Occurrence {
+function buildOccurrence(id: string, behaviorId: string, scheduledFor: string, startTime: string): Occurrence {
   return {
-    id: input.id,
+    id,
     user_id: "user-1",
-    behavior_id: input.behaviorId,
-    behavior_schedule_slot_id: `${input.behaviorId}-slot-1`,
-    behavior_configuration_event_id:
-      `${input.behaviorId}-configuration-event`,
-    scheduled_for: input.scheduledFor,
+    behavior_id: behaviorId,
+    behavior_schedule_slot_id: `${behaviorId}-slot-1`,
+    behavior_configuration_event_id: `${behaviorId}-configuration-event`,
+    scheduled_for: scheduledFor,
     local_date: "2026-06-08",
     schedule_kind: "exact",
     schedule_preset: null,
     schedule_range_identity: -1,
-    schedule_start_time: input.startTime,
+    schedule_start_time: startTime,
     schedule_end_time: null,
     status: "unresolved",
     completed_at: null,
     status_marked_at: null,
     note: null,
-    created_at: "2026-06-01T00:00:00Z",
-    updated_at: "2026-06-01T00:00:00Z",
+    created_at: CREATED,
+    updated_at: CREATED,
   };
 }
 
-function buildStatusEvent(input: {
-  previousStatus: "unresolved" | "completed" | "not_completed";
-  status: "unresolved" | "completed" | "not_completed";
-  semantics: "explicit_user_mark" | "explicit_user_correction";
-  effectiveAt: string | null;
-}): OccurrenceStatusEvent {
+function buildStatusEvent(input: { previousStatus: Status; status: Status; semantics: "explicit_user_mark" | "explicit_user_correction"; effectiveAt: string | null }): OccurrenceStatusEvent {
   return {
     id: "status-event-1",
     user_id: "user-1",
@@ -1556,23 +656,20 @@ function buildStatusEvent(input: {
     recorded_at: NOW.toString(),
     effective_at: input.effectiveAt,
     local_date: "2026-06-08",
-    timezone: "America/New_York",
+    timezone: TZ,
     source_capture_method: "manual_tap",
     source_confidence: "high",
-    revises_event_id:
-      input.semantics === "explicit_user_correction" ? "status-event-0" : null,
+    revises_event_id: input.semantics === "explicit_user_correction" ? "status-event-0" : null,
     reason_code: null,
     created_at: NOW.toString(),
     updated_at: NOW.toString(),
   };
 }
 
-function buildSyncState(
-  overrides: Partial<OccurrenceSyncState> = {},
-): OccurrenceSyncState {
+function buildSyncState(overrides: Partial<OccurrenceSyncState> = {}): OccurrenceSyncState {
   return {
     user_id: "user-1",
-    timezone: "America/New_York",
+    timezone: TZ,
     last_synced_local_date: "2026-06-08",
     synced_through_local_date: "2026-06-08",
     last_successful_sync_at: "2026-06-08T14:30:00Z",

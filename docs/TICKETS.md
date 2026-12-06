@@ -21271,3 +21271,29 @@ Open: turn the "edits that must happen together" lists in `docs/ARCHITECTURE_MAP
 | Future mobile | None. `changes:check` keeps iOS plan edits in their own pull request. |
 
 Messaging impact: none.
+
+---
+
+## Ticket 394: Cut `npm run test` wall-clock runtime and prune low-signal test noise
+
+Status: complete. December 6, 2026.
+
+Benchmark every file in `tests/`, categorize all 694 test files, remove immutable-migration-text assertions and trivial static checks, merge fragmented suites, extract shared test harnesses/fixtures, and optimize slow CLI/DOM/git tests and Vitest worker configuration without losing behavioral regression coverage.
+
+- **Wall-clock speed (`npm run test`):** `48.69s` → `13.65s` real (`48.09s` → `13.23s` Vitest, **−72.0%**), beating the 70% target. CPU time fell `404.52s` → `199.99s` (−50.6%).
+  - `scripts/desktop-release-acceptance.mjs` switched from ~160 `sqlite3` child spawns per run to `node:sqlite` (`DatabaseSync`) + exported runner (`44.9s` → `1.45s` under load / `0.48s` alone).
+  - `lib/services/oauth-maintenance.service.ts` exports `OAUTH_MAINTENANCE_TIMEOUT_MS = 8000` with an optional `timeoutMs` parameter (`8.0s` → `0.16s`, merged into `tests/oauth-maintenance.service.test.ts`).
+  - `scripts/check-core-portability.mjs` and `scripts/build-product-map.mjs` export pure/in-process entrypoints; `scripts/test-device.mjs` adds `--poll-ms`; git/CI/release tests reuse template repos and `/bin/sh` stubs; DOM bench/view tests eliminate unnecessary remounts and fixed sleeps.
+  - `vitest.config.ts` uses `pool: "threads"`, skips spawning idle workers for 41 always-skipped gated suites during default `npm run test` (keeping explicit paths and opt-in env flags working), and runs pure Node tests without mocks/DOM in a shared non-isolated project.
+- **Test count & LOC:** `694` → `544` `*.test.*` files (−150 files: 38 deleted immutable-migration/static/markup files + 112 merged files); `164,444` → `132,555` test LOC (**−31,889 LOC / −19.4%**; `192,286` → `161,893` / **−30,393 net LOC** across all of `tests/` including 12 new shared helpers in `tests/helpers/`). Pushed back on forcing 40% LOC deletion because all remaining suites cover live behavioral invariants, domain resolvers, RPC/SQL contracts, security fences, or operational guardrails.
+
+| Platform | Impact |
+| --- | --- |
+| Web | No product behavior change (`runOAuthMaintenance` default timeout stays 8,000 ms). Faster CI and local verification. |
+| Desktop | No runtime change (`desktop-release-acceptance.mjs` produces identical JSON via `node:sqlite`; `desktop:contract:test` updated for merged `desktop-opportunity-contract`). |
+| Marketing | None. |
+| Future mobile | None. |
+
+Messaging impact: none.
+
+Verification: `npm run verify -- --fast` passed every step (`agents:check`, `map:check`, `resolvers:check`, `migrations:check`, `changes:check`, `lint`, `typecheck`, `test`, `test:web-client`, `desktop:typecheck`).

@@ -1,9 +1,9 @@
-import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { afterAll, describe, expect, it } from "vitest";
+import { runProductMapCommand } from "../scripts/build-product-map.mjs";
 
 type Baseline = {
   about: string;
@@ -19,20 +19,17 @@ afterAll(() => rmSync(directory, { recursive: true, force: true }));
 function check(baseline: Baseline, ...extra: string[]) {
   const file = join(directory, `baseline-${Math.random().toString(36).slice(2)}.json`);
   writeFileSync(file, `${JSON.stringify(baseline, null, 2)}\n`);
-  const result = spawnSync(
-    process.execPath,
-    ["scripts/build-product-map.mjs", "check", "--baseline", file, ...extra],
-    { encoding: "utf8" },
-  );
-  return { status: result.status, output: result.stdout + result.stderr, file };
+  const output: string[] = [];
+  const write = (line: string) => output.push(`${line}\n`);
+  const status = runProductMapCommand(["check", "--baseline", file, ...extra], { log: write, error: write });
+  return { status, output: output.join(""), file };
 }
 
 function copy(): Baseline {
   return JSON.parse(JSON.stringify(committed)) as Baseline;
 }
 
-// Each test runs the map builder once or twice as a child process. That takes about
-// 2 s here and has passed 5 s on a loaded CI shard, so the default timeout is too short.
+// The tests share one in-process build of the map, about 1 s, so the first check needs more than the default timeout.
 describe("product map warning ratchet", { timeout: 30_000 }, () => {
   it("keeps design-system.usage.json differences out of the ratchet", () => {
     expect(committed.unratcheted).toHaveProperty(["design-system.usage.json differences"]);

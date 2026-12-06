@@ -84,7 +84,8 @@ it("materializes DST day bounds, midnight and complete lookback dates without tw
 });
 
 it("bounds ninety target days and discloses the ninety-day underlying lookback", async () => {
-  const good = await inspectBriefingHistory(post(synthetic({ startLocalDate: "2026-08-17", endLocalDate: "2026-11-14" })), store);
+  // One-day configuration windows keep the 90 materialized targets cheap; the underlying lookback is fixed at ninety days.
+  const good = await inspectBriefingHistory(post(synthetic({ startLocalDate: "2026-08-17", endLocalDate: "2026-11-14", configs: [config(1), config(1)] })), store);
   expect(good.status).toBe(200); expect((await good.json()).range).toMatchObject({ targetDays: 90, underlyingStartLocalDate: "2026-05-19" });
   expect((await inspectBriefingHistory(post(synthetic({ startLocalDate: "2026-08-16", endLocalDate: "2026-11-14" })), store)).status).toBe(400);
   expect((await inspectBriefingHistory(post(synthetic({ endLocalDate: "2026-11-15" })), store)).status).toBe(400);

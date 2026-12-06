@@ -4,8 +4,9 @@ import { expect, test } from "vitest";
 // The rule lives in eslint.config.mjs ("no-restricted-syntax"). It replaces the prose rule
 // "Do not parse YYYY-MM-DD with JavaScript Date" for string literals; core:check covers
 // every Date construction inside packages/core.
+const eslint = new ESLint({ cwd: process.cwd() });
+
 async function lint(source: string, filePath = "lib/ui/example.ts") {
-  const eslint = new ESLint({ cwd: process.cwd() });
   const [result] = await eslint.lintText(source, { filePath });
   return result.messages.filter((message) => message.ruleId === "no-restricted-syntax");
 }

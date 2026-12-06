@@ -8,17 +8,10 @@ vi.mock("@/lib/services/agent-model", () => ({
 }));
 
 import { DAY_NOTE_SHORTCUT_POOL_ID } from "@cadence/core/resolvers/day-note.resolver";
-import {
-  mergeModelNoteSuggestions,
-  notePatternKey,
-  resolveNoteSuggestions,
-} from "@cadence/core/resolvers/note-suggestion.resolver";
+import { mergeModelNoteSuggestions, notePatternKey, resolveNoteSuggestions } from "@cadence/core/resolvers/note-suggestion.resolver";
 import { listInlineNoteShortcuts } from "@cadence/core/services/note-shortcut.service";
 import type { NoteShortcutContext, NoteShortcutState, NoteShortcutStore, NoteSource } from "@cadence/core/types/note-shortcut";
-import {
-  runModelNoteShortcutAnalysis,
-  shouldRunModelNoteShortcuts,
-} from "@/lib/services/note-shortcut-ai.service";
+import { runModelNoteShortcutAnalysis, shouldRunModelNoteShortcuts } from "@/lib/services/note-shortcut-ai.service";
 
 const owner = "10000000-0000-4000-8000-000000000001";
 const behaviorId = "20000000-0000-4000-8000-000000000001";
@@ -55,12 +48,7 @@ const context = (notes: NoteSource[]): NoteShortcutContext => ({
 
 describe("mergeModelNoteSuggestions", () => {
   it("adds validated model proposals with >= 2 eligible evidence notes alongside deterministic proposals", () => {
-    const ctx = context([
-      note(1, "Out of town for work"),
-      note(2, "Traveling to Boston"),
-      note(3, "Slept poorly"),
-      note(4, "Slept poorly"),
-    ]);
+    const ctx = context([note(1, "Out of town for work"), note(2, "Traveling to Boston"), note(3, "Slept poorly"), note(4, "Slept poorly")]);
     ctx.state!.entries = resolveNoteSuggestions({ context: ctx, userId: owner, now });
     const next = mergeModelNoteSuggestions({
       context: ctx,
@@ -82,18 +70,18 @@ describe("mergeModelNoteSuggestions", () => {
   });
 
   it("respects dismissed patterns and caps total proposals at 5", () => {
-    const ctx = context([
-      note(1, "A"), note(2, "B"), note(3, "C"), note(4, "D"),
-    ]);
-    ctx.state!.entries = [{
-      key: notePatternKey("Traveling"),
-      text: null,
-      status: "dismissed",
-      source: "model",
-      evidence: [],
-      created_at: now.toString(),
-      expires_at: now.add({ hours: 90 * 24 }).toString(),
-    }];
+    const ctx = context([note(1, "A"), note(2, "B"), note(3, "C"), note(4, "D")]);
+    ctx.state!.entries = [
+      {
+        key: notePatternKey("Traveling"),
+        text: null,
+        status: "dismissed",
+        source: "model",
+        evidence: [],
+        created_at: now.toString(),
+        expires_at: now.add({ hours: 90 * 24 }).toString(),
+      },
+    ];
     const next = mergeModelNoteSuggestions({
       context: ctx,
       userId: owner,
@@ -101,10 +89,7 @@ describe("mergeModelNoteSuggestions", () => {
       now,
       candidates: [
         { text: "Traveling", occurrenceIds: [id(1), id(2)] },
-        ...Array.from({ length: 7 }, (_, i) => ({
-          text: `Theme ${i + 1}`,
-          occurrenceIds: [id(1), id(2)],
-        })),
+        ...Array.from({ length: 7 }, (_, i) => ({ text: `Theme ${i + 1}`, occurrenceIds: [id(1), id(2)] })),
       ],
     });
     const proposed = next.entries.filter((entry) => entry.status === "proposed");
@@ -130,46 +115,19 @@ describe("runModelNoteShortcutAnalysis", () => {
   });
 
   it("maps opaque note indices back to real occurrence IDs and commits new model suggestions", async () => {
-    const ctx = context([
-      note(1, "Out of town for work"),
-      note(2, "On a work trip"),
-      note(3, "Back home"),
-    ]);
+    const ctx = context([note(1, "Out of town for work"), note(2, "On a work trip"), note(3, "Back home")]);
     const commit = vi.fn(async ({ next }: { next: NoteShortcutState }) => next);
-    const store: NoteShortcutStore = {
-      userId: owner,
-      readStates: vi.fn(),
-      readContext: async () => ctx,
-      commit,
-    };
-    const extract = vi.fn(async () => [
-      { text: "Work trip", note_indices: ["n1", "n2"] },
-    ]);
-    const changed = await runModelNoteShortcutAnalysis({
-      store,
-      poolId: behaviorId,
-      now,
-      extract,
-    });
+    const store: NoteShortcutStore = { userId: owner, readStates: vi.fn(), readContext: async () => ctx, commit };
+    const extract = vi.fn(async () => [{ text: "Work trip", note_indices: ["n1", "n2"] }]);
+    const changed = await runModelNoteShortcutAnalysis({ store, poolId: behaviorId, now, extract });
     expect(changed).toBe(true);
     expect(commit).toHaveBeenCalledOnce();
     const committed = commit.mock.calls[0][0] as unknown as { next: NoteShortcutState };
-    expect(committed.next.entries).toEqual([
-      expect.objectContaining({
-        text: "Work trip",
-        status: "proposed",
-        source: "model",
-      }),
-    ]);
+    expect(committed.next.entries).toEqual([expect.objectContaining({ text: "Work trip", status: "proposed", source: "model" })]);
   });
 
   it("preserves supported model proposals across subsequent deterministic matching and drops unsupported proposals inline", async () => {
-    const ctx = context([
-      note(1, "Out of town for work"),
-      note(2, "On a work trip"),
-      note(3, "Slept poorly"),
-      note(4, "Slept poorly"),
-    ]);
+    const ctx = context([note(1, "Out of town for work"), note(2, "On a work trip"), note(3, "Slept poorly"), note(4, "Slept poorly")]);
     ctx.state = mergeModelNoteSuggestions({
       context: ctx,
       userId: owner,

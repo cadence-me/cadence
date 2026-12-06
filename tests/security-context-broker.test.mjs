@@ -1,9 +1,9 @@
 import { execFile, execFileSync, spawnSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { afterEach, expect, it } from 'vitest';
+import { afterAll, beforeAll, expect, it } from 'vitest';
 
 const broker = fileURLToPath(new URL('../.agentic/security/broker.mjs', import.meta.url));
 const cli = fileURLToPath(new URL('../scripts/security.mjs', import.meta.url));
@@ -25,19 +25,27 @@ function commit(work) {
   git(work, '-c', 'user.name=Synthetic', '-c', 'user.email=fixture@localhost', '-c', 'commit.gpgSign=false', 'commit', '-qm', 'Record fixture');
 }
 
-function fixture() {
-  const root = mkdtempSync(join(tmpdir(), 'security-broker-test-'));
-  tempDirs.push(root);
-  const work = join(root, 'work');
-  const bare = join(root, 'private.git');
+const history = { version: 1, issues: [issue('front', 'ui/'), issue('back', 'db/')], runs: [], observations: [] };
+let template;
+
+// One audit worktree and its bare clone; each test copies them.
+beforeAll(() => {
+  template = mkdtempSync(join(tmpdir(), 'security-broker-template-'));
+  tempDirs.push(template);
+  const work = join(template, 'work');
   mkdirSync(work);
   git(work, 'init', '-q', '-b', 'audit');
-  const history = { version: 1, issues: [issue('front', 'ui/'), issue('back', 'db/')], runs: [], observations: [] };
   writeFileSync(join(work, 'history.json'), JSON.stringify(history));
   writeFileSync(join(work, 'unrelated file'), 'Retain this sibling.\n');
   commit(work);
-  git(root, 'clone', '--bare', '-q', work, bare);
-  return { root, work, bare, history };
+  git(template, 'clone', '--bare', '-q', work, join(template, 'private.git'));
+});
+
+function fixture() {
+  const root = mkdtempSync(join(tmpdir(), 'security-broker-test-'));
+  tempDirs.push(root);
+  cpSync(template, root, { recursive: true });
+  return { root, work: join(root, 'work'), bare: join(root, 'private.git'), history: structuredClone(history) };
 }
 
 function call(role, repo, request) {
@@ -50,11 +58,11 @@ function call(role, repo, request) {
   });
 }
 
-afterEach(() => {
+afterAll(() => {
   while (tempDirs.length) rmSync(tempDirs.pop(), { recursive: true, force: true });
 });
 
-it('reads only committed history and projects matching records', async () => {
+it.concurrent('reads only committed history and projects matching records', async () => {
   const { work, history } = fixture();
   writeFileSync(join(work, 'history.json'), 'uncommitted material');
   expect((await call('read', work, all)).result).toEqual(history);
@@ -64,7 +72,7 @@ it('reads only committed history and projects matching records', async () => {
     .toEqual({ version: 1, runs: [], observations: [], issues: [] });
 });
 
-it('accepts a new audit once, keeps other files and refuses conflicting records', async () => {
+it.concurrent('accepts a new audit once, keeps other files and refuses conflicting records', async () => {
   const { bare } = fixture();
   const before = git(bare, 'rev-parse', 'HEAD:unrelated file');
   const request = batch('audit-1');
@@ -81,7 +89,7 @@ it('accepts a new audit once, keeps other files and refuses conflicting records'
   expect(response.result.observations).toEqual([]);
 });
 
-it('preserves distinct concurrent appends and coalesces concurrent replay', async () => {
+it.concurrent('preserves distinct concurrent appends and coalesces concurrent replay', async () => {
   const { bare } = fixture();
   const ids = ['audit-first', 'audit-second', 'audit-third', 'audit-first', 'audit-third'];
   const calls = await Promise.all(ids.map(id => call('record', bare, batch(id))));
@@ -93,7 +101,7 @@ it('preserves distinct concurrent appends and coalesces concurrent replay', asyn
   expect(git(bare, 'rev-list', '--count', 'HEAD')).toBe('4');
 }, 20_000);
 
-it('denies role escalation, malformed and oversized input, and paths outside the query protocol', async () => {
+it.concurrent('denies role escalation, malformed and oversized input, and paths outside the query protocol', async () => {
   const { bare } = fixture();
   const before = git(bare, 'rev-parse', 'HEAD');
   const cases = [
@@ -112,7 +120,7 @@ it('denies role escalation, malformed and oversized input, and paths outside the
   expect(git(bare, 'rev-parse', 'HEAD')).toBe(before);
 });
 
-it('refuses worktree writes, detached bare writes and indirect repository roots', async () => {
+it.concurrent('refuses worktree writes, detached bare writes and indirect repository roots', async () => {
   const { work, bare } = fixture();
   expect((await call('record', work, batch('one'))).stderr).toContain('bare');
   expect((await call('read', '.', all)).code).toBe(1);
@@ -123,7 +131,7 @@ it('refuses worktree writes, detached bare writes and indirect repository roots'
   expect((await call('record', bare, batch('one'))).code).toBe(1);
 });
 
-it('preserves executable file mode and sibling names byte for byte', async () => {
+it.concurrent('preserves executable file mode and sibling names byte for byte', async () => {
   const { work, bare } = fixture();
   chmodSync(join(work, 'history.json'), 0o755);
   git(work, 'add', 'history.json');
@@ -139,7 +147,7 @@ it('preserves executable file mode and sibling names byte for byte', async () =>
   expect(git(bare, 'diff', '--name-only', 'HEAD^', 'HEAD')).toBe('history.json');
 });
 
-it('refuses malformed owner pushes, including a symlink, missing history or branch deletion', async () => {
+it.concurrent('refuses malformed owner pushes, including a symlink, missing history or branch deletion', async () => {
   const { work, bare, history } = fixture();
   const name = join(work, 'history.json');
   const target = join(bare, 'hooks/pre-receive');

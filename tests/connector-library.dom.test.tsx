@@ -231,11 +231,10 @@ describe("OutlookCalendarPanel partial refresh", () => {
 describe("account deletion copy", () => {
   it("names each provider's own removal step without claiming Cadence revoked it", () => {
     const html = renderToStaticMarkup(<AccountDeletionPanel confirmationLabel="person@example.com" deleteAccountAction={async (state) => state} />);
-    expect(html).toContain("Cadence asks Google to revoke Calendar access");
-    expect(html).toContain("Microsoft account privacy app permissions");
-    expect(html).toContain("remove or regenerate it in Hevy settings");
-    expect(html).toContain("App-Specific Passwords");
-    expect(html).toContain("account.apple.com");
+    for (const text of [
+      "Cadence asks Google to revoke Calendar access", "Microsoft account privacy app permissions", "remove or regenerate it in Hevy settings",
+      "App-Specific Passwords", "account.apple.com",
+    ]) expect(html).toContain(text);
     expect(html).not.toMatch(/Cadence revokes (Outlook|Microsoft|Hevy)/);
   });
 });

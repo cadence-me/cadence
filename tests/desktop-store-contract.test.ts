@@ -1,10 +1,5 @@
-import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import path from "node:path";
-import { createInterface } from "node:readline";
 import { Temporal } from "@js-temporal/polyfill";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import type { BehaviorInput } from "@cadence/core/behavior-store";
 import { createBehavior, updateBehavior, setBehaviorActive } from "@cadence/core/services/behavior.service";
 import { createLocalBehaviorStore } from "../apps/desktop/src/local-behavior.service";
@@ -23,10 +18,11 @@ import { loadNotificationOccurrence } from "../apps/desktop/src/notification-act
 import { createLocalNoteShortcutStore } from "../apps/desktop/src/local-note-shortcut.service";
 import { getNoteShortcutView, listAcceptedNoteShortcuts, manageNoteShortcuts } from "@cadence/core/services/note-shortcut.service";
 import { noteShortcutRevision } from "@cadence/core/resolvers/note-suggestion.resolver";
-import { createLocalOccurrenceActions } from "../apps/desktop/src/local-actions";
+import { createLocalBehaviorActions, createLocalOccurrenceActions } from "../apps/desktop/src/local-actions";
 import { createLocalPlaceLabelClient } from "../apps/desktop/src/local-place-labels.service";
 import { portabilityEntities } from "../apps/desktop/src/account/account-sync";
-import { accountSyncFingerprint } from "@cadence/core/resolvers/account-sync.resolver";
+import { accountSyncFingerprint, resolveAccountSync, type AccountSyncEntity } from "@cadence/core/resolvers/account-sync.resolver";
+import { useSqliteContractRunner } from "./helpers/desktop-sqlite-contract";
 
 const transport = vi.hoisted(() => ({ notify: (_request: unknown): Promise<unknown> => { void _request; return Promise.reject(new Error("OS adapter not configured.")); }, send: (_request: unknown): Promise<unknown> => { void _request; return Promise.reject(new Error("SQLite runner is not started.")); } }));
 vi.mock("@tauri-apps/api/core", () => ({ isTauri: () => true, invoke: (command: string, args: { request: unknown }) => {
@@ -44,37 +40,14 @@ const VALUES: BehaviorInput = {
   browserReminderEnabled: true, emailReminderEnabled: false, reminderOffsetMinutes: 0, active: true,
 };
 
+function form(fields: Record<string, string | string[]>) {
+  const data = new FormData();
+  for (const [key, value] of Object.entries(fields)) for (const item of [value].flat()) data.append(key, item);
+  return data;
+}
+
 describe.skipIf(!process.env.CADENCE_SQLITE_CONTRACT)("TypeScript adapters against real SQLite", () => {
-  let directory: string;
-  let child: ChildProcessWithoutNullStreams;
-  let stopped: Promise<void>;
-  async function start() {
-    child = spawn(path.resolve("apps/desktop/src-tauri/target/debug/local-store-contract"), [path.join(directory, "contract.sqlite3")]);
-    const pending: { resolve: (value: unknown) => void; reject: (error: Error) => void }[] = [];
-    let stderr = "";
-    child.stderr.on("data", (chunk) => { stderr += chunk.toString(); });
-    createInterface({ input: child.stdout }).on("line", (line) => {
-      const waiter = pending.shift();
-      if (!waiter) return;
-      try {
-        const response = JSON.parse(line);
-        if (response.error) waiter.reject(new Error(response.error));
-        else waiter.resolve(response.result);
-      } catch (error) { waiter.reject(error as Error); }
-    });
-    child.on("error", (error) => { for (const waiter of pending.splice(0)) waiter.reject(error); });
-    stopped = new Promise((resolve) => child.on("close", () => {
-      for (const waiter of pending.splice(0)) waiter.reject(new Error(`SQLite runner exited: ${stderr}`));
-      resolve();
-    }));
-    transport.send = (request) => new Promise((resolve, reject) => {
-      pending.push({ resolve, reject });
-      child.stdin.write(`${JSON.stringify(request)}\n`);
-    });
-  }
-  async function stop() { child.stdin.end(); await stopped; }
-  beforeEach(async () => { directory = await mkdtemp(path.join(tmpdir(), "cadence-ts-sqlite-")); await start(); });
-  afterEach(async () => { vi.restoreAllMocks(); await stop(); await rm(directory, { recursive: true, force: true }); });
+  const runner = useSqliteContractRunner(transport);
 
   it("persists category descriptions and history-safe removal through the native adapter and restart", async () => {
     const profile = await localCommand("readProfile", {});
@@ -86,7 +59,7 @@ describe.skipIf(!process.env.CADENCE_SQLITE_CONTRACT)("TypeScript adapters again
       return action({ status: "idle", message: "" }, form);
     };
     expect((await edit("create", { name: "Travel", description: "Routines while away" })).status).toBe("success");
-    await stop(); await start();
+    await runner.restart();
     const categories = await localCommand("readCategories", { profileId: profile.id });
     const category = categories.find((row) => row.name === "Travel")!;
     expect(category.description).toBe("Routines while away");
@@ -96,7 +69,7 @@ describe.skipIf(!process.env.CADENCE_SQLITE_CONTRACT)("TypeScript adapters again
     const expected = categoryAssignmentSnapshot(graphs.map(({ behavior }) => ({ id: behavior.id, categoryId: behavior.category_id, active: behavior.active, updatedAt: behavior.updated_at })), category.id);
     expect((await edit("delete", { category_id: category.id, confirm_delete: "yes", expected_assignments: "[]" })).status).toBe("error");
     expect((await edit("delete", { category_id: category.id, confirm_delete: "yes", expected_assignments: expected })).status).toBe("success");
-    await stop(); await start();
+    await runner.restart();
     const saved = await localCommand("readBehaviorGraphs", { profileId: profile.id });
     expect(saved.find((row) => row.behavior.id === created.id)?.behavior.category_id).toBeNull();
     expect((await localCommand("readCategories", { profileId: profile.id })).some((row) => row.id === category.id)).toBe(false);
@@ -113,7 +86,7 @@ describe.skipIf(!process.env.CADENCE_SQLITE_CONTRACT)("TypeScript adapters again
       return action({ status: "idle", message: "" }, form);
     };
     expect((await move(categorySnapshot(before))).status).toBe("success");
-    await stop(); await start();
+    await runner.restart();
     const after = await localCommand("readCategories", { profileId: profile.id });
     const ids = before.map((row) => row.id).filter((id) => id !== last.id);
     ids.splice(1, 0, last.id);
@@ -163,7 +136,7 @@ describe.skipIf(!process.env.CADENCE_SQLITE_CONTRACT)("TypeScript adapters again
       values: { ...VALUES, locationText: null },
     });
     expect(cleared).toMatchObject({ where_kind: null, location_text: null });
-    await stop(); await start();
+    await runner.restart();
     const [graph] = await localCommand("readBehaviorGraphs", { profileId: profile.id });
     expect(graph?.behavior).toMatchObject({ where_kind: null, location_text: null });
     const options = { now: NOW.add({ seconds: 3 }), range: "all" };
@@ -212,7 +185,7 @@ describe.skipIf(!process.env.CADENCE_SQLITE_CONTRACT)("TypeScript adapters again
     expect(duplicate.statusChanged).toBe(false);
     expect((await localCommand("readOccurrenceHistory", { profileId: profile.id, occurrenceIds: [occurrence.id] })).statusEvents).toHaveLength(1);
     await trackLocalOccurrence(profile.id, occurrence.id, "start", NOW.add({ seconds: 10 }));
-    await stop(); await start();
+    await runner.restart();
     expect(await localCommand("readProfile", {})).toEqual(profile);
     const stoppedTime = await trackLocalOccurrence(profile.id, occurrence.id, "stop", NOW.add({ seconds: 70 }));
     expect(stoppedTime.tracking.recordedSeconds).toBe(60);
@@ -273,7 +246,7 @@ describe.skipIf(!process.env.CADENCE_SQLITE_CONTRACT)("TypeScript adapters again
     expect(JSON.stringify(exported)).not.toContain(accepted.entries[0].text!);
     expect(JSON.stringify(exported)).toContain("Edited after shortcut insertion");
 
-    await stop(); await start();
+    await runner.restart();
     expect((await listAcceptedNoteShortcuts(createLocalNoteShortcutStore(profile.id)))[behavior.id]).toMatchObject([{ text: "Private accepted shortcut", status: "accepted" }]);
     expect((await localCommand("readNoteShortcutContext", { profileId: profile.id, behaviorId: behavior.id })).state?.excluded_occurrence_ids).toEqual([occurrences[3].id]);
   }, 20_000);
@@ -457,7 +430,7 @@ describe.skipIf(!process.env.CADENCE_SQLITE_CONTRACT)("TypeScript adapters again
     await setBehaviorActive(createLocalBehaviorStore(profile.id, archiveAt), { behaviorId: behavior.id, active: false, expectedUpdatedAt: behavior.updated_at, newArchiveNoteId: crypto.randomUUID(), recordedAt: archiveAt.toString() });
     await reconcileLocalReminders(archiveAt);
     expect(pending.size).toBe(0);
-    await stop(); await start();
+    await runner.restart();
     const saved = await localCommand("readNativeReminderState", { profileId: profile.id });
     const row = saved.reminders.find((row) => row.request_id === request.id)!;
     expect(row.status).toBe("delivered");
@@ -501,7 +474,7 @@ describe.skipIf(!process.env.CADENCE_SQLITE_CONTRACT)("TypeScript adapters again
     });
     expect((await reconcileLocalReminders(NOW.add({ seconds: 2 }))).state.coverage).toMatchObject({ status: "complete", expected_count: 0 });
     expect(pending.size).toBe(0);
-    await stop(); await start();
+    await runner.restart();
     const saved = (await localCommand("readBehaviorGraphs", { profileId: profile.id }))[0].behavior;
     expect(saved).toMatchObject({ browser_reminder_enabled: false, reminder_offset_minutes: 60 });
     await updateBehavior(createLocalBehaviorStore(profile.id, NOW.add({ seconds: 3 })), {
@@ -537,7 +510,7 @@ describe.skipIf(!process.env.CADENCE_SQLITE_CONTRACT)("TypeScript adapters again
     expect(state.behaviors.find(({ behaviorId }) => behaviorId === created.id)?.markerPrompt).toBeNull();
     await client.dismissSuggestion({ behaviorId: created.id, suggestion: "anywhere", ruleVersion: "where-suggestion-rules@1" });
     expect(changed).toHaveBeenCalledTimes(3);
-    await stop(); await start();
+    await runner.restart();
     // Local rows normalize and validate exactly as the planner requires.
     const entities = portabilityEntities(await localCommand("readImportSnapshot", { profileId: profile.id }));
     expect(entities.filter(({ kind }) => ["place_label_settings", "place_marker", "where_suggestion_dismissal"].includes(kind))).toHaveLength(3);
@@ -572,5 +545,86 @@ describe.skipIf(!process.env.CADENCE_SQLITE_CONTRACT)("TypeScript adapters again
     const local = createLocalPlaceLabelClient();
     expect((await local.load()).behaviors.every(({ suggestion }) => suggestion === null)).toBe(true);
     await expect(local.dismissSuggestion({ behaviorId: created.id, suggestion: "home", ruleVersion: "where-suggestion-rules@1" })).rejects.toThrow(/off/i);
+  }, 20_000);
+
+  // Behaviors of Opportunity on Cadence for Mac (Task 8), end to end: the Mac's own
+  // actions run against the real SQLite store (schema 27) through the contract harness.
+  // Ways this could fail, each checked below:
+  //  - the Behaviors form cannot save an opportunity with no schedule;
+  //  - the basket is empty, or generation creates or removes added rows;
+  //  - an add, Done now or Remove does not reach SQLite, or a refusal still writes;
+  //  - Remove is offered for an item that has a status or a Note;
+  //  - the account sync plan drops origin or added_by, or a hosted added item does not land.
+  it("creates an unscheduled opportunity, adds, logs and removes items, and syncs contract 8 rows", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    onTestFinished(() => { vi.useRealTimers(); });
+    vi.setSystemTime(new Date("2026-08-30T16:00:00Z")); // Noon in New York.
+    const TODAY = "2026-08-30";
+    const profile = await localCommand("readProfile", {});
+    const refresh = vi.fn();
+    const behaviors = createLocalBehaviorActions(profile, refresh);
+    const occurrences = createLocalOccurrenceActions(profile.id, refresh);
+
+    // The shared form: the flag on and no schedule.
+    const created = await behaviors.createAction({ status: "idle", message: "" },
+      form({ title: "Stretch", is_opportunity: ["false", "true"], behavior_schedule_count: "0", reminder_offset: "0" }));
+    expect(created).toMatchObject({ status: "success" });
+    const refused = await behaviors.createAction({ status: "idle", message: "" },
+      form({ title: "Read", is_opportunity: "false", behavior_schedule_count: "0", reminder_offset: "0" }));
+    expect(refused.status).toBe("error");
+    const [graph] = await localCommand("readBehaviorGraphs", { profileId: profile.id });
+    expect(graph).toMatchObject({ behavior: { title: "Stretch", is_opportunity: true, recurrence_rule: null, scheduled_time: null }, schedules: [], slots: [] });
+    const behaviorId = graph!.behavior.id;
+
+    let timeline = (await loadLocalTimeline(7)).timeline;
+    expect(timeline.opportunityPool).toEqual([expect.objectContaining({ behaviorId, title: "Stretch", onToday: false })]);
+    expect(timeline.daySections.flatMap((day) => day.occurrences)).toEqual([]);
+
+    // Add at an exact time, Done now, and a refused time that writes nothing.
+    const added = await occurrences.addOpportunityAction({ status: "idle" },
+      form({ behavior_id: behaviorId, placement: "exact", start_time: "15:00", client_occurrence_id: crypto.randomUUID() }));
+    expect(added).toMatchObject({ status: "added", noticeId: "opportunity.added", noticeParams: { title: "Stretch", time: "3:00 PM" } });
+    const logged = await occurrences.addOpportunityAction({ status: "idle" },
+      form({ behavior_id: behaviorId, placement: "done_now", client_occurrence_id: crypto.randomUUID() }));
+    expect(logged).toMatchObject({ status: "logged", noticeId: "opportunity.logged" });
+    const badTime = await occurrences.addOpportunityAction({ status: "idle" },
+      form({ behavior_id: behaviorId, placement: "range", start_time: "15:00", end_time: "15:00" }));
+    expect(badTime).toMatchObject({ status: "refused", reason: "invalid_time" });
+    expect(refresh).toHaveBeenCalledTimes(3);
+
+    // Generation leaves added rows alone; Remove is offered only for the clean one.
+    await loadLocalTimeline(7);
+    timeline = (await loadLocalTimeline(7)).timeline;
+    const today = timeline.daySections.find((day) => day.localDate === TODAY)!.occurrences;
+    expect(today.map((row) => [row.status, row.origin, row.addedBy, row.canRemove])).toEqual([
+      ["completed", "opportunity", "user", false],
+      ["unresolved", "opportunity", "user", true],
+    ]);
+    const addedId = added.status === "added" ? added.occurrenceId : "";
+    const loggedId = logged.status === "logged" ? logged.occurrenceId : "";
+    expect(await occurrences.removeOpportunityAction({ status: "idle" }, form({ occurrence_id: loggedId, title: "Stretch" })))
+      .toMatchObject({ status: "refused", reason: "marked", noticeId: "opportunity.remove-refused.marked" });
+
+    // Account sync: the plan carries the new fields both ways.
+    const synced = portabilityEntities(await localCommand("readImportSnapshot", { profileId: profile.id }));
+    const entity = (id: string) => synced.find((row) => row.id === id)!;
+    expect(entity(behaviorId).value).toMatchObject({ is_opportunity: true, recurrence_rule: null, scheduled_time: null });
+    expect(entity(addedId).value).toMatchObject({ origin: "opportunity", added_by: "user", status: "unresolved" });
+    expect(await occurrences.removeOpportunityAction({ status: "idle" }, form({ occurrence_id: addedId, title: "Stretch" })))
+      .toMatchObject({ status: "removed", noticeId: "opportunity.removed", noticeParams: { title: "Stretch" } });
+    const local = portabilityEntities(await localCommand("readImportSnapshot", { profileId: profile.id }));
+    const briefId = crypto.randomUUID();
+    const fromBrief = { kind: "occurrence", id: briefId, value: {
+      ...(entity(addedId).value as Record<string, unknown>), id: briefId, added_by: "daily_brief", schedule_start_time: "17:00:00",
+      scheduled_for: "2026-08-30T21:00:00Z" } } as AccountSyncEntity;
+    const plan = resolveAccountSync({ baseline: { entities: synced }, local: { entities: local }, hosted: { entities: [...synced, fromBrief] } });
+    expect(plan.conflicts).toEqual([]);
+    expect(plan.hostedWrites).toEqual([expect.objectContaining({ kind: "occurrence", id: addedId, operation: "delete",
+      expected: expect.objectContaining({ origin: "opportunity", added_by: "user" }) })]);
+    expect(plan.localWrites).toEqual([expect.objectContaining({ kind: "occurrence", id: fromBrief.id, operation: "upsert" })]);
+    await localCommand("applyAccountSync", { profileId: profile.id, writes: [...plan.localWrites] });
+    timeline = (await loadLocalTimeline(7)).timeline;
+    expect(timeline.daySections.find((day) => day.localDate === TODAY)!.occurrences
+      .map((row) => [row.id, row.addedBy, row.canRemove])).toEqual([[loggedId, "user", false], [fromBrief.id, "daily_brief", true]]);
   }, 20_000);
 });

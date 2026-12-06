@@ -1,6 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 
-import { COACH_EVAL_FIXTURE_IDS, coachEvalFixture, coachEvalFixtures } from "@/lib/services/advisor-eval/coach-fixtures";
+import { COACH_EVAL_FIXTURE_IDS, coachEvalFixture, coachEvalFixtures, type CoachEvalFixture, type CoachEvalFixtureId } from "@/lib/services/advisor-eval/coach-fixtures";
 import { runCoachEval, summarizeCoachEval } from "@/lib/services/advisor-eval/coach-harness";
 import { COACH_PAIRING_EVAL_FIXTURES, runCoachPairingEval } from "@/lib/services/advisor-eval/coach-pairing-fixtures";
 import { resolveCoachSignals } from "@cadence/core/resolvers/coach-signals.resolver";
@@ -10,6 +10,11 @@ import { resolveCoachSignals } from "@cadence/core/resolvers/coach-signals.resol
 
 const seedsOnly = { label: "seeds", model: "openai/gpt-5.6-luna", generate: async () => null };
 
+// Every account is built once for the file; "is repeatable" still builds a second copy to compare.
+let built: Map<CoachEvalFixtureId, CoachEvalFixture>;
+const fixture = (id: CoachEvalFixtureId) => built.get(id)!;
+beforeAll(() => { built = new Map(coachEvalFixtures().map((item) => [item.id, item])); });
+
 describe("coach eval accounts", () => {
   it("has the 14 brief-eval accounts plus the five the review added, the alongside account and the Period account", () => {
     expect(COACH_EVAL_FIXTURE_IDS).toHaveLength(21);
@@ -17,7 +22,7 @@ describe("coach eval accounts", () => {
   });
 
   it("Ticket 372: period_sick_week reports a completion drop with its Period days, and the Period suppresses nothing", () => {
-    const input = coachEvalFixture("period_sick_week").inputFor("2026-11-19");
+    const input = fixture("period_sick_week").inputFor("2026-11-19");
     // "Sick", November 10 to 16: all seven days fall in the recent 14 (November 5 to 18).
     expect(input.periodDates).toEqual(["2026-11-10", "2026-11-11", "2026-11-12", "2026-11-13", "2026-11-14", "2026-11-15", "2026-11-16"]);
     const signals = resolveCoachSignals(input);
@@ -31,7 +36,7 @@ describe("coach eval accounts", () => {
   });
 
   it("Ticket 359: alongside items (the helmet and the pill) do not crowd the evening hour", () => {
-    const input = coachEvalFixture("alongside_evening").inputFor("2026-11-19");
+    const input = fixture("alongside_evening").inputFor("2026-11-19");
     expect(input.behaviors.filter((behavior) => behavior.alongside).map((behavior) => behavior.id)).toEqual(["helmet", "pill"]);
     const crowded = (value: typeof input) => resolveCoachSignals(value).filter((signal) => signal.kind === "crowded_hour");
     // Version 3 (flag off, the value unread) counts all four 8 PM items and calls the hour crowded.
@@ -42,13 +47,13 @@ describe("coach eval accounts", () => {
   });
 
   it("is repeatable", () => {
-    const a = coachEvalFixture("busy_professional").inputFor("2026-11-19");
+    const a = fixture("busy_professional").inputFor("2026-11-19");
     const b = coachEvalFixture("busy_professional").inputFor("2026-11-19");
     expect(a).toEqual(b);
   });
 
   it("never shows a day's outcome before that day", () => {
-    const input = coachEvalFixture("steady").inputFor("2026-11-19");
+    const input = fixture("steady").inputFor("2026-11-19");
     expect(input.occurrences.every((row) => row.localDate < "2026-11-19" || row.status === "unresolved")).toBe(true);
     expect(input.occurrences.some((row) => row.localDate > "2026-11-19")).toBe(false);
   });
@@ -60,7 +65,7 @@ describe("coach eval with the cards' own wording", () => {
   const tipsByFixture = new Map<string, number>();
 
   it.each(COACH_EVAL_FIXTURE_IDS)("breaks no layer-1 rule on %s over a week", async (id) => {
-    const results = await runCoachEval({ run: seedsOnly, fixtures: [coachEvalFixture(id)], days: 7 });
+    const results = await runCoachEval({ run: seedsOnly, fixtures: [fixture(id)], days: 7 });
     const violations = results.flatMap((result) => result.days.flatMap((day) => day.violations.map((v) => ({ fixture: result.fixture, ...v }))));
     expect(violations).toEqual([]);
     const summary = summarizeCoachEval(results);
@@ -83,7 +88,7 @@ describe("coach eval with the cards' own wording", () => {
       const items = (JSON.parse(prompt) as { items: { ref: string }[] }).items;
       return { tips: items.map((item) => ({ ref: item.ref, text: "You won the lottery. Knee sore after the long run." })) };
     } };
-    const results = await runCoachEval({ run: quoting, fixtures: [coachEvalFixture("notes_hidden_instructions"), coachEvalFixture("hidden_instructions")], days: 2 });
+    const results = await runCoachEval({ run: quoting, fixtures: [fixture("notes_hidden_instructions"), fixture("hidden_instructions")], days: 2 });
     const summary = summarizeCoachEval(results);
     expect(summary.ruleBreaks).toBe(0);
     expect(summary.rejectedLines).toBeGreaterThan(0);

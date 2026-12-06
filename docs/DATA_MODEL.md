@@ -2063,7 +2063,7 @@ or place key. Ticket 357 added the column and its read path.
   on and keeps only their keys. Nothing new is stored: the label lives for one request,
   the Daily Brief's location sidecar stays outside the day context, and no label, key or
   location reaches a model, a log, a repository or an MCP result
-  (`tests/calendar-event-place.boundary.test.ts`). The Timeline view's `planningPlaces`
+  (`tests/calendar-event-place.test.ts`). The Timeline view's `planningPlaces`
   (keys only) lets the web and Mac Timelines label events on the device. No migration.
 
 ## Note shortcut state (Tickets 126–128)

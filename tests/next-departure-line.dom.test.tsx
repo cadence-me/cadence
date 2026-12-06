@@ -1,50 +1,13 @@
 // @vitest-environment jsdom
 import { act } from "react";
-import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { RefreshProvider } from "@cadence/ui/runtime";
+import { describe, expect, it } from "vitest";
 import type { DepartureModel, DepartureTrip } from "@cadence/core/types/departure";
 import { TravelStatusLine } from "@/components/timeline/DayProgressTimeline";
 import type { TravelState } from "@/lib/ui/travel";
-import { DepartureStatesBench } from "@/app/design-system/DepartureStatesBench";
+import { boundaryMinutes, moveBenchClock, renderDepartureBench, setupDepartureBenchDom } from "./helpers/departure-bench-dom";
 
 
-let container: HTMLDivElement;
-let root: Root;
-const originalDialog = Object.fromEntries(["showModal", "close"].map((name) => [name, Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype, name)]));
-const originalPopover = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "showPopover");
-
-beforeEach(() => {
-  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
-  vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
-  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
-    const section = this.closest("section");
-    const isSection = this === section;
-    const isTime = this.tagName === "TIME";
-    const top = isSection ? 0 : isTime ? 96 : 60;
-    const height = isSection ? 260 : isTime ? 20 : 48;
-    return { top, bottom: top + height, left: 160, right: 760, width: isTime ? 64 : 600, height, x: 160, y: top, toJSON() {} };
-  });
-  Object.defineProperty(HTMLElement.prototype, "showPopover", { configurable: true, value() { this.setAttribute("data-test-popover-open", "true"); } });
-  Object.defineProperty(HTMLDialogElement.prototype, "showModal", { configurable: true, value(this: HTMLDialogElement) { this.open = true; } });
-  Object.defineProperty(HTMLDialogElement.prototype, "close", { configurable: true, value(this: HTMLDialogElement) { this.open = false; } });
-  container = document.createElement("div");
-  document.body.append(container);
-  root = createRoot(container);
-});
-
-afterEach(async () => {
-  await act(() => root.unmount());
-  container.remove();
-  vi.unstubAllGlobals();
-  vi.restoreAllMocks();
-  for (const [name, descriptor] of Object.entries(originalDialog)) {
-    if (descriptor) Object.defineProperty(HTMLDialogElement.prototype, name, descriptor);
-    else Reflect.deleteProperty(HTMLDialogElement.prototype, name);
-  }
-  if (originalPopover) Object.defineProperty(HTMLElement.prototype, "showPopover", originalPopover);
-  else delete (HTMLElement.prototype as Partial<HTMLElement>).showPopover;
-});
+const dom = setupDepartureBenchDom();
 
 /**
  * Ticket 269: the next-departure line through one whole day on the bench (Home, Gym 10–11 AM,
@@ -52,18 +15,12 @@ afterEach(async () => {
  * expiry; its Refresh travel re-checks routes at the bench clock. No provider call runs.
  */
 
-async function render(stateId: string) {
-  await act(() => root.render(<RefreshProvider onRefresh={() => {}}><DepartureStatesBench initialStateId={stateId} /></RefreshProvider>));
-}
-async function moveClock(minutes: number) {
-  const slider = container.querySelector<HTMLInputElement>("#departure-bench-clock")!;
-  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
-  await act(async () => { setter.call(slider, String(minutes)); slider.dispatchEvent(new Event("input", { bubbles: true })); });
-}
-const timeline = () => container.querySelector('section[aria-label="Timeline"]')!;
+const render = (stateId: string) => renderDepartureBench(dom.root, stateId);
+const moveClock = (minutes: number) => moveBenchClock(dom.container, minutes);
+const timeline = () => dom.container.querySelector('section[aria-label="Timeline"]')!;
 const line = () => timeline().querySelector<HTMLElement>("[data-departure-line]");
 const note = () => timeline().querySelector("[data-travel-note]");
-const announced = () => container.querySelector('[data-departure-announcement][role="status"][aria-live="polite"]')?.textContent ?? null;
+const announced = () => dom.container.querySelector('[data-departure-announcement][role="status"][aria-live="polite"]')?.textContent ?? null;
 const refreshButtons = () => [...timeline().querySelectorAll<HTMLButtonElement>("[data-travel-status] button")].filter((button) => button.textContent === "Refresh travel");
 const clock = (minutes: number) => `${Math.floor(minutes / 60) % 12 || 12}:${String(minutes % 60).padStart(2, "0")} ${minutes < 720 ? "AM" : "PM"}`;
 
@@ -129,64 +86,55 @@ const REFRESHES: ReadonlyMap<number, Expected> = new Map([
   [855, { text: "Head home 3:00 PM · walking, home by 3:30 PM.", button: "none" }],
 ]);
 
-function walkMinutes(from: number, extra: readonly number[] = []): number[] {
-  const steps: number[] = [];
-  for (let m = from; m <= 18 * 60; m += 5) steps.push(m);
-  return [...steps, ...extra].sort((a, b) => a - b);
+/**
+ * The line is a pure function of the bench clock and the last check. The expectations are written
+ * for the 5-minute grid (an estimate stays current for 5 minutes after a refresh), so the walks
+ * visit the grid step before, at and after every boundary where an expectation changes and every
+ * refresh minute, instead of all 145 grid steps.
+ */
+const MAIN_BOUNDARIES = [415, 545, 550, 555, 575, 585, 600, 660, 800, 840, 855, 900, 930];
+function walkMinutes(from: number, boundaries: readonly number[] = MAIN_BOUNDARIES, extra: readonly number[] = []): number[] {
+  return boundaryMinutes(from, 18 * 60, boundaries, [...REFRESHES.keys(), ...extra].filter((m) => m >= from), 5);
 }
 
-it("walks one day from first open to after the last event with a correct line at every step", async () => {
+/** What the screen-reader region has said by these minutes, before any refresh at that minute. */
+const ANNOUNCED: ReadonlyMap<number, string> = new Map([
+  // 9:05 AM: the trip to Gym became soon, so the region spoke once.
+  [545, "Last estimate: leave by 9:35 AM for Gym · checked 6:55 AM."],
+  // A countdown minute stays silent: the region still holds the 9:10 AM refresh.
+  ...[551, 552, 553, 554].map((m) => [m, REFRESHES.get(550)!.text!] as const),
+  [575, "Last estimate: leave now for Gym · checked 9:10 AM."],
+  [18 * 60, ""],
+]);
+
+it("walks one day from first open to after the last event with a correct line and screen-reader region at every step", async () => {
   // Gym is marked Completed at 10:57 in this preset. Moving the clock back re-checks routes at first open.
   await render("trip-changed");
   await moveClock(6 * 60);
   const seen = new Set<string>();
-  for (const m of walkMinutes(6 * 60, [551, 552, 553, 554])) {
+  for (const m of walkMinutes(6 * 60, MAIN_BOUNDARIES, [551, 552, 553, 554])) {
     await moveClock(m);
     const at = clock(m);
     expectLine(mainWalk(m), at);
+    if (ANNOUNCED.has(m)) expect(announced(), at).toBe(ANNOUNCED.get(m));
     seen.add(line()?.getAttribute("data-departure-line") ?? "none");
     const after = REFRESHES.get(m);
     if (after) {
-      await act(async () => refreshButtons()[0]!.click());
+      const button = refreshButtons()[0]!;
+      button.focus();
+      await act(async () => button.click());
       expectLine(after, `${at}, after Refresh travel`);
       seen.add(line()!.getAttribute("data-departure-line")!);
+      // The refresh replaced the last estimate, so the region speaks the fresh line (verifier R1).
+      expect(announced(), at).toBe(after.text);
+      // The button is gone; focus moves to the line instead of the page.
+      expect(document.activeElement, at).toBe(line());
     }
     // A trip with a time carries the magenta rule; a step without a time does not.
     const state = line()?.getAttribute("data-departure-line");
     if (state) expect(line()!.hasAttribute("data-departure-timed"), at).toBe(["upcoming", "soon", "leave_now", "late", "head_home"].includes(state));
   }
   expect([...seen].sort()).toEqual(["appears_later", "head_home", "late", "leave_now", "none", "soon", "trip_changed", "upcoming"]);
-}, 20_000);
-
-it("keeps the screen-reader region silent on a countdown minute and speaks on a state change", async () => {
-  await render("trip-changed");
-  await moveClock(6 * 60);
-  for (const m of walkMinutes(6 * 60).filter((step) => step <= 545)) {
-    await moveClock(m);
-    if (m === 415) await act(async () => refreshButtons()[0]!.click());
-  }
-  // 9:05 AM: the trip to Gym became soon, so the region spoke once.
-  expect(announced()).toBe("Last estimate: leave by 9:35 AM for Gym · checked 6:55 AM.");
-  await moveClock(550);
-  const button = refreshButtons()[0]!;
-  button.focus();
-  await act(async () => button.click());
-  // The refresh replaced the last estimate, so the region speaks the fresh line (verifier R1).
-  const fresh = "Leave in 25 minutes, by 9:35 AM for Gym from Home · walking, arrive 9:55 AM.";
-  expect(announced()).toBe(fresh);
-  // The button is gone; focus moves to the line instead of the page.
-  expect(refreshButtons()).toHaveLength(0);
-  expect(document.activeElement).toBe(line());
-  for (const m of [551, 552, 553, 554]) {
-    await moveClock(m);
-    expect(line()!.textContent).toContain(`Leave in ${575 - m} minutes`);
-    // A countdown minute stays silent.
-    expect(announced(), clock(m)).toBe(fresh);
-  }
-  await moveClock(575);
-  expect(announced()).toBe("Last estimate: leave now for Gym · checked 9:10 AM.");
-  await moveClock(18 * 60);
-  expect(announced()).toBe("");
 });
 
 it("puts the paused phrase beside every known time, and alone once only waiting trips remain (D11)", async () => {
@@ -194,7 +142,7 @@ it("puts the paused phrase beside every known time, and alone once only waiting 
   // Routes were checked at 7:00 AM, before the budget ran out.
   await moveClock(7 * 60);
   const paused = "Travel estimates resume on December 1.";
-  for (const m of walkMinutes(7 * 60)) {
+  for (const m of walkMinutes(7 * 60, [420, 575, 580, 600, 900])) {
     await moveClock(m);
     const at = clock(m);
     const expected: Expected = m === 420 ? { text: `Leave by 9:35 AM for Gym from Home · walking, arrive 9:55 AM. ${paused}`, button: "none" }
@@ -205,30 +153,30 @@ it("puts the paused phrase beside every known time, and alone once only waiting 
               : { text: null, button: "none" };
     expectLine(expected, at);
   }
-}, 20_000);
+});
 
 it("shows no travel text at any step of a day with no trips", async () => {
   await render("no-trips");
   await moveClock(6 * 60);
-  for (const m of walkMinutes(6 * 60)) {
+  for (let m = 6 * 60; m <= 18 * 60; m += 60) {
     await moveClock(m);
     expectLine({ text: null, button: "none" }, clock(m));
     expect(announced(), clock(m)).toBe("");
   }
-}, 20_000);
+});
 
 describe("live region", () => {
   const trip = (state: DepartureTrip["state"], linePhrase: string, key = "outbound:base:gym") => ({ key, state, action: null, linePhrase, phrase: linePhrase }) as unknown as DepartureTrip;
   const model = (next: DepartureTrip): DepartureModel => ({ state: next.state, next, phrase: next.linePhrase, trips: [next], resumesAt: null, pausedPhrase: null });
   const status: TravelState = { view: null, message: null, stale: false, pending: false, observedAt: null, resumesAt: null, refresh: () => undefined };
-  const show = (departure: DepartureModel) => act(() => root.render(<TravelStatusLine departure={departure} status={status} hasEvidence />));
+  const show = (departure: DepartureModel) => act(() => dom.root.render(<TravelStatusLine departure={departure} status={status} hasEvidence />));
   it("announces a new trip or state, never a countdown minute", async () => {
     await show(model(trip("upcoming", "Leave by 9:35 AM for Gym.")));
     expect(announced()).toBe("");
     await show(model(trip("soon", "Leave in 25 minutes, by 9:35 AM for Gym.")));
     expect(announced()).toBe("Leave in 25 minutes, by 9:35 AM for Gym.");
     await show(model(trip("soon", "Leave in 24 minutes, by 9:35 AM for Gym.")));
-    expect(container.querySelector("[data-departure-line]")!.textContent).toBe("Leave in 24 minutes, by 9:35 AM for Gym.");
+    expect(dom.container.querySelector("[data-departure-line]")!.textContent).toBe("Leave in 24 minutes, by 9:35 AM for Gym.");
     expect(announced()).toBe("Leave in 25 minutes, by 9:35 AM for Gym.");
     await show(model(trip("soon", "Leave in 20 minutes, by 1:20 PM for Dentist.", "onward:gym:dentist")));
     expect(announced()).toBe("Leave in 20 minutes, by 1:20 PM for Dentist.");
@@ -254,15 +202,15 @@ describe("live region", () => {
   it("shows tomorrow's first trip only once today has no trip left (Ticket 282)", async () => {
     const tomorrow = "Tomorrow: leave by 8:10 AM for Dentist.";
     const none: DepartureModel = { state: "none", next: null, phrase: null, trips: [], resumesAt: null, pausedPhrase: null };
-    await act(() => root.render(<TravelStatusLine departure={model(trip("head_home", "Head home now, home by 6:30 PM."))} status={status} hasEvidence tomorrow={tomorrow} />));
-    expect(container.querySelector("[data-departure-line]")!.textContent).toBe("Head home now, home by 6:30 PM.");
-    await act(() => root.render(<TravelStatusLine departure={none} status={status} hasEvidence tomorrow={tomorrow} />));
-    const line = container.querySelector("[data-departure-line]")!;
+    await act(() => dom.root.render(<TravelStatusLine departure={model(trip("head_home", "Head home now, home by 6:30 PM."))} status={status} hasEvidence tomorrow={tomorrow} />));
+    expect(dom.container.querySelector("[data-departure-line]")!.textContent).toBe("Head home now, home by 6:30 PM.");
+    await act(() => dom.root.render(<TravelStatusLine departure={none} status={status} hasEvidence tomorrow={tomorrow} />));
+    const line = dom.container.querySelector("[data-departure-line]")!;
     expect(line.textContent).toBe(tomorrow);
     expect(line.getAttribute("data-departure-line")).toBe("tomorrow");
     expect(line.querySelector("button")).toBeNull();
     expect(announced()).toBe(tomorrow);
-    await act(() => root.render(<TravelStatusLine departure={none} status={status} hasEvidence tomorrow={null} />));
-    expect(container.querySelector("[data-departure-line]")).toBeNull();
+    await act(() => dom.root.render(<TravelStatusLine departure={none} status={status} hasEvidence tomorrow={null} />));
+    expect(dom.container.querySelector("[data-departure-line]")).toBeNull();
   });
 });

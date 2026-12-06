@@ -37,6 +37,12 @@ function snapshot(overrides: Partial<ExternalEventSnapshotV1> = {}): ExternalEve
       paginationComplete: true, itemCount: 0 }], failures: [], events: [], tombstones: [], ...overrides };
 }
 
+// A Keychain stand-in for connection flows: get, set, remove and open as spies over one Map.
+function secretIo(secrets = new Map<string, string>()) {
+  return { get: vi.fn(async (name: string) => secrets.get(name) ?? null), set: vi.fn(async (name: string, value: string) => { secrets.set(name, value); }),
+    remove: vi.fn(async (name: string) => { secrets.delete(name); }), open: vi.fn(async () => undefined) };
+}
+
 function fakeCache(current: ExternalEventSnapshotV1 | null) {
   return { read: vi.fn(async () => current), begin: vi.fn(async () => undefined), replace: vi.fn(async (_request, _id, value) => value as ExternalEventSnapshotV1), clear: vi.fn(async () => undefined) };
 }
@@ -124,14 +130,14 @@ describe("desktop Calendar transport", () => {
 
   it("keeps Calendar and account callbacks isolated and validates one-time Calendar state", () => {
     const calendar = "cadence://calendar/callback?state=opaque&result=connected";
+    const pending = { accountId: "account-a", state: "opaque", createdAt: 1_000 };
     expect(isDesktopCalendarCallback(calendar)).toBe(true);
     expect(isDesktopAuthCallback(calendar)).toBe(false);
-    expect(parseDesktopCalendarCallback(calendar, { accountId: "account-a", state: "opaque", createdAt: 1_000 }, "account-a", 2_000)).toBe("connected");
-    expect(parseDesktopCalendarCallback(calendar.replace("result=connected", "result=same_account_required"), { accountId: "account-a", state: "opaque", createdAt: 1_000 }, "account-a", 2_000)).toBe("same_account_required");
-    expect(() => parseDesktopCalendarCallback(calendar, { accountId: "account-b", state: "opaque", createdAt: 1_000 }, "account-a", 2_000)).toThrow("invalid");
-    expect(() => parseDesktopCalendarCallback(calendar, { accountId: "account-a", state: "different", createdAt: 1_000 }, "account-a", 2_000)).toThrow("invalid");
-    expect(() => parseDesktopCalendarCallback(calendar, { accountId: "account-a", state: "opaque", createdAt: 1_000 }, "account-a", 301_001)).toThrow("invalid");
-    expect(() => parseDesktopCalendarCallback(calendar, { accountId: "account-a", state: "opaque", createdAt: 1_000 }, "account-a", 999)).toThrow("invalid");
+    expect(parseDesktopCalendarCallback(calendar, pending, "account-a", 2_000)).toBe("connected");
+    expect(parseDesktopCalendarCallback(calendar.replace("result=connected", "result=same_account_required"), pending, "account-a", 2_000)).toBe("same_account_required");
+    for (const [stored, now] of [[{ ...pending, accountId: "account-b" }, 2_000], [{ ...pending, state: "different" }, 2_000], [pending, 301_001], [pending, 999]] as const) {
+      expect(() => parseDesktopCalendarCallback(calendar, stored, "account-a", now)).toThrow("invalid");
+    }
   });
 
   it("clears pending Calendar state and the native cache during account cleanup", async () => {
@@ -162,8 +168,7 @@ describe("desktop Calendar transport", () => {
     const connection = { accountId: "account-a", status: "connected", generation: 2, selectionRevision: 4,
       preferences: { selectedCalendarIds: ["primary"], hiddenCalendarIds: [], visible: true, showAllDay: true } } as const;
     const broker = { grantPurpose: "standard", connect: vi.fn(async (state: string) => ({ url: `https://accounts.example/connect?state=${state}` })), connection: vi.fn(async () => connection) };
-    const io = { get: vi.fn(async (name: string) => secrets.get(name) ?? null), set: vi.fn(async (name: string, value: string) => { secrets.set(name, value); }),
-      remove: vi.fn(async (name: string) => { secrets.delete(name); }), open: vi.fn(async () => undefined) };
+    const io = secretIo(secrets);
     const flow = new DesktopCalendarConnection(broker as unknown as DesktopCalendarBroker, io);
     await flow.begin("account-a");
     const pending = JSON.parse(secrets.get("pending-calendar-state") ?? "null") as { state: string; createdAt: number };
@@ -188,9 +193,7 @@ describe("desktop Calendar transport", () => {
 
 it("ignores callbacks from the retired Daily Brief grant and never sends its purpose (Ticket 307)", async () => {
   const secrets = new Map<string, string>();
-  const io = { get: async (name: string) => secrets.get(name) ?? null,
-    set: async (name: string, value: string) => { secrets.set(name, value); },
-    remove: async (name: string) => { secrets.delete(name); }, open: async () => undefined };
+  const io = secretIo(secrets);
   const fetcher = vi.fn(async (url: string | URL | Request) => Response.json(String(url).includes("connection") ? { url: "https://accounts.example/consent", status: "connected" } : {}));
   const standard = new DesktopCalendarConnection(new DesktopCalendarBroker("https://calendar.example", async () => "jwt", fetcher), io);
   await standard.begin("owner");
@@ -228,18 +231,19 @@ function memoryCache() {
   };
   return { cache, rows };
 }
+const hevyKey = hevyScopeKey(hevyView, "2026-11-01", "America/New_York");
+const hevySnapshots = (cache: ConnectorCacheOperations) => new DesktopConnectorSnapshots(hevySourceRules(() => Temporal.Instant.from("2026-11-01T15:05:00Z")), cache);
 
 describe("desktop connector caches", () => {
   const now = Date.parse("2026-11-01T15:05:00Z");
   it("stores only complete, same-scope Hevy reads and keeps them through an incomplete refresh", async () => {
     const { cache, rows } = memoryCache();
-    const snapshots = new DesktopConnectorSnapshots(hevySourceRules(() => Temporal.Instant.from("2026-11-01T15:05:00Z")), cache);
-    const key = hevyScopeKey(hevyView, "2026-11-01", "America/New_York");
-    await expect(snapshots.refresh("account-1", key, async () => hevyToday(), "manual", now)).resolves.toMatchObject({ source: "network", refreshError: null });
+    const snapshots = hevySnapshots(cache);
+    await expect(snapshots.refresh("account-1", hevyKey, async () => hevyToday(), "manual", now)).resolves.toMatchObject({ source: "network", refreshError: null });
     expect(JSON.parse(rows.get("hevy")!.json).activities).toHaveLength(1);
     const incomplete = hevyToday({ completeness: "incomplete", activities: [], fetchedAt: "2026-11-01T15:04:00Z",
       failures: [{ code: "incomplete_pagination", retryable: false, retryAfterSeconds: null, message: "Over 500" }] });
-    const kept = await snapshots.refresh("account-1", key, async () => incomplete, "manual", now);
+    const kept = await snapshots.refresh("account-1", hevyKey, async () => incomplete, "manual", now);
     expect(kept).toMatchObject({ source: "cache", stale: true, refreshError: "incomplete_pagination" });
     expect(kept.snapshot?.activities).toHaveLength(1);
     expect(cache.replace).toHaveBeenCalledTimes(1);
@@ -247,12 +251,11 @@ describe("desktop connector caches", () => {
 
   it("rejects a response for another account, generation, range, or source", async () => {
     const { cache, rows } = memoryCache();
-    const snapshots = new DesktopConnectorSnapshots(hevySourceRules(() => Temporal.Instant.from("2026-11-01T15:05:00Z")), cache);
-    const key = hevyScopeKey(hevyView, "2026-11-01", "America/New_York");
+    const snapshots = hevySnapshots(cache);
     for (const wrong of [hevyToday({ accountId: "account-2" }), hevyToday({ connectionGeneration: 3 }),
       hevyToday({ requestedRange: { startLocalDate: "2026-10-31", endLocalDate: "2026-11-01", timezone: "America/New_York" } }),
       outlookFixture as unknown as RecordedActivitySnapshotV1]) {
-      const result = await snapshots.refresh("account-1", key, async () => wrong, "manual", now);
+      const result = await snapshots.refresh("account-1", hevyKey, async () => wrong, "manual", now);
       expect(result.snapshot).toBeNull();
       expect(result.refreshError).toMatch(/connection_changed|malformed_provider_response/);
     }
@@ -261,10 +264,9 @@ describe("desktop connector caches", () => {
 
   it("fences a late response after disconnect, sign-out, or account switch", async () => {
     const { cache, rows } = memoryCache();
-    const snapshots = new DesktopConnectorSnapshots(hevySourceRules(() => Temporal.Instant.from("2026-11-01T15:05:00Z")), cache);
+    const snapshots = hevySnapshots(cache);
     let release!: (value: unknown) => void;
-    const pending = snapshots.refresh("account-1", hevyScopeKey(hevyView, "2026-11-01", "America/New_York"),
-      () => new Promise((resolve) => { release = resolve; }), "manual", now);
+    const pending = snapshots.refresh("account-1", hevyKey, () => new Promise((resolve) => { release = resolve; }), "manual", now);
     await vi.waitFor(() => expect(cache.begin).toHaveBeenCalledOnce());
     await snapshots.clear();
     release(hevyToday());
@@ -275,9 +277,9 @@ describe("desktop connector caches", () => {
 
   it("clears one source without touching the other and validates Outlook scope keys", async () => {
     const { cache, rows } = memoryCache();
-    const hevy = new DesktopConnectorSnapshots(hevySourceRules(() => Temporal.Instant.from("2026-11-01T15:05:00Z")), cache);
+    const hevy = hevySnapshots(cache);
     const outlook = new DesktopConnectorSnapshots<ExternalEventSnapshotV1_1>(outlookSourceRules(), cache);
-    await hevy.refresh("account-1", hevyScopeKey(hevyView, "2026-11-01", "America/New_York"), async () => hevyToday(), "manual", now);
+    await hevy.refresh("account-1", hevyKey, async () => hevyToday(), "manual", now);
     const outlookKey = outlookScopeKey(outlookView, outlookRange);
     await expect(outlook.refresh("account-1", outlookKey, async () => outlookFixture, "manual", now)).resolves.toMatchObject({ source: "network" });
     await outlook.clear();
@@ -294,10 +296,10 @@ describe("desktop connector caches", () => {
   });
 
   it("uses the fifteen-minute policy and always refreshes incomplete snapshots", () => {
-    expect(shouldRefreshConnector(hevyToday(), "visible", Date.parse("2026-11-01T15:14:59Z"))).toBe(false);
-    expect(shouldRefreshConnector(hevyToday(), "visible", Date.parse("2026-11-01T15:15:00Z"))).toBe(true);
-    expect(shouldRefreshConnector(hevyToday({ completeness: "incomplete" }), "visible", Date.parse("2026-11-01T15:01:00Z"))).toBe(true);
-    expect(shouldRefreshConnector(hevyToday(), "manual", Date.parse("2026-11-01T15:01:00Z"))).toBe(true);
+    for (const [overrides, reason, at, expected] of [[{}, "visible", "15:14:59", false], [{}, "visible", "15:15:00", true],
+      [{ completeness: "incomplete" }, "visible", "15:01:00", true], [{}, "manual", "15:01:00", true]] as const) {
+      expect(shouldRefreshConnector(hevyToday(overrides), reason, Date.parse(`2026-11-01T${at}Z`))).toBe(expected);
+    }
   });
 
   it("passes the source to every native cache command and never sends credentials", async () => {
@@ -326,14 +328,14 @@ describe("desktop connector caches", () => {
 describe("desktop Outlook deep link", () => {
   const authorize = (state: string) => `https://login.microsoftonline.com/common/oauth2/v2.0/authorize?client_id=x&state=${state}`;
   const desktopState = `d${"A".repeat(43)}`;
+  const outlookLink = (query: string) => `cadence://outlook-calendar/callback?${query}`;
   function harness() {
     const secrets = new Map<string, string>();
     const broker = {
       outlookStart: vi.fn<(clientState: string) => Promise<{ url: string }>>(async () => ({ url: authorize(desktopState) })),
       outlookComplete: vi.fn<(body: unknown) => Promise<typeof outlookView & { result: string }>>(async () => ({ ...outlookView, result: "connected" })),
     };
-    const io = { get: vi.fn(async (name: string) => secrets.get(name) ?? null), set: vi.fn(async (name: string, value: string) => { secrets.set(name, value); }),
-      remove: vi.fn(async (name: string) => { secrets.delete(name); }), open: vi.fn(async () => undefined) };
+    const io = secretIo(secrets);
     return { secrets, broker, io, flow: new DesktopOutlookConnection(broker, io) };
   }
 
@@ -362,7 +364,7 @@ describe("desktop Outlook deep link", () => {
     const { secrets, broker, flow } = harness();
     await flow.begin("account-1", 1_000);
     const clientState = broker.outlookStart.mock.calls[0]![0];
-    const link = `cadence://outlook-calendar/callback?state=${desktopState}&code=auth-code`;
+    const link = outlookLink(`state=${desktopState}&code=auth-code`);
     await expect(flow.complete(link, "account-1", 2_000)).resolves.toBe("connected");
     expect(broker.outlookComplete).toHaveBeenCalledWith({ state: desktopState, clientState, code: "auth-code" });
     expect(secrets.has(OUTLOOK_ATTEMPT_KEY)).toBe(false);
@@ -373,21 +375,21 @@ describe("desktop Outlook deep link", () => {
   it("clears the attempt on expiry, account change, cancellation, and browser failure", async () => {
     const expired = harness();
     await expired.flow.begin("account-1", 1_000);
-    await expect(expired.flow.complete(`cadence://outlook-calendar/callback?state=${desktopState}&code=c`, "account-1", 1_000 + 5 * 60_000 + 1)).resolves.toBe("expired_attempt");
+    await expect(expired.flow.complete(outlookLink(`state=${desktopState}&code=c`), "account-1", 1_000 + 5 * 60_000 + 1)).resolves.toBe("expired_attempt");
     expect(expired.secrets.has(OUTLOOK_ATTEMPT_KEY)).toBe(false);
     const switched = harness();
     await switched.flow.begin("account-1", 1_000);
-    await expect(switched.flow.complete(`cadence://outlook-calendar/callback?state=${desktopState}&code=c`, "account-2", 2_000)).resolves.toBe("expired_attempt");
+    await expect(switched.flow.complete(outlookLink(`state=${desktopState}&code=c`), "account-2", 2_000)).resolves.toBe("expired_attempt");
     expect(switched.broker.outlookComplete).not.toHaveBeenCalled();
     const cancelled = harness();
     cancelled.broker.outlookComplete.mockResolvedValueOnce({ ...outlookView, result: "cancelled" });
     await cancelled.flow.begin("account-1", 1_000);
-    await expect(cancelled.flow.complete(`cadence://outlook-calendar/callback?state=${desktopState}&result=cancelled`, "account-1", 2_000)).resolves.toBe("cancelled");
+    await expect(cancelled.flow.complete(outlookLink(`state=${desktopState}&result=cancelled`), "account-1", 2_000)).resolves.toBe("cancelled");
     expect(cancelled.broker.outlookComplete).toHaveBeenCalledWith(expect.objectContaining({ result: "cancelled" }));
     const odd = harness();
     odd.broker.outlookComplete.mockResolvedValueOnce({ ...outlookView, result: "error" });
     await odd.flow.begin("account-1", 1_000);
-    await odd.flow.complete(`cadence://outlook-calendar/callback?state=${desktopState}&result=consent_denied`, "account-1", 2_000);
+    await odd.flow.complete(outlookLink(`state=${desktopState}&result=consent_denied`), "account-1", 2_000);
     expect(odd.broker.outlookComplete).toHaveBeenCalledWith(expect.objectContaining({ result: "error" }));
     const browser = harness();
     browser.io.open.mockRejectedValueOnce(new Error("browser unavailable"));

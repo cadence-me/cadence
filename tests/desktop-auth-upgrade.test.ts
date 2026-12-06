@@ -19,6 +19,7 @@ const native = vi.hoisted(() => ({
   // Codes the fake Auth server accepts once; a used code fails like a wrong one.
   validCodes: new Set<string>(),
   verified: [] as { email: string; token: string }[],
+  exchanged: 0,
 }));
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: native.invoke, isTauri: () => true }));
@@ -35,6 +36,7 @@ vi.mock("@supabase/supabase-js", () => ({
       return { data: { url: `https://example.test/oauth/${provider}` }, error: null };
     },
     exchangeCodeForSession: async () => {
+      native.exchanged += 1;
       const apple = native.oauthProviders.at(-1) === "apple";
       const session = { access_token: "synthetic-access", user: { id: native.exchangeUserId, email: "owner@example.test", user_metadata: {} },
         ...(apple ? { provider_refresh_token: "synthetic-apple-refresh" } : {}) };
@@ -75,6 +77,7 @@ beforeEach(() => {
   native.opened = [];
   native.validCodes = new Set();
   native.verified = [];
+  native.exchanged = 0;
 });
 
 async function reconnectAs(userId: string) {
@@ -332,5 +335,66 @@ describe("which methods the Mac offers", () => {
   it("hides email when the hosted code length differs from the one this build accepts", () => {
     expect(parseDesktopSignInMethods({ methods: [{ id: "google", label: "Continue with Google" }, { id: "email", label: "Continue with email" }], emailCodeLength: 8 })
       .methods.map((method) => method.id)).toEqual(["google"]);
+  });
+});
+
+// Ticket 178 replay acceptance: a stray, replayed or expired sign-in callback must be
+// rejected without replacing a working linked session.
+const STRAY = `${DESKTOP_AUTH_CALLBACK}?state=qa-replay&code=qa-replay`;
+
+async function startSigned(signedIn: boolean) {
+  if (signedIn) native.secrets.set("supabase-session", JSON.stringify({ user: { id: "hosted-one", email: "owner@example.test", user_metadata: {} } }));
+  const states: DesktopAccountState[] = [];
+  const auth = new DesktopAuth({ url: "https://example.test", key: "synthetic-public-key" }, (state) => states.push(state));
+  const stop = await auth.initialize();
+  return { states, finish: async () => { stop(); await auth.dispose(); } };
+}
+
+describe("stray desktop sign-in callbacks", () => {
+  it("keeps a linked session and shows a notice for a replayed callback", async () => {
+    const { states, finish } = await startSigned(true);
+    expect(states.at(-1)).toMatchObject({ status: "linked", userId: "hosted-one" });
+    native.callback!([STRAY]);
+    await vi.waitFor(() => expect(states.at(-1)).toMatchObject({ status: "linked", userId: "hosted-one",
+      notice: "This sign-in callback was already used or cancelled." }));
+    expect(native.secrets.has("supabase-session")).toBe(true);
+    expect(native.exchanged).toBe(0);
+    await finish();
+  });
+
+  it("keeps a linked session when an expired sign-in callback arrives", async () => {
+    const { states, finish } = await startSigned(true);
+    native.secrets.set("pending-state", JSON.stringify({ state: "old-flow", createdAt: Date.now() - 10 * 60_000 }));
+    native.secrets.set("supabase-pkce", "synthetic-verifier");
+    native.callback!([`${DESKTOP_AUTH_CALLBACK}?state=old-flow&code=old-code`]);
+    await vi.waitFor(() => expect(states.at(-1)).toMatchObject({ status: "linked", notice: "This sign-in request expired. Start again." }));
+    expect(native.secrets.has("pending-state")).toBe(false);
+    expect(native.secrets.has("supabase-pkce")).toBe(false);
+    expect(native.secrets.has("supabase-session")).toBe(true);
+    expect(native.exchanged).toBe(0);
+    await finish();
+  });
+
+  it("still reports a stray callback as an error when no account is linked", async () => {
+    const { states, finish } = await startSigned(false);
+    expect(states.at(-1)).toEqual({ status: "local" });
+    native.callback!([STRAY]);
+    await vi.waitFor(() => expect(states.at(-1)).toEqual({ status: "error", message: "This sign-in callback was already used or cancelled." }));
+    expect(native.exchanged).toBe(0);
+    await finish();
+  });
+
+  it("keeps the linked session when a pending callback arrives after sign-in", async () => {
+    const { states, finish } = await startSigned(true);
+    native.secrets.set("pending-state", JSON.stringify({ state: "late-flow", createdAt: Date.now() }));
+    native.secrets.set("supabase-pkce", "synthetic-verifier");
+    native.callback!([`${DESKTOP_AUTH_CALLBACK}?state=late-flow&code=late-code`]);
+    await vi.waitFor(() => expect(states.at(-1)).toMatchObject({ status: "linked", userId: "hosted-one",
+      notice: "Disconnect the current account before signing in with a different account." }));
+    expect(native.secrets.has("pending-state")).toBe(false);
+    expect(native.secrets.has("supabase-pkce")).toBe(false);
+    expect(native.secrets.has("supabase-session")).toBe(true);
+    expect(native.exchanged).toBe(0);
+    await finish();
   });
 });
