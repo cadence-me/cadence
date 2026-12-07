@@ -1,11 +1,19 @@
-import { spawnSync } from "node:child_process";
+import { execFile, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+/**
+ * scripts/git-freshness.mjs and the branch guard in .githooks: the report, the
+ * core.hooksPath rewrite and the STATUS.md archive prompt. Every Git command runs in
+ * a throwaway copy of a template repository; nothing here touches this checkout's config.
+ */
+
 type FreshnessModule = {
   formatReport: (state: Record<string, unknown>) => string;
+  formatStatusArchive: (statusArchive: { bytes: number; inProgress: boolean } | null) => string;
+  hooksPathAction: (current: string, repoRoots: string[]) => "set" | "keep" | "rewrite" | "foreign";
 };
 
 const repoRoot = path.resolve(__dirname, "..");
@@ -25,45 +33,94 @@ const gitEnv: NodeJS.ProcessEnv = {
 delete gitEnv.CADENCE_ALLOW_STALE_BRANCH;
 delete gitEnv.CLAUDE_CODE_REMOTE;
 
-function run(cwd: string, command: string, args: string[], env: Record<string, string> = {}) {
-  const result = spawnSync(command, args, { cwd, encoding: "utf8", env: { ...gitEnv, ...env } });
-  return { status: result.status, stdout: result.stdout.trim(), stderr: result.stderr.trim() };
+type Result = { status: number; stdout: string; stderr: string };
+
+function run(cwd: string, command: string, args: string[], env: Record<string, string> = {}): Promise<Result> {
+  return new Promise((resolve) => {
+    execFile(command, args, { cwd, encoding: "utf8", env: { ...gitEnv, ...env } }, (error, stdout, stderr) => {
+      const code = (error as { code?: unknown } | null)?.code;
+      resolve({ status: error ? (typeof code === "number" ? code : -1) : 0, stdout: stdout.trim(), stderr: stderr.trim() });
+    });
+  });
 }
 
-function git(cwd: string, ...args: string[]) {
-  const result = run(cwd, "git", args);
+async function git(cwd: string, ...args: string[]): Promise<string> {
+  const result = await run(cwd, "git", args);
   if (result.status !== 0) throw new Error(`git ${args.join(" ")} failed: ${result.stderr}`);
   return result.stdout;
 }
 
+function gitSync(cwd: string, ...args: string[]): void {
+  const result = spawnSync("git", args, { cwd, encoding: "utf8", env: gitEnv });
+  if (result.status !== 0) throw new Error(`git ${args.join(" ")} failed: ${result.stderr}`);
+}
+
 let freshness: FreshnessModule;
 let tmp: string;
+const templates: Record<"behind" | "status", string> = { behind: "", status: "" };
 
+/**
+ * behind: origin with two empty commits on main; the `work` clone is one commit behind
+ *   and `other` is level with origin.
+ * status: origin plus a `work` clone whose main has a 10-byte STATUS.md.
+ */
 beforeAll(async () => {
   // @ts-expect-error The command is a plain Node ESM script.
   freshness = await import("../scripts/git-freshness.mjs");
-  tmp = fs.mkdtempSync(path.join(os.tmpdir(), "cadence-git-freshness-"));
+  tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "cadence-git-freshness-")));
+  for (const name of ["behind", "status"] as const) {
+    const dir = path.join(tmp, `template-${name}`);
+    const work = path.join(dir, "work");
+    fs.mkdirSync(dir);
+    gitSync(dir, "init", "--quiet", "--bare", "-b", "main", "origin.git");
+    gitSync(dir, "clone", "--quiet", "origin.git", "work");
+    if (name === "status") {
+      fs.writeFileSync(path.join(work, "STATUS.md"), "x".repeat(10));
+      gitSync(work, "add", "STATUS.md");
+    }
+    gitSync(work, "commit", "--quiet", "--allow-empty", "-m", "base");
+    gitSync(work, "push", "--quiet", "origin", "main");
+    if (name === "behind") {
+      const other = path.join(dir, "other");
+      gitSync(dir, "clone", "--quiet", "origin.git", "other");
+      gitSync(other, "commit", "--quiet", "--allow-empty", "-m", "ahead");
+      gitSync(other, "push", "--quiet", "origin", "main");
+    }
+    gitSync(work, "fetch", "--quiet", "origin");
+    templates[name] = dir;
+  }
 });
 
 afterAll(() => {
   fs.rmSync(tmp, { recursive: true, force: true });
 });
 
-/** origin with two commits on main; `work` clone is one commit behind. */
-function makeRepos(name: string) {
-  const dir = path.join(tmp, name);
-  fs.mkdirSync(dir);
-  git(dir, "init", "--quiet", "--bare", "-b", "main", "origin.git");
-  git(dir, "clone", "--quiet", "origin.git", "work");
+let copies = 0;
+/** A private copy of a template whose clones point at the copy's own origin. */
+async function makeRepos(template: keyof typeof templates) {
+  const dir = path.join(tmp, `case-${(copies += 1)}`);
+  fs.cpSync(templates[template], dir, { recursive: true });
   const work = path.join(dir, "work");
-  git(work, "commit", "--quiet", "--allow-empty", "-m", "base");
-  git(work, "push", "--quiet", "origin", "main");
-  git(dir, "clone", "--quiet", "origin.git", "other");
   const other = path.join(dir, "other");
-  git(other, "commit", "--quiet", "--allow-empty", "-m", "ahead");
-  git(other, "push", "--quiet", "origin", "main");
-  git(work, "fetch", "--quiet", "origin");
+  const origin = path.join(dir, "origin.git");
+  await git(work, "remote", "set-url", "origin", origin);
+  if (fs.existsSync(other)) await git(other, "remote", "set-url", "origin", origin);
   return { dir, work, other };
+}
+
+/** A no-op branch guard file, so git-freshness treats `.githooks` as present. */
+function addHooksDir(work: string) {
+  const hooks = path.join(work, ".githooks");
+  fs.mkdirSync(hooks);
+  fs.writeFileSync(path.join(hooks, "reference-transaction"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+}
+
+/** Rewrites STATUS.md to `bytes` bytes on origin/main. */
+async function pushStatus(work: string, bytes: number) {
+  fs.writeFileSync(path.join(work, "STATUS.md"), "x".repeat(bytes));
+  await git(work, "commit", "--quiet", "-am", "status");
+  await git(work, "push", "--quiet", "origin", "main");
+  await git(work, "fetch", "--quiet", "origin");
 }
 
 describe("git freshness report", () => {
@@ -100,100 +157,194 @@ describe("git freshness report", () => {
 });
 
 describe("branch guard Git hook", () => {
-  it("refuses a new branch behind origin/main and allows a fresh one", () => {
-    const { work } = makeRepos("guard");
-    git(work, "config", "core.hooksPath", hooksDir);
+  it.concurrent("refuses a new branch behind origin/main and allows a fresh one", async () => {
+    const { work } = await makeRepos("behind");
+    await git(work, "config", "core.hooksPath", hooksDir);
 
-    const stale = run(work, "git", ["switch", "-c", "stale"]);
+    const stale = await run(work, "git", ["switch", "-c", "stale"]);
     expect(stale.status).not.toBe(0);
     expect(stale.stderr).toContain("1 commit(s) behind origin/main");
-    expect(run(work, "git", ["rev-parse", "--verify", "--quiet", "refs/heads/stale"]).status).not.toBe(0);
+    expect((await run(work, "git", ["rev-parse", "--verify", "--quiet", "refs/heads/stale"])).status).not.toBe(0);
 
-    const worktree = run(work, "git", ["worktree", "add", "-b", "wt-stale", "../wt-stale", "main"]);
+    const worktree = await run(work, "git", ["worktree", "add", "-b", "wt-stale", "../wt-stale", "main"]);
     expect(worktree.status).not.toBe(0);
 
-    expect(run(work, "git", ["switch", "-c", "fresh", "origin/main"]).status).toBe(0);
-    expect(run(work, "git", ["worktree", "add", "-b", "wt-fresh", "../wt-fresh", "origin/main"]).status).toBe(0);
+    expect((await run(work, "git", ["switch", "-c", "fresh", "origin/main"])).status).toBe(0);
+    expect((await run(work, "git", ["worktree", "add", "-b", "wt-fresh", "../wt-fresh", "origin/main"])).status).toBe(0);
   });
 
-  it("leaves existing branches, commits and deletions alone", () => {
-    const { work } = makeRepos("existing");
-    git(work, "config", "core.hooksPath", hooksDir);
-    expect(run(work, "git", ["commit", "--allow-empty", "-m", "local"]).status).toBe(0);
-    expect(run(work, "git", ["switch", "-c", "x", "origin/main"]).status).toBe(0);
-    expect(run(work, "git", ["switch", "main"]).status).toBe(0);
-    expect(run(work, "git", ["branch", "-D", "x"]).status).toBe(0);
+  it.concurrent("leaves existing branches, commits and deletions alone", async () => {
+    const { work } = await makeRepos("behind");
+    await git(work, "config", "core.hooksPath", hooksDir);
+    for (const args of [["commit", "--allow-empty", "-m", "local"], ["switch", "-c", "x", "origin/main"], ["switch", "main"], ["branch", "-D", "x"]]) {
+      expect((await run(work, "git", args)).status).toBe(0);
+    }
   });
 
-  it("lets pack-refs and gc pack an existing stale branch", () => {
-    const { work } = makeRepos("pack");
-    git(work, "branch", "old-stale", "main");
-    git(work, "config", "core.hooksPath", hooksDir);
-    expect(run(work, "git", ["pack-refs", "--all"]).status).toBe(0);
-    expect(
-      run(work, "git", ["update-ref", "refs/heads/loose-again", "main"], { CADENCE_ALLOW_STALE_BRANCH: "1" })
-        .status,
-    ).toBe(0);
-    expect(run(work, "git", ["gc", "--quiet"]).status).toBe(0);
-    expect(git(work, "branch", "--format=%(refname:short)").split("\n").sort()).toEqual([
+  it.concurrent("lets pack-refs and gc pack an existing stale branch", async () => {
+    const { work } = await makeRepos("behind");
+    await git(work, "branch", "old-stale", "main");
+    await git(work, "config", "core.hooksPath", hooksDir);
+    expect((await run(work, "git", ["pack-refs", "--all"])).status).toBe(0);
+    const loose = await run(work, "git", ["update-ref", "refs/heads/loose-again", "main"], { CADENCE_ALLOW_STALE_BRANCH: "1" });
+    expect(loose.status).toBe(0);
+    expect((await run(work, "git", ["gc", "--quiet"])).status).toBe(0);
+    expect((await git(work, "branch", "--format=%(refname:short)")).split("\n").sort()).toEqual([
       "loose-again",
       "main",
       "old-stale",
     ]);
   });
 
-  it("honors the escape hatches", () => {
-    const { work } = makeRepos("escape");
-    git(work, "config", "core.hooksPath", hooksDir);
-    expect(run(work, "git", ["branch", "a"], { CADENCE_ALLOW_STALE_BRANCH: "1" }).status).toBe(0);
+  it.concurrent("honors the escape hatches", async () => {
+    const { work } = await makeRepos("behind");
+    await git(work, "config", "core.hooksPath", hooksDir);
+    expect((await run(work, "git", ["branch", "a"], { CADENCE_ALLOW_STALE_BRANCH: "1" })).status).toBe(0);
 
-    git(work, "config", "cadence.branchGuard", "warn");
-    const warned = run(work, "git", ["branch", "b"]);
+    await git(work, "config", "cadence.branchGuard", "warn");
+    const warned = await run(work, "git", ["branch", "b"]);
     expect(warned.status).toBe(0);
     expect(warned.stderr).toContain("cadence branch guard");
 
-    git(work, "config", "cadence.branchGuard", "off");
-    const off = run(work, "git", ["branch", "c"]);
+    await git(work, "config", "cadence.branchGuard", "off");
+    const off = await run(work, "git", ["branch", "c"]);
     expect(off.status).toBe(0);
     expect(off.stderr).toBe("");
   });
 });
 
 describe("git:fresh command", () => {
-  it("fast-forwards main, deletes merged gone branches and keeps unmerged work", () => {
-    const { work, other } = makeRepos("fresh");
+  it.concurrent("fast-forwards main, deletes merged gone branches and keeps unmerged work", async () => {
+    const { work, other } = await makeRepos("behind");
     // A merged branch whose remote branch was deleted after the merge.
-    git(other, "switch", "--quiet", "-c", "done");
-    git(other, "commit", "--quiet", "--allow-empty", "-m", "done");
-    git(other, "push", "--quiet", "origin", "done");
-    git(work, "fetch", "--quiet", "origin");
-    git(work, "branch", "--quiet", "--track", "done", "origin/done");
-    git(other, "switch", "--quiet", "main");
-    git(other, "merge", "--quiet", "--no-ff", "done", "-m", "merge done");
-    git(other, "push", "--quiet", "origin", "main", ":done");
+    await git(other, "switch", "--quiet", "-c", "done");
+    await git(other, "commit", "--quiet", "--allow-empty", "-m", "done");
+    await git(other, "push", "--quiet", "origin", "done");
+    await git(work, "fetch", "--quiet", "origin");
+    await git(work, "branch", "--quiet", "--track", "done", "origin/done");
+    await git(other, "switch", "--quiet", "main");
+    await git(other, "merge", "--quiet", "--no-ff", "done", "-m", "merge done");
+    await git(other, "push", "--quiet", "origin", "main", ":done");
     // Unmerged work whose remote branch is also gone must survive.
-    git(work, "switch", "--quiet", "-c", "wip");
-    git(work, "commit", "--quiet", "--allow-empty", "-m", "wip");
-    git(work, "push", "--quiet", "-u", "origin", "wip");
-    git(work, "push", "--quiet", "origin", ":wip");
-    git(work, "switch", "--quiet", "main");
+    await git(work, "switch", "--quiet", "-c", "wip");
+    await git(work, "commit", "--quiet", "--allow-empty", "-m", "wip");
+    await git(work, "push", "--quiet", "-u", "origin", "wip");
+    await git(work, "push", "--quiet", "origin", ":wip");
+    await git(work, "switch", "--quiet", "main");
 
-    const result = run(work, "node", [script]);
+    const result = await run(work, "node", [script]);
     expect(result.status).toBe(0);
     expect(result.stdout).toContain("Fast-forwarded local main by 3 commit(s) in the main checkout");
     expect(result.stdout).toContain("Deleted merged local branches whose remote branch is gone: done.");
-    expect(git(work, "branch", "--format=%(refname:short)").split("\n").sort()).toEqual(["main", "wip"]);
-    expect(git(work, "rev-parse", "main")).toBe(git(work, "rev-parse", "origin/main"));
+    expect((await git(work, "branch", "--format=%(refname:short)")).split("\n").sort()).toEqual(["main", "wip"]);
+    expect(await git(work, "rev-parse", "main")).toBe(await git(work, "rev-parse", "origin/main"));
 
-    expect(run(work, "node", [script]).stdout).toBe("");
+    expect((await run(work, "node", [script])).stdout).toBe("");
   });
 
-  it("reports a branch that is behind without changing it", () => {
-    const { work } = makeRepos("behind");
-    git(work, "switch", "--quiet", "-c", "feature", "main");
-    const tip = git(work, "rev-parse", "HEAD");
-    const result = run(work, "node", [script]);
+  it.concurrent("reports a branch that is behind without changing it", async () => {
+    const { work } = await makeRepos("behind");
+    await git(work, "switch", "--quiet", "-c", "feature", "main");
+    const tip = await git(work, "rev-parse", "HEAD");
+    const result = await run(work, "node", [script]);
     expect(result.stdout).toContain("`feature` is 1 commit(s) behind origin/main");
-    expect(git(work, "rev-parse", "HEAD")).toBe(tip);
+    expect(await git(work, "rev-parse", "HEAD")).toBe(tip);
+  });
+});
+
+describe("core.hooksPath decision", () => {
+  const roots = ["/repo/main", "/repo/main/.claude/worktrees/a"];
+
+  it.each([
+    ["", "set"],
+    [".githooks", "keep"],
+    // An absolute path to this repository's .githooks, in any checkout.
+    ["/repo/main/.githooks", "rewrite"],
+    ["/repo/main/.claude/worktrees/a/.githooks/", "rewrite"],
+    // Every other value belongs to the owner.
+    ["/elsewhere/.githooks", "foreign"],
+    ["/repo/main/hooks", "foreign"],
+    ["custom-hooks", "foreign"],
+  ])("treats %j as %s", (current, action) => {
+    expect(freshness.hooksPathAction(current, roots)).toBe(action);
+  });
+});
+
+describe("git:fresh core.hooksPath rewrite", () => {
+  it.concurrent("rewrites the main checkout's absolute .githooks path to the relative form", async () => {
+    const { work } = await makeRepos("status");
+    addHooksDir(work);
+    await git(work, "config", "core.hooksPath", path.join(work, ".githooks"));
+    const result = await run(work, "node", [script]);
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain(`Rewrote core.hooksPath from \`${path.join(work, ".githooks")}\` to \`.githooks\``);
+    expect(await git(work, "config", "--get", "core.hooksPath")).toBe(".githooks");
+  });
+
+  it.concurrent("rewrites from a worktree when the value names another worktree's .githooks", async () => {
+    const { dir, work } = await makeRepos("status");
+    addHooksDir(work);
+    await git(work, "add", ".githooks");
+    await git(work, "commit", "--quiet", "-m", "hooks");
+    await git(work, "push", "--quiet", "origin", "main");
+    const tree = path.join(dir, "tree");
+    await git(work, "worktree", "add", "--quiet", "--detach", tree, "HEAD");
+    await git(work, "config", "core.hooksPath", path.join(tree, ".githooks"));
+    const result = await run(work, "node", [script]);
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain("Rewrote core.hooksPath");
+    expect(await git(tree, "config", "--get", "core.hooksPath")).toBe(".githooks");
+  });
+
+  it.concurrent("reports a foreign value and changes nothing", async () => {
+    const { dir, work } = await makeRepos("status");
+    addHooksDir(work);
+    const foreign = path.join(dir, "other-hooks");
+    await git(work, "config", "core.hooksPath", foreign);
+    const result = await run(work, "node", [script]);
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain(`core.hooksPath is \`${foreign}\`, so the branch guard in .githooks is off. Tell the owner.`);
+    expect(await git(work, "config", "--get", "core.hooksPath")).toBe(foreign);
+  });
+});
+
+describe("STATUS.md archive prompt", () => {
+  it("formats nothing at or below 34,000 bytes", () => {
+    expect(freshness.formatStatusArchive(null)).toBe("");
+    expect(freshness.formatStatusArchive({ bytes: 34_000, inProgress: false })).toBe("");
+  });
+
+  it("asks for a separate archive PR on the fixed branch", () => {
+    const line = freshness.formatStatusArchive({ bytes: 36_512, inProgress: false });
+    expect(line).toBe(
+      "STATUS.md on origin/main is 36,512 bytes of the 40,000 limit; before feature work, run " +
+        "`npm run status:archive` on a branch named `chore/status-archive` from origin/main and " +
+        "merge it as its own docs-only PR.",
+    );
+  });
+
+  it("says the archive is in progress when the branch exists", () => {
+    const line = freshness.formatStatusArchive({ bytes: 36_512, inProgress: true });
+    expect(line).toContain("`origin/chore/status-archive` exists, so the archive is in progress.");
+    expect(line).not.toContain("before feature work");
+  });
+
+  it.concurrent("reads the size from origin/main and the archive branch from origin", async () => {
+    const { work } = await makeRepos("status");
+    await pushStatus(work, 35_000);
+    const prompt = await run(work, "node", [script]);
+    expect(prompt.status).toBe(0);
+    expect(prompt.stdout).toContain("STATUS.md on origin/main is 35,000 bytes of the 40,000 limit; before feature work");
+
+    await git(work, "push", "--quiet", "origin", "main:refs/heads/chore/status-archive");
+    const inProgress = await run(work, "node", [script]);
+    expect(inProgress.stdout).toContain("the archive is in progress");
+    expect(inProgress.stdout).not.toContain("before feature work");
+  });
+
+  it.concurrent("stays silent when STATUS.md is small", async () => {
+    const { work } = await makeRepos("status");
+    await pushStatus(work, 1_000);
+    expect((await run(work, "node", [script])).stdout).toBe("");
   });
 });

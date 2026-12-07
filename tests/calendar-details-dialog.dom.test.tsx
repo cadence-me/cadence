@@ -223,9 +223,7 @@ describe("Calendar details actions", () => {
   it("keeps Open source event, conference and attachment links", async () => {
     const dialog = await open(full);
     const names = [...dialog.querySelectorAll("a")].map((item) => item.textContent);
-    expect(names).toContain("Open source event ");
-    expect(names).toContain("Join");
-    expect(names).toContain("Agenda");
+    for (const text of ["Open source event ", "Join", "Agenda"]) expect(names).toContain(text);
   });
 
   it("omits Open source event when the source gives no link", async () => {

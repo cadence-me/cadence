@@ -27,9 +27,28 @@ async function mock(options: MockOptions = {}): Promise<MockOpenAI> {
   return started;
 }
 
-function options(target: MockOpenAI, logs: string[], overrides: Partial<SpikeOptions> = {}): SpikeOptions {
-  return { mode: "mock", endpoints: target.endpoints, useDiscovery: true, fetchImpl: fetch, configDir, port: 0, openBrowser: mockBrowser(fetch), models: null,
+function options(target: MockOpenAI, logs: string[], overrides: Partial<SpikeOptions> = {}, dir = configDir): SpikeOptions {
+  return { mode: "mock", endpoints: target.endpoints, useDiscovery: true, fetchImpl: fetch, configDir: dir, port: 0, openBrowser: mockBrowser(fetch), models: null,
     maxModels: 3, fixtures: ["sparse", "uneventful", "travel_day"], repeats: 1, deadlineMs: 10_000, callbackTimeoutMs: 5_000, log: (line) => logs.push(line), ...overrides };
+}
+
+/** A config folder and mock servers owned by one concurrent test, removed when it finishes. */
+async function spikeContext(onTestFinished: (fn: () => Promise<void>) => void) {
+  const dir = await mkdtemp(join(tmpdir(), "cadence-spike-test-"));
+  const started: MockOpenAI[] = [];
+  onTestFinished(async () => {
+    await Promise.all(started.map((target) => target.close()));
+    await rm(dir, { recursive: true, force: true });
+  });
+  return {
+    configDir: dir,
+    mock: async (mockOptions: MockOptions = {}) => {
+      const target = await startMockOpenAI(mockOptions);
+      started.push(target);
+      return target;
+    },
+    options: (target: MockOpenAI, logs: string[], overrides: Partial<SpikeOptions> = {}) => options(target, logs, overrides, dir),
+  };
 }
 
 function expectNoSecrets(target: MockOpenAI, ...texts: string[]): void {
@@ -207,8 +226,9 @@ describe("streaming and request contract", () => {
   });
 });
 
-describe("mock-mode spike runs", () => {
-  it("signs in, probes, runs briefs through the real pipeline, refreshes and revokes without leaking secrets", async () => {
+describe("mock-mode spike runs", { timeout: 15_000 }, () => {
+  it.concurrent("signs in, probes, runs briefs through the real pipeline, refreshes and revokes without leaking secrets", async ({ onTestFinished }) => {
+    const { configDir, mock, options } = await spikeContext(onTestFinished);
     const target = await mock();
     const logs: string[] = [];
     const report = await runSpike(options(target, logs));
@@ -236,7 +256,8 @@ describe("mock-mode spike runs", () => {
     expect((await stat(join(configDir, "host.json"))).mode & 0o777).toBe(0o600);
   });
 
-  it("reuses the host ID and issued client ID on a returning sign-in", async () => {
+  it.concurrent("reuses the host ID and issued client ID on a returning sign-in", async ({ onTestFinished }) => {
+    const { mock, options } = await spikeContext(onTestFinished);
     const target = await mock();
     await runSpike(options(target, [], { fixtures: ["sparse"], maxModels: 1 }));
     const report = await runSpike(options(target, [], { fixtures: ["sparse"], maxModels: 1 }));
@@ -247,7 +268,8 @@ describe("mock-mode spike runs", () => {
     expect(second.get("ext_agent_host_id")).toBe(first.get("ext_agent_host_id"));
   });
 
-  it("stops before inference when plan usage is not granted, and still revokes", async () => {
+  it.concurrent("stops before inference when plan usage is not granted, and still revokes", async ({ onTestFinished }) => {
+    const { mock, options } = await spikeContext(onTestFinished);
     const target = await mock({ withholdPlanScope: true });
     const report = await runSpike(options(target, []));
     expect(report.signIn.planUsage).toBe(false);
@@ -256,7 +278,8 @@ describe("mock-mode spike runs", () => {
     expect(report.revoke.ok).toBe(true);
   });
 
-  it("stops on declined consent without a token exchange", async () => {
+  it.concurrent("stops on declined consent without a token exchange", async ({ onTestFinished }) => {
+    const { mock, options } = await spikeContext(onTestFinished);
     const target = await mock({ denyConsent: true });
     const report = await runSpike(options(target, []));
     expect(report.signIn.error).toBe("access_denied");
@@ -264,7 +287,8 @@ describe("mock-mode spike runs", () => {
     expect(report.revoke.attempted).toBe(false);
   });
 
-  it("refuses an ID token with a bad signature before any model call", async () => {
+  it.concurrent("refuses an ID token with a bad signature before any model call", async ({ onTestFinished }) => {
+    const { mock, options } = await spikeContext(onTestFinished);
     const target = await mock({ idTokenFault: "signature" });
     const report = await runSpike(options(target, []));
     expect(report.signIn.idToken).toEqual({ valid: false, error: "bad_signature" });
@@ -272,14 +296,16 @@ describe("mock-mode spike runs", () => {
     expect(report.revoke.ok).toBe(true);
   });
 
-  it("counts invalid brief output against the pass rate", async () => {
+  it.concurrent("counts invalid brief output against the pass rate", async ({ onTestFinished }) => {
+    const { mock, options } = await spikeContext(onTestFinished);
     const target = await mock({ invalidBriefEvery: 2 });
     const report = await runSpike(options(target, [], { fixtures: ["sparse", "uneventful"], maxModels: 1 }));
     expect(report.summary[0]).toMatchObject({ runs: 2, completed: 2, valid: 1, passRate: 0.5 });
     expect(report.briefs.find((brief) => brief.validation === "fail")?.validationCode).toBe("advisor_unavailable");
   });
 
-  it("stops the run on a usage-limit failure instead of retrying", async () => {
+  it.concurrent("stops the run on a usage-limit failure instead of retrying", async ({ onTestFinished }) => {
+    const { mock, options } = await spikeContext(onTestFinished);
     const target = await mock({ usageLimitAfter: 2 });
     const report = await runSpike(options(target, [], { fixtures: ["sparse", "uneventful", "travel_day", "dense"] }));
     expect(report.stoppedEarly).toBe("subscription_sharing_usage_limit_exceeded");
@@ -288,7 +314,8 @@ describe("mock-mode spike runs", () => {
     expect(report.revoke.ok).toBe(true);
   });
 
-  it("drops reasoning for a model that rejects it and records webview CORS", async () => {
+  it.concurrent("drops reasoning for a model that rejects it and records webview CORS", async ({ onTestFinished }) => {
+    const { mock, options } = await spikeContext(onTestFinished);
     const target = await mock({ rejectReasoningFor: ["gpt-mock-think"], corsAllowResponses: true });
     const report = await runSpike(options(target, [], { fixtures: ["sparse"] }));
     expect(report.contracts).toEqual({ "gpt-mock-fast": { jsonSchema: true, reasoning: true, tools: true }, "gpt-mock-think": { jsonSchema: true, reasoning: false, tools: true } });
@@ -298,7 +325,8 @@ describe("mock-mode spike runs", () => {
     expect(report.probes.find((probe) => probe.probe === "cors_actual")?.allowOrigin).toBe("tauri://localhost");
   });
 
-  it("stops before sign-in when discovery has no revocation endpoint", async () => {
+  it.concurrent("stops before sign-in when discovery has no revocation endpoint", async ({ onTestFinished }) => {
+    const { mock, options } = await spikeContext(onTestFinished);
     const target = await mock({ noRevocationEndpoint: true });
     const report = await runSpike(options(target, [], { fixtures: ["sparse"], maxModels: 1 }));
     expect(report.errors).toEqual([{ stage: "discovery", code: "no_revocation_endpoint" }]);
@@ -307,7 +335,8 @@ describe("mock-mode spike runs", () => {
     expect(report.revoke.attempted).toBe(false);
   });
 
-  it("stops before sign-in when the discovery request fails", async () => {
+  it.concurrent("stops before sign-in when the discovery request fails", async ({ onTestFinished }) => {
+    const { mock, options } = await spikeContext(onTestFinished);
     const target = await mock();
     const failing = (async (url: string | URL | Request, init?: RequestInit) => String(url).endsWith("/openid-configuration")
       ? new Response("unavailable", { status: 503 }) : fetch(url, init)) as typeof fetch;
@@ -316,14 +345,16 @@ describe("mock-mode spike runs", () => {
     expect(target.state.authorizeRequests).toHaveLength(0);
   });
 
-  it("stops before sign-in when discovery names another issuer", async () => {
+  it.concurrent("stops before sign-in when discovery names another issuer", async ({ onTestFinished }) => {
+    const { mock, options } = await spikeContext(onTestFinished);
     const target = await mock();
     const report = await runSpike(options(target, [], { endpoints: { ...target.endpoints, issuer: "https://auth.openai.com" } }));
     expect(report.errors).toEqual([{ stage: "discovery", code: "unexpected_issuer" }]);
     expect(target.state.authorizeRequests).toHaveLength(0);
   });
 
-  it("stops a brief promptly on interrupt and still revokes", async () => {
+  it.concurrent("stops a brief promptly on interrupt and still revokes", async ({ onTestFinished }) => {
+    const { mock, options } = await spikeContext(onTestFinished);
     const target = await mock();
     const controller = new AbortController();
     const interrupting = (async (url: string | URL | Request, init?: RequestInit) => {
@@ -340,7 +371,8 @@ describe("mock-mode spike runs", () => {
     expect(target.state.liveRefreshTokens.size).toBe(0);
   });
 
-  it("removes mock mode's temporary host folder when the run ends", async () => {
+  it.concurrent("removes mock mode's temporary host folder when the run ends", async ({ onTestFinished }) => {
+    const { configDir } = await spikeContext(onTestFinished);
     const before = new Set(await readdir(tmpdir()));
     const out = join(configDir, "report");
     const code = await main(["--mock", "--fixtures", "sparse", "--max-models", "1", "--out", out], { startMock: () => startMockOpenAI() });

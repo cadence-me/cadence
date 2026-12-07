@@ -1,11 +1,12 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { stored } from "./helpers/behavior-graph-fixture";
 import type { LocalBehaviorGraph, LocalCommandMap } from "../apps/desktop/src/local-store";
 import { createLocalBehaviorActions, createLocalOccurrenceActions } from "../apps/desktop/src/local-actions";
 import type { OccurrenceRecord } from "@cadence/core/data-store";
 import type { Profile } from "../lib/types/database";
 
-// Sub-behaviors on the Mac: the local actions read the same form fields as the web and
-// commit through one local command each (group create, reorder, routine slot mark).
+// Mac local actions: sub-behaviors (group create, reorder, routine slot mark) and Ended/Paused
+// run actions (Ticket 342) read the same form fields as the web and commit one local command each.
 const command = vi.hoisted(() => vi.fn());
 vi.mock("../apps/desktop/src/local-store", () => ({
   localCommand: command,
@@ -116,5 +117,78 @@ describe("Mac sub-behaviors", () => {
     expect(write!.parentBehaviorId).toBe(parent);
     expect(write!.transitions.map(({ occurrenceId, status, event }) => [occurrenceId, status, event?.behavior_id, event?.status]))
       .toEqual([[occurrenceIds[0], "completed", cerave, "completed"], [occurrenceIds[1], "completed", retinol, "completed"]]);
+  });
+});
+
+// End now, Start again, Pause and Resume now write one local configuration revision through
+// the shared core rule, then refresh so generation removes or restores rows.
+describe("Mac run actions", () => {
+  const { category: _category, schedules: nestedSchedules, schedule_slots: slots, ...storedBehavior } = stored;
+  void _category;
+  const fixture = {
+    behavior: { ...storedBehavior, archive_notes: storedBehavior.archive_notes ?? [],
+      end_on: null, end_time: null, pause_from_on: null, pause_from_time: null, pause_back_on: null },
+    schedules: nestedSchedules!.map(({ schedule_slots: _slots, ...schedule }) => { void _slots; return schedule; }),
+    slots,
+    revision: 3,
+  } as Graph;
+  let current: Graph;
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    // 2:07:30 PM in New York on Nov 20, 2026.
+    vi.setSystemTime(new Date("2026-11-20T19:07:30Z"));
+    current = structuredClone(fixture);
+    command.mockImplementation(async (operation: keyof LocalCommandMap, input: { graph?: LocalBehaviorGraph }) => {
+      if (operation === "readBehaviorGraphs") return [structuredClone(current)];
+      if (operation === "readCategories") return [];
+      if (operation === "updateBehaviorGraph") {
+        current = { ...input.graph!, revision: current.revision + 1 };
+        return structuredClone(current);
+      }
+      throw new Error(`Unexpected operation ${operation}`);
+    });
+  });
+  afterEach(() => vi.useRealTimers());
+
+  const form = (fields: Record<string, string>) => {
+    const data = new FormData();
+    data.set("behavior_id", "behavior");
+    data.set("expected_updated_at", current.behavior.updated_at);
+    for (const [name, value] of Object.entries(fields)) data.set(name, value);
+    return data;
+  };
+  const lastCommit = () => calls("updateBehaviorGraph").at(-1)!;
+
+  it("End now stops this minute and writes one revision naming the end", async () => {
+    const refresh = vi.fn();
+    const { runAction } = createLocalBehaviorActions(profile, refresh);
+    const result = await runAction(idle, form({ run_action: "end_now" }));
+    expect(result).toMatchObject({ status: "success", message: "Read ended. Start again brings it back." });
+    const commit = lastCommit();
+    expect(commit.graph.behavior).toMatchObject({ end_on: "2026-11-20", end_time: "14:08:00" });
+    expect(commit.configurationEvent).toMatchObject({ event_kind: "revision", changed_fields: ["end"], reason_code: "behavior_ended" });
+    expect(commit.configurationEvent!.next_configuration).toMatchObject({ end: { on: "2026-11-20", time: "14:08:00" }, pause: null });
+    expect(refresh).toHaveBeenCalledOnce();
+  });
+
+  it("Pause from today starts now, and Resume now clears it", async () => {
+    const { runAction } = createLocalBehaviorActions(profile, vi.fn());
+    const paused = await runAction(idle, form({ run_action: "pause", pause_from_on: "2026-11-20", pause_back_on: "2026-11-24" }));
+    expect(paused).toMatchObject({ status: "success", message: "Read is paused, back Nov 24." });
+    expect(lastCommit().graph.behavior).toMatchObject({ pause_from_on: "2026-11-20", pause_from_time: "14:07:00", pause_back_on: "2026-11-24" });
+    expect(lastCommit().configurationEvent).toMatchObject({ changed_fields: ["pause"] });
+    const resumed = await runAction(idle, form({ run_action: "resume" }));
+    expect(resumed).toMatchObject({ status: "success" });
+    expect(lastCommit().graph.behavior).toMatchObject({ pause_from_on: null, pause_from_time: null, pause_back_on: null });
+  });
+
+  it("refuses a pause with no back-on day and writes nothing", async () => {
+    const refresh = vi.fn();
+    const { runAction } = createLocalBehaviorActions(profile, refresh);
+    const result = await runAction(idle, form({ run_action: "pause", pause_from_on: "2026-11-20" }));
+    expect(result.status).toBe("error");
+    expect(calls("updateBehaviorGraph")).toHaveLength(0);
+    expect(refresh).not.toHaveBeenCalled();
   });
 });

@@ -64,6 +64,7 @@ vi.mock("@/lib/services/connector-credentials", () => {
 import { applyHevyActivityRefresh, connectHevy, disconnectHevy, getHevyActivities, getHevyConnection } from "@/lib/services/hevy.service";
 import type { HevyFetch } from "@/lib/services/hevy-provider";
 import { GET as activitiesRoute } from "@/app/api/hevy/activities/route";
+import { expectStalledReadDiscarded } from "./helpers/connector-test-helpers";
 import { DELETE as disconnectRoute, GET as connectionRoute, POST as connectRoute } from "@/app/api/hevy/connection/route";
 
 const fixture = (name: string) => JSON.parse(readFileSync(join(__dirname, "fixtures/hevy", name), "utf8")) as Record<string, unknown>;
@@ -88,8 +89,7 @@ const clock = () => NOW;
 const fast = { clock, sleep: async () => undefined, random: () => 0 };
 
 beforeEach(() => {
-  life.connection = null; life.credential = null; life.marked = 0; life.verifyResult = null;
-  life.credentialWait = null; life.fenceWait = null;
+  Object.assign(life, { connection: null, credential: null, marked: 0, verifyResult: null, credentialWait: null, fenceWait: null });
 });
 afterEach(() => { vi.unstubAllEnvs(); vi.restoreAllMocks(); });
 
@@ -190,20 +190,17 @@ describe("Hevy activity reads", () => {
     await expect(getHevyActivities(caller(), "2026-10-18", "2026-10-18", { fetch: hevyFetch({}).fetch, ...fast })).rejects.toMatchObject({ code: "not_connected" });
   });
 
-  it.each(["credential", "final fence"])("bounds a stalled %s read and discards late completion", async (stage) => {
+  it.each(["credential", "final fence"] as const)("bounds a stalled %s read and discards late completion", async (stage) => {
     const { fetch, calls } = hevyFetch(fixture("workouts-page.json"));
-    let release!: () => void;
-    const pending = new Promise<void>((resolve) => { release = resolve; });
-    if (stage === "credential") life.credentialWait = pending;
-    else life.fenceWait = pending;
-    const result = getHevyActivities(caller(), "2026-10-18", "2026-10-18", { fetch, ...fast, deadlineMs: 20 });
-    await expect(result).rejects.toMatchObject({ code: "timeout" });
-    const count = calls.length;
-    expect(count).toBe(stage === "credential" ? 0 : 3);
-    release();
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(calls).toHaveLength(count);
-    await expect(result).rejects.toMatchObject({ code: "timeout" });
+    const stall = () => {
+      let release!: () => void;
+      const pending = new Promise<void>((resolve) => { release = resolve; });
+      if (stage === "credential") life.credentialWait = pending;
+      else life.fenceWait = pending;
+      return release;
+    };
+    await expectStalledReadDiscarded({ stage, stall, callCount: () => calls.length, fenceCalls: 3,
+      read: () => getHevyActivities(caller(), "2026-10-18", "2026-10-18", { fetch, ...fast, deadlineMs: 20 }) });
   });
 });
 
@@ -255,9 +252,15 @@ describe("Hevy snapshot replacement", () => {
 });
 
 describe("Hevy routes", () => {
-  function stubSupabase() {
+  const CONNECTION = "https://cadence.example/api/hevy/connection";
+  const headers = { authorization: "Bearer synthetic" };
+  const post = (body: string) => connectRoute(new Request(CONNECTION, { method: "POST", headers, body }));
+  const stubSupabaseEnv = () => {
     vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://supabase.example");
     vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", "publishable");
+  };
+  function stubSupabase() {
+    stubSupabaseEnv();
     return vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
       const url = String(input instanceof Request ? input.url : input);
       if (url.startsWith("https://supabase.example/auth/v1/user")) return Response.json({ id: OWNER, aud: "authenticated" });
@@ -271,9 +274,7 @@ describe("Hevy routes", () => {
 
   it("rejects cross-origin key submission before authentication or Hevy", async () => {
     const fetcher = stubSupabase();
-    const request = new NextRequest("https://cadence.example/api/hevy/connection", { method: "POST", headers: { origin: "https://attacker.invalid" },
-      body: JSON.stringify({ apiKey: KEY }) });
-    const response = await connectRoute(request);
+    const response = await connectRoute(new NextRequest(CONNECTION, { method: "POST", headers: { origin: "https://attacker.invalid" }, body: JSON.stringify({ apiKey: KEY }) }));
     expect(response.status).toBe(401);
     expect(await response.text()).not.toContain(KEY);
     expect(fetcher).not.toHaveBeenCalled();
@@ -281,23 +282,20 @@ describe("Hevy routes", () => {
 
   it("accepts a bounded key submission, returns no key, and stores nothing on the client", async () => {
     stubSupabase();
-    const request = new Request("https://cadence.example/api/hevy/connection", { method: "POST", headers: { authorization: "Bearer synthetic" },
-      body: JSON.stringify({ apiKey: KEY }) });
-    const response = await connectRoute(request);
+    const response = await post(JSON.stringify({ apiKey: KEY }));
     expect(response.status).toBe(200);
     expect(response.headers.get("cache-control")).toBe("no-store");
     const text = await response.text();
     expect(text).not.toContain(KEY);
     expect(JSON.parse(text)).toMatchObject({ provider: "hevy", status: "connected" });
-    const status = await connectionRoute(new Request("https://cadence.example/api/hevy/connection", { headers: { authorization: "Bearer synthetic" } }));
+    const status = await connectionRoute(new Request(CONNECTION, { headers }));
     expect(await status.json()).toMatchObject({ status: "connected" });
   });
 
   it("rejects oversized and malformed bodies with only a code", async () => {
     stubSupabase();
     for (const body of [JSON.stringify({ apiKey: "x".repeat(9_000) }), "{not json", JSON.stringify({ apiKey: KEY, extra: true })]) {
-      const response = await connectRoute(new Request("https://cadence.example/api/hevy/connection", { method: "POST",
-        headers: { authorization: "Bearer synthetic" }, body }));
+      const response = await post(body);
       expect(response.status).toBe(400);
       expect(await response.json()).toEqual({ error: "invalid_request" });
     }
@@ -305,8 +303,7 @@ describe("Hevy routes", () => {
 
   it("serves activities and disconnect with stable shapes", async () => {
     stubSupabase();
-    const headers = { authorization: "Bearer synthetic" };
-    await connectRoute(new Request("https://cadence.example/api/hevy/connection", { method: "POST", headers, body: JSON.stringify({ apiKey: KEY }) }));
+    await post(JSON.stringify({ apiKey: KEY }));
     const today = Temporal.Now.instant().toZonedDateTimeISO("America/New_York").toPlainDate();
     const response = await activitiesRoute(new Request(`https://cadence.example/api/hevy/activities?start=${today.subtract({ days: 30 })}&end=${today}`, { headers }));
     expect(response.status).toBe(200);
@@ -315,7 +312,7 @@ describe("Hevy routes", () => {
     expect(JSON.parse(text)).toMatchObject({ source: "hevy", adapterVersion: "hevy-workouts-v1" });
     const invalid = await activitiesRoute(new Request("https://cadence.example/api/hevy/activities?start=2020-01-01&end=2020-03-01", { headers }));
     expect(invalid.status).toBe(400);
-    const removed = await disconnectRoute(new Request("https://cadence.example/api/hevy/connection", { method: "DELETE", headers }));
+    const removed = await disconnectRoute(new Request(CONNECTION, { method: "DELETE", headers }));
     expect(await removed.json()).toMatchObject({ status: "disconnected", revocation: "hevy_api_key" });
     const after = await activitiesRoute(new Request(`https://cadence.example/api/hevy/activities?start=${today}&end=${today}`, { headers }));
     expect(after.status).toBe(409);
@@ -323,10 +320,9 @@ describe("Hevy routes", () => {
   });
 
   it("requires authentication for status reads", async () => {
-    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://supabase.example");
-    vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", "publishable");
+    stubSupabaseEnv();
     vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(JSON.stringify({ message: "bad jwt" }), { status: 401 }));
-    const response = await connectionRoute(new Request("https://cadence.example/api/hevy/connection", { headers: { authorization: "Bearer forged" } }));
+    const response = await connectionRoute(new Request(CONNECTION, { headers: { authorization: "Bearer forged" } }));
     expect(response.status).toBe(401);
     expect(await response.json()).toEqual({ error: "unauthenticated" });
   });

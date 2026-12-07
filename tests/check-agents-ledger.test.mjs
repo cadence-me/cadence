@@ -1,8 +1,8 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { spawnSync } from "node:child_process";
-import { afterEach, describe, expect, it } from "vitest";
+import { execFile, spawnSync } from "node:child_process";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   TRACKED_IGNORED_ALLOWLIST,
   duplicateTicketHeadings,
@@ -38,12 +38,34 @@ function gitOk(cwd, ...args) {
   return result.output;
 }
 
-function temporaryRepository() {
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "cadence-ledger-"));
+function gitAsync(cwd, ...args) {
+  return new Promise((resolve) => {
+    execFile("git", args, { cwd, encoding: "utf8", env: gitEnv }, (error, stdout, stderr) => {
+      resolve({ status: error ? error.code : 0, output: `${stdout}${stderr}` });
+    });
+  });
+}
+
+function temporaryDirectory(prefix = "cadence-ledger-") {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
   temporaryDirectories.push(directory);
-  gitOk(directory, "init", "-q", "-b", "main");
   return directory;
 }
+
+/** A private copy of a template repository built once in beforeAll. */
+function copyOf(template) {
+  const directory = temporaryDirectory();
+  fs.cpSync(template, directory, { recursive: true });
+  return directory;
+}
+
+let emptyRepository;
+beforeAll(() => {
+  emptyRepository = temporaryDirectory();
+  gitOk(emptyRepository, "init", "-q", "-b", "main");
+});
+
+const temporaryRepository = () => copyOf(emptyRepository);
 
 function write(directory, relativePath, content) {
   const target = path.join(directory, relativePath);
@@ -51,18 +73,14 @@ function write(directory, relativePath, content) {
   fs.writeFileSync(target, content);
 }
 
-afterEach(() => {
+afterAll(() => {
   while (temporaryDirectories.length > 0) {
     fs.rmSync(temporaryDirectories.pop(), { recursive: true, force: true });
   }
 });
 
 describe("duplicateTicketHeadings", () => {
-  it("passes on the current docs/TICKETS.md", () => {
-    const tickets = fs.readFileSync(path.join(repoRoot, "docs/TICKETS.md"), "utf8");
-    expect(duplicateTicketHeadings(tickets)).toEqual([]);
-  });
-
+  // npm run agents:check runs duplicateTicketHeadings on the real docs/TICKETS.md.
   it("reports a repeated ID with both line numbers, normalising leading zeros", () => {
     const fixture = fs.readFileSync(
       path.join(repoRoot, "tests/fixtures/governance/tickets-duplicate-heading.md"),
@@ -134,8 +152,7 @@ describe("trackedIgnoredFiles", () => {
   });
 
   it("skips outside a Git work tree and below its top level", () => {
-    const plain = fs.mkdtempSync(path.join(os.tmpdir(), "cadence-ledger-plain-"));
-    temporaryDirectories.push(plain);
+    const plain = temporaryDirectory("cadence-ledger-plain-");
     expect(trackedIgnoredFiles(plain)).toBeNull();
 
     const repository = temporaryRepository();
@@ -145,22 +162,23 @@ describe("trackedIgnoredFiles", () => {
 });
 
 describe(".gitattributes union merge for docs/TICKETS.md", () => {
-  function ledgerRepository({ withAttributes = true } = {}) {
-    const repository = temporaryRepository();
-    if (withAttributes) fs.copyFileSync(path.join(repoRoot, ".gitattributes"), path.join(repository, ".gitattributes"));
-    write(repository, "docs/TICKETS.md", fs.readFileSync(path.join(repoRoot, "docs/TICKETS.md"), "utf8"));
-    gitOk(repository, "add", ".");
-    gitOk(repository, "commit", "-q", "-m", "base");
-
-    const appendTicket = (branch, heading) => {
-      gitOk(repository, "switch", "-q", "-c", branch, "main");
-      fs.appendFileSync(path.join(repository, "docs/TICKETS.md"), `\n${heading}\n\nBody for ${branch}.\n`);
-      gitOk(repository, "commit", "-q", "-am", heading);
-    };
-    appendTicket("first", "## Ticket 9001: First branch entry");
-    appendTicket("second", "## Ticket 9002: Second branch entry");
-    return repository;
-  }
+  // Two branches off main, each appending one ticket to the real docs/TICKETS.md.
+  const templates = {};
+  beforeAll(() => {
+    for (const withAttributes of [true, false]) {
+      const repository = temporaryRepository();
+      if (withAttributes) fs.copyFileSync(path.join(repoRoot, ".gitattributes"), path.join(repository, ".gitattributes"));
+      write(repository, "docs/TICKETS.md", fs.readFileSync(path.join(repoRoot, "docs/TICKETS.md"), "utf8"));
+      gitOk(repository, "add", ".");
+      gitOk(repository, "commit", "-q", "-m", "base");
+      for (const [branch, heading] of [["first", "## Ticket 9001: First branch entry"], ["second", "## Ticket 9002: Second branch entry"]]) {
+        gitOk(repository, "switch", "-q", "-c", branch, "main");
+        fs.appendFileSync(path.join(repository, "docs/TICKETS.md"), `\n${heading}\n\nBody for ${branch}.\n`);
+        gitOk(repository, "commit", "-q", "-am", heading);
+      }
+      templates[withAttributes] = repository;
+    }
+  });
 
   function expectBothEntries(repository) {
     const merged = fs.readFileSync(path.join(repository, "docs/TICKETS.md"), "utf8");
@@ -170,25 +188,20 @@ describe(".gitattributes union merge for docs/TICKETS.md", () => {
     expect(duplicateTicketHeadings(merged)).toEqual([]);
   }
 
-  it("keeps both appended entries under git merge", () => {
-    const repository = ledgerRepository();
-    gitOk(repository, "switch", "-q", "first");
-    const result = git(repository, "merge", "--no-edit", "second");
+  it.concurrent.each([
+    ["merge", "first", ["merge", "--no-edit", "second"]],
+    ["rebase", "second", ["rebase", "first"]],
+  ])("keeps both appended entries under git %s", async (_name, branch, args) => {
+    const repository = copyOf(templates[true]);
+    await gitAsync(repository, "switch", "-q", branch);
+    const result = await gitAsync(repository, ...args);
     expect(result.status, result.output).toBe(0);
     expectBothEntries(repository);
   });
 
-  it("keeps both appended entries under git rebase", () => {
-    const repository = ledgerRepository();
-    gitOk(repository, "switch", "-q", "second");
-    const result = git(repository, "rebase", "first");
-    expect(result.status, result.output).toBe(0);
-    expectBothEntries(repository);
-  });
-
-  it("conflicts without the attribute, so the attribute does the work", () => {
-    const repository = ledgerRepository({ withAttributes: false });
-    gitOk(repository, "switch", "-q", "first");
-    expect(git(repository, "merge", "--no-edit", "second").status).not.toBe(0);
+  it.concurrent("conflicts without the attribute, so the attribute does the work", async () => {
+    const repository = copyOf(templates[false]);
+    await gitAsync(repository, "switch", "-q", "first");
+    expect((await gitAsync(repository, "merge", "--no-edit", "second")).status).not.toBe(0);
   });
 });

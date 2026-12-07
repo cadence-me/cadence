@@ -1,6 +1,5 @@
 // @vitest-environment jsdom
 import { act } from "react";
-import { createRoot } from "react-dom/client";
 import { describe, expect, it, vi } from "vitest";
 
 import { PERIOD_MESSAGES } from "@cadence/core/resolvers/period.resolver";
@@ -12,8 +11,8 @@ import { PeriodDayControls, PeriodList } from "../components/periods/PeriodContr
 import { DayNoteControl } from "../components/timeline/DayNoteControl";
 import { TimelineGroup } from "../components/timeline/TimelineGroup";
 import type { OccurrenceFormAction, TimelineDaySection } from "../lib/types/timeline";
+import { click, findButton, mount, setValue } from "./helpers/dom-test-harness";
 
-Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
 const TODAY = "2026-11-09";
 const SICK: PeriodView = { id: "p-sick", label: "Sick", start_on: "2026-11-03", end_on: null, note: "Stayed home", revision: 2 };
@@ -42,36 +41,16 @@ function recordingActions(reply: (call: Recorded) => PeriodActionState = (call) 
   return { calls, actions };
 }
 
-async function render(node: React.ReactNode, onRefresh: () => void = () => undefined) {
-  const container = document.createElement("div");
-  document.body.append(container);
-  const root = createRoot(container);
-  const draw = (next: React.ReactNode) => act(async () => root.render(<RefreshProvider onRefresh={onRefresh}>{next}</RefreshProvider>));
-  await draw(node);
-  return {
-    container,
-    rerender: draw,
-    unmount: async () => {
-      await act(async () => root.unmount());
-      container.remove();
-    },
-  };
-}
-
-function setValue(element: HTMLInputElement | HTMLTextAreaElement, value: string) {
-  const prototype = element instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
-  Object.getOwnPropertyDescriptor(prototype, "value")?.set?.call(element, value);
-  element.dispatchEvent(new Event("input", { bubbles: true }));
-}
-
-const button = (container: HTMLElement, text: string) =>
-  [...container.querySelectorAll("button")].find((item) => item.textContent?.trim() === text);
+const render = async (node: React.ReactNode, onRefresh: () => void = () => undefined) => {
+  const view = await mount(node, (next) => <RefreshProvider onRefresh={onRefresh}>{next}</RefreshProvider>);
+  return { ...view, rerender: view.render };
+};
+const button = (container: HTMLElement, text: string) => findButton(container, text);
 const field = <T extends HTMLElement = HTMLInputElement>(container: HTMLElement, label: string) => {
   const found = [...container.querySelectorAll("label")].find((item) => item.textContent === label);
   return found ? container.querySelector<T>(`#${CSS.escape(found.htmlFor)}`) : null;
 };
 const noteField = (container: HTMLElement) => container.querySelector<HTMLTextAreaElement>('[data-period-editor] textarea[name="note"]');
-const click = (element: Element | null | undefined) => act(async () => { (element as HTMLElement).click(); });
 
 function dayControls(overrides: Partial<React.ComponentProps<typeof PeriodDayControls>> = {}) {
   return (

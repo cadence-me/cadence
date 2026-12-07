@@ -6,11 +6,7 @@ import type { LeaveReminderRecordPatch, LeaveReminderStore } from "../lib/db/lea
 import type { LeaveReminderCaller } from "../lib/integrations/leave-reminder-caller";
 import type { LeaveReminderDelivery, LeaveReminderMessage } from "../lib/services/leave-reminder-delivery";
 import {
-  processLeaveReminders,
-  visitLeaveReminderAccount,
-  type LeaveReminderAccountPort,
-  type LeaveReminderPlannedTrip,
-  type LeaveReminderRouted,
+  processLeaveReminders, visitLeaveReminderAccount, type LeaveReminderAccountPort, type LeaveReminderPlannedTrip, type LeaveReminderRouted,
   type LeaveReminderSendRead,
 } from "../lib/services/leave-reminder-job.service";
 
@@ -189,17 +185,20 @@ function harness(options: Readonly<{ store?: MemoryStore; preparationSeconds?: n
     },
     updatePaused: async () => world.updatePaused,
   });
-  const visit = async (at: string) => {
-    const account = { userId: USER_ID, nextCheckAt: store.accountNextCheckAt ?? at };
-    return visitLeaveReminderAccount(port(), account, Temporal.Instant.from(at), deliver);
-  };
-  return { store, world, sent, deliver, port, visit, preparation };
+  /** Visits with `visitPort` as the account's next check (or `nextCheckAt`) at `at`. */
+  const visitWith = (visitPort: LeaveReminderAccountPort, at: string, nextCheckAt = store.accountNextCheckAt ?? at) =>
+    visitLeaveReminderAccount(visitPort, { userId: USER_ID, nextCheckAt }, Temporal.Instant.from(at), deliver);
+  const visit = (at: string) => visitWith(port(), at);
+  return { store, world, sent, deliver, port, visit, visitWith, preparation };
 }
 
 const only = (store: MemoryStore) => {
   expect(store.rows.size).toBe(1);
   return [...store.rows.values()][0]!;
 };
+const kinds = (sent: readonly LeaveReminderMessage[]) => sent.map((message) => message.kind);
+const kindsAndTimes = (sent: readonly LeaveReminderMessage[]) => sent.map((message) => [message.kind, message.leaveAt]);
+const ONWARD_TRIP = { ...tripFor("event-1", EVENT_START), role: "onward" as const, originRef: "outlook_calendar/breakfast" };
 
 describe("leave reminder job", () => {
   it("plans a trip, sends one reminder at its time, and never sends it twice", async () => {
@@ -232,7 +231,7 @@ describe("leave reminder job", () => {
     await visit("2026-11-06T15:00:00Z");
     expect(only(store).nextCheckAt).toBe("2026-11-06T17:30:00Z");
     await visit("2026-11-06T17:26:00Z");
-    expect(sent.map((message) => message.kind)).toEqual(["reminder"]);
+    expect(kinds(sent)).toEqual(["reminder"]);
 
     // Too soon after sending: the update route waits for the next run.
     world.leaveAt.set("event-1", "2026-11-06T17:45:00Z");
@@ -240,10 +239,7 @@ describe("leave reminder job", () => {
     expect(world.routes).toHaveLength(2);
 
     await visit("2026-11-06T17:31:00Z");
-    expect(sent.map((message) => [message.kind, message.leaveAt])).toEqual([
-      ["reminder", "2026-11-06T18:00:00Z"],
-      ["update", "2026-11-06T17:45:00Z"],
-    ]);
+    expect(kindsAndTimes(sent)).toEqual([["reminder", "2026-11-06T18:00:00Z"], ["update", "2026-11-06T17:45:00Z"]]);
     expect(only(store)).toMatchObject({ status: "sent", routeCount: 3, updateSentAt: "2026-11-06T17:31:00Z", nextCheckAt: null });
 
     // Nothing routes or sends again, however the estimate moves.
@@ -298,11 +294,11 @@ describe("leave reminder job", () => {
   });
 
   it("skips routing and drops pending trips while Travel estimates is off", async () => {
-    const { store, world, sent, port, deliver, visit } = harness();
+    const { store, world, sent, port, visit, visitWith } = harness();
     await visit("2026-11-06T15:00:00Z");
     const listTrips = vi.fn(async () => ({ trips: world.trips, calendarsLeftOut: false }));
     const off = { ...port(), listTrips, readContext: async () => ({ timezone: TZ, preparationSeconds: PREP_SECONDS, travelOn: false, habitsUpdatedAt: null }) };
-    await visitLeaveReminderAccount(off, { userId: USER_ID, nextCheckAt: store.accountNextCheckAt! }, Temporal.Instant.from("2026-11-06T17:06:00Z"), deliver);
+    await visitWith(off, "2026-11-06T17:06:00Z");
     expect(listTrips).not.toHaveBeenCalled();
     expect(world.routes).toHaveLength(1);
     expect(sent).toEqual([]);
@@ -329,7 +325,7 @@ describe("leave reminder job", () => {
     world.trips = [tripFor("event-1", EVENT_START)];
     world.calendarsLeftOut = false;
     await visit("2026-11-06T17:11:00Z");
-    expect(sent.map((message) => message.kind)).toEqual(["reminder"]);
+    expect(kinds(sent)).toEqual(["reminder"]);
     expect(only(store)).toMatchObject({ status: "sent", routeCount: 2 });
   });
 
@@ -346,16 +342,20 @@ describe("leave reminder job", () => {
 
     world.googleFails = false;
     await visit("2026-11-06T17:16:00Z");
-    expect(sent.map((message) => message.kind)).toEqual(["reminder"]);
+    expect(kinds(sent)).toEqual(["reminder"]);
   });
 
-  it("keeps a reminder pending, with no route spent, when the send step's Calendar read leaves its Calendar out", async () => {
+  it.each([
+    ["the send step's Calendar read leaves its Calendar out", "sendReadLeftOut", false],
+    ["the send-time read leaves out the previous stop's Calendar", "sendReadOriginLeftOut", true],
+  ] as const)("keeps a reminder pending, with no route spent, when %s", async (_case, flag, onward) => {
     const { store, world, sent, visit } = harness();
+    if (onward) world.trips = [ONWARD_TRIP];
     await visit("2026-11-06T15:00:00Z");
     const planned = only(store);
 
-    // The trip list read every Calendar; the send step's read then fails for the destination's Calendar.
-    world.sendReadLeftOut = true;
+    // The trip list read every Calendar; the send step's read then fails for the destination's or previous stop's Calendar.
+    world[flag] = true;
     await visit("2026-11-06T17:06:00Z");
     expect(sent).toEqual([]);
     expect(world.routes).toHaveLength(1);
@@ -363,46 +363,32 @@ describe("leave reminder job", () => {
     expect(store.accountNextCheckAt).toBe("2026-11-06T17:10:00Z");
 
     // The next visit reads it: the send route runs while the leave time is ahead.
-    world.sendReadLeftOut = false;
+    world[flag] = false;
     await visit("2026-11-06T17:11:00Z");
-    expect(sent.map((message) => message.kind)).toEqual(["reminder"]);
+    expect(kinds(sent)).toEqual(["reminder"]);
     expect(only(store)).toMatchObject({ status: "sent", routeCount: 2 });
     expect(world.routes).toHaveLength(2);
   });
 
-  it("keeps a reminder pending, with no route spent, when the send-time read leaves out the previous stop's Calendar", async () => {
-    const { store, world, sent, visit } = harness();
-    world.trips = [{ ...tripFor("event-1", EVENT_START), role: "onward", originRef: "outlook_calendar/breakfast" }];
-    await visit("2026-11-06T15:00:00Z");
-
-    world.sendReadOriginLeftOut = true;
-    await visit("2026-11-06T17:06:00Z");
-    expect(sent).toEqual([]);
-    expect(world.routes).toHaveLength(1);
-    expect(only(store)).toMatchObject({ status: "pending", routeCount: 1, nextCheckAt: "2026-11-06T17:10:00Z", processingStartedAt: null });
-
-    world.sendReadOriginLeftOut = false;
-    await visit("2026-11-06T17:11:00Z");
-    expect(sent.map((message) => message.kind)).toEqual(["reminder"]);
-    expect(only(store)).toMatchObject({ status: "sent", routeCount: 2 });
-  });
-
-  it("keeps the update check, with no route spent, when the update step's read leaves out the previous stop's Calendar", async () => {
+  it.each([
+    ["the update step's read leaves out the previous stop's Calendar", "sendReadOriginLeftOut", true],
+    ["the update step's read leaves its Calendar out", "sendReadLeftOut", false],
+  ] as const)("keeps the update check, with no route spent, when %s", async (_case, flag, onward) => {
     const { store, world, sent, visit } = harness({ preparationSeconds: 30 * 60 });
-    world.trips = [{ ...tripFor("event-1", EVENT_START), role: "onward", originRef: "outlook_calendar/breakfast" }];
+    if (onward) world.trips = [ONWARD_TRIP];
     world.leaveAt.set("event-1", "2026-11-06T18:00:00Z");
     await visit("2026-11-06T15:00:00Z");
     await visit("2026-11-06T17:26:00Z");
     world.leaveAt.set("event-1", "2026-11-06T17:45:00Z");
 
-    world.sendReadOriginLeftOut = true;
+    world[flag] = true;
     await visit("2026-11-06T17:31:00Z");
     expect(world.routes).toHaveLength(2);
     expect(only(store)).toMatchObject({ status: "sent", routeCount: 2, nextCheckAt: "2026-11-06T17:30:00Z", updateSentAt: null, processingStartedAt: null });
 
-    world.sendReadOriginLeftOut = false;
+    world[flag] = false;
     await visit("2026-11-06T17:36:00Z");
-    expect(sent.map((message) => message.kind)).toEqual(["reminder", "update"]);
+    expect(kindsAndTimes(sent)).toEqual([["reminder", "2026-11-06T18:00:00Z"], ["update", "2026-11-06T17:45:00Z"]]);
     expect(only(store)).toMatchObject({ status: "sent", routeCount: 3, nextCheckAt: null });
   });
 
@@ -416,29 +402,8 @@ describe("leave reminder job", () => {
 
     world.sendReadLeftOut = false;
     await visit("2026-11-06T17:11:00Z");
-    expect(sent.map((message) => message.kind)).toEqual(["reminder"]);
+    expect(kinds(sent)).toEqual(["reminder"]);
     expect(only(store)).toMatchObject({ status: "sent", routeCount: 2 });
-  });
-
-  it("keeps the update check, with no route spent, when the update step's read leaves its Calendar out", async () => {
-    const { store, world, sent, visit } = harness({ preparationSeconds: 30 * 60 });
-    world.leaveAt.set("event-1", "2026-11-06T18:00:00Z");
-    await visit("2026-11-06T15:00:00Z");
-    await visit("2026-11-06T17:26:00Z");
-    world.leaveAt.set("event-1", "2026-11-06T17:45:00Z");
-
-    world.sendReadLeftOut = true;
-    await visit("2026-11-06T17:31:00Z");
-    expect(world.routes).toHaveLength(2);
-    expect(only(store)).toMatchObject({ status: "sent", routeCount: 2, nextCheckAt: "2026-11-06T17:30:00Z", updateSentAt: null, processingStartedAt: null });
-
-    world.sendReadLeftOut = false;
-    await visit("2026-11-06T17:36:00Z");
-    expect(sent.map((message) => [message.kind, message.leaveAt])).toEqual([
-      ["reminder", "2026-11-06T18:00:00Z"],
-      ["update", "2026-11-06T17:45:00Z"],
-    ]);
-    expect(only(store)).toMatchObject({ status: "sent", routeCount: 3, nextCheckAt: null });
   });
 
   it("releases its claims, with no route spent, when the send-time read fails outright", async () => {
@@ -476,25 +441,24 @@ describe("leave reminder job", () => {
   });
 
   it("does not send after reminders are turned off", async () => {
-    const { store, sent, port, deliver } = harness();
+    const { store, sent, port, visitWith } = harness();
     const visitPort = port();
-    await visitLeaveReminderAccount(visitPort, { userId: USER_ID, nextCheckAt: store.accountNextCheckAt! }, Temporal.Instant.from("2026-11-06T15:00:00Z"), deliver);
+    await visitWith(visitPort, "2026-11-06T15:00:00Z");
     const original = store.remindersEnabled.bind(store);
     store.remindersEnabled = async () => { store.turnOff(); return original(); };
     store.accountNextCheckAt = "2026-11-06T17:10:00Z";
-    await visitLeaveReminderAccount(visitPort, { userId: USER_ID, nextCheckAt: "2026-11-06T17:10:00Z" }, Temporal.Instant.from("2026-11-06T17:06:00Z"), deliver);
+    await visitWith(visitPort, "2026-11-06T17:06:00Z", "2026-11-06T17:10:00Z");
     expect(sent).toEqual([]);
     expect(store.rows.size).toBe(0);
   });
 
   it("never sends twice from overlapping runs", async () => {
-    const { store, sent, visit, port, deliver } = harness();
+    const { store, sent, visit, port, visitWith } = harness();
     await visit("2026-11-06T15:00:00Z");
     store.accountNextCheckAt = "2026-11-06T17:10:00Z";
     // Both runs selected the account with the same next check time.
-    const account = { userId: USER_ID, nextCheckAt: "2026-11-06T17:10:00Z" };
-    const at = Temporal.Instant.from("2026-11-06T17:06:00Z");
-    const results = await Promise.all([visitLeaveReminderAccount(port(), account, at, deliver), visitLeaveReminderAccount(port(), account, at, deliver)]);
+    const both = () => visitWith(port(), "2026-11-06T17:06:00Z", "2026-11-06T17:10:00Z");
+    const results = await Promise.all([both(), both()]);
     expect(results.map((result) => result.kind).sort()).toEqual(["skipped", "visited"]);
     expect(sent).toHaveLength(1);
   });
@@ -530,9 +494,7 @@ describe("leave reminder job", () => {
     await visit("2026-11-06T16:46:00Z");
     const stored = JSON.stringify([...store.rows.values()]);
     expect(stored).not.toContain(TITLE);
-    expect(stored).not.toContain("event-1");
-    expect(stored).not.toContain("2026-11-06T17:20:00Z");
-    expect(stored).not.toContain("1800");
+    for (const text of ["event-1", "2026-11-06T17:20:00Z", "1800"]) expect(stored).not.toContain(text);
   });
 
   it("cancels yesterday's unsent reminders at the new local date across the fall-back change", async () => {
@@ -552,16 +514,9 @@ describe("leave reminder job", () => {
 
 describe("processLeaveReminders", () => {
   it("selects accounts due within the next 5 minutes, bounded, and visits each as its user", async () => {
-    const selectDueAccounts = vi.fn(async () => [
-      { userId: "a", nextCheckAt: "2026-11-06T15:00:00Z" },
-      { userId: "b", nextCheckAt: "2026-11-06T15:03:00Z" },
-    ]);
+    const selectDueAccounts = vi.fn(async () => [{ userId: "a", nextCheckAt: "2026-11-06T15:00:00Z" }, { userId: "b", nextCheckAt: "2026-11-06T15:03:00Z" }]);
     const opened: string[] = [];
-    const result = await processLeaveReminders({
-      now: () => Temporal.Instant.from("2026-11-06T15:00:00Z"),
-      limit: 500,
-      deliver: vi.fn(),
-      selectDueAccounts,
+    const result = await processLeaveReminders({ now: () => Temporal.Instant.from("2026-11-06T15:00:00Z"), limit: 500, deliver: vi.fn(), selectDueAccounts,
       openAccount: (userId) => {
         opened.push(userId);
         const { port } = harness();
@@ -575,11 +530,7 @@ describe("processLeaveReminders", () => {
 
   it("starts no visit after its run budget", async () => {
     let clock = Temporal.Instant.from("2026-11-06T15:00:00Z");
-    const result = await processLeaveReminders({
-      now: () => (clock = clock.add({ seconds: 30 })),
-      runBudgetMs: 40_000,
-      deliver: vi.fn(),
-      selectDueAccounts: async () => [{ userId: "a", nextCheckAt: "x" }, { userId: "b", nextCheckAt: "x" }, { userId: "c", nextCheckAt: "x" }],
+    const result = await processLeaveReminders({ now: () => (clock = clock.add({ seconds: 30 })), runBudgetMs: 40_000, deliver: vi.fn(), selectDueAccounts: async () => [{ userId: "a", nextCheckAt: "x" }, { userId: "b", nextCheckAt: "x" }, { userId: "c", nextCheckAt: "x" }],
       openAccount: () => { throw new Error("not reached for skipped accounts"); },
     });
     expect(result.selected).toBe(3);
@@ -602,7 +553,7 @@ describe("get-ready change before the reminder sends (Codex review, Ticket 277)"
     expect(store.accountNextCheckAt).toBe("2026-11-06T16:00:00Z");
 
     await visit("2026-11-06T16:16:00Z");
-    expect(sent.map((message) => [message.kind, message.leaveAt])).toEqual([["reminder", "2026-11-06T17:20:00Z"]]);
+    expect(kindsAndTimes(sent)).toEqual([["reminder", "2026-11-06T17:20:00Z"]]);
     expect(only(store)).toMatchObject({ status: "sent", routeCount: 2, sentAt: "2026-11-06T16:16:00Z" });
     expect(world.routes).toHaveLength(2);
   });
@@ -612,7 +563,7 @@ describe("get-ready change before the reminder sends (Codex review, Ticket 277)"
     await visit("2026-11-06T15:00:00Z");
     preparation.seconds = 60 * 60;
     await visit("2026-11-06T16:40:00Z");
-    expect(sent.map((message) => [message.kind, message.leaveAt])).toEqual([["reminder", "2026-11-06T17:20:00Z"]]);
+    expect(kindsAndTimes(sent)).toEqual([["reminder", "2026-11-06T17:20:00Z"]]);
     expect(only(store)).toMatchObject({ status: "sent", routeCount: 2 });
     expect(world.routes).toHaveLength(2);
   });
@@ -650,17 +601,12 @@ describe("decision D15 update threshold (verifier, Ticket 277)", () => {
   async function sentReminder(options: Readonly<{ preparation?: { seconds: number } }> = {}) {
     const preparation = options.preparation ?? { seconds: 30 * 60 };
     const h = harness({ preparationSeconds: 30 * 60 });
-    const port = h.port;
     h.world.leaveAt.set("event-1", "2026-11-06T18:00:00Z");
-    const visitWith = async (at: string, habitsUpdatedAt: string | null = null, preparationChangedAt: string | null = null) => {
-      const base = port();
-      const custom = { ...base, readContext: async () => ({ timezone: TZ, preparationSeconds: preparation.seconds, travelOn: true, habitsUpdatedAt,
-        preparationChangedAt }) };
-      return visitLeaveReminderAccount(custom, { userId: USER_ID, nextCheckAt: h.store.accountNextCheckAt ?? at }, Temporal.Instant.from(at), h.deliver);
-    };
+    const visitWith = (at: string, habitsUpdatedAt: string | null = null, preparationChangedAt: string | null = null) => h.visitWith({ ...h.port(),
+      readContext: async () => ({ timezone: TZ, preparationSeconds: preparation.seconds, travelOn: true, habitsUpdatedAt, preparationChangedAt }) }, at);
     await visitWith("2026-11-06T15:00:00Z");
     await visitWith("2026-11-06T17:26:00Z");
-    expect(h.sent.map((message) => [message.kind, message.leaveAt])).toEqual([["reminder", "2026-11-06T18:00:00Z"]]);
+    expect(kindsAndTimes(h.sent)).toEqual([["reminder", "2026-11-06T18:00:00Z"]]);
     expect(only(h.store)).toMatchObject({ status: "sent", nextCheckAt: "2026-11-06T17:30:00Z", routeCount: 2 });
     return { ...h, preparation, visitWith };
   }
@@ -672,9 +618,7 @@ describe("decision D15 update threshold (verifier, Ticket 277)", () => {
     world.leaveAt.set("event-1", "2026-11-06T17:38:00Z");
     await visitWith("2026-11-06T17:36:00Z");
     await visitWith("2026-11-06T17:41:00Z");
-    expect(sent.map((message) => [message.kind, message.leaveAt])).toEqual([
-      ["reminder", "2026-11-06T18:00:00Z"], ["update", "2026-11-06T17:50:00Z"],
-    ]);
+    expect(kindsAndTimes(sent)).toEqual([["reminder", "2026-11-06T18:00:00Z"], ["update", "2026-11-06T17:50:00Z"]]);
     expect(only(store)).toMatchObject({ routeCount: 3, updateSentAt: "2026-11-06T17:31:00Z", nextCheckAt: null });
     expect(world.routes).toHaveLength(3);
   });
@@ -710,13 +654,6 @@ describe("decision D15 update threshold (verifier, Ticket 277)", () => {
     expect(world.routes).toHaveLength(2);
   });
 
-  it("keeps the exact rule when habits last changed before the reminder was sent", async () => {
-    const { sent, world, visitWith } = await sentReminder();
-    world.leaveAt.set("event-1", "2026-11-06T17:50:00Z");
-    await visitWith("2026-11-06T17:31:00Z", "2026-11-06T09:00:00.000000Z", "2026-11-06T09:00:00.000000Z");
-    expect(sent.map((message) => message.kind)).toEqual(["reminder", "update"]);
-  });
-
   // Wave 4 final check: habits_updated_at comes from the Mac's clock and arrives when the Mac
   // syncs. The database stamps preparation_changed_at itself, so skew can only close a check.
   it.each([
@@ -741,11 +678,14 @@ describe("decision D15 update threshold (verifier, Ticket 277)", () => {
     expect(world.routes).toHaveLength(2);
   });
 
-  it("keeps the exact rule when the database stamped the change more than a minute before sending", async () => {
+  it.each([
+    ["habits last changed before the reminder was sent", "2026-11-06T09:00:00.000000Z"],
+    ["the database stamped the change more than a minute before sending", "2026-11-06T17:24:59.000000Z"],
+  ])("keeps the exact rule when %s", async (_case, preparationChangedAt) => {
     const { sent, world, visitWith } = await sentReminder();
     world.leaveAt.set("event-1", "2026-11-06T17:50:00Z");
-    await visitWith("2026-11-06T17:31:00Z", "2026-11-06T09:00:00.000000Z", "2026-11-06T17:24:59.000000Z");
-    expect(sent.map((message) => message.kind)).toEqual(["reminder", "update"]);
+    await visitWith("2026-11-06T17:31:00Z", "2026-11-06T09:00:00.000000Z", preparationChangedAt);
+    expect(kinds(sent)).toEqual(["reminder", "update"]);
   });
 });
 
@@ -754,7 +694,7 @@ describe("spend after a routing failure (Wave 4 final check)", () => {
   // reserve_travel_provider_spend before every provider call and never refunds a reservation.
   // A refused reservation reserves nothing and surfaces as a budget-refused result.
   it("reserves again on each retry after a throw that followed spending, and never passes the monthly ceiling", async () => {
-    const { store, world, sent, port } = harness();
+    const { store, world, sent, port, visitWith } = harness();
     const ledger = { ceiling: 3, reserved: 0, attempts: 0 };
     let throwAfterSpend = false;
     const spendingPort = (): LeaveReminderAccountPort => {
@@ -770,8 +710,7 @@ describe("spend after a routing failure (Wave 4 final check)", () => {
         return base.routeTrips(localDate, trips);
       } };
     };
-    const visit = (at: string) => visitLeaveReminderAccount(spendingPort(), { userId: USER_ID, nextCheckAt: store.accountNextCheckAt ?? at },
-      Temporal.Instant.from(at), vi.fn<LeaveReminderDelivery>(async (_caller, message) => { sent.push(message); return { status: "sent" }; }));
+    const visit = (at: string) => visitWith(spendingPort(), at);
 
     await visit("2026-11-06T15:00:00Z"); // plan route: 1 reserved
     expect(only(store)).toMatchObject({ status: "pending", routeCount: 1 });
@@ -793,29 +732,24 @@ describe("a get-ready change during a running visit (decision D19)", () => {
   // The D19 trigger sets the account's next check to now, replacing a running visit's
   // lease. The next run then visits while the first is still running. Each record's own
   // claim must keep the two visits from routing or sending one reminder twice.
-  const gate = () => {
+  /** A port whose `step` call pauses until `open()`; `waiting` settles once a visit reaches it. */
+  const gatedPort = (base: LeaveReminderAccountPort, step: "routeTrips" | "listTrips") => {
     let open!: () => void;
     const opened = new Promise<void>((resolve) => { open = resolve; });
     let reached!: () => void;
     const waiting = new Promise<void>((resolve) => { reached = resolve; });
-    return { open, opened, reached, waiting };
+    const call = base[step] as (...args: unknown[]) => Promise<unknown>;
+    const port = { ...base, [step]: async (...args: unknown[]) => { reached(); await opened; return call(...args); } } as LeaveReminderAccountPort;
+    return { port, open, waiting };
   };
 
   it("does not route or send again while the first visit holds the record", async () => {
-    const { store, world, sent, visit, port, deliver, preparation } = harness();
+    const { store, world, sent, visit, port, visitWith, preparation } = harness();
     await visit("2026-11-06T15:00:00Z");
     store.accountNextCheckAt = "2026-11-06T17:10:00Z";
 
-    const routing = gate();
-    const first = port();
-    const route = first.routeTrips;
-    const firstPort: LeaveReminderAccountPort = { ...first, routeTrips: async (localDate, trips) => {
-      routing.reached();
-      await routing.opened;
-      return route(localDate, trips);
-    } };
-    const running = visitLeaveReminderAccount(firstPort, { userId: USER_ID, nextCheckAt: "2026-11-06T17:10:00Z" },
-      Temporal.Instant.from("2026-11-06T17:06:00Z"), deliver);
+    const routing = gatedPort(port(), "routeTrips");
+    const running = visitWith(routing.port, "2026-11-06T17:06:00Z", "2026-11-06T17:10:00Z");
     await routing.waiting;
     const lease = store.accountNextCheckAt;
 
@@ -837,20 +771,12 @@ describe("a get-ready change during a running visit (decision D19)", () => {
   });
 
   it("keeps the first visit's own next check when its release misses, so the reminder is not late", async () => {
-    const { store, world, sent, visit, port, deliver, preparation } = harness();
+    const { store, world, sent, visit, port, visitWith, preparation } = harness();
     // Leave 15:16, 10 minutes to get ready: the reminder is at 15:06.
     world.leaveAt.set("event-1", "2026-11-06T15:16:00Z");
 
-    const routing = gate();
-    const first = port();
-    const route = first.routeTrips;
-    const firstPort: LeaveReminderAccountPort = { ...first, routeTrips: async (localDate, trips) => {
-      routing.reached();
-      await routing.opened;
-      return route(localDate, trips);
-    } };
-    const running = visitLeaveReminderAccount(firstPort, { userId: USER_ID, nextCheckAt: "2026-11-06T15:00:00Z" },
-      Temporal.Instant.from("2026-11-06T15:00:00Z"), deliver);
+    const routing = gatedPort(port(), "routeTrips");
+    const running = visitWith(routing.port, "2026-11-06T15:00:00Z", "2026-11-06T15:00:00Z");
     await routing.waiting;
 
     // A get-ready change moves the visit to now. The overlapping visit sees the record
@@ -867,25 +793,17 @@ describe("a get-ready change during a running visit (decision D19)", () => {
     expect(store.accountNextCheckAt).toBe("2026-11-06T15:06:00Z");
 
     await visit("2026-11-06T15:05:00Z");
-    expect(sent.map((message) => [message.kind, message.leaveAt])).toEqual([["reminder", "2026-11-06T15:16:00Z"]]);
+    expect(kindsAndTimes(sent)).toEqual([["reminder", "2026-11-06T15:16:00Z"]]);
     expect(world.routes).toHaveLength(2);
   });
 
   it("does not route or send from a stale read after the overlapping visit sent", async () => {
-    const { store, world, sent, visit, port, deliver, preparation } = harness();
+    const { store, world, sent, visit, port, visitWith, preparation } = harness();
     await visit("2026-11-06T15:00:00Z");
     store.accountNextCheckAt = "2026-11-06T17:10:00Z";
 
-    const listing = gate();
-    const first = port();
-    const list = first.listTrips;
-    const firstPort: LeaveReminderAccountPort = { ...first, listTrips: async (localDate) => {
-      listing.reached();
-      await listing.opened;
-      return list(localDate);
-    } };
-    const running = visitLeaveReminderAccount(firstPort, { userId: USER_ID, nextCheckAt: "2026-11-06T17:10:00Z" },
-      Temporal.Instant.from("2026-11-06T17:06:00Z"), deliver);
+    const listing = gatedPort(port(), "listTrips");
+    const running = visitWith(listing.port, "2026-11-06T17:06:00Z", "2026-11-06T17:10:00Z");
     await listing.waiting;
 
     preparation.seconds = 20 * 60;

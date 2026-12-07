@@ -1,14 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import ts from "typescript";
 
-const args = process.argv.slice(2);
-if (args.length && (args.length !== 2 || args[0] !== "--core-root")) {
-  throw new Error("Usage: node scripts/check-core-portability.mjs [--core-root path]");
-}
-const root = fs.realpathSync(path.resolve(args[1] ?? "packages/core"));
-const sourceRoot = path.join(root, "src");
-const failures = [];
 const allowedImports = new Set(["@js-temporal/polyfill", "ohash/crypto"]);
 const forbiddenGlobals = new Set([
   "window", "document", "navigator", "localStorage", "sessionStorage",
@@ -36,113 +30,149 @@ const DATE_BASELINE = new Map([
   // Temporal.Instant.from rejects strings Date accepts (no offset), so a swap could change saved-brief text.
   ["src/services/daily-brief-presentation.ts", 1],
 ]);
-const dateHits = new Map();
 
-function insideSource(file) {
-  const relative = path.relative(sourceRoot, file);
-  return relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
+// TypeScript's own library declarations do not change within a process, so checks with the same
+// compiler options parse and bind them once. The options are part of the key, as in TypeScript's document registry.
+const librarySourceFiles = new Map();
+function compilerHost(options) {
+  const host = ts.createCompilerHost(options);
+  const libraryDirectory = path.dirname(ts.getDefaultLibFilePath(options));
+  const optionsKey = JSON.stringify({ ...options, configFilePath: undefined });
+  const getSourceFile = host.getSourceFile.bind(host);
+  host.getSourceFile = (fileName, languageVersion, ...rest) => {
+    if (path.dirname(fileName) !== libraryDirectory) return getSourceFile(fileName, languageVersion, ...rest);
+    const key = `${fileName}\0${JSON.stringify(languageVersion)}\0${optionsKey}`;
+    if (!librarySourceFiles.has(key)) librarySourceFiles.set(key, getSourceFile(fileName, languageVersion, ...rest));
+    return librarySourceFiles.get(key);
+  };
+  return host;
 }
 
-function inspectImport(specifier, file) {
-  if (allowedImports.has(specifier)) return;
-  if (!specifier.startsWith(".")) {
-    failures.push(`${file}: forbidden core import ${specifier}`);
-    return;
+/** Checks the core package at `coreRoot`. Returns whether it passed and the message the CLI prints. */
+export function checkCorePortability(coreRoot = "packages/core") {
+  const root = fs.realpathSync(path.resolve(coreRoot));
+  const sourceRoot = path.join(root, "src");
+  const failures = [];
+  const dateHits = new Map();
+
+  function insideSource(file) {
+    const relative = path.relative(sourceRoot, file);
+    return relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
   }
-  const target = path.resolve(path.dirname(file), specifier);
-  const resolved = [target, `${target}.ts`, `${target}.json`, path.join(target, "index.ts")]
-    .find((candidate) => fs.existsSync(candidate) && fs.statSync(candidate).isFile());
-  if (!insideSource(target) || (resolved && !insideSource(fs.realpathSync(resolved)))) {
-    failures.push(`${file}: core import escapes src: ${specifier}`);
+
+  function inspectImport(specifier, file) {
+    if (allowedImports.has(specifier)) return;
+    if (!specifier.startsWith(".")) {
+      failures.push(`${file}: forbidden core import ${specifier}`);
+      return;
+    }
+    const target = path.resolve(path.dirname(file), specifier);
+    const resolved = [target, `${target}.ts`, `${target}.json`, path.join(target, "index.ts")]
+      .find((candidate) => fs.existsSync(candidate) && fs.statSync(candidate).isFile());
+    if (!insideSource(target) || (resolved && !insideSource(fs.realpathSync(resolved)))) {
+      failures.push(`${file}: core import escapes src: ${specifier}`);
+    }
   }
+
+  const configFile = ts.readConfigFile(path.join(root, "tsconfig.json"), ts.sys.readFile);
+  if (configFile.error) {
+    failures.push(ts.flattenDiagnosticMessageText(configFile.error.messageText, "\n"));
+  } else {
+    const config = ts.parseJsonConfigFileContent(configFile.config, ts.sys, root);
+    if (!config.options.types || config.options.types.length ||
+        !config.options.lib?.length || config.options.lib.some((lib) => !/^lib\.es\w*\.d\.ts$/i.test(lib))) {
+      failures.push("Core must use only ES libraries and types: []; DOM and Node ambient types are forbidden.");
+    }
+    if (!config.options.strict || !config.options.noEmit || config.options.allowJs) {
+      failures.push("Core requires strict, noEmit, and TypeScript source files.");
+    }
+    const sourceFiles = ts.sys.readDirectory(sourceRoot, [".ts", ".tsx", ".mts", ".cts", ".js", ".mjs", ".cjs"]);
+    if (!sourceFiles.length) failures.push("Core source files are missing.");
+    for (const file of sourceFiles) {
+      if (!file.endsWith(".ts") || !config.fileNames.includes(file) || !insideSource(fs.realpathSync(file))) {
+        failures.push(`${file}: core source must be an included TypeScript file inside src.`);
+      }
+      const source = ts.createSourceFile(file, fs.readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true);
+      if (source.libReferenceDirectives.length || source.typeReferenceDirectives.length || source.referencedFiles.length) {
+        failures.push(`${file}: ambient library/type references are forbidden in core.`);
+      }
+      function visit(node) {
+        if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier) {
+          inspectImport(node.moduleSpecifier.text, file);
+        }
+        if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument) && ts.isStringLiteral(node.argument.literal)) {
+          inspectImport(node.argument.literal.text, file);
+        }
+        if (ts.isImportEqualsDeclaration(node)) failures.push(`${file}: require-style core imports are forbidden.`);
+        if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) {
+          if (node.arguments.length === 1 && ts.isStringLiteral(node.arguments[0])) {
+            inspectImport(node.arguments[0].text, file);
+          } else failures.push(`${file}: nonliteral dynamic import is forbidden in core.`);
+        }
+        if (ts.isIdentifier(node) && forbiddenGlobals.has(node.text)) {
+          failures.push(`${file}: forbidden core global ${node.text}`);
+        }
+        if (ts.isPropertyAccessExpression(node) &&
+            ((node.expression.getText(source) === "Date" && node.name.text === "now") ||
+             (node.expression.getText(source) === "Temporal" && node.name.text === "Now"))) {
+          failures.push(`${file}: core clock reads must receive an injected instant.`);
+        }
+        if (ts.isNewExpression(node) && node.expression.getText(source) === "Date" && !node.arguments?.length) {
+          failures.push(`${file}: core clock reads must receive an injected instant.`);
+        }
+        const dateUse =
+          ts.isNewExpression(node) && node.expression.getText(source) === "Date" && node.arguments?.length ? "new Date(…)"
+          : ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression) &&
+            node.expression.expression.getText(source) === "Date" &&
+            ["parse", "UTC"].includes(node.expression.name.text) ? `Date.${node.expression.name.text}(…)`
+          : null;
+        if (dateUse) {
+          const key = path.relative(root, file).split(path.sep).join("/");
+          const line = source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1;
+          dateHits.set(key, [...(dateHits.get(key) ?? []), `${file}:${line} ${dateUse}`]);
+        }
+        ts.forEachChild(node, visit);
+      }
+      visit(source);
+    }
+    for (const [key, hits] of dateHits) {
+      const allowed = DATE_BASELINE.get(key) ?? 0;
+      if (hits.length > allowed) {
+        failures.push(
+          `${hits.join(", ")}: ${DATE_HELP}` +
+          (allowed ? ` (${key} has ${hits.length} uses; its baseline in scripts/check-core-portability.mjs allows ${allowed}.)` : ""),
+        );
+      }
+    }
+    for (const [key, allowed] of DATE_BASELINE) {
+      const found = dateHits.get(key)?.length ?? 0;
+      // Only the real core has baseline files; a --core-root fixture does not.
+      if (found < allowed && fs.existsSync(path.join(root, key))) {
+        failures.push(`${key}: has ${found} Date uses but DATE_BASELINE in scripts/check-core-portability.mjs says ${allowed}. Lower the number, or delete the entry at 0.`);
+      }
+    }
+    const program = ts.createProgram(config.fileNames, config.options, compilerHost(config.options));
+    const diagnostics = [...config.errors, ...ts.getPreEmitDiagnostics(program)];
+    for (const diagnostic of diagnostics) {
+      failures.push(`${diagnostic.file?.fileName ?? "tsconfig"}: ${ts.flattenDiagnosticMessageText(diagnostic.messageText, "\n")}`);
+    }
+  }
+
+  if (failures.length) {
+    return { ok: false, message: `core:check failed:\n${[...new Set(failures)].map((message) => `- ${message}`).join("\n")}` };
+  }
+  return { ok: true, message: "core:check passed (AST imports/globals and TypeScript without DOM or Node types)." };
 }
 
-const configFile = ts.readConfigFile(path.join(root, "tsconfig.json"), ts.sys.readFile);
-if (configFile.error) {
-  failures.push(ts.flattenDiagnosticMessageText(configFile.error.messageText, "\n"));
-} else {
-  const config = ts.parseJsonConfigFileContent(configFile.config, ts.sys, root);
-  if (!config.options.types || config.options.types.length ||
-      !config.options.lib?.length || config.options.lib.some((lib) => !/^lib\.es\w*\.d\.ts$/i.test(lib))) {
-    failures.push("Core must use only ES libraries and types: []; DOM and Node ambient types are forbidden.");
+if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const args = process.argv.slice(2);
+  if (args.length && (args.length !== 2 || args[0] !== "--core-root")) {
+    throw new Error("Usage: node scripts/check-core-portability.mjs [--core-root path]");
   }
-  if (!config.options.strict || !config.options.noEmit || config.options.allowJs) {
-    failures.push("Core requires strict, noEmit, and TypeScript source files.");
+  const { ok, message } = checkCorePortability(args[1]);
+  if (!ok) {
+    console.error(message);
+    process.exit(1);
   }
-  const sourceFiles = ts.sys.readDirectory(sourceRoot, [".ts", ".tsx", ".mts", ".cts", ".js", ".mjs", ".cjs"]);
-  if (!sourceFiles.length) failures.push("Core source files are missing.");
-  for (const file of sourceFiles) {
-    if (!file.endsWith(".ts") || !config.fileNames.includes(file) || !insideSource(fs.realpathSync(file))) {
-      failures.push(`${file}: core source must be an included TypeScript file inside src.`);
-    }
-    const source = ts.createSourceFile(file, fs.readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true);
-    if (source.libReferenceDirectives.length || source.typeReferenceDirectives.length || source.referencedFiles.length) {
-      failures.push(`${file}: ambient library/type references are forbidden in core.`);
-    }
-    function visit(node) {
-      if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier) {
-        inspectImport(node.moduleSpecifier.text, file);
-      }
-      if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument) && ts.isStringLiteral(node.argument.literal)) {
-        inspectImport(node.argument.literal.text, file);
-      }
-      if (ts.isImportEqualsDeclaration(node)) failures.push(`${file}: require-style core imports are forbidden.`);
-      if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) {
-        if (node.arguments.length === 1 && ts.isStringLiteral(node.arguments[0])) {
-          inspectImport(node.arguments[0].text, file);
-        } else failures.push(`${file}: nonliteral dynamic import is forbidden in core.`);
-      }
-      if (ts.isIdentifier(node) && forbiddenGlobals.has(node.text)) {
-        failures.push(`${file}: forbidden core global ${node.text}`);
-      }
-      if (ts.isPropertyAccessExpression(node) &&
-          ((node.expression.getText(source) === "Date" && node.name.text === "now") ||
-           (node.expression.getText(source) === "Temporal" && node.name.text === "Now"))) {
-        failures.push(`${file}: core clock reads must receive an injected instant.`);
-      }
-      if (ts.isNewExpression(node) && node.expression.getText(source) === "Date" && !node.arguments?.length) {
-        failures.push(`${file}: core clock reads must receive an injected instant.`);
-      }
-      const dateUse =
-        ts.isNewExpression(node) && node.expression.getText(source) === "Date" && node.arguments?.length ? "new Date(…)"
-        : ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression) &&
-          node.expression.expression.getText(source) === "Date" &&
-          ["parse", "UTC"].includes(node.expression.name.text) ? `Date.${node.expression.name.text}(…)`
-        : null;
-      if (dateUse) {
-        const key = path.relative(root, file).split(path.sep).join("/");
-        const line = source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1;
-        dateHits.set(key, [...(dateHits.get(key) ?? []), `${file}:${line} ${dateUse}`]);
-      }
-      ts.forEachChild(node, visit);
-    }
-    visit(source);
-  }
-  for (const [key, hits] of dateHits) {
-    const allowed = DATE_BASELINE.get(key) ?? 0;
-    if (hits.length > allowed) {
-      failures.push(
-        `${hits.join(", ")}: ${DATE_HELP}` +
-        (allowed ? ` (${key} has ${hits.length} uses; its baseline in scripts/check-core-portability.mjs allows ${allowed}.)` : ""),
-      );
-    }
-  }
-  for (const [key, allowed] of DATE_BASELINE) {
-    const found = dateHits.get(key)?.length ?? 0;
-    // Only the real core has baseline files; a --core-root fixture does not.
-    if (found < allowed && fs.existsSync(path.join(root, key))) {
-      failures.push(`${key}: has ${found} Date uses but DATE_BASELINE in scripts/check-core-portability.mjs says ${allowed}. Lower the number, or delete the entry at 0.`);
-    }
-  }
-  const program = ts.createProgram(config.fileNames, config.options);
-  const diagnostics = [...config.errors, ...ts.getPreEmitDiagnostics(program)];
-  for (const diagnostic of diagnostics) {
-    failures.push(`${diagnostic.file?.fileName ?? "tsconfig"}: ${ts.flattenDiagnosticMessageText(diagnostic.messageText, "\n")}`);
-  }
+  console.log(message);
 }
-
-if (failures.length) {
-  console.error(`core:check failed:\n${[...new Set(failures)].map((message) => `- ${message}`).join("\n")}`);
-  process.exit(1);
-}
-console.log("core:check passed (AST imports/globals and TypeScript without DOM or Node types).");

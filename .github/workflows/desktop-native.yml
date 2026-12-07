@@ -10,8 +10,11 @@ on:
       - package.json
       - package-lock.json
       - public/icons/cadence-notification-icon.png
+      - scripts/desktop-release-acceptance.mjs
+      - scripts/desktop-release-acceptance.d.mts
       - scripts/test-device.mjs
       - scripts/test-device-ax/**
+      - tests/desktop-release-acceptance.test.ts
       - tests/test-device.test.ts
   push:
     branches:
@@ -24,8 +27,11 @@ on:
       - package.json
       - package-lock.json
       - public/icons/cadence-notification-icon.png
+      - scripts/desktop-release-acceptance.mjs
+      - scripts/desktop-release-acceptance.d.mts
       - scripts/test-device.mjs
       - scripts/test-device-ax/**
+      - tests/desktop-release-acceptance.test.ts
       - tests/test-device.test.ts
   workflow_dispatch:
 
@@ -71,6 +77,8 @@ jobs:
       # runs npm ci only when a package manifest or the lockfile changed.
       - name: Set up Node.js and dependencies
         uses: ./.github/actions/setup
+      - name: Run desktop release acceptance tests
+        run: npx vitest run tests/desktop-release-acceptance.test.ts
       - name: Install release Rust toolchain
         run: rustup toolchain install "$CADENCE_RUST_TOOLCHAIN" --profile minimal --no-self-update --target aarch64-apple-darwin
       - name: Record native build environment

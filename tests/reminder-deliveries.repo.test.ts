@@ -16,11 +16,7 @@ function uuid(index: number): string {
   return `${index.toString().padStart(8, "0")}-0000-4000-8000-000000000000`;
 }
 
-function reminderDelivery(
-  id: string,
-  occurrenceId: string,
-  scheduledSendAt: string,
-): ReminderDelivery {
+function reminderDelivery(id: string, occurrenceId: string, scheduledSendAt: string): ReminderDelivery {
   return {
     id,
     user_id: uuid(999_999),
@@ -47,17 +43,10 @@ describe("reminder delivery reconciliation writes", () => {
     const update = vi.fn().mockReturnValue({ eq: userEq });
     const from = vi.fn().mockReturnValue({ update });
 
-    await cancelUnclaimedPendingReminderDeliveriesById(
-      { from } as never,
-      "user-1",
-      ["delivery-1"],
-    );
+    await cancelUnclaimedPendingReminderDeliveriesById({ from } as never, "user-1", ["delivery-1"]);
 
     expect(from).toHaveBeenCalledWith("reminder_deliveries");
-    expect(update).toHaveBeenCalledWith({
-      status: "cancelled",
-      error: null,
-    });
+    expect(update).toHaveBeenCalledWith({ status: "cancelled", error: null });
     expect(userEq).toHaveBeenCalledWith("user_id", "user-1");
     expect(statusEq).toHaveBeenCalledWith("status", "pending");
     expect(processingIsNull).toHaveBeenCalledWith("processing_started_at", null);
@@ -71,18 +60,9 @@ describe("reminder delivery reconciliation writes", () => {
     const update = vi.fn().mockReturnValue({ eq: userEq });
     const from = vi.fn().mockReturnValue({ update });
 
-    await reactivateCancelledReminderDeliveriesById(
-      { from } as never,
-      "user-1",
-      ["delivery-1", "delivery-2"],
-    );
+    await reactivateCancelledReminderDeliveriesById({ from } as never, "user-1", ["delivery-1", "delivery-2"]);
 
-    expect(update).toHaveBeenCalledWith({
-      status: "pending",
-      sent_at: null,
-      processing_started_at: null,
-      error: null,
-    });
+    expect(update).toHaveBeenCalledWith({ status: "pending", sent_at: null, processing_started_at: null, error: null });
     expect(userEq).toHaveBeenCalledWith("user_id", "user-1");
     expect(statusEq).toHaveBeenCalledWith("status", "cancelled");
     expect(inIds).toHaveBeenCalledWith("id", ["delivery-1", "delivery-2"]);
@@ -97,85 +77,42 @@ describe("reminder delivery reconciliation writes", () => {
     const from = vi.fn().mockReturnValue({ update });
     const ids = Array.from({ length: 205 }, (_, index) => uuid(index));
 
-    await cancelUnclaimedPendingReminderDeliveriesById(
-      { from } as never,
-      "user-1",
-      [...ids, ids[0]!],
-    );
+    await cancelUnclaimedPendingReminderDeliveriesById({ from } as never, "user-1", [...ids, ids[0]!]);
 
-    expect(inIds.mock.calls.map((call) => call[1])).toEqual([
-      ids.slice(0, 100),
-      ids.slice(100, 200),
-      ids.slice(200),
-    ]);
+    expect(inIds.mock.calls.map((call) => call[1])).toEqual([ids.slice(0, 100), ids.slice(100, 200), ids.slice(200)]);
   });
 
   it("stops batched mutations and preserves the repository error", async () => {
     const failure = { code: "PGRST000", message: "request failed" };
-    const inIds = vi
-      .fn()
-      .mockResolvedValueOnce({ error: null })
-      .mockResolvedValueOnce({ error: failure });
+    const inIds = vi.fn().mockResolvedValueOnce({ error: null }).mockResolvedValueOnce({ error: failure });
     const statusEq = vi.fn().mockReturnValue({ in: inIds });
     const userEq = vi.fn().mockReturnValue({ eq: statusEq });
     const update = vi.fn().mockReturnValue({ eq: userEq });
     const from = vi.fn().mockReturnValue({ update });
     const ids = Array.from({ length: 205 }, (_, index) => uuid(index));
 
-    await expect(
-      cancelPendingReminderDeliveriesForOccurrences(
-        { from } as never,
-        "user-1",
-        ids,
-      ),
-    ).rejects.toBe(failure);
+    await expect(cancelPendingReminderDeliveriesForOccurrences({ from } as never, "user-1", ids)).rejects.toBe(failure);
 
     expect(inIds).toHaveBeenCalledTimes(2);
-    expect(inIds.mock.calls.map((call) => call[1])).toEqual([
-      ids.slice(0, 100),
-      ids.slice(100, 200),
-    ]);
+    expect(inIds.mock.calls.map((call) => call[1])).toEqual([ids.slice(0, 100), ids.slice(100, 200)]);
   });
 
   it("keeps large occurrence filters below the failed request size", async () => {
     const requestedUrls: URL[] = [];
     const fetcher = vi.fn(async (input: RequestInfo | URL) => {
-      const url = new URL(
-        typeof input === "string"
-          ? input
-          : input instanceof URL
-            ? input
-            : input.url,
-      );
+      const url = new URL(typeof input === "string" ? input : input instanceof URL ? input : input.url);
       requestedUrls.push(url);
-      return new Response("[]", {
-        status: 200,
-        headers: { "content-type": "application/json" },
-      });
+      return new Response("[]", { status: 200, headers: { "content-type": "application/json" } });
     });
-    const client = createClient("https://example.supabase.co", "anon-key", {
-      global: { fetch: fetcher },
-    });
+    const client = createClient("https://example.supabase.co", "anon-key", { global: { fetch: fetcher } });
     const ids = Array.from({ length: 479 }, (_, index) => uuid(index));
 
-    await expect(
-      listReminderDeliveriesByOccurrenceIds(
-        client as never,
-        uuid(999_999),
-        [...ids, ids[0]!],
-      ),
-    ).resolves.toEqual([]);
+    await expect(listReminderDeliveriesByOccurrenceIds(client as never, uuid(999_999), [...ids, ids[0]!])).resolves.toEqual([]);
 
     expect(requestedUrls).toHaveLength(5);
-    expect(
-      requestedUrls.map((url) => url.searchParams.get("occurrence_id")),
-    ).toEqual([
-      ids.slice(0, 100),
-      ids.slice(100, 200),
-      ids.slice(200, 300),
-      ids.slice(300, 400),
-      ids.slice(400),
-    ].map((batch) => `in.(${batch.join(",")})`));
+    expect(requestedUrls.map((url) => url.searchParams.get("occurrence_id"))).toEqual(
+      [ids.slice(0, 100), ids.slice(100, 200), ids.slice(200, 300), ids.slice(300, 400), ids.slice(400)].map((batch) => `in.(${batch.join(",")})`),
+    );
     expect(Math.max(...requestedUrls.map((url) => url.toString().length))).toBeLessThan(5_000);
   });
 
@@ -183,21 +120,11 @@ describe("reminder delivery reconciliation writes", () => {
     const firstOccurrenceId = uuid(1);
     const secondOccurrenceId = uuid(101);
     const pagedRows = Array.from({ length: 1_001 }, (_, index) =>
-      reminderDelivery(
-        `paged-${index.toString().padStart(4, "0")}`,
-        firstOccurrenceId,
-        "2026-06-09T14:00:00Z",
-      ),
+      reminderDelivery(`paged-${index.toString().padStart(4, "0")}`, firstOccurrenceId, "2026-06-09T14:00:00Z"),
     );
     let requestIndex = 0;
     const fetcher = vi.fn(async (input: RequestInfo | URL) => {
-      const url = new URL(
-        typeof input === "string"
-          ? input
-          : input instanceof URL
-            ? input
-            : input.url,
-      );
+      const url = new URL(typeof input === "string" ? input : input instanceof URL ? input : input.url);
       const occurrenceFilter = url.searchParams.get("occurrence_id") ?? "";
       const rows = occurrenceFilter.includes(secondOccurrenceId)
         ? [reminderDelivery("earliest", secondOccurrenceId, "2026-06-08T14:00:00Z")]
@@ -205,21 +132,12 @@ describe("reminder delivery reconciliation writes", () => {
           ? pagedRows.slice(1_000)
           : pagedRows.slice(0, 1_000);
       requestIndex += 1;
-      return new Response(JSON.stringify(rows), {
-        status: 200,
-        headers: { "content-type": "application/json" },
-      });
+      return new Response(JSON.stringify(rows), { status: 200, headers: { "content-type": "application/json" } });
     });
-    const client = createClient("https://example.supabase.co", "anon-key", {
-      global: { fetch: fetcher },
-    });
+    const client = createClient("https://example.supabase.co", "anon-key", { global: { fetch: fetcher } });
     const occurrenceIds = Array.from({ length: 101 }, (_, index) => uuid(index + 1));
 
-    const deliveries = await listReminderDeliveriesByOccurrenceIds(
-      client as never,
-      uuid(999_999),
-      occurrenceIds,
-    );
+    const deliveries = await listReminderDeliveriesByOccurrenceIds(client as never, uuid(999_999), occurrenceIds);
 
     expect(fetcher).toHaveBeenCalledTimes(3);
     expect(deliveries).toHaveLength(1_002);
@@ -238,17 +156,10 @@ describe("reminder delivery reconciliation writes", () => {
     const dueChannelEq = vi.fn().mockReturnValue({ eq: dueStatusEq });
     const select = vi.fn().mockReturnValue({ eq: dueChannelEq });
 
-    await listDuePendingEmailReminderDeliveries(
-      { from: vi.fn().mockReturnValue({ select }) } as never,
-      { dueAt, reclaimBefore, limit: 25 },
-    );
+    await listDuePendingEmailReminderDeliveries({ from: vi.fn().mockReturnValue({ select }) } as never, { dueAt, reclaimBefore, limit: 25 });
 
-    const claimMaybeSingle = vi
-      .fn()
-      .mockResolvedValue({ data: null, error: null });
-    const claimSelect = vi
-      .fn()
-      .mockReturnValue({ maybeSingle: claimMaybeSingle });
+    const claimMaybeSingle = vi.fn().mockResolvedValue({ data: null, error: null });
+    const claimSelect = vi.fn().mockReturnValue({ maybeSingle: claimMaybeSingle });
     const claimLte = vi.fn().mockReturnValue({ select: claimSelect });
     const claimOr = vi.fn().mockReturnValue({ lte: claimLte });
     const claimStatusEq = vi.fn().mockReturnValue({ or: claimOr });
@@ -257,28 +168,21 @@ describe("reminder delivery reconciliation writes", () => {
     const claimIdEq = vi.fn().mockReturnValue({ eq: claimUserEq });
     const update = vi.fn().mockReturnValue({ eq: claimIdEq });
 
-    await claimPendingEmailReminderDelivery(
-      { from: vi.fn().mockReturnValue({ update }) } as never,
-      {
-        id: "delivery-1",
-        userId: "user-1",
-        dueAt,
-        reclaimBefore,
-        processingStartedAt: dueAt,
-      },
-    );
+    await claimPendingEmailReminderDelivery({ from: vi.fn().mockReturnValue({ update }) } as never, {
+      id: "delivery-1",
+      userId: "user-1",
+      dueAt,
+      reclaimBefore,
+      processingStartedAt: dueAt,
+    });
 
-    const reclaimPredicate =
-      `processing_started_at.is.null,processing_started_at.lt.${reclaimBefore}`;
+    const reclaimPredicate = `processing_started_at.is.null,processing_started_at.lt.${reclaimBefore}`;
     expect(dueOr).toHaveBeenCalledWith(reclaimPredicate);
     expect(claimOr).toHaveBeenCalledWith(reclaimPredicate);
   });
 
   it("marks a delivery sent only while pending and reports whether a row changed", async () => {
-    const maybeSingle = vi.fn().mockResolvedValue({
-      data: { id: "delivery-1" },
-      error: null,
-    });
+    const maybeSingle = vi.fn().mockResolvedValue({ data: { id: "delivery-1" }, error: null });
     const select = vi.fn().mockReturnValue({ maybeSingle });
     const statusEq = vi.fn().mockReturnValue({ select });
     const userEq = vi.fn().mockReturnValue({ eq: statusEq });
@@ -286,14 +190,11 @@ describe("reminder delivery reconciliation writes", () => {
     const update = vi.fn().mockReturnValue({ eq: idEq });
 
     await expect(
-      markReminderDeliverySent(
-        { from: vi.fn().mockReturnValue({ update }) } as never,
-        {
-          id: "delivery-1",
-          userId: "user-1",
-          sentAt: "2026-06-08T14:00:00Z",
-        },
-      ),
+      markReminderDeliverySent({ from: vi.fn().mockReturnValue({ update }) } as never, {
+        id: "delivery-1",
+        userId: "user-1",
+        sentAt: "2026-06-08T14:00:00Z",
+      }),
     ).resolves.toBe(true);
 
     expect(statusEq).toHaveBeenCalledWith("status", "pending");
@@ -301,14 +202,11 @@ describe("reminder delivery reconciliation writes", () => {
 
     maybeSingle.mockResolvedValueOnce({ data: null, error: null });
     await expect(
-      markReminderDeliverySent(
-        { from: vi.fn().mockReturnValue({ update }) } as never,
-        {
-          id: "delivery-1",
-          userId: "user-1",
-          sentAt: "2026-06-08T14:00:00Z",
-        },
-      ),
+      markReminderDeliverySent({ from: vi.fn().mockReturnValue({ update }) } as never, {
+        id: "delivery-1",
+        userId: "user-1",
+        sentAt: "2026-06-08T14:00:00Z",
+      }),
     ).resolves.toBe(false);
   });
 });

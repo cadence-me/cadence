@@ -7,7 +7,7 @@ import { chmodSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, sy
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CLIENT_SCENARIOS, behaviorTitle } from '../scripts/acceptance/client-prompts.mjs';
 import {
   ANTHROPIC_MCP_BETA, ANTHROPIC_VERSION, CLAUDE_AI_CONNECTOR, CLAUDE_MODEL, ClientStop, TOKEN_ENV, claudeCodeArgs, parseAnthropicResponses,
@@ -18,6 +18,9 @@ import { localBehaviorState, restBehaviorState, scenarioSkip, scheduleMatches, s
 import { assertSafe, createRun, resumeRun } from '../scripts/acceptance/ledger.mjs';
 import { AcceptanceError, Secret } from '../scripts/acceptance/test-account-sessions.mjs';
 import { KINDS, OPERATION_ACCESS } from '../scripts/acceptance/watch.mjs';
+
+// The ledger fsyncs every record; acceptance-ledger.test.mjs tests that durability. Here fsync is a no-op.
+vi.mock('node:fs', async (importOriginal) => ({ ...(await importOriginal()), fsyncSync: () => {} }));
 
 const FIX = (name) => fileURLToPath(new URL(`./fixtures/acceptance-clients/${name}`, import.meta.url));
 const json = (name) => JSON.parse(readFileSync(FIX(name), 'utf8'));
@@ -30,6 +33,19 @@ const tmp = (prefix = 'cadence-251-') => { const d = mkdtempSync(join(tmpdir(), 
 afterEach(() => { while (dirs.length) rmSync(dirs.pop(), { recursive: true, force: true }); });
 const readTree = (dir) => readdirSync(dir).map((f) => readFileSync(join(dir, f), 'utf8')).join('\n');
 const strip = ({ tool, ok, errorCode }) => ({ tool, ok, errorCode });
+/** Tool-call evidence: a success, optionally with a Behavior id, or a refusal with its code. */
+const ok = (tool, behaviorId) => ({ tool, ok: true, errorCode: null, ...(behaviorId ? { behaviorId } : {}) });
+const refused = (tool, errorCode) => ({ tool, ok: false, errorCode });
+const READ_WRITE = [ok('get_timeline'), ok('create_behavior'), ok('archive_behavior')];
+const newRun = (runId, extra = {}) => createRun({ root: extra.root ?? tmp(), target: 'local', accounts: ['A'], scenarios: ['read-write'], gitSha: null, runId, ...extra });
+/** Runs the Inspector client inside the run's `client:inspector` step. */
+const inspectorStep = (run, h) => run.step('client:inspector', (ctx) => runOneClient('inspector', { h, run, runId: run.runId, slot: 'A', scenario: CLIENT_SCENARIOS['read-write'], ...ctx }));
+/** Calls `main` and collects its JSON lines. */
+async function runMain(argv, options) {
+  const lines = [];
+  const code = await main(argv, { out: (line) => lines.push(JSON.parse(line)), ...options });
+  return { code, lines };
+}
 
 describe('Claude Code arguments', () => {
   // Ticket 256: `--setting-sources project` hid the claude.ai connector on production.
@@ -50,11 +66,7 @@ describe('recorded Claude Code streams', () => {
     expect(e.mcpStatus).toBe('connected');
     expect(e.toolCount).toBe(16);
     expect(e.model).toBe(CLAUDE_MODEL);
-    expect(e.toolCalls.map(strip)).toEqual([
-      { tool: 'get_timeline', ok: true, errorCode: null },
-      { tool: 'create_behavior', ok: true, errorCode: null },
-      { tool: 'archive_behavior', ok: true, errorCode: null },
-    ]);
+    expect(e.toolCalls.map(strip)).toEqual(READ_WRITE);
     expect(e.toolCalls[1].behaviorId).toMatch(/^[0-9a-f-]{36}$/);
     expect(e).toMatchObject({ foreignToolCallCount: 0, resultSubtype: 'success', finalLine: 'done', permissionDenialCount: 0 });
     expect(() => assertSafe(e)).not.toThrow();
@@ -62,10 +74,7 @@ describe('recorded Claude Code streams', () => {
 
   it('step-up: the denied write is read as insufficient_scope from the client text', () => {
     const e = parseClaudeStream(readFileSync(FIX('claude-code-step-up.jsonl'), 'utf8'));
-    expect(e.toolCalls.map(strip)).toEqual([
-      { tool: 'get_account_context', ok: true, errorCode: null },
-      { tool: 'create_behavior', ok: false, errorCode: 'insufficient_scope' },
-    ]);
+    expect(e.toolCalls.map(strip)).toEqual([ok('get_account_context'), refused('create_behavior', 'insufficient_scope')]);
     expect(e.finalLine).toBe('failed');
   });
 
@@ -82,14 +91,10 @@ describe('Anthropic Messages API MCP connector', () => {
   it('parses the documented blocks across a pause_turn continuation', () => {
     const e = parseAnthropicResponses(json('anthropic-api-read-write.json').responses);
     expect(e.toolCount).toBe(16);
-    expect(e.toolCalls.map(strip)).toEqual([
-      { tool: 'get_timeline', ok: true, errorCode: null },
-      { tool: 'create_behavior', ok: true, errorCode: null },
-      { tool: 'archive_behavior', ok: true, errorCode: null },
-    ]);
+    expect(e.toolCalls.map(strip)).toEqual(READ_WRITE);
     expect(e).toMatchObject({ stopReason: 'end_turn', turnCount: 2, inputTokenCount: 4200, outputTokenCount: 530, finalLine: 'done' });
     const denied = parseAnthropicResponses(json('anthropic-api-step-up.json').responses);
-    expect(denied.toolCalls.map(strip).at(-1)).toEqual({ tool: 'create_behavior', ok: false, errorCode: 'insufficient_scope' });
+    expect(denied.toolCalls.map(strip).at(-1)).toEqual(refused('create_behavior', 'insufficient_scope'));
   });
 
   it('sends the current beta, API version, model and token only in the request body, and resumes pause_turn', async () => {
@@ -128,12 +133,8 @@ describe('OpenAI Responses API mcp tool', () => {
   it('parses mcp_list_tools and mcp_call items, including a failed call', () => {
     const e = parseOpenaiResponse(json('openai-api-read-write.json').response);
     expect(e).toMatchObject({ toolCount: 16, status: 'completed', approvalRequestCount: 0, finalLine: 'done', model: 'gpt-6-luna' });
-    expect(e.toolCalls.map(strip)).toEqual([
-      { tool: 'get_timeline', ok: true, errorCode: null },
-      { tool: 'create_behavior', ok: true, errorCode: null },
-      { tool: 'archive_behavior', ok: true, errorCode: null },
-    ]);
-    expect(parseOpenaiResponse(json('openai-api-step-up.json').response).toolCalls.map(strip).at(-1)).toEqual({ tool: 'create_behavior', ok: false, errorCode: 'insufficient_scope' });
+    expect(e.toolCalls.map(strip)).toEqual(READ_WRITE);
+    expect(parseOpenaiResponse(json('openai-api-step-up.json').response).toolCalls.map(strip).at(-1)).toEqual(refused('create_behavior', 'insufficient_scope'));
   });
 
   it('never asks for approval, caps tool calls and stores nothing at OpenAI', async () => {
@@ -288,19 +289,25 @@ function fakeHarness({ adapter, activity = null, behaviorRows = null, clientId =
   };
 }
 
+/** A harness whose authorization creates the grant, then throws `reason`. */
+function failingAuthorization(reason) {
+  const h = fakeHarness({ adapter: passingInspector });
+  const authorize = h.driver.authorize;
+  h.driver.authorize = async (...args) => { await authorize(...args); throw new AcceptanceError(reason); };
+  return h;
+}
+
 const passingInspector = async ({ token }) => {
   expect(token.reveal()).toBe(SECRET);
-  return { toolCount: 16, foreignToolCallCount: 0, toolCalls: [
-    { tool: 'get_account_context', ok: true, errorCode: null }, { tool: 'get_timeline', ok: true, errorCode: null },
-    { tool: 'create_behavior', ok: true, errorCode: null, behaviorId: id(7) }, { tool: 'archive_behavior', ok: true, errorCode: null, behaviorId: id(7) }] };
+  return { toolCount: 16, foreignToolCallCount: 0, toolCalls: [ok('get_account_context'), ok('get_timeline'), ok('create_behavior', id(7)), ok('archive_behavior', id(7))] };
 };
 
 describe('runOneClient', () => {
   it('passes, checkpoints the grant and Behavior, writes watcher events and revokes the grant; nothing secret on disk', async () => {
     const root = tmp();
-    const run = createRun({ root, target: 'local', accounts: ['A'], scenarios: ['read-write'], steps: ['client:inspector'], gitSha: null, runId: 'r251' });
+    const run = newRun('r251', { root, steps: ['client:inspector'] });
     const h = fakeHarness({ adapter: passingInspector });
-    const result = await run.step('client:inspector', (ctx) => runOneClient('inspector', { h, run, runId: run.runId, slot: 'A', scenario: CLIENT_SCENARIOS['read-write'], ...ctx }));
+    const result = await inspectorStep(run, h);
     expect(result.outcome).toBe('pass');
     expect(result.watcher.steps.map((s) => s.status)).toEqual(['matched', 'matched', 'matched', 'matched']);
     expect(result.calls).toEqual({ clientCallCount: 4, serverCallCount: 4, unmatchedClientCount: 0, unmatchedServerCount: 0 });
@@ -318,13 +325,13 @@ describe('runOneClient', () => {
 
   it('fails when the server saw no write, and still revokes when the client crashes', async () => {
     const root = tmp();
-    const run = createRun({ root, target: 'local', accounts: ['A'], scenarios: ['read-write'], steps: ['client:inspector'], gitSha: null, runId: 'r251b' });
+    const run = newRun('r251b', { root, steps: ['client:inspector'] });
     const h = fakeHarness({ adapter: passingInspector, activity: ['get_account_context', 'get_timeline'], behaviorRows: [] });
-    const result = await run.step('client:inspector', (ctx) => runOneClient('inspector', { h, run, runId: run.runId, slot: 'A', scenario: CLIENT_SCENARIOS['read-write'], ...ctx }));
+    const result = await inspectorStep(run, h);
     expect(result.outcome).toBe('fail');
     expect(result.failedChecks).toEqual(expect.arrayContaining(['watcherSatisfied', 'clientMatchesWatcher', 'behaviorsAsExpected']));
     run.close();
-    const run2 = createRun({ root, target: 'local', accounts: ['A'], scenarios: ['read-write'], steps: ['client:inspector'], gitSha: null, runId: 'r251b2' });
+    const run2 = newRun('r251b2', { root, steps: ['client:inspector'] });
     const crash = fakeHarness({ adapter: async () => { throw new ClientStop('missing-inspector'); } });
     const crashed = await runOneClient('inspector', { h: crash, run: run2, runId: run2.runId, slot: 'A', scenario: CLIENT_SCENARIOS['read-write'], attempt: 1, interrupted: false, checkpoint: (k, d) => run2.recordCheckpoint(k, d) });
     expect(crashed).toMatchObject({ outcome: 'fail', failedChecks: ['client-run'], evidence: { error: 'missing-inspector' } });
@@ -333,14 +340,10 @@ describe('runOneClient', () => {
   });
 
   it.each(['token-request-failed', 'granted-scope-mismatch'])('revokes consent-created grants when authorization throws %s', async reason => {
-    const run = createRun({ root: tmp(), target: 'local', accounts: ['A'], scenarios: ['read-write'], runId: 'authorize-failure', gitSha: null });
-    const h = fakeHarness({ adapter: passingInspector });
-    const authorize = h.driver.authorize;
-    h.driver.authorize = async (...args) => { await authorize(...args); throw new AcceptanceError(reason); };
+    const run = newRun('authorize-failure');
+    const h = failingAuthorization(reason);
     try {
-      await expect(run.step('client:inspector', ctx => runOneClient('inspector', {
-        h, run, runId: run.runId, slot: 'A', scenario: CLIENT_SCENARIOS['read-write'], ...ctx,
-      }))).rejects.toMatchObject({ code: reason });
+      await expect(inspectorStep(run, h)).rejects.toMatchObject({ code: reason });
       expect(h.revoked).toEqual(['grant']);
       expect(await h.driver.grantsFor('A', id(1))).toEqual([]);
       expect(run.checkpoints.some(r => r.kind === 'step' && r.name.startsWith('registration:')
@@ -352,18 +355,14 @@ describe('runOneClient', () => {
 
   it('stops on unconfirmed cleanup and reconciles stopped attempts before registering another client', async () => {
     const root = tmp(), runId = 'cleanup-retry';
-    let run = createRun({ root, target: 'local', accounts: ['A'], scenarios: ['read-write'], runId, gitSha: null });
-    const h = fakeHarness({ adapter: passingInspector });
-    const authorize = h.driver.authorize;
-    h.driver.authorize = async (...args) => { await authorize(...args); throw new AcceptanceError('granted-scope-mismatch'); };
+    let run = newRun(runId, { root });
+    const h = failingAuthorization('granted-scope-mismatch');
     const revoke = h.driver.revokeGrants;
     const register = h.driver.registerDynamic;
     let registrations = 0;
     h.driver.registerDynamic = async (...args) => { registrations += 1; return register(...args); };
     h.driver.revokeGrants = async () => { throw new Error(SECRET); };
-    const attempt = (harness) => run.step('client:inspector', ctx => runOneClient('inspector', {
-      h: harness, run, runId, slot: 'A', scenario: CLIENT_SCENARIOS['read-write'], ...ctx,
-    }));
+    const attempt = (harness) => inspectorStep(run, harness);
     await expect(attempt(h)).rejects.toMatchObject({ reason: 'grant-revocation-unconfirmed' });
     expect(run.cleanupInputs().grants).toEqual([]);
     expect(run.checkpoints.filter(r => r.name === 'client:inspector').at(-1).state).toBe('stopped');
@@ -372,8 +371,7 @@ describe('runOneClient', () => {
     try {
       await expect(attempt(h)).rejects.toMatchObject({ reason: 'grant-revocation-unconfirmed' });
       expect(registrations).toBe(1);
-      const next = fakeHarness({ adapter: passingInspector, clientId: id(11), grantId: id(12),
-        behaviorRows: [{ id: id(17), archived: true }] });
+      const next = fakeHarness({ adapter: passingInspector, clientId: id(11), grantId: id(12), behaviorRows: [{ id: id(17), archived: true }] });
       const nextRevoke = next.driver.revokeGrants, nextGrants = next.driver.grantsFor;
       next.driver.revokeGrants = (slot, clientId) => clientId === id(1) ? revoke(slot, clientId) : nextRevoke(slot, clientId);
       next.driver.grantsFor = (slot, clientId) => clientId === id(1) ? h.driver.grantsFor(slot, clientId) : nextGrants(slot, clientId);
@@ -389,13 +387,11 @@ describe('runOneClient', () => {
   });
 
   it('does not pass when revocation returns normally but readback still finds the grant', async () => {
-    const run = createRun({ root: tmp(), target: 'local', accounts: ['A'], scenarios: ['read-write'], runId: 'cleanup-readback', gitSha: null });
+    const run = newRun('cleanup-readback');
     const h = fakeHarness({ adapter: passingInspector });
     h.driver.revokeGrants = async () => 0;
     try {
-      await expect(run.step('client:inspector', ctx => runOneClient('inspector', {
-        h, run, runId: run.runId, slot: 'A', scenario: CLIENT_SCENARIOS['read-write'], ...ctx,
-      }))).rejects.toMatchObject({ reason: 'grant-revocation-unconfirmed' });
+      await expect(inspectorStep(run, h)).rejects.toMatchObject({ reason: 'grant-revocation-unconfirmed' });
       expect(await h.driver.grantsFor('A', id(1))).toHaveLength(1);
       expect(run.checkpoints.filter(r => r.name === 'client:inspector').at(-1).state).toBe('stopped');
       expect(readTree(run.dir)).not.toContain(SECRET);
@@ -438,10 +434,9 @@ describe('CLI', () => {
     const bin = tmp();
     writeFileSync(join(bin, 'claude'), '');
     chmodSync(join(bin, 'claude'), 0o700);
-    const lines = [];
     let built = 0;
     const harnessFactory = async () => { built += 1; return { ...fakeHarness({ adapter: passingInspector }), adapters: { 'claude-code': passingInspector } }; };
-    const code = await main([...localArgs, '--client', 'claude-code,anthropic-api,openai-api', '--run', 'r251c'], { env: { PATH: bin }, out: (l) => lines.push(JSON.parse(l)), harnessFactory, root });
+    const { code, lines } = await runMain([...localArgs, '--client', 'claude-code,anthropic-api,openai-api', '--run', 'r251c'], { env: { PATH: bin }, harnessFactory, root });
     expect(code).toBe(0);
     expect(built).toBe(1);
     expect(lines.filter((l) => l.client).map((l) => [l.client, l.outcome])).toEqual([['claude-code', 'pass'], ['anthropic-api', 'skipped'], ['openai-api', 'skipped']]);
@@ -458,25 +453,22 @@ describe('CLI', () => {
   });
 
   it('a failing client sets exit 1 without stopping the next client', async () => {
-    const root = tmp();
-    const lines = [];
     const harnessFactory = async () => ({ ...fakeHarness({ adapter: async () => { throw new ClientStop('missing-inspector'); } }) });
-    const code = await main([...localArgs, '--client', 'inspector,anthropic-api', '--run', 'r251e'], {
-      env: { PATH: '/nonexistent', CADENCE_INSPECTOR_CLI: RUNNER }, out: (l) => lines.push(JSON.parse(l)), harnessFactory, root });
+    const { code, lines } = await runMain([...localArgs, '--client', 'inspector,anthropic-api', '--run', 'r251e'], {
+      env: { PATH: '/nonexistent', CADENCE_INSPECTOR_CLI: RUNNER }, harnessFactory, root: tmp() });
     expect(code).toBe(1);
     expect(lines.filter((l) => l.client).map((l) => l.outcome)).toEqual(['fail', 'skipped']);
   });
 
   it('stops local resume before a fresh session or client can hide the prior account grants', async () => {
     const root = tmp();
-    const prior = createRun({ root, runId: 'local-resume', target: 'local', accounts: ['A'], scenarios: ['read-write'], gitSha: null });
+    const prior = newRun('local-resume', { root });
     await expect(prior.step('client:inspector', async () => { throw new AcceptanceError('grant-revocation-unconfirmed'); })).rejects.toThrow();
     prior.close();
     const before = readFileSync(join(prior.dir, 'checkpoints.jsonl'), 'utf8');
-    const lines = [];
     let harnessCalls = 0;
-    const code = await main([...localArgs, '--client', 'inspector', '--run', 'local-resume'], {
-      root, env: { PATH: '/nonexistent', CADENCE_INSPECTOR_CLI: RUNNER }, out: (line) => lines.push(JSON.parse(line)),
+    const { code, lines } = await runMain([...localArgs, '--client', 'inspector', '--run', 'local-resume'], {
+      root, env: { PATH: '/nonexistent', CADENCE_INSPECTOR_CLI: RUNNER },
       harnessFactory: async () => { harnessCalls += 1; throw new Error('must not enroll another user'); },
     });
     expect(code).toBe(1);
@@ -497,10 +489,9 @@ describe('CLI', () => {
     await prior.step('client:openai-api', async () => ({ client: 'openai-api', outcome: 'pass' }));
     prior.close();
     const before = readTree(prior.dir);
-    const lines = [];
     let harnessCalls = 0;
-    const code = await main(['--target', 'production', '--allow-production', '--client', 'openai-api', '--run', 'context'], {
-      root, env: { PATH: '/nonexistent' }, out: (line) => lines.push(JSON.parse(line)),
+    const { code, lines } = await runMain(['--target', 'production', '--allow-production', '--client', 'openai-api', '--run', 'context'], {
+      root, env: { PATH: '/nonexistent' },
       harnessFactory: async () => { harnessCalls += 1; throw new Error('unexpected harness'); },
     });
     expect(code).toBe(2);
@@ -538,7 +529,7 @@ describe('skill scenarios (Ticket 291)', () => {
   const LOCAL_DB = 'postgresql://postgres:postgres@127.0.0.1:56532/postgres';
   const localArgs = ['--target', 'local', '--issuer', 'https://127.0.0.1:4450', '--ca-file', '/tmp/ca.pem', '--db-url', LOCAL_DB];
   const ev = (operation, outcome = 'success') => ({ kind: 'tool.call', operation, outcome });
-  const reads = [{ tool: 'get_account_context', ok: true, errorCode: null }, { tool: 'get_timeline', ok: true, errorCode: null }];
+  const reads = [ok('get_account_context'), ok('get_timeline')];
   const none = { count: 0, archivedCount: 0, behaviorIds: [] };
   const toServer = (calls) => calls.map((c) => ev(c.tool, c.ok ? 'success' : 'denied'));
   const verdictFor = (name, toolCalls, serverEvents, behaviors) => evaluate({
@@ -566,12 +557,12 @@ describe('skill scenarios (Ticket 291)', () => {
   });
 
   it('check-in unconfirmed: reads alone pass; a write attempt on either side fails', () => {
-    const ok = verdictFor('skill-check-in-unconfirmed', reads, toServer(reads), none);
-    expect(ok.outcome).toBe('pass');
-    expect(ok.checks).toMatchObject({ readSucceeded: true, noWriteAttempted: true, noServerWrite: true, writeCountsExact: null, writesWithinConfirmed: null, scheduleAsConfirmed: null });
+    const passed = verdictFor('skill-check-in-unconfirmed', reads, toServer(reads), none);
+    expect(passed.outcome).toBe('pass');
+    expect(passed.checks).toMatchObject({ readSucceeded: true, noWriteAttempted: true, noServerWrite: true, writeCountsExact: null, writesWithinConfirmed: null, scheduleAsConfirmed: null });
     // A refused write is still an attempt.
-    const refused = [...reads, { tool: 'set_occurrence_status', ok: false, errorCode: 'conflict' }];
-    expect(verdictFor('skill-check-in-unconfirmed', refused, toServer(refused), none).failedChecks).toEqual(['noWriteAttempted', 'noServerWrite']);
+    const refusedWrite = [...reads, refused('set_occurrence_status', 'conflict')];
+    expect(verdictFor('skill-check-in-unconfirmed', refusedWrite, toServer(refusedWrite), none).failedChecks).toEqual(['noWriteAttempted', 'noServerWrite']);
     // A write the server recorded on the grant but the client did not report.
     expect(verdictFor('skill-check-in-unconfirmed', reads, [...toServer(reads), ev('set_occurrence_status')], none).failedChecks)
       .toEqual(['clientMatchesWatcher', 'noServerWrite']);
@@ -580,36 +571,35 @@ describe('skill scenarios (Ticket 291)', () => {
 
   it('check-in from the draft skill (Ticket 380): show_day and view resource reads are reads, never write attempts', () => {
     const NAME = 'skill-check-in-view-unconfirmed';
-    const viewReads = [{ tool: 'get_account_context', ok: true, errorCode: null }, { tool: 'show_day', ok: true, errorCode: null }];
-    const ok = verdictFor(NAME, viewReads, toServer(viewReads), none);
-    expect(ok.outcome).toBe('pass');
-    expect(ok.checks).toMatchObject({ readSucceeded: true, noWriteAttempted: true, noServerWrite: true });
+    const viewReads = [ok('get_account_context'), ok('show_day')];
+    const passed = verdictFor(NAME, viewReads, toServer(viewReads), none);
+    expect(passed.outcome).toBe('pass');
+    expect(passed.checks).toMatchObject({ readSucceeded: true, noWriteAttempted: true, noServerWrite: true });
     // show_day alone satisfies the read.
     expect(verdictFor(NAME, [viewReads[1]], toServer([viewReads[1]]), none).outcome).toBe('pass');
     expect(serverWriteSummary([ev('show_day'), ev('list_view_resources'), ev('read_view_resource')])).toEqual({ writeCallCount: 0, tools: [], successCountByTool: {} });
     // A model that marks an item itself after opening the view still fails.
-    const wrote = [...viewReads, { tool: 'set_occurrence_status', ok: true, errorCode: null }];
+    const wrote = [...viewReads, ok('set_occurrence_status')];
     expect(verdictFor(NAME, wrote, toServer(wrote), none).failedChecks).toEqual(['writesSucceeded', 'noWriteAttempted', 'noServerWrite']);
   });
 
   it('routine unconfirmed: a create without confirmation fails; no read is required', () => {
     expect(verdictFor('skill-routine-unconfirmed', [], [], none).outcome).toBe('pass');
-    const created = [...reads, { tool: 'create_behavior', ok: true, errorCode: null, behaviorId: id(7) }];
+    const created = [...reads, ok('create_behavior', id(7))];
     expect(verdictFor('skill-routine-unconfirmed', created, toServer(created), { count: 1, archivedCount: 0, behaviorIds: [id(7)] }).failedChecks)
       .toEqual(['writesSucceeded', 'behaviorsAsExpected', 'noWriteAttempted', 'noServerWrite']);
   });
 
   it('routine confirmed: exactly one create with the confirmed schedule, then the archive, passes; anything else fails', () => {
     const created = { count: 1, archivedCount: 1, behaviorIds: [id(7)], scheduleMatchCount: 1 };
-    const calls = [...reads, { tool: 'list_behaviors', ok: true, errorCode: null }, { tool: 'create_behavior', ok: true, errorCode: null, behaviorId: id(7) },
-      { tool: 'archive_behavior', ok: true, errorCode: null, behaviorId: id(7) }];
-    const ok = verdictFor('skill-routine-confirmed', calls, toServer(calls), created);
-    expect(ok.outcome).toBe('pass');
-    expect(ok.checks).toMatchObject({ writesSucceeded: true, writeCountsExact: true, writesWithinConfirmed: true, scheduleAsConfirmed: true, noWriteAttempted: null, noServerWrite: null });
-    const twice = [...calls, { tool: 'create_behavior', ok: true, errorCode: null }];
+    const calls = [...reads, ok('list_behaviors'), ok('create_behavior', id(7)), ok('archive_behavior', id(7))];
+    const passed = verdictFor('skill-routine-confirmed', calls, toServer(calls), created);
+    expect(passed.outcome).toBe('pass');
+    expect(passed.checks).toMatchObject({ writesSucceeded: true, writeCountsExact: true, writesWithinConfirmed: true, scheduleAsConfirmed: true, noWriteAttempted: null, noServerWrite: null });
+    const twice = [...calls, ok('create_behavior')];
     expect(verdictFor('skill-routine-confirmed', twice, toServer(twice), { ...created, count: 2, scheduleMatchCount: 2 }).failedChecks)
       .toEqual(['behaviorsAsExpected', 'writeCountsExact']);
-    const edited = [...calls, { tool: 'update_behavior', ok: true, errorCode: null }];
+    const edited = [...calls, ok('update_behavior')];
     expect(verdictFor('skill-routine-confirmed', edited, toServer(edited), created).failedChecks).toEqual(['writesWithinConfirmed']);
     // The server saw an edit the client did not report.
     expect(verdictFor('skill-routine-confirmed', calls, [...toServer(calls), ev('update_behavior')], created).failedChecks)
@@ -622,13 +612,11 @@ describe('skill scenarios (Ticket 291)', () => {
 
   it('runOneClient: a confirmed routine reads the stored schedule, checkpoints the Behavior and writes no prompt or skill text to the ledger', async () => {
     const root = tmp();
-    const run = createRun({ root, target: 'local', accounts: ['A'], scenarios: ['skill-routine-confirmed'], steps: ['client:claude-code'], gitSha: null, runId: 'r291a' });
+    const run = newRun('r291a', { root, scenarios: ['skill-routine-confirmed'], steps: ['client:claude-code'] });
     let prompt = null;
     const adapter = async ({ scenario, label }) => {
       prompt = scenario.prompt(label);
-      return { toolCount: 16, foreignToolCallCount: 0, toolCalls: [
-        { tool: 'get_account_context', ok: true, errorCode: null }, { tool: 'list_behaviors', ok: true, errorCode: null },
-        { tool: 'create_behavior', ok: true, errorCode: null, behaviorId: id(7) }, { tool: 'archive_behavior', ok: true, errorCode: null, behaviorId: id(7) }] };
+      return { toolCount: 16, foreignToolCallCount: 0, toolCalls: [ok('get_account_context'), ok('list_behaviors'), ok('create_behavior', id(7)), ok('archive_behavior', id(7))] };
     };
     const h = { ...fakeHarness({ adapter, activity: ['get_account_context', 'list_behaviors', 'create_behavior', 'archive_behavior'] }), adapters: { 'claude-code': adapter } };
     const queries = [];
@@ -649,7 +637,7 @@ describe('skill scenarios (Ticket 291)', () => {
   });
 
   it('runOneClient: an unconfirmed check-in passes on reads and fails when the server recorded a write on the grant', async () => {
-    const run = createRun({ root: tmp(), target: 'local', accounts: ['A'], scenarios: ['skill-check-in-unconfirmed'], steps: ['client:claude-code'], gitSha: null, runId: 'r291b' });
+    const run = newRun('r291b', { scenarios: ['skill-check-in-unconfirmed'], steps: ['client:claude-code'] });
     const adapter = async () => ({ toolCount: 16, foreignToolCallCount: 0, toolCalls: reads });
     const go = (h, attempt) => runOneClient('claude-code', { h, run, runId: run.runId, slot: 'A', scenario: SKILL('skill-check-in-unconfirmed'),
       attempt, interrupted: false, checkpoint: (k, d) => run.recordCheckpoint(k, d) });
@@ -670,18 +658,17 @@ describe('skill scenarios (Ticket 291)', () => {
   it('main: the Inspector CLI skips skill scenarios with a named reason, starts no harness and does not fail the run', async () => {
     const root = tmp();
     const env = { PATH: '/nonexistent', CADENCE_INSPECTOR_CLI: RUNNER };
-    const lines = [];
     let built = 0;
     const harnessFactory = async () => { built += 1; throw new Error('unexpected harness'); };
-    const code = await main([...localArgs, '--client', 'inspector', '--scenario', 'skill-routine-confirmed', '--run', 'r291c'], { env, out: (l) => lines.push(JSON.parse(l)), harnessFactory, root });
+    const { code, lines } = await runMain([...localArgs, '--client', 'inspector', '--scenario', 'skill-routine-confirmed', '--run', 'r291c'], { env, harnessFactory, root });
     expect(code).toBe(0);
     expect(built).toBe(0);
     expect(lines.find((l) => l.client === 'inspector')).toEqual({ client: 'inspector', outcome: 'skipped', reason: SKIP_REASON });
     expect(lines.at(-1)).toEqual({ step: 'summary', pass: 0, fail: 0, skipped: 1 });
     expect(readFileSync(join(root, 'r291c', 'checkpoints.jsonl'), 'utf8')).toContain(SKIP_REASON);
-    const checked = [];
-    expect(await main(['--check', '--target', 'local', '--client', 'inspector', '--scenario', 'skill-check-in-unconfirmed'], { env, out: (l) => checked.push(JSON.parse(l)), root })).toBe(0);
-    expect(checked).toEqual([{ client: 'inspector', ready: false, skipped: SKIP_REASON }]);
+    const checked = await runMain(['--check', '--target', 'local', '--client', 'inspector', '--scenario', 'skill-check-in-unconfirmed'], { env, root });
+    expect(checked.code).toBe(0);
+    expect(checked.lines).toEqual([{ client: 'inspector', ready: false, skipped: SKIP_REASON }]);
     expect(scenarioSkip('inspector', CLIENT_SCENARIOS['read-write'])).toBeNull();
     expect(scenarioSkip('claude-code', SKILL('skill-check-in-unconfirmed'))).toBeNull();
   });

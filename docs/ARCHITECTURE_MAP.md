@@ -413,7 +413,7 @@ Dagger checks (`.dagger/modules/cadence/main.dang`): `agents`, `interactions`,
 | When you add or change | Also change |
 |---|---|
 | A `<button>`, `<a>`, `<Link>`, `<form>`, `<input>`, `<select>`, `<textarea>`, `<summary>` or an `onClick`-style handler in `app`, `components`, `apps/desktop/src`, `apps/marketing/src` or `public` | `source_inventory[].interaction_marker_count` for that file in `interaction-registry.json`, and the text of the interactions that cite it |
-| A file in `packages/mcp-views` that the view imports, or `packages/core/src/notices/catalog/day-view.json` | Run `npm run mcp-views:build` and commit `lib/mcp/apps/day-view-html.ts`. `tests/mcp-day-view-build.test.ts` fails on a stale file |
+| A file in `packages/mcp-views` that the view imports, or `packages/core/src/notices/catalog/day-view.json` | Run `npm run mcp-views:build` and commit `lib/mcp/apps/day-view-html.ts`. `tests/mcp-apps-show-day.test.ts` fails on a stale file |
 | A user-facing interaction | An `INT-<DOMAIN>-NNN` entry with feature, journey, implementation references, a `docs/user-guide` anchor, test coverage and platform records |
 | A file in `packages/core/src/resolvers` | The `resolverRegistry` array in `scripts/check-resolvers.mjs`, and a paired test |
 | A registered `lib/resolvers/*.ts` file | Nothing. It must stay exactly `export * from "@cadence/core/resolvers/<name>";` |

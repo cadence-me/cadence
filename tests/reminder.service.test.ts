@@ -1,11 +1,9 @@
+import { planNativeReminderRequests } from "@cadence/core/resolvers/native-reminder.resolver";
 import { Temporal } from "@js-temporal/polyfill";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { getBehaviorById } from "@/lib/db/behaviors.repo";
-import {
-  getOccurrenceById,
-  listBehaviorOccurrencesFrom,
-} from "@/lib/db/occurrences.repo";
+import { getBehaviorById, getProfileTimezone, type AppSupabaseClient } from "@/lib/db/behaviors.repo";
+import { getOccurrenceById, listBehaviorOccurrencesFrom } from "@/lib/db/occurrences.repo";
 import { getProfileSettings } from "@/lib/db/profiles.repo";
 import {
   cancelPendingReminderDeliveriesForOccurrence,
@@ -21,10 +19,7 @@ import {
   markReminderDeliverySent,
   reactivateCancelledReminderDeliveriesById,
 } from "@/lib/db/reminderDeliveries.repo";
-import {
-  deactivatePushSubscriptionById,
-  listActivePushSubscriptionsForUser,
-} from "@/lib/db/pushSubscriptions.repo";
+import { deactivatePushSubscriptionById, listActivePushSubscriptionsForUser } from "@/lib/db/pushSubscriptions.repo";
 import { reportMonitoringEvent } from "@/lib/monitoring/privacy-safe-events";
 import {
   cancelReminderDeliveriesForResolvedOccurrence,
@@ -34,26 +29,18 @@ import {
   syncReminderDeliveriesForBehaviors,
   syncReminderDeliveriesForBehavior,
 } from "@/lib/services/reminder.service";
-import { BrowserPushSubscriptionExpiredError } from "@/lib/services/web-push.service";
-import type {
-  Behavior,
-  Occurrence,
-  PushSubscription,
-  ReminderDelivery,
-} from "@/lib/types/database";
+import { createLeaveReminderWebPushDelivery } from "@/lib/services/leave-reminder-web-push";
+import { BrowserPushSubscriptionExpiredError, type BrowserPushReminderSender } from "@/lib/services/web-push.service";
+import type { ReminderEmailSender } from "@/lib/services/reminder.service";
+import type { Behavior, Occurrence, PushSubscription, ReminderDelivery } from "@/lib/types/database";
 
-vi.mock("@/lib/db/behaviors.repo", () => ({
-  getBehaviorById: vi.fn(),
-}));
+import { storedBehavior, storedExportOccurrence, uuid } from "./helpers/export-row-fixture";
 
-vi.mock("@/lib/db/occurrences.repo", () => ({
-  getOccurrenceById: vi.fn(),
-  listBehaviorOccurrencesFrom: vi.fn(),
-}));
+vi.mock("@/lib/db/behaviors.repo", () => ({ getBehaviorById: vi.fn(), getProfileTimezone: vi.fn() }));
 
-vi.mock("@/lib/db/profiles.repo", () => ({
-  getProfileSettings: vi.fn(),
-}));
+vi.mock("@/lib/db/occurrences.repo", () => ({ getOccurrenceById: vi.fn(), listBehaviorOccurrencesFrom: vi.fn() }));
+
+vi.mock("@/lib/db/profiles.repo", () => ({ getProfileSettings: vi.fn() }));
 
 vi.mock("@/lib/db/reminderDeliveries.repo", () => ({
   cancelPendingReminderDeliveryById: vi.fn(),
@@ -70,14 +57,9 @@ vi.mock("@/lib/db/reminderDeliveries.repo", () => ({
   reactivateCancelledReminderDeliveriesById: vi.fn(),
 }));
 
-vi.mock("@/lib/db/pushSubscriptions.repo", () => ({
-  deactivatePushSubscriptionById: vi.fn(),
-  listActivePushSubscriptionsForUser: vi.fn(),
-}));
+vi.mock("@/lib/db/pushSubscriptions.repo", () => ({ deactivatePushSubscriptionById: vi.fn(), listActivePushSubscriptionsForUser: vi.fn() }));
 
-vi.mock("@/lib/monitoring/privacy-safe-events", () => ({
-  reportMonitoringEvent: vi.fn(),
-}));
+vi.mock("@/lib/monitoring/privacy-safe-events", () => ({ reportMonitoringEvent: vi.fn() }));
 
 const NOW = Temporal.Instant.from("2026-06-08T14:00:00Z");
 const NOW_STRING = NOW.toString();
@@ -101,11 +83,7 @@ const BASE_DELIVERY: ReminderDelivery = {
   updated_at: "2026-06-08T00:00:00Z",
 };
 
-const BASE_BROWSER_DELIVERY: ReminderDelivery = {
-  ...BASE_DELIVERY,
-  id: "browser-delivery-1",
-  channel: "browser_push",
-};
+const BASE_BROWSER_DELIVERY: ReminderDelivery = { ...BASE_DELIVERY, id: "browser-delivery-1", channel: "browser_push" };
 
 const BASE_PUSH_SUBSCRIPTION: PushSubscription = {
   id: "push-subscription-1",
@@ -160,31 +138,65 @@ const BASE_BEHAVIOR: Behavior = {
   updated_at: "2026-06-01T00:00:00Z",
 };
 
+const STORED_BEHAVIOR = { ...BASE_BEHAVIOR, category: null, schedule_slots: [] };
+const claimed = (delivery: ReminderDelivery) => ({ ...delivery, processing_started_at: NOW_STRING });
+const counts = (checked: number, sent: number) => ({ checked, claimed: checked, skipped: 0, sent, failed: 0, cancelled: 0 });
+const ANY_SIGNAL = { signal: expect.anything() };
+const runEmail = (sendEmail: unknown, extra: object = {}) =>
+  processDueEmailReminders({ supabase: SUPABASE, now: NOW, sendEmail: sendEmail as ReminderEmailSender, ...extra });
+const runPush = (sendBrowserPush: unknown, extra: object = {}) =>
+  processDueBrowserPushReminders({ supabase: SUPABASE, now: NOW, sendBrowserPush: sendBrowserPush as BrowserPushReminderSender, ...extra });
+
+/** Arranges one due, claimable delivery per channel for the stored Behavior and Occurrence. */
+function arrangeDue() {
+  vi.clearAllMocks();
+  vi.mocked(markReminderDeliverySent).mockResolvedValue(true);
+  vi.mocked(listDuePendingEmailReminderDeliveries).mockResolvedValue([BASE_DELIVERY]);
+  vi.mocked(listDuePendingBrowserPushReminderDeliveries).mockResolvedValue([BASE_BROWSER_DELIVERY]);
+  vi.mocked(claimPendingEmailReminderDelivery).mockResolvedValue(claimed(BASE_DELIVERY));
+  vi.mocked(claimPendingBrowserPushReminderDelivery).mockResolvedValue(claimed(BASE_BROWSER_DELIVERY));
+  vi.mocked(getOccurrenceById).mockResolvedValue(BASE_OCCURRENCE);
+  vi.mocked(getBehaviorById).mockResolvedValue(STORED_BEHAVIOR);
+  vi.mocked(getProfileSettings).mockResolvedValue({ email: "user@example.com", timezone: "America/New_York" });
+  vi.mocked(listActivePushSubscriptionsForUser).mockResolvedValue([BASE_PUSH_SUBSCRIPTION]);
+}
+
+/** Runs `run` with the named environment variables unset, then restores them. */
+async function withoutEnv<T>(keys: string[], run: () => Promise<T>): Promise<T> {
+  const original = keys.map((key) => [key, process.env[key]] as const);
+  for (const key of keys) delete process.env[key];
+  try {
+    return await run();
+  } finally {
+    for (const [key, value] of original) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+}
+
+const SEQUENZY_ENV = ["SEQUENZY_API_KEY", "SEQUENZY_REMINDER_TEMPLATE_SLUG"];
+
 describe("syncReminderDeliveriesForBehavior", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.mocked(listReminderDeliveriesByOccurrenceIds).mockResolvedValue([]);
   });
 
-  it("uses provided occurrences instead of re-reading them", async () => {
-    await syncReminderDeliveriesForBehavior(SUPABASE, "user-1", BASE_BEHAVIOR, {
-      scheduledFrom: "2026-06-08T00:00:00Z",
-      occurrences: [BASE_OCCURRENCE],
-      now: PLANNING_NOW,
+  const syncOne = (existing: ReminderDelivery[], behavior: Behavior = BASE_BEHAVIOR, now = PLANNING_NOW) => {
+    if (existing.length) vi.mocked(listReminderDeliveriesByOccurrenceIds).mockResolvedValue(existing);
+    return syncReminderDeliveriesForBehavior(SUPABASE, "user-1", behavior, {
+      scheduledFrom: "2026-06-08T00:00:00Z", occurrences: [BASE_OCCURRENCE], now,
     });
+  };
+  const createdChannels = () => vi.mocked(createMissingReminderDeliveries).mock.calls[0]?.[1].map((delivery) => delivery.channel);
 
+  it("uses provided occurrences instead of re-reading them", async () => {
+    await syncOne([]);
     expect(listBehaviorOccurrencesFrom).not.toHaveBeenCalled();
-    expect(listReminderDeliveriesByOccurrenceIds).toHaveBeenCalledWith(
-      SUPABASE,
-      "user-1",
-      ["occurrence-1"],
-    );
+    expect(listReminderDeliveriesByOccurrenceIds).toHaveBeenCalledWith(SUPABASE, "user-1", ["occurrence-1"]);
     expect(createMissingReminderDeliveries).toHaveBeenCalledOnce();
-    expect(
-      vi
-        .mocked(createMissingReminderDeliveries)
-        .mock.calls[0]?.[1].map((delivery) => delivery.channel),
-    ).toEqual(["browser_push", "email"]);
+    expect(createdChannels()).toEqual(["browser_push", "email"]);
   });
 
   it("plans one reminder per enabled child at the same shared time and omits the parent", async () => {
@@ -196,681 +208,213 @@ describe("syncReminderDeliveriesForBehavior", () => {
       { behavior: child, occurrences: [BASE_OCCURRENCE] },
       { behavior: second, occurrences: [{ ...BASE_OCCURRENCE, id: "second-row", behavior_id: second.id }] },
     ], { now: PLANNING_NOW });
-    const planned = vi.mocked(createMissingReminderDeliveries).mock.calls[0]![1];
-    expect(planned.map(row => [row.occurrence_id, row.channel])).toEqual([
-      [BASE_OCCURRENCE.id, "browser_push"], [BASE_OCCURRENCE.id, "email"], ["second-row", "email"],
+    expect(vi.mocked(createMissingReminderDeliveries).mock.calls[0]![1].map((row) => [row.occurrence_id, row.channel])).toEqual([
+      [BASE_OCCURRENCE.id, "browser_push"],
+      [BASE_OCCURRENCE.id, "email"],
+      ["second-row", "email"],
     ]);
   });
 
   it("batches active reminder creation and inactive cancellation", async () => {
-    const inactiveBehavior: Behavior = {
-      ...BASE_BEHAVIOR,
-      id: "behavior-2",
-      active: false,
-    };
-    const inactiveOccurrence: Occurrence = {
-      ...BASE_OCCURRENCE,
-      id: "occurrence-2",
-      behavior_id: inactiveBehavior.id,
-    };
+    const inactiveBehavior: Behavior = { ...BASE_BEHAVIOR, id: "behavior-2", active: false };
+    const inactiveOccurrence: Occurrence = { ...BASE_OCCURRENCE, id: "occurrence-2", behavior_id: inactiveBehavior.id };
     vi.mocked(listReminderDeliveriesByOccurrenceIds).mockResolvedValue([
-      {
-        ...BASE_BROWSER_DELIVERY,
-        id: "inactive-delivery",
-        occurrence_id: inactiveOccurrence.id,
-      },
+      { ...BASE_BROWSER_DELIVERY, id: "inactive-delivery", occurrence_id: inactiveOccurrence.id },
     ]);
-
-    await syncReminderDeliveriesForBehaviors(
-      SUPABASE,
-      "user-1",
-      [
-        {
-          behavior: BASE_BEHAVIOR,
-          occurrences: [BASE_OCCURRENCE],
-        },
-        {
-          behavior: inactiveBehavior,
-          occurrences: [inactiveOccurrence],
-        },
-      ],
-      { now: PLANNING_NOW },
-    );
+    await syncReminderDeliveriesForBehaviors(SUPABASE, "user-1", [
+      { behavior: BASE_BEHAVIOR, occurrences: [BASE_OCCURRENCE] },
+      { behavior: inactiveBehavior, occurrences: [inactiveOccurrence] },
+    ], { now: PLANNING_NOW });
 
     expect(createMissingReminderDeliveries).toHaveBeenCalledOnce();
-    expect(
-      vi
-        .mocked(createMissingReminderDeliveries)
-        .mock.calls[0]?.[1].map((delivery) => delivery.channel),
-    ).toEqual(["browser_push", "email"]);
-    expect(cancelUnclaimedPendingReminderDeliveriesById).toHaveBeenCalledWith(
-      SUPABASE,
-      "user-1",
-      ["inactive-delivery"],
-    );
+    expect(createdChannels()).toEqual(["browser_push", "email"]);
+    expect(cancelUnclaimedPendingReminderDeliveriesById).toHaveBeenCalledWith(SUPABASE, "user-1", ["inactive-delivery"]);
   });
 
   it("revives a cancelled delivery when restore makes it expected again", async () => {
-    vi.mocked(listReminderDeliveriesByOccurrenceIds).mockResolvedValue([
-      {
-        ...BASE_BROWSER_DELIVERY,
-        id: "cancelled-browser",
-        status: "cancelled",
-      },
-      {
-        ...BASE_DELIVERY,
-        id: "cancelled-email",
-        status: "cancelled",
-      },
+    await syncOne([
+      { ...BASE_BROWSER_DELIVERY, id: "cancelled-browser", status: "cancelled" },
+      { ...BASE_DELIVERY, id: "cancelled-email", status: "cancelled" },
     ]);
-
-    await syncReminderDeliveriesForBehavior(SUPABASE, "user-1", BASE_BEHAVIOR, {
-      scheduledFrom: "2026-06-08T00:00:00Z",
-      occurrences: [BASE_OCCURRENCE],
-      now: PLANNING_NOW,
-    });
-
-    expect(reactivateCancelledReminderDeliveriesById).toHaveBeenCalledWith(
-      SUPABASE,
-      "user-1",
-      ["cancelled-browser", "cancelled-email"],
-    );
+    expect(reactivateCancelledReminderDeliveriesById).toHaveBeenCalledWith(SUPABASE, "user-1", ["cancelled-browser", "cancelled-email"]);
     expect(createMissingReminderDeliveries).toHaveBeenCalledWith(SUPABASE, []);
   });
 
   it("cancels an obsolete offset and creates the current expected delivery", async () => {
-    vi.mocked(listReminderDeliveriesByOccurrenceIds).mockResolvedValue([
-      {
-        ...BASE_DELIVERY,
-        id: "old-email-offset",
-        scheduled_send_at: "2026-06-08T12:00:00Z",
-      },
-    ]);
-
-    await syncReminderDeliveriesForBehavior(
-      SUPABASE,
-      "user-1",
-      {
-        ...BASE_BEHAVIOR,
-        browser_reminder_enabled: false,
-        reminder_offset_minutes: 60,
-      },
-      {
-        scheduledFrom: "2026-06-08T00:00:00Z",
-        occurrences: [BASE_OCCURRENCE],
-        now: PLANNING_NOW,
-      },
+    await syncOne(
+      [{ ...BASE_DELIVERY, id: "old-email-offset", scheduled_send_at: "2026-06-08T12:00:00Z" }],
+      { ...BASE_BEHAVIOR, browser_reminder_enabled: false, reminder_offset_minutes: 60 },
     );
-
-    expect(cancelUnclaimedPendingReminderDeliveriesById).toHaveBeenCalledWith(
-      SUPABASE,
-      "user-1",
-      ["old-email-offset"],
-    );
+    expect(cancelUnclaimedPendingReminderDeliveriesById).toHaveBeenCalledWith(SUPABASE, "user-1", ["old-email-offset"]);
     expect(createMissingReminderDeliveries).toHaveBeenCalledWith(SUPABASE, [
-      expect.objectContaining({
-        occurrence_id: "occurrence-1",
-        channel: "email",
-        scheduled_send_at: "2026-06-08T13:00:00Z",
-      }),
+      expect.objectContaining({ occurrence_id: "occurrence-1", channel: "email", scheduled_send_at: "2026-06-08T13:00:00Z" }),
     ]);
   });
 
   it("does not recreate past coverage or cancel a due pending row", async () => {
-    vi.mocked(listReminderDeliveriesByOccurrenceIds).mockResolvedValue([
-      {
-        ...BASE_BROWSER_DELIVERY,
-        id: "past-cancelled-browser",
-        status: "cancelled",
-      },
-      {
-        ...BASE_DELIVERY,
-        id: "due-obsolete-email",
-        scheduled_send_at: "2026-06-08T13:30:00Z",
-      },
-    ]);
-
-    await syncReminderDeliveriesForBehavior(
-      SUPABASE,
-      "user-1",
-      {
-        ...BASE_BEHAVIOR,
-        email_reminder_enabled: true,
-      },
-      {
-        scheduledFrom: "2026-06-08T00:00:00Z",
-        occurrences: [BASE_OCCURRENCE],
-        now: NOW,
-      },
-    );
-
-    expect(reactivateCancelledReminderDeliveriesById).toHaveBeenCalledWith(
-      SUPABASE,
-      "user-1",
-      [],
-    );
-    expect(cancelUnclaimedPendingReminderDeliveriesById).toHaveBeenCalledWith(
-      SUPABASE,
-      "user-1",
-      [],
-    );
+    await syncOne([
+      { ...BASE_BROWSER_DELIVERY, id: "past-cancelled-browser", status: "cancelled" },
+      { ...BASE_DELIVERY, id: "due-obsolete-email", scheduled_send_at: "2026-06-08T13:30:00Z" },
+    ], { ...BASE_BEHAVIOR, email_reminder_enabled: true }, NOW);
+    expect(reactivateCancelledReminderDeliveriesById).toHaveBeenCalledWith(SUPABASE, "user-1", []);
+    expect(cancelUnclaimedPendingReminderDeliveriesById).toHaveBeenCalledWith(SUPABASE, "user-1", []);
     expect(createMissingReminderDeliveries).toHaveBeenCalledWith(SUPABASE, []);
   });
 });
 
 describe("cancelReminderDeliveriesForResolvedOccurrence", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-  });
+  beforeEach(() => vi.clearAllMocks());
 
   it("cancels pending reminder deliveries when an occurrence is resolved", async () => {
-    await cancelReminderDeliveriesForResolvedOccurrence(
-      SUPABASE,
-      "user-1",
-      {
-        ...BASE_OCCURRENCE,
-        status: "completed",
-        completed_at: NOW_STRING,
-        status_marked_at: NOW_STRING,
-      },
-    );
-
-    expect(cancelPendingReminderDeliveriesForOccurrence).toHaveBeenCalledWith(
-      SUPABASE,
-      "user-1",
-      "occurrence-1",
-    );
+    await cancelReminderDeliveriesForResolvedOccurrence(SUPABASE, "user-1", {
+      ...BASE_OCCURRENCE, status: "completed", completed_at: NOW_STRING, status_marked_at: NOW_STRING,
+    });
+    expect(cancelPendingReminderDeliveriesForOccurrence).toHaveBeenCalledWith(SUPABASE, "user-1", "occurrence-1");
   });
 
   it("leaves pending reminder deliveries alone for unresolved occurrences", async () => {
-    await cancelReminderDeliveriesForResolvedOccurrence(
-      SUPABASE,
-      "user-1",
-      BASE_OCCURRENCE,
-    );
-
+    await cancelReminderDeliveriesForResolvedOccurrence(SUPABASE, "user-1", BASE_OCCURRENCE);
     expect(cancelPendingReminderDeliveriesForOccurrence).not.toHaveBeenCalled();
   });
 });
 
 describe("processDueEmailReminders", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    vi.mocked(markReminderDeliverySent).mockResolvedValue(true);
-
-    vi.mocked(listDuePendingEmailReminderDeliveries).mockResolvedValue([
-      BASE_DELIVERY,
-    ]);
-    vi.mocked(listDuePendingBrowserPushReminderDeliveries).mockResolvedValue([
-      BASE_BROWSER_DELIVERY,
-    ]);
-    vi.mocked(claimPendingEmailReminderDelivery).mockResolvedValue({
-      ...BASE_DELIVERY,
-      processing_started_at: NOW_STRING,
-    });
-    vi.mocked(claimPendingBrowserPushReminderDelivery).mockResolvedValue({
-      ...BASE_BROWSER_DELIVERY,
-      processing_started_at: NOW_STRING,
-    });
-    vi.mocked(getOccurrenceById).mockResolvedValue(BASE_OCCURRENCE);
-    vi.mocked(getBehaviorById).mockResolvedValue({
-      ...BASE_BEHAVIOR,
-      category: null,
-      schedule_slots: [],
-    });
-    vi.mocked(getProfileSettings).mockResolvedValue({
-      email: "user@example.com",
-      timezone: "America/New_York",
-    });
-    vi.mocked(listActivePushSubscriptionsForUser).mockResolvedValue([
-      BASE_PUSH_SUBSCRIPTION,
-    ]);
-  });
+  beforeEach(arrangeDue);
 
   it("cancels both channels when an active Behavior has ended", async () => {
-    vi.mocked(getBehaviorById).mockResolvedValue({ ...BASE_BEHAVIOR, end_on: "2026-06-07", category: null, schedule_slots: [] });
+    vi.mocked(getBehaviorById).mockResolvedValue({ ...STORED_BEHAVIOR, end_on: "2026-06-07" });
     const sendEmail = vi.fn();
     const sendBrowserPush = vi.fn();
-    await expect(processDueEmailReminders({ supabase: SUPABASE, now: NOW, limit: 1, sendEmail }))
-      .resolves.toMatchObject({ cancelled: 1, sent: 0 });
-    await expect(processDueBrowserPushReminders({ supabase: SUPABASE, now: NOW, limit: 1, sendBrowserPush }))
-      .resolves.toMatchObject({ cancelled: 1, sent: 0 });
+    await expect(runEmail(sendEmail, { limit: 1 })).resolves.toMatchObject({ cancelled: 1, sent: 0 });
+    await expect(runPush(sendBrowserPush, { limit: 1 })).resolves.toMatchObject({ cancelled: 1, sent: 0 });
     expect(sendEmail).not.toHaveBeenCalled();
     expect(sendBrowserPush).not.toHaveBeenCalled();
   });
 
   it("claims a due email reminder before sending and marks it sent", async () => {
     const sendEmail = vi.fn().mockResolvedValue({ jobId: "job-1" });
+    await expect(runEmail(sendEmail, { limit: 2 })).resolves.toEqual(counts(1, 1));
 
-    await expect(
-      processDueEmailReminders({
-        supabase: SUPABASE,
-        now: NOW,
-        limit: 2,
-        sendEmail,
-      }),
-    ).resolves.toEqual({
-      checked: 1,
-      claimed: 1,
-      skipped: 0,
-      sent: 1,
-      failed: 0,
-      cancelled: 0,
-    });
-
-    expect(listDuePendingEmailReminderDeliveries).toHaveBeenCalledWith(SUPABASE, {
-      dueAt: NOW_STRING,
-      reclaimBefore: RECLAIM_BEFORE_STRING,
-      limit: 2,
-    });
+    expect(listDuePendingEmailReminderDeliveries).toHaveBeenCalledWith(SUPABASE, { dueAt: NOW_STRING, reclaimBefore: RECLAIM_BEFORE_STRING, limit: 2 });
     expect(claimPendingEmailReminderDelivery).toHaveBeenCalledWith(SUPABASE, {
-      id: "delivery-1",
-      userId: "user-1",
-      dueAt: NOW_STRING,
-      reclaimBefore: RECLAIM_BEFORE_STRING,
-      processingStartedAt: NOW_STRING,
+      id: "delivery-1", userId: "user-1", dueAt: NOW_STRING, reclaimBefore: RECLAIM_BEFORE_STRING, processingStartedAt: NOW_STRING,
     });
-    expect(sendEmail).toHaveBeenCalledWith(
-      {
-        to: "user@example.com",
-        subscriberExternalId: "user-1",
-        variables: expect.objectContaining({
-          BEHAVIOR_TITLE: "Drink water",
-          OCCURRENCE_ID: "occurrence-1",
-          REMINDER_SCHEDULED_SEND_AT: "2026-06-08T14:00:00Z",
-          SCHEDULED_TIME: "10:00 AM",
-        }),
-      },
-      { signal: expect.anything() },
-    );
-    expect(markReminderDeliverySent).toHaveBeenCalledWith(SUPABASE, {
-      id: "delivery-1",
-      userId: "user-1",
-      sentAt: NOW_STRING,
-    });
+    expect(sendEmail).toHaveBeenCalledWith({
+      to: "user@example.com",
+      subscriberExternalId: "user-1",
+      variables: expect.objectContaining({
+        BEHAVIOR_TITLE: "Drink water", OCCURRENCE_ID: "occurrence-1", REMINDER_SCHEDULED_SEND_AT: "2026-06-08T14:00:00Z", SCHEDULED_TIME: "10:00 AM",
+      }),
+    }, ANY_SIGNAL);
+    expect(markReminderDeliverySent).toHaveBeenCalledWith(SUPABASE, { id: "delivery-1", userId: "user-1", sentAt: NOW_STRING });
     expect(markReminderDeliveryFailed).not.toHaveBeenCalled();
-  });
-
-  it("leaves due email rows unclaimed when email sends are disabled", async () => {
-    const sendEmail = vi.fn();
-
-    await expect(
-      processDueEmailReminders({
-        supabase: SUPABASE,
-        now: NOW,
-        sendEmail,
-        circuitBreakerEnvironment: {
-          CADENCE_DISABLE_EMAIL_SENDS: "1",
-          CADENCE_LAUNCH_BREAKER_REASON_CODE: "provider_incident",
-        },
-      }),
-    ).resolves.toEqual({
-      checked: 0,
-      claimed: 0,
-      skipped: 0,
-      sent: 0,
-      failed: 0,
-      cancelled: 0,
-    });
-
-    expect(listDuePendingEmailReminderDeliveries).not.toHaveBeenCalled();
-    expect(claimPendingEmailReminderDelivery).not.toHaveBeenCalled();
-    expect(sendEmail).not.toHaveBeenCalled();
-  });
-
-  it("treats Supabase +00:00 timestamps as the current expected email delivery", async () => {
-    vi.mocked(listDuePendingEmailReminderDeliveries).mockResolvedValue([
-      {
-        ...BASE_DELIVERY,
-        scheduled_send_at: "2026-06-08T14:00:00+00:00",
-      },
-    ]);
-    vi.mocked(claimPendingEmailReminderDelivery).mockResolvedValue({
-      ...BASE_DELIVERY,
-      scheduled_send_at: "2026-06-08T14:00:00+00:00",
-      processing_started_at: NOW_STRING,
-    });
-    const sendEmail = vi.fn().mockResolvedValue({ jobId: "job-1" });
-
-    await expect(
-      processDueEmailReminders({
-        supabase: SUPABASE,
-        now: NOW,
-        sendEmail,
-      }),
-    ).resolves.toMatchObject({
-      sent: 1,
-      cancelled: 0,
-    });
-
-    expect(sendEmail).toHaveBeenCalledTimes(1);
-    expect(cancelPendingReminderDeliveryById).not.toHaveBeenCalled();
   });
 
   it("uses the occurrence range label in email variables", async () => {
     vi.mocked(getOccurrenceById).mockResolvedValue({
-      ...BASE_OCCURRENCE,
-      scheduled_for: "2026-06-08T10:00:00Z",
-      schedule_kind: "range",
-      schedule_preset: "morning",
-      schedule_start_time: "06:00:00",
-      schedule_end_time: "12:00:00",
+      ...BASE_OCCURRENCE, scheduled_for: "2026-06-08T10:00:00Z", schedule_kind: "range", schedule_preset: "morning",
+      schedule_start_time: "06:00:00", schedule_end_time: "12:00:00",
     });
-    vi.mocked(listDuePendingEmailReminderDeliveries).mockResolvedValue([
-      {
-        ...BASE_DELIVERY,
-        scheduled_send_at: "2026-06-08T10:00:00Z",
-      },
-    ]);
-    vi.mocked(claimPendingEmailReminderDelivery).mockResolvedValue({
-      ...BASE_DELIVERY,
-      scheduled_send_at: "2026-06-08T10:00:00Z",
-      processing_started_at: NOW_STRING,
-    });
+    const due = { ...BASE_DELIVERY, scheduled_send_at: "2026-06-08T10:00:00Z" };
+    vi.mocked(listDuePendingEmailReminderDeliveries).mockResolvedValue([due]);
+    vi.mocked(claimPendingEmailReminderDelivery).mockResolvedValue(claimed(due));
     const sendEmail = vi.fn().mockResolvedValue({ jobId: "job-1" });
 
-    await processDueEmailReminders({
-      supabase: SUPABASE,
-      now: NOW,
-      sendEmail,
-    });
-
+    await runEmail(sendEmail);
     expect(sendEmail).toHaveBeenCalledWith(
-      expect.objectContaining({
-        variables: expect.objectContaining({
-          SCHEDULED_TIME: "Morning (6:00 AM-Noon)",
-        }),
-      }),
-      { signal: expect.anything() },
+      expect.objectContaining({ variables: expect.objectContaining({ SCHEDULED_TIME: "Morning (6:00 AM-Noon)" }) }),
+      ANY_SIGNAL,
     );
   });
 
   it("skips a delivery already claimed by another process", async () => {
     vi.mocked(claimPendingEmailReminderDelivery).mockResolvedValue(null);
     const sendEmail = vi.fn();
-
-    await expect(
-      processDueEmailReminders({
-        supabase: SUPABASE,
-        now: NOW,
-        sendEmail,
-      }),
-    ).resolves.toMatchObject({
-      checked: 1,
-      claimed: 0,
-      skipped: 1,
-      sent: 0,
-    });
-
+    await expect(runEmail(sendEmail)).resolves.toMatchObject({ checked: 1, claimed: 0, skipped: 1, sent: 0 });
     expect(sendEmail).not.toHaveBeenCalled();
     expect(markReminderDeliverySent).not.toHaveBeenCalled();
   });
 
-  it("cancels stale pending email deliveries when email is disabled", async () => {
-    vi.mocked(getBehaviorById).mockResolvedValue({
-      ...BASE_BEHAVIOR,
-      email_reminder_enabled: false,
-      category: null,
-      schedule_slots: [],
-    });
-    const sendEmail = vi.fn();
-
-    await expect(
-      processDueEmailReminders({
-        supabase: SUPABASE,
-        now: NOW,
-        sendEmail,
-      }),
-    ).resolves.toMatchObject({
-      sent: 0,
-      failed: 0,
-      cancelled: 1,
-    });
-
-    expect(sendEmail).not.toHaveBeenCalled();
-    expect(cancelPendingReminderDeliveryById).toHaveBeenCalledWith(SUPABASE, {
-      id: "delivery-1",
-      userId: "user-1",
-    });
-  });
-
   it("cancels stale pending email deliveries when the offset no longer matches", async () => {
-    vi.mocked(getBehaviorById).mockResolvedValue({
-      ...BASE_BEHAVIOR,
-      reminder_offset_minutes: 60,
-      category: null,
-      schedule_slots: [],
-    });
+    vi.mocked(getBehaviorById).mockResolvedValue({ ...STORED_BEHAVIOR, reminder_offset_minutes: 60 });
     const sendEmail = vi.fn();
-
-    await expect(
-      processDueEmailReminders({
-        supabase: SUPABASE,
-        now: NOW,
-        sendEmail,
-      }),
-    ).resolves.toMatchObject({
-      sent: 0,
-      failed: 0,
-      cancelled: 1,
-    });
-
+    await expect(runEmail(sendEmail)).resolves.toMatchObject({ sent: 0, failed: 0, cancelled: 1 });
     expect(sendEmail).not.toHaveBeenCalled();
-    expect(cancelPendingReminderDeliveryById).toHaveBeenCalledWith(SUPABASE, {
-      id: "delivery-1",
-      userId: "user-1",
-    });
+    expect(cancelPendingReminderDeliveryById).toHaveBeenCalledWith(SUPABASE, { id: "delivery-1", userId: "user-1" });
   });
 
   it("logs provider failures on the delivery", async () => {
-    const sendEmail = vi.fn().mockRejectedValue(new Error("Template disabled"));
-
-    await expect(
-      processDueEmailReminders({
-        supabase: SUPABASE,
-        now: NOW,
-        sendEmail,
-      }),
-    ).resolves.toMatchObject({
-      sent: 0,
-      failed: 1,
-      cancelled: 0,
-    });
-
-    expect(markReminderDeliveryFailed).toHaveBeenCalledWith(SUPABASE, {
-      id: "delivery-1",
-      userId: "user-1",
-      error: "Template disabled",
-    });
+    await expect(runEmail(vi.fn().mockRejectedValue(new Error("Template disabled")))).resolves.toMatchObject({ sent: 0, failed: 1, cancelled: 0 });
+    expect(markReminderDeliveryFailed).toHaveBeenCalledWith(SUPABASE, { id: "delivery-1", userId: "user-1", error: "Template disabled" });
     expect(markReminderDeliverySent).not.toHaveBeenCalled();
   });
 
   it("reclaims one stale claim exactly once across concurrent workers", async () => {
-    const staleDelivery = {
-      ...BASE_DELIVERY,
-      processing_started_at: "2026-06-08T13:44:59Z",
-    };
-    vi.mocked(listDuePendingEmailReminderDeliveries).mockResolvedValue([
-      staleDelivery,
-    ]);
+    const staleDelivery = { ...BASE_DELIVERY, processing_started_at: "2026-06-08T13:44:59Z" };
+    vi.mocked(listDuePendingEmailReminderDeliveries).mockResolvedValue([staleDelivery]);
     let claimWon = false;
     vi.mocked(claimPendingEmailReminderDelivery).mockImplementation(async () => {
-      if (claimWon) {
-        return null;
-      }
-
+      if (claimWon) return null;
       claimWon = true;
-      return {
-        ...staleDelivery,
-        processing_started_at: NOW_STRING,
-      };
+      return claimed(staleDelivery);
     });
     const sendEmail = vi.fn().mockResolvedValue({ jobId: "job-1" });
 
-    const results = await Promise.all([
-      processDueEmailReminders({ supabase: SUPABASE, now: NOW, sendEmail }),
-      processDueEmailReminders({ supabase: SUPABASE, now: NOW, sendEmail }),
-    ]);
-
+    const results = await Promise.all([runEmail(sendEmail), runEmail(sendEmail)]);
     expect(results.reduce((sum, result) => sum + result.sent, 0)).toBe(1);
     expect(results.reduce((sum, result) => sum + result.skipped, 0)).toBe(1);
     expect(sendEmail).toHaveBeenCalledOnce();
     expect(reportMonitoringEvent).toHaveBeenCalledWith({
-      name: "reminder_delivery_claim_reclaimed",
-      severity: "warning",
-      context: {
-        channel: "email",
-        retry: true,
-      },
+      name: "reminder_delivery_claim_reclaimed", severity: "warning", context: { channel: "email", retry: true },
     });
   });
 
   it("leaves a mid-send cancellation cancelled instead of marking it sent", async () => {
     vi.mocked(markReminderDeliverySent).mockResolvedValue(false);
-    const sendEmail = vi.fn().mockResolvedValue({ jobId: "job-1" });
-
-    await expect(
-      processDueEmailReminders({ supabase: SUPABASE, now: NOW, sendEmail }),
-    ).resolves.toMatchObject({
-      sent: 0,
-      failed: 0,
-      cancelled: 1,
-    });
-
+    await expect(runEmail(vi.fn().mockResolvedValue({ jobId: "job-1" }))).resolves.toMatchObject({ sent: 0, failed: 0, cancelled: 1 });
     expect(markReminderDeliveryFailed).not.toHaveBeenCalled();
     expect(reportMonitoringEvent).toHaveBeenCalledWith({
-      name: "reminder_delivery_cancelled_mid_send",
-      severity: "warning",
-      context: { channel: "email" },
+      name: "reminder_delivery_cancelled_mid_send", severity: "warning", context: { channel: "email" },
     });
-  });
-
-  it("fails a hung email provider call through the delivery failure path", async () => {
-    const sendEmail = vi.fn(
-      () => new Promise<never>(() => undefined),
-    );
-
-    await expect(
-      processDueEmailReminders({
-        supabase: SUPABASE,
-        now: NOW,
-        sendEmail,
-        providerTimeoutMs: 5,
-      }),
-    ).resolves.toMatchObject({
-      sent: 0,
-      failed: 1,
-      cancelled: 0,
-    });
-
-    expect(markReminderDeliveryFailed).toHaveBeenCalledWith(
-      SUPABASE,
-      expect.objectContaining({
-        id: "delivery-1",
-        error: expect.stringMatching(/timed out/i),
-      }),
-    );
   });
 });
 
 describe("processDueBrowserPushReminders", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    vi.mocked(markReminderDeliverySent).mockResolvedValue(true);
-
-    vi.mocked(listDuePendingBrowserPushReminderDeliveries).mockResolvedValue([
-      BASE_BROWSER_DELIVERY,
-    ]);
-    vi.mocked(claimPendingBrowserPushReminderDelivery).mockResolvedValue({
-      ...BASE_BROWSER_DELIVERY,
-      processing_started_at: NOW_STRING,
-    });
-    vi.mocked(getOccurrenceById).mockResolvedValue(BASE_OCCURRENCE);
-    vi.mocked(getBehaviorById).mockResolvedValue({
-      ...BASE_BEHAVIOR,
-      category: null,
-      schedule_slots: [],
-    });
-    vi.mocked(listActivePushSubscriptionsForUser).mockResolvedValue([
-      BASE_PUSH_SUBSCRIPTION,
-    ]);
-  });
+  beforeEach(arrangeDue);
 
   it("claims a due browser push reminder before sending and marks it sent", async () => {
     const sendBrowserPush = vi.fn().mockResolvedValue(undefined);
+    await expect(runPush(sendBrowserPush, { limit: 2 })).resolves.toEqual(counts(1, 1));
 
-    await expect(
-      processDueBrowserPushReminders({
-        supabase: SUPABASE,
-        now: NOW,
-        limit: 2,
-        sendBrowserPush,
-      }),
-    ).resolves.toEqual({
-      checked: 1,
-      claimed: 1,
-      skipped: 0,
-      sent: 1,
-      failed: 0,
-      cancelled: 0,
+    expect(listDuePendingBrowserPushReminderDeliveries).toHaveBeenCalledWith(SUPABASE, { dueAt: NOW_STRING, reclaimBefore: RECLAIM_BEFORE_STRING, limit: 2 });
+    expect(claimPendingBrowserPushReminderDelivery).toHaveBeenCalledWith(SUPABASE, {
+      id: "browser-delivery-1", userId: "user-1", dueAt: NOW_STRING, reclaimBefore: RECLAIM_BEFORE_STRING, processingStartedAt: NOW_STRING,
     });
-
-    expect(listDuePendingBrowserPushReminderDeliveries).toHaveBeenCalledWith(
-      SUPABASE,
-      {
-        dueAt: NOW_STRING,
-        reclaimBefore: RECLAIM_BEFORE_STRING,
-        limit: 2,
+    expect(sendBrowserPush).toHaveBeenCalledWith({
+      endpoint: "https://push.example.com/subscription/1",
+      p256dh: "p256dh-key",
+      auth: "auth-key",
+      payload: {
+        title: "Drink water",
+        body: "Scheduled for 10:00 AM.",
+        tag: "cadence-reminder-occurrence-1",
+        url: "/timeline",
+        icon: "/icons/cadence-notification-icon.png",
+        badge: "/icons/cadence-notification-badge.png",
       },
-    );
-    expect(claimPendingBrowserPushReminderDelivery).toHaveBeenCalledWith(
-      SUPABASE,
-      {
-        id: "browser-delivery-1",
-        userId: "user-1",
-        dueAt: NOW_STRING,
-        reclaimBefore: RECLAIM_BEFORE_STRING,
-        processingStartedAt: NOW_STRING,
-      },
-    );
-    expect(sendBrowserPush).toHaveBeenCalledWith(
-      {
-        endpoint: "https://push.example.com/subscription/1",
-        p256dh: "p256dh-key",
-        auth: "auth-key",
-        payload: {
-          title: "Drink water",
-          body: "Scheduled for 10:00 AM.",
-          tag: "cadence-reminder-occurrence-1",
-          url: "/timeline",
-          icon: "/icons/cadence-notification-icon.png",
-          badge: "/icons/cadence-notification-badge.png",
-        },
-      },
-      { signal: expect.anything() },
-    );
-    expect(markReminderDeliverySent).toHaveBeenCalledWith(SUPABASE, {
-      id: "browser-delivery-1",
-      userId: "user-1",
-      sentAt: NOW_STRING,
-    });
+    }, ANY_SIGNAL);
+    expect(markReminderDeliverySent).toHaveBeenCalledWith(SUPABASE, { id: "browser-delivery-1", userId: "user-1", sentAt: NOW_STRING });
     expect(markReminderDeliveryFailed).not.toHaveBeenCalled();
   });
 
   it("sends to at most 20 subscriptions with four concurrent provider calls", async () => {
-    vi.mocked(listActivePushSubscriptionsForUser).mockResolvedValue(
-      Array.from({ length: 25 }, (_, index) => ({
-        ...BASE_PUSH_SUBSCRIPTION,
-        id: `push-subscription-${index + 1}`,
-        endpoint: `https://push.example.com/subscription/${index + 1}`,
-      })),
-    );
+    vi.mocked(listActivePushSubscriptionsForUser).mockResolvedValue(Array.from({ length: 25 }, (_, index) => ({
+      ...BASE_PUSH_SUBSCRIPTION, id: `push-subscription-${index + 1}`, endpoint: `https://push.example.com/subscription/${index + 1}`,
+    })));
     let activeCalls = 0;
     let maximumActiveCalls = 0;
     let releaseCalls!: () => void;
-    const callGate = new Promise<void>((resolve) => {
-      releaseCalls = resolve;
-    });
+    const callGate = new Promise<void>((resolve) => { releaseCalls = resolve; });
     const sendBrowserPush = vi.fn(async () => {
       activeCalls += 1;
       maximumActiveCalls = Math.max(maximumActiveCalls, activeCalls);
@@ -878,276 +422,105 @@ describe("processDueBrowserPushReminders", () => {
       activeCalls -= 1;
     });
 
-    const processing = processDueBrowserPushReminders({
-      supabase: SUPABASE,
-      now: NOW,
-      sendBrowserPush,
-    });
-
-    await vi.waitFor(() => {
-      expect(sendBrowserPush).toHaveBeenCalledTimes(4);
-    });
+    const processing = runPush(sendBrowserPush);
+    await vi.waitFor(() => expect(sendBrowserPush).toHaveBeenCalledTimes(4));
     expect(maximumActiveCalls).toBe(4);
-
     releaseCalls();
-
-    await expect(processing).resolves.toMatchObject({
-      sent: 1,
-      failed: 0,
-    });
+    await expect(processing).resolves.toMatchObject({ sent: 1, failed: 0 });
     expect(sendBrowserPush).toHaveBeenCalledTimes(20);
     expect(maximumActiveCalls).toBe(4);
-  });
-
-  it("leaves due push rows unclaimed when browser push sends are disabled", async () => {
-    const sendBrowserPush = vi.fn();
-
-    await expect(
-      processDueBrowserPushReminders({
-        supabase: SUPABASE,
-        now: NOW,
-        sendBrowserPush,
-        circuitBreakerEnvironment: {
-          CADENCE_DISABLE_BROWSER_PUSH_SENDS: "1",
-          CADENCE_LAUNCH_BREAKER_REASON_CODE: "cost_surge",
-        },
-      }),
-    ).resolves.toEqual({
-      checked: 0,
-      claimed: 0,
-      skipped: 0,
-      sent: 0,
-      failed: 0,
-      cancelled: 0,
-    });
-
-    expect(listDuePendingBrowserPushReminderDeliveries).not.toHaveBeenCalled();
-    expect(claimPendingBrowserPushReminderDelivery).not.toHaveBeenCalled();
-    expect(sendBrowserPush).not.toHaveBeenCalled();
-  });
-
-  it("treats Supabase +00:00 timestamps as the current expected browser push delivery", async () => {
-    vi.mocked(listDuePendingBrowserPushReminderDeliveries).mockResolvedValue([
-      {
-        ...BASE_BROWSER_DELIVERY,
-        scheduled_send_at: "2026-06-08T14:00:00+00:00",
-      },
-    ]);
-    vi.mocked(claimPendingBrowserPushReminderDelivery).mockResolvedValue({
-      ...BASE_BROWSER_DELIVERY,
-      scheduled_send_at: "2026-06-08T14:00:00+00:00",
-      processing_started_at: NOW_STRING,
-    });
-    const sendBrowserPush = vi.fn().mockResolvedValue(undefined);
-
-    await expect(
-      processDueBrowserPushReminders({
-        supabase: SUPABASE,
-        now: NOW,
-        sendBrowserPush,
-      }),
-    ).resolves.toMatchObject({
-      sent: 1,
-      cancelled: 0,
-    });
-
-    expect(sendBrowserPush).toHaveBeenCalledTimes(1);
-    expect(cancelPendingReminderDeliveryById).not.toHaveBeenCalled();
   });
 
   it("fails a browser push reminder when there is no active subscription", async () => {
     vi.mocked(listActivePushSubscriptionsForUser).mockResolvedValue([]);
     const sendBrowserPush = vi.fn();
-
-    await expect(
-      processDueBrowserPushReminders({
-        supabase: SUPABASE,
-        now: NOW,
-        sendBrowserPush,
-      }),
-    ).resolves.toMatchObject({
-      sent: 0,
-      failed: 1,
-      cancelled: 0,
-    });
-
+    await expect(runPush(sendBrowserPush)).resolves.toMatchObject({ sent: 0, failed: 1, cancelled: 0 });
     expect(sendBrowserPush).not.toHaveBeenCalled();
     expect(markReminderDeliveryFailed).toHaveBeenCalledWith(SUPABASE, {
-      id: "browser-delivery-1",
-      userId: "user-1",
-      error: "No active browser push subscription is available.",
+      id: "browser-delivery-1", userId: "user-1", error: "No active browser push subscription is available.",
     });
   });
 
   it("deactivates expired browser push subscriptions", async () => {
-    const sendBrowserPush = vi
-      .fn()
-      .mockRejectedValue(new BrowserPushSubscriptionExpiredError("Gone"));
-
-    await expect(
-      processDueBrowserPushReminders({
-        supabase: SUPABASE,
-        now: NOW,
-        sendBrowserPush,
-      }),
-    ).resolves.toMatchObject({
-      sent: 0,
-      failed: 1,
-      cancelled: 0,
-    });
-
-    expect(deactivatePushSubscriptionById).toHaveBeenCalledWith(SUPABASE, {
-      userId: "user-1",
-      subscriptionId: "push-subscription-1",
-    });
-    expect(markReminderDeliveryFailed).toHaveBeenCalledWith(SUPABASE, {
-      id: "browser-delivery-1",
-      userId: "user-1",
-      error: "Gone",
-    });
-  });
-
-  it("cancels stale browser push deliveries when browser reminders are disabled", async () => {
-    vi.mocked(getBehaviorById).mockResolvedValue({
-      ...BASE_BEHAVIOR,
-      browser_reminder_enabled: false,
-      category: null,
-      schedule_slots: [],
-    });
-    const sendBrowserPush = vi.fn();
-
-    await expect(
-      processDueBrowserPushReminders({
-        supabase: SUPABASE,
-        now: NOW,
-        sendBrowserPush,
-      }),
-    ).resolves.toMatchObject({
-      sent: 0,
-      failed: 0,
-      cancelled: 1,
-    });
-
-    expect(sendBrowserPush).not.toHaveBeenCalled();
-    expect(cancelPendingReminderDeliveryById).toHaveBeenCalledWith(SUPABASE, {
-      id: "browser-delivery-1",
-      userId: "user-1",
-    });
+    const sendBrowserPush = vi.fn().mockRejectedValue(new BrowserPushSubscriptionExpiredError("Gone"));
+    await expect(runPush(sendBrowserPush)).resolves.toMatchObject({ sent: 0, failed: 1, cancelled: 0 });
+    expect(deactivatePushSubscriptionById).toHaveBeenCalledWith(SUPABASE, { userId: "user-1", subscriptionId: "push-subscription-1" });
+    expect(markReminderDeliveryFailed).toHaveBeenCalledWith(SUPABASE, { id: "browser-delivery-1", userId: "user-1", error: "Gone" });
   });
 
   it("logs missing VAPID configuration on claimed browser push deliveries", async () => {
-    const originalPublicKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY;
-    const originalPrivateKey = process.env.VAPID_PRIVATE_KEY;
-
-    delete process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY;
-    delete process.env.VAPID_PRIVATE_KEY;
-
-    try {
-      await expect(
-        processDueBrowserPushReminders({
-          supabase: SUPABASE,
-          now: NOW,
-        }),
-      ).resolves.toMatchObject({
-        checked: 1,
-        claimed: 1,
-        skipped: 0,
-        failed: 1,
-      });
-    } finally {
-      restoreEnv("NEXT_PUBLIC_VAPID_PUBLIC_KEY", originalPublicKey);
-      restoreEnv("VAPID_PRIVATE_KEY", originalPrivateKey);
-    }
-
+    await withoutEnv(["NEXT_PUBLIC_VAPID_PUBLIC_KEY", "VAPID_PRIVATE_KEY"], () =>
+      expect(processDueBrowserPushReminders({ supabase: SUPABASE, now: NOW })).resolves.toMatchObject({ checked: 1, claimed: 1, skipped: 0, failed: 1 }));
     expect(markReminderDeliveryFailed).toHaveBeenCalledWith(SUPABASE, {
-      id: "browser-delivery-1",
-      userId: "user-1",
-      error: "Browser push sending is not configured.",
+      id: "browser-delivery-1", userId: "user-1", error: "Browser push sending is not configured.",
     });
   });
+});
 
-  it("fails a hung browser push call through the delivery failure path", async () => {
-    const sendBrowserPush = vi.fn(
-      () => new Promise<never>(() => undefined),
-    );
+describe.each([
+  {
+    channel: "email",
+    delivery: BASE_DELIVERY,
+    list: listDuePendingEmailReminderDeliveries,
+    claim: claimPendingEmailReminderDelivery,
+    run: runEmail,
+    breaker: { CADENCE_DISABLE_EMAIL_SENDS: "1", CADENCE_LAUNCH_BREAKER_REASON_CODE: "provider_incident" },
+    disabled: { email_reminder_enabled: false },
+    accepted: { jobId: "job-1" },
+  },
+  {
+    channel: "browser push",
+    delivery: BASE_BROWSER_DELIVERY,
+    list: listDuePendingBrowserPushReminderDeliveries,
+    claim: claimPendingBrowserPushReminderDelivery,
+    run: runPush,
+    breaker: { CADENCE_DISABLE_BROWSER_PUSH_SENDS: "1", CADENCE_LAUNCH_BREAKER_REASON_CODE: "cost_surge" },
+    disabled: { browser_reminder_enabled: false },
+    accepted: undefined,
+  },
+])("$channel reminder processing", ({ delivery, list, claim, run, breaker, disabled, accepted }) => {
+  beforeEach(arrangeDue);
 
-    await expect(
-      processDueBrowserPushReminders({
-        supabase: SUPABASE,
-        now: NOW,
-        sendBrowserPush,
-        providerTimeoutMs: 5,
-      }),
-    ).resolves.toMatchObject({
-      sent: 0,
-      failed: 1,
-      cancelled: 0,
-    });
+  it("leaves due rows unclaimed when sends are disabled", async () => {
+    const send = vi.fn();
+    await expect(run(send, { circuitBreakerEnvironment: breaker })).resolves.toEqual(counts(0, 0));
+    expect(list).not.toHaveBeenCalled();
+    expect(claim).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
+  });
 
-    expect(markReminderDeliveryFailed).toHaveBeenCalledWith(
-      SUPABASE,
-      expect.objectContaining({
-        id: "browser-delivery-1",
-        error: expect.stringMatching(/timed out/i),
-      }),
-    );
+  it("treats Supabase +00:00 timestamps as the current expected delivery", async () => {
+    const offset = { ...delivery, scheduled_send_at: "2026-06-08T14:00:00+00:00" };
+    vi.mocked(list).mockResolvedValue([offset]);
+    vi.mocked(claim).mockResolvedValue(claimed(offset));
+    const send = vi.fn().mockResolvedValue(accepted);
+    await expect(run(send)).resolves.toMatchObject({ sent: 1, cancelled: 0 });
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(cancelPendingReminderDeliveryById).not.toHaveBeenCalled();
+  });
+
+  it("cancels stale pending deliveries when the channel is disabled", async () => {
+    vi.mocked(getBehaviorById).mockResolvedValue({ ...STORED_BEHAVIOR, ...disabled });
+    const send = vi.fn();
+    await expect(run(send)).resolves.toMatchObject({ sent: 0, failed: 0, cancelled: 1 });
+    expect(send).not.toHaveBeenCalled();
+    expect(cancelPendingReminderDeliveryById).toHaveBeenCalledWith(SUPABASE, { id: delivery.id, userId: "user-1" });
+  });
+
+  it("fails a hung provider call through the delivery failure path", async () => {
+    const send = vi.fn(() => new Promise<never>(() => undefined));
+    await expect(run(send, { providerTimeoutMs: 5 })).resolves.toMatchObject({ sent: 0, failed: 1, cancelled: 0 });
+    expect(markReminderDeliveryFailed).toHaveBeenCalledWith(SUPABASE, expect.objectContaining({ id: delivery.id, error: expect.stringMatching(/timed out/i) }));
   });
 });
 
 describe("processDueReminders", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    vi.mocked(markReminderDeliverySent).mockResolvedValue(true);
-
-    vi.mocked(listDuePendingEmailReminderDeliveries).mockResolvedValue([
-      BASE_DELIVERY,
-    ]);
-    vi.mocked(listDuePendingBrowserPushReminderDeliveries).mockResolvedValue([
-      BASE_BROWSER_DELIVERY,
-    ]);
-    vi.mocked(claimPendingEmailReminderDelivery).mockResolvedValue({
-      ...BASE_DELIVERY,
-      processing_started_at: NOW_STRING,
-    });
-    vi.mocked(claimPendingBrowserPushReminderDelivery).mockResolvedValue({
-      ...BASE_BROWSER_DELIVERY,
-      processing_started_at: NOW_STRING,
-    });
-    vi.mocked(getOccurrenceById).mockResolvedValue(BASE_OCCURRENCE);
-    vi.mocked(getBehaviorById).mockResolvedValue({
-      ...BASE_BEHAVIOR,
-      category: null,
-      schedule_slots: [],
-    });
-    vi.mocked(getProfileSettings).mockResolvedValue({
-      email: "user@example.com",
-      timezone: "America/New_York",
-    });
-    vi.mocked(listActivePushSubscriptionsForUser).mockResolvedValue([
-      BASE_PUSH_SUBSCRIPTION,
-    ]);
-  });
+  beforeEach(arrangeDue);
 
   it("processes due email and browser push deliveries in one run", async () => {
     const sendEmail = vi.fn().mockResolvedValue({ jobId: "job-1" });
     const sendBrowserPush = vi.fn().mockResolvedValue(undefined);
-
-    await expect(
-      processDueReminders({
-        supabase: SUPABASE,
-        now: NOW,
-        sendEmail,
-        sendBrowserPush,
-      }),
-    ).resolves.toEqual({
-      checked: 2,
-      claimed: 2,
-      skipped: 0,
-      sent: 2,
-      failed: 0,
-      cancelled: 0,
-    });
-
+    await expect(processDueReminders({ supabase: SUPABASE, now: NOW, sendEmail, sendBrowserPush })).resolves.toEqual(counts(2, 2));
     expect(sendEmail).toHaveBeenCalledTimes(1);
     expect(sendBrowserPush).toHaveBeenCalledTimes(1);
     expect(markReminderDeliverySent).toHaveBeenCalledTimes(2);
@@ -1155,113 +528,59 @@ describe("processDueReminders", () => {
 
   it("processes browser push without Sequenzy configuration when no email is due", async () => {
     vi.mocked(listDuePendingEmailReminderDeliveries).mockResolvedValue([]);
-    const originalApiKey = process.env.SEQUENZY_API_KEY;
-    const originalTemplateSlug = process.env.SEQUENZY_REMINDER_TEMPLATE_SLUG;
-    delete process.env.SEQUENZY_API_KEY;
-    delete process.env.SEQUENZY_REMINDER_TEMPLATE_SLUG;
     const sendBrowserPush = vi.fn().mockResolvedValue(undefined);
-
-    try {
-      await expect(
-        processDueReminders({
-          supabase: SUPABASE,
-          now: NOW,
-          sendBrowserPush,
-        }),
-      ).resolves.toMatchObject({
-        checked: 1,
-        claimed: 1,
-        sent: 1,
-        failed: 0,
-      });
-    } finally {
-      restoreEnv("SEQUENZY_API_KEY", originalApiKey);
-      restoreEnv("SEQUENZY_REMINDER_TEMPLATE_SLUG", originalTemplateSlug);
-    }
-
+    await withoutEnv(SEQUENZY_ENV, () =>
+      expect(processDueReminders({ supabase: SUPABASE, now: NOW, sendBrowserPush })).resolves.toMatchObject({ checked: 1, claimed: 1, sent: 1, failed: 0 }));
     expect(sendBrowserPush).toHaveBeenCalledOnce();
     expect(markReminderDeliveryFailed).not.toHaveBeenCalled();
   });
 
   it("fails due email configuration while browser push continues", async () => {
-    const originalApiKey = process.env.SEQUENZY_API_KEY;
-    const originalTemplateSlug = process.env.SEQUENZY_REMINDER_TEMPLATE_SLUG;
-    delete process.env.SEQUENZY_API_KEY;
-    delete process.env.SEQUENZY_REMINDER_TEMPLATE_SLUG;
     const sendBrowserPush = vi.fn().mockResolvedValue(undefined);
-
-    try {
-      await expect(
-        processDueReminders({
-          supabase: SUPABASE,
-          now: NOW,
-          sendBrowserPush,
-        }),
-      ).resolves.toMatchObject({
-        checked: 2,
-        claimed: 2,
-        sent: 1,
-        failed: 1,
-      });
-    } finally {
-      restoreEnv("SEQUENZY_API_KEY", originalApiKey);
-      restoreEnv("SEQUENZY_REMINDER_TEMPLATE_SLUG", originalTemplateSlug);
-    }
-
+    await withoutEnv(SEQUENZY_ENV, () =>
+      expect(processDueReminders({ supabase: SUPABASE, now: NOW, sendBrowserPush })).resolves.toMatchObject({ checked: 2, claimed: 2, sent: 1, failed: 1 }));
     expect(sendBrowserPush).toHaveBeenCalledOnce();
     expect(markReminderDeliveryFailed).toHaveBeenCalledWith(
       SUPABASE,
-      expect.objectContaining({
-        id: "delivery-1",
-        error: "Missing SEQUENZY_API_KEY for email reminder sending.",
-      }),
+      expect.objectContaining({ id: "delivery-1", error: "Missing SEQUENZY_API_KEY for email reminder sending." }),
     );
   });
 });
 
 describe("routine reminders at send time", () => {
   const ROUTINE_SEND_AT = "2026-06-08T13:30:00Z";
-  const STEP = { ...BASE_BEHAVIOR, parent_behavior_id: "parent-1", inherit_parent_schedule: true,
-    reminder_offset_minutes: 30, category: null, schedule_slots: [] };
+  const STEP = { ...STORED_BEHAVIOR, parent_behavior_id: "parent-1", inherit_parent_schedule: true, reminder_offset_minutes: 30 };
 
   function arrange(step: Behavior | null) {
-    const email = { ...BASE_DELIVERY, scheduled_send_at: ROUTINE_SEND_AT, processing_started_at: NOW_STRING };
-    const push = { ...BASE_BROWSER_DELIVERY, scheduled_send_at: ROUTINE_SEND_AT, processing_started_at: NOW_STRING };
+    const email = claimed({ ...BASE_DELIVERY, scheduled_send_at: ROUTINE_SEND_AT });
+    const push = claimed({ ...BASE_BROWSER_DELIVERY, scheduled_send_at: ROUTINE_SEND_AT });
     vi.mocked(listDuePendingEmailReminderDeliveries).mockResolvedValue([email]);
     vi.mocked(claimPendingEmailReminderDelivery).mockResolvedValue(email);
     vi.mocked(listDuePendingBrowserPushReminderDeliveries).mockResolvedValue([push]);
     vi.mocked(claimPendingBrowserPushReminderDelivery).mockResolvedValue(push);
     vi.mocked(getBehaviorById).mockImplementation(async (_supabase, _userId, behaviorId) =>
-      step && behaviorId === step.id ? { ...step, category: null, schedule_slots: [] } : null);
+      step && behaviorId === step.id ? { ...step, category: null, schedule_slots: [] } : null,
+    );
   }
 
   async function processBoth() {
     const sendEmail = vi.fn().mockResolvedValue({ jobId: "job-1" });
     const sendBrowserPush = vi.fn().mockResolvedValue(undefined);
-    const email = await processDueEmailReminders({ supabase: SUPABASE, now: NOW, limit: 1, sendEmail });
-    const push = await processDueBrowserPushReminders({ supabase: SUPABASE, now: NOW, limit: 1, sendBrowserPush });
-    return { email, push, sendEmail, sendBrowserPush };
+    return { email: await runEmail(sendEmail, { limit: 1 }), push: await runPush(sendBrowserPush, { limit: 1 }), sendEmail, sendBrowserPush };
   }
 
-  beforeEach(() => {
-    vi.clearAllMocks();
-    vi.mocked(markReminderDeliverySent).mockResolvedValue(true);
-    vi.mocked(getOccurrenceById).mockResolvedValue(BASE_OCCURRENCE);
-    vi.mocked(getProfileSettings).mockResolvedValue({ email: "user@example.com", timezone: "America/New_York" });
-    vi.mocked(listActivePushSubscriptionsForUser).mockResolvedValue([BASE_PUSH_SUBSCRIPTION]);
-  });
+  beforeEach(arrangeDue);
 
   it("sends both channels from the inheriting step’s own reminder settings", async () => {
     arrange(STEP);
     const result = await processBoth();
     expect(result.email).toMatchObject({ sent: 1, cancelled: 0 });
     expect(result.push).toMatchObject({ sent: 1, cancelled: 0 });
-    expect(result.sendEmail).toHaveBeenCalledWith(expect.objectContaining({
-      variables: expect.objectContaining({ BEHAVIOR_TITLE: "Drink water", REMINDER_SCHEDULED_SEND_AT: ROUTINE_SEND_AT }),
-    }), { signal: expect.anything() });
-    expect(result.sendBrowserPush).toHaveBeenCalledWith(expect.objectContaining({
-      payload: expect.objectContaining({ title: "Drink water" }),
-    }), { signal: expect.anything() });
+    expect(result.sendEmail).toHaveBeenCalledWith(
+      expect.objectContaining({ variables: expect.objectContaining({ BEHAVIOR_TITLE: "Drink water", REMINDER_SCHEDULED_SEND_AT: ROUTINE_SEND_AT }) }),
+      ANY_SIGNAL,
+    );
+    expect(result.sendBrowserPush).toHaveBeenCalledWith(expect.objectContaining({ payload: expect.objectContaining({ title: "Drink water" }) }), ANY_SIGNAL);
     expect(getBehaviorById).not.toHaveBeenCalledWith(SUPABASE, "user-1", "parent-1");
     expect(cancelPendingReminderDeliveryById).not.toHaveBeenCalled();
   });
@@ -1283,11 +602,109 @@ describe("routine reminders at send time", () => {
   });
 });
 
-function restoreEnv(key: string, value: string | undefined) {
-  if (value === undefined) {
-    delete process.env[key];
-    return;
-  }
+// Correctness-audit regressions: hosted reminder delivery and Mac reminder planning.
+describe("reminder correctness audit", () => {
+  const supabase = {} as AppSupabaseClient;
+  const now = Temporal.Instant.from("2026-05-01T20:00:00Z");
+  const behavior = { ...storedBehavior(), archive_notes: [], scheduled_time: "14:00", email_reminder_enabled: true };
+  const occurrence = {
+    ...storedExportOccurrence(),
+    user_id: behavior.user_id,
+    schedule_range_identity: -1,
+    scheduled_for: "2026-05-01T18:00:00Z",
+    schedule_start_time: "14:00",
+    effective_start_at: now.toString(),
+    effective_end_at: now.add({ minutes: 15 }).toString(),
+  };
+  const stamps = { created_at: behavior.created_at, updated_at: behavior.updated_at };
+  const delivery: ReminderDelivery = {
+    ...BASE_BROWSER_DELIVERY, ...stamps, id: uuid(1), user_id: behavior.user_id, occurrence_id: occurrence.id, scheduled_send_at: now.toString(),
+  };
+  const subscription = (id: string): PushSubscription => ({
+    ...BASE_PUSH_SUBSCRIPTION, ...stamps, id, user_id: behavior.user_id, endpoint: `https://push.example/${id}`, user_agent: null, p256dh: "key", auth: "auth",
+  });
 
-  process.env[key] = value;
-}
+  beforeEach(() => {
+    vi.resetAllMocks();
+    vi.mocked(getBehaviorById).mockResolvedValue(behavior);
+    vi.mocked(getOccurrenceById).mockResolvedValue(occurrence);
+    vi.mocked(getProfileSettings).mockResolvedValue({ email: "user@example.com", timezone: behavior.timezone });
+    vi.mocked(getProfileTimezone).mockResolvedValue(behavior.timezone);
+    vi.mocked(listActivePushSubscriptionsForUser).mockResolvedValue([subscription("current")]);
+    vi.mocked(listDuePendingBrowserPushReminderDeliveries).mockResolvedValue([delivery]);
+    vi.mocked(claimPendingBrowserPushReminderDelivery).mockResolvedValue({ ...delivery, processing_started_at: now.toString() });
+    vi.mocked(markReminderDeliverySent).mockResolvedValue(true);
+  });
+
+  it("records an accepted browser reminder even if another subscription's cleanup fails", async () => {
+    vi.mocked(listActivePushSubscriptionsForUser).mockResolvedValue([subscription("current"), subscription("expired")]);
+    vi.mocked(deactivatePushSubscriptionById).mockRejectedValue(new Error("temporary database failure"));
+    const accepted: string[] = [];
+    const sendBrowserPush: BrowserPushReminderSender = async ({ endpoint }) => {
+      if (endpoint.endsWith("/expired")) throw new BrowserPushSubscriptionExpiredError("gone");
+      accepted.push(endpoint);
+    };
+
+    const result = processDueBrowserPushReminders({ supabase, now, sendBrowserPush, circuitBreakerEnvironment: {} });
+    // Check the provider side even if the processor rejected after the first device accepted.
+    await result.catch(() => undefined);
+    expect(accepted).toEqual([subscription("current").endpoint]);
+    await expect(result).resolves.toMatchObject({ sent: 1, failed: 0 });
+    expect(markReminderDeliverySent).toHaveBeenCalledOnce();
+  });
+
+  it("uses the moved Occurrence time in both hosted reminder messages", async () => {
+    const email = { ...delivery, id: uuid(2), channel: "email" };
+    vi.mocked(listDuePendingEmailReminderDeliveries).mockResolvedValue([email]);
+    vi.mocked(claimPendingEmailReminderDelivery).mockResolvedValue({ ...email, processing_started_at: now.toString() });
+    const sendEmail = vi.fn<ReminderEmailSender>().mockResolvedValue(undefined);
+    const sendBrowserPush = vi.fn<BrowserPushReminderSender>().mockResolvedValue(undefined);
+
+    const result = await processDueReminders({ supabase, now, sendEmail, sendBrowserPush, circuitBreakerEnvironment: {} });
+    expect(result.sent).toBe(2);
+    expect({ emailTime: sendEmail.mock.calls[0]?.[0].variables.SCHEDULED_TIME, pushBody: sendBrowserPush.mock.calls[0]?.[0].payload.body }).toEqual({
+      emailTime: "4:00 PM",
+      pushBody: "Scheduled for 4:00 PM.",
+    });
+  });
+
+  it("skips an expired leave reminder when reading the subscriptions crosses departure", async () => {
+    const expiresAt = now.add({ seconds: 1 });
+    let clock = now;
+    vi.mocked(listActivePushSubscriptionsForUser).mockImplementation(async () => {
+      clock = expiresAt;
+      return [subscription("current")];
+    });
+    const send = vi.fn<BrowserPushReminderSender>().mockResolvedValue(undefined);
+    const deliver = createLeaveReminderWebPushDelivery({ now: () => new Date(clock.epochMilliseconds), sendBrowserPush: send });
+
+    const result = await deliver(
+      { userId: behavior.user_id, client: supabase, tokenExpiresAt: new Date(now.add({ minutes: 5 }).epochMilliseconds) },
+      {
+        kind: "reminder", tripDigest: "a".repeat(64), localDate: "2026-05-01", leaveAt: expiresAt.toString(), expiresAt: expiresAt.toString(),
+        startAt: "2026-05-01T20:30:00Z", arriveAt: "2026-05-01T20:25:00Z", mode: "walking", travelMinutes: 25, origin: { kind: "home" }, title: "Walk",
+      },
+    );
+    expect({ attempts: send.mock.calls.length, result }).toEqual({ attempts: 0, result: { status: "failed", error: "delivery_failed" } });
+  });
+
+  it("schedules Mac reminders with each inheriting step's own offset and preference", () => {
+    const parent = { ...behavior, reminder_offset_minutes: 10 };
+    const steps = [0, 1, 2].map((order) => ({
+      ...behavior, id: uuid(10 + order), parent_behavior_id: parent.id, sub_behavior_sort_order: order,
+      inherit_parent_schedule: true, reminder_offset_minutes: order * 5, browser_reminder_enabled: order !== 2,
+    }));
+    const occurrences = steps.map((step, i) => ({ ...occurrence, id: uuid(20 + i), behavior_id: step.id, effective_start_at: null, effective_end_at: null }));
+
+    const requests = planNativeReminderRequests({
+      behaviors: [parent, ...steps],
+      occurrences,
+      now: Temporal.Instant.from("2026-05-01T17:00:00Z"),
+      targetThrough: now,
+    });
+    expect(requests.map(({ id, fireAt }) => ({ id, fireAt }))).toEqual([
+      { id: `cadence.local.${occurrences[1]!.id}`, fireAt: "2026-05-01T17:55:00Z" },
+      { id: `cadence.local.${occurrences[0]!.id}`, fireAt: "2026-05-01T18:00:00Z" },
+    ]);
+  });
+});

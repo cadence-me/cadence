@@ -1441,7 +1441,7 @@ Plan: `docs/plans/2026-10-27-sync-compatibility.md`. Applied to hosted on Octobe
 
 `tests/sql/account-sync-contract-smoke.sql` freezes the contract 2 columns of
 every synced table. It fails when a column is added without a registry entry and
-default. `tests/account-sync-contract.test.ts` keeps `ACCOUNT_SYNC_CONTRACT` equal
+default. `tests/desktop-account-sync-adapter.test.ts` keeps `ACCOUNT_SYNC_CONTRACT` equal
 to the newest registered contract.
 
 The client includes its contract in the idempotency key. Identical projected
@@ -2063,7 +2063,7 @@ or place key. Ticket 357 added the column and its read path.
   on and keeps only their keys. Nothing new is stored: the label lives for one request,
   the Daily Brief's location sidecar stays outside the day context, and no label, key or
   location reaches a model, a log, a repository or an MCP result
-  (`tests/calendar-event-place.boundary.test.ts`). The Timeline view's `planningPlaces`
+  (`tests/calendar-event-place.test.ts`). The Timeline view's `planningPlaces`
   (keys only) lets the web and Mac Timelines label events on the device. No migration.
 
 ## Note shortcut state (Tickets 126–128)

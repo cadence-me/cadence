@@ -1,82 +1,23 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import type { User } from "@supabase/supabase-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// Synthetic Apple login values and CalDAV bodies only. The fake database mirrors
-// the Ticket 235 RPC rules for direct intake (tests/connector-lifecycle.test.ts and
-// tests/sql/context-connectors-contract.sql prove them against the real code and Postgres).
-type Row = { user_id: string; provider: string; account_digest: string | null; generation: number; status: string };
-type Pref = { user_id: string; provider: string; selection_revision: number; selected_source_ids: string[]; hidden_source_ids: string[]; visible: boolean; show_all_day: boolean };
-const db = vi.hoisted(() => ({
-  connections: new Map<string, Row>(),
-  preferences: new Map<string, Pref>(),
-  credentials: new Map<string, { account_digest: string; generation: number; sealed_credential: string }>(),
-}));
-const key = (user: string, provider: string) => `${user}/${provider}`;
-const fail = (message: string) => ({ data: null, error: { message } });
-function runRpc(name: string, a: Record<string, unknown>) {
-  const owner = a.owner_id as string; const provider = a.provider_key as string;
-  if (name === "connector_install_credential") {
-    if (a.expected_state_hash !== null) return fail("connector_connection_changed");
-    const row = db.connections.get(key(owner, provider)) ?? { user_id: owner, provider, account_digest: null, generation: 0, status: "disconnected" };
-    db.connections.set(key(owner, provider), row);
-    if (row.generation !== a.expected_generation) return fail("connector_connection_changed");
-    if (row.account_digest && row.account_digest !== a.provider_account_digest) return fail("connector_wrong_account");
-    Object.assign(row, { generation: row.generation + 1, status: "connected", account_digest: a.provider_account_digest });
-    db.credentials.set(key(owner, provider), { account_digest: row.account_digest!, generation: row.generation, sealed_credential: a.credential_ciphertext as string });
-    if (!db.preferences.has(key(owner, provider))) db.preferences.set(key(owner, provider), { user_id: owner, provider, selection_revision: 0, selected_source_ids: [], hidden_source_ids: [], visible: true, show_all_day: true });
-    return { data: row.generation, error: null };
-  }
-  if (name === "connector_read_credential") {
-    const row = db.connections.get(key(owner, provider)); const credential = db.credentials.get(key(owner, provider));
-    const ok = row && credential && row.status === "connected" && row.generation === a.expected_generation && credential.generation === row.generation &&
-      credential.account_digest === a.expected_account_digest;
-    return { data: ok ? credential.sealed_credential : null, error: null };
-  }
-  if (name === "connector_disconnect") {
-    const row = db.connections.get(key(owner, provider));
-    if (!row || row.generation !== a.expected_generation || (a.next_status === "reconnect_required" && row.status !== "connected")) return fail("connector_connection_changed");
-    Object.assign(row, { generation: row.generation + 1, status: a.next_status, account_digest: a.next_status === "disconnected" ? null : row.account_digest });
-    db.credentials.delete(key(owner, provider));
-    const pref = db.preferences.get(key(owner, provider));
-    if (pref) Object.assign(pref, { selected_source_ids: [], hidden_source_ids: [], selection_revision: pref.selection_revision + 1 });
-    return { data: row.generation, error: null };
-  }
-  return fail("unknown rpc");
-}
+// Synthetic Apple login values and CalDAV bodies only. The fake database (tests/helpers/connector-test-helpers.ts)
+// mirrors the Ticket 235 RPC rules for direct intake.
 const mocks = vi.hoisted(() => ({ rpc: vi.fn(), auth: vi.fn() }));
 vi.mock("@/lib/supabase/admin", () => ({ createServiceRoleClient: () => ({ rpc: mocks.rpc }) }));
 vi.mock("@/lib/services/google-calendar-request", async (importOriginal) => ({ ...await importOriginal<object>(), authenticateCalendarRequest: mocks.auth }));
 
-function userClient(subject: string) {
-  return { from(table: string) {
-    if (table === "profiles") return { select: () => ({ eq: () => ({ single: async () => ({ data: { timezone: "America/New_York" }, error: null }) }) }) };
-    const filters: Record<string, unknown> = {}; let patch: Record<string, unknown> | null = null;
-    const rows = () => [...(table === "connector_connections" ? db.connections.values() : db.preferences.values())]
-      .filter((row) => row.user_id === subject && Object.entries(filters).every(([column, value]) => (row as Record<string, unknown>)[column] === value));
-    const builder = {
-      select() { return builder; },
-      update(values: Record<string, unknown>) { patch = values; return builder; },
-      eq(column: string, value: unknown) { filters[column] = value; return builder; },
-      async maybeSingle() {
-        const found = rows()[0] ?? null;
-        if (patch && found) { const pref = db.preferences.get(key(found.user_id, found.provider as string))!; Object.assign(pref, patch, { selection_revision: pref.selection_revision + 1 }); }
-        return { data: found, error: null };
-      },
-      then(resolve: (value: unknown) => void) { resolve({ data: rows(), error: null }); },
-    };
-    return builder;
-  } };
-}
-
-import { connectorAccountDigest, openConnectorCredential, readConnectorCredentialConfig, type ConnectorCaller } from "@/lib/services/connector-credentials";
+import { connectorAccountDigest, openConnectorCredential, readConnectorCredentialConfig } from "@/lib/services/connector-credentials";
 import {
   connectIcloudCalendar, disconnectIcloudCalendar, getIcloudCalendarConnection, getIcloudCalendarEvents, getIcloudCalendarEventsForCaller,
   listIcloudCalendarsForCaller, normalizeIcloudLogin, updateIcloudCalendarPreferences, type IcloudServiceOptions,
 } from "@/lib/services/icloud-calendar.service";
 import * as connectorRepo from "@/lib/db/connectors.repo";
-import { ConnectorError } from "@/lib/types/connectors";
+import {
+  connectorCaller, connectorKey as key, createConnectorDb, expectStalledReadDiscarded, installConnectorMocks, stallConnectorRepoRead,
+  stubConnectorCredentialKeys,
+} from "./helpers/connector-test-helpers";
 import * as connectionRoute from "@/app/api/icloud-calendar/connection/route";
 import * as calendarsRoute from "@/app/api/icloud-calendar/calendars/route";
 import * as eventsRoute from "@/app/api/icloud-calendar/events/route";
@@ -87,19 +28,14 @@ const ORIGIN = "https://cadence.example";
 const NOW_MS = Date.parse("2026-11-01T13:00:00Z");
 const LOGIN = { appleId: "Synthetic@Example.invalid", appPassword: "ABCD EFGH" };
 const VALID = { appleId: "synthetic@example.invalid", appPassword: "abcdefghijklmnop" };
-const caller = (id: string): ConnectorCaller => ({ client: userClient(id) as unknown as ConnectorCaller["client"], user: { id } as User });
+const db = createConnectorDb({ directIntake: true });
+const caller = (id: string) => connectorCaller(db, id);
 const fixture = (name: string) => readFileSync(join(__dirname, "fixtures/icloud-calendar", name), "utf8");
 const xml = (body: string, status = 207) => new Response(body, { status, headers: { "content-type": "application/xml" } });
 
-const apple = {
-  principal: "/1234567/principal/",
-  password: "abcd-efgh-ijkl-mnop",
-  events: () => xml(fixture("events.xml")),
-  calls: [] as Array<{ method: string; url: string; auth: string | null }>,
-  stepMs: 0,
-  time: NOW_MS,
-  onReport: null as null | (() => void),
-};
+const appleDefaults = () => ({ principal: "/1234567/principal/", password: "abcd-efgh-ijkl-mnop", events: () => xml(fixture("events.xml")),
+  calls: [] as Array<{ method: string; url: string; auth: string | null }>, stepMs: 0, time: NOW_MS, onReport: null as null | (() => void) });
+const apple = appleDefaults();
 const fetcher = vi.fn(async (input: string | URL, init?: RequestInit) => {
   const url = new URL(input.toString());
   const auth = new Headers(init?.headers).get("authorization");
@@ -116,17 +52,11 @@ const fetcher = vi.fn(async (input: string | URL, init?: RequestInit) => {
 const options: IcloudServiceOptions = { fetch: fetcher, clock: () => apple.time, sleep: async () => undefined, random: () => 0 };
 
 beforeEach(() => {
-  db.connections.clear(); db.preferences.clear(); db.credentials.clear();
-  mocks.rpc.mockReset(); mocks.rpc.mockImplementation(async (name: string, args: Record<string, unknown>) => runRpc(name, args));
-  mocks.auth.mockReset(); mocks.auth.mockImplementation(async (request: Request) => {
-    const header = request.headers.get("authorization");
-    if (!header?.startsWith("Bearer ")) throw new ConnectorError("unauthenticated");
-    return caller(header.slice(7));
-  });
-  Object.assign(apple, { principal: "/1234567/principal/", password: "abcd-efgh-ijkl-mnop", events: () => xml(fixture("events.xml")), calls: [], stepMs: 0, time: NOW_MS, onReport: null });
+  db.reset();
+  installConnectorMocks(db, mocks);
+  Object.assign(apple, appleDefaults());
   fetcher.mockClear();
-  vi.stubEnv("CONNECTOR_CREDENTIAL_ENCRYPTION_KEY", Buffer.alloc(32, 7).toString("base64")); vi.stubEnv("CONNECTOR_CREDENTIAL_KEY_ID", "c1");
-  vi.stubEnv("CONNECTOR_CREDENTIAL_DECRYPTION_KEYS", "");
+  stubConnectorCredentialKeys(7);
 });
 afterEach(() => { vi.unstubAllEnvs(); vi.restoreAllMocks(); });
 
@@ -201,9 +131,8 @@ describe("listing, selection, and reads", () => {
       await disconnectIcloudCalendar(caller(OWNER));
       return original(...args);
     });
-    await expect(updateIcloudCalendarPreferences(caller(OWNER), {
-      selectedSourceIds: [homeId], hiddenSourceIds: [], visible: true, showAllDay: true,
-    }, options)).rejects.toMatchObject({ code: "connection_changed" });
+    await expect(updateIcloudCalendarPreferences(caller(OWNER), { selectedSourceIds: [homeId], hiddenSourceIds: [], visible: true, showAllDay: true }, options))
+      .rejects.toMatchObject({ code: "connection_changed" });
     expect(db.preferences.get(key(OWNER, "icloud_calendar"))!.selected_source_ids).toEqual([]);
   });
 
@@ -334,32 +263,10 @@ describe("disconnect and routes", () => {
 
 
 describe("whole service deadline", () => {
-  it.each(["credential", "final fence"])("settles a stalled %s read and discards late completion", async stage => {
+  it.each(["credential", "final fence"] as const)("settles a stalled %s read and discards late completion", async (stage) => {
     await connectAndSelect();
     apple.calls = [];
-    let release!: () => void;
-    const pending = new Promise<void>(resolve => { release = resolve; });
-    if (stage === "credential") {
-      const original = connectorRepo.readConnectorCredential;
-      vi.spyOn(connectorRepo, "readConnectorCredential").mockImplementation(async connection => {
-        await pending;
-        return original(connection);
-      });
-    } else {
-      const original = connectorRepo.readConnectorConnection;
-      let reads = 0;
-      vi.spyOn(connectorRepo, "readConnectorConnection").mockImplementation(async (...args) => {
-        if (++reads === 2) await pending;
-        return original(...args);
-      });
-    }
-    const result = getIcloudCalendarEventsForCaller(caller(OWNER), "2026-11-01", "2026-11-01", { ...options, deadlineMs: 20 });
-    await expect(result).rejects.toMatchObject({ code: "timeout" });
-    const calls = apple.calls.length;
-    expect(calls).toBe(stage === "credential" ? 0 : 4);
-    release();
-    await new Promise(resolve => setTimeout(resolve, 0));
-    expect(apple.calls).toHaveLength(calls);
-    await expect(result).rejects.toMatchObject({ code: "timeout" });
+    await expectStalledReadDiscarded({ stage, stall: () => stallConnectorRepoRead(stage), callCount: () => apple.calls.length, fenceCalls: 4,
+      read: () => getIcloudCalendarEventsForCaller(caller(OWNER), "2026-11-01", "2026-11-01", { ...options, deadlineMs: 20 }) });
   });
 });

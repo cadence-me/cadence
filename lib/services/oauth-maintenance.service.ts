@@ -2,10 +2,12 @@ import { purgeExpiredOAuthRecords } from "@/lib/db/oauth.repo";
 import { reportMonitoringEvent } from "@/lib/monitoring/privacy-safe-events";
 import { createServiceRoleClient } from "@/lib/supabase/admin";
 
-/** Runs independently of MCP enablement and occurrence batch availability. */
-export async function runOAuthMaintenance(): Promise<void> {
+export const OAUTH_MAINTENANCE_TIMEOUT_MS = 8000;
+
+/** Runs independently of MCP enablement and occurrence batch availability. Tests may shorten the deadline. */
+export async function runOAuthMaintenance(timeoutMs = OAUTH_MAINTENANCE_TIMEOUT_MS): Promise<void> {
   const controller = new AbortController();
-  const deadline = setTimeout(() => controller.abort(), 8000);
+  const deadline = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const counts = await purgeExpiredOAuthRecords(createServiceRoleClient(), controller.signal);
     controller.signal.throwIfAborted();

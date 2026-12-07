@@ -503,9 +503,9 @@ in order:
   which `vitest related` cannot find: `tests/scheduled-for-drift.test.ts`,
   `tests/developer-docs.test.ts`, `tests/acceptance-watch.test.mjs`,
   `tests/integration-contract.test.ts`, `tests/desktop-parity.test.ts`,
-  `tests/interaction-registry-labels.test.ts`,
-  `tests/rls-policy-registry.test.ts` and five `tests/governance-*.test.ts` files
-  (the list is `GOVERNANCE_TESTS` in the hook);
+  and four `tests/governance-*.test.ts` files (`governance-service-role-boundary`
+  also checks public environment variable names; the list is `GOVERNANCE_TESTS`
+  in the hook);
 - `npx vitest related --run` for the `.ts`, `.tsx` and `.mjs` files changed
   between `git merge-base HEAD origin/main` and `HEAD`. It excludes
   `.local/**`, `.claude/**` and `tests/acceptance-web-client/**`, as
@@ -559,7 +559,7 @@ Branch protection on `main` also blocks a merge while the PR has an open code-sc
 alert or an unresolved review thread, even when `verify` passes. Fix the alert
 and resolve the threads before merging (seen on PR #210, November 11, 2026).
 
-Tests: `tests/git-freshness.test.ts`, `tests/git-freshness-hooks-archive.test.ts`
+Tests: `tests/git-freshness.test.ts` (including hooks and STATUS archive checks)
 and `tests/pre-push-hook.test.ts` run the real hooks and command against
 throwaway repositories. The pre-push tests put stub `npm`, `npx` and `node`
 commands on `PATH`.
@@ -2677,7 +2677,7 @@ Open **Glossary: statuses and settings** for searchable contract definitions.
 `docs/ontology/briefing-workbench.json` gives each term a stable ID, its owning code
 symbols and related terms. Definitions explain runtime contracts; they do not replace
 the types, validators or resolvers. Preserve term IDs when wording changes. Update
-the ontology with contract changes; `tests/briefing-ontology.test.ts` checks coverage
+the ontology with contract changes; `tests/briefing-pipeline.test.ts` checks coverage
 and trace targets. A glossary fragment such as `#briefing-term-config.tone` opens
 the definition directly.
 
@@ -2688,7 +2688,7 @@ installed. These are repository documents, separate from browser drafts. Editing
 ordinary review and deployment for hosted promotion. Reference edits must retain
 unique IDs, valid dates, HTTPS sources, provenance and limitations. Bump the entry
 revision and catalog version. Reference kinds and statuses are validated on import.
-After editing, run `npm run test -- tests/briefing-config.test.ts tests/briefing-references.test.ts tests/briefing-ontology.test.ts`,
+After editing, run `npm run test -- tests/briefing-config.test.ts tests/advice-library.test.ts tests/briefing-pipeline.test.ts`,
 then reload the workbench. Viewing documents never captures account context or
 generates a comparison. Original-source links open only when explicitly clicked.
 

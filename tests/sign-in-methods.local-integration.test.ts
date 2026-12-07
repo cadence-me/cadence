@@ -1,8 +1,7 @@
-import { execFileSync } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { applySetCookies, localSql, mailCountSince, writeEvidence } from "./helpers/local-integration-harness";
 
 // Ticket 334 (D31.3): Settings sign-in methods end to end, against a running
 // Cadence web server with CADENCE_SIGN_IN_EMAIL=on and CADENCE_SIGN_IN_LINKING=on,
@@ -27,8 +26,7 @@ const appUrl = process.env.CADENCE_SIGN_IN_METHODS_E2E_URL;
 const supabaseUrl = process.env.CADENCE_LOCAL_SUPABASE_URL;
 const serviceKey = process.env.CADENCE_LOCAL_SUPABASE_SERVICE_KEY;
 const mailpitUrl = process.env.CADENCE_LOCAL_MAILPIT_URL ?? "http://127.0.0.1:55324";
-const dbContainer =
-  process.env.CADENCE_LOCAL_SUPABASE_DB_CONTAINER ?? "supabase_db_habit-tracking-app";
+const dbContainer = process.env.CADENCE_LOCAL_SUPABASE_DB_CONTAINER ?? "supabase_db_habit-tracking-app";
 const evidencePath = process.env.CADENCE_SIGN_IN_METHODS_EVIDENCE;
 const run = appUrl && supabaseUrl && serviceKey ? describe : describe.skip;
 
@@ -49,20 +47,8 @@ class Browser {
       body = new URLSearchParams(init.form).toString();
     }
     const url = /^https?:/.test(path) ? path : new URL(path, appUrl).toString();
-    const response = await fetch(url, {
-      method: init.form ? "POST" : "GET",
-      headers,
-      body,
-      redirect: "manual",
-    });
-    for (const line of response.headers.getSetCookie()) {
-      const [pair, ...attributes] = line.split(";");
-      const [name, ...rest] = pair.split("=");
-      const value = rest.join("=");
-      const expired = attributes.some((a) => /max-age=0\b/i.test(a.trim())) || value === "";
-      if (expired) this.jar.delete(name.trim());
-      else this.jar.set(name.trim(), value);
-    }
+    const response = await fetch(url, { method: init.form ? "POST" : "GET", headers, body, redirect: "manual" });
+    applySetCookies(this.jar, response);
     return response;
   }
 
@@ -95,18 +81,12 @@ class Browser {
       .map(([, value]) => decodeURIComponent(value));
     if (!parts.length) return null;
     const raw = parts.join("");
-    const json = raw.startsWith("base64-")
-      ? Buffer.from(raw.slice("base64-".length), "base64url").toString("utf8")
-      : raw;
+    const json = raw.startsWith("base64-") ? Buffer.from(raw.slice("base64-".length), "base64url").toString("utf8") : raw;
     return (JSON.parse(json) as { user?: { id?: string } }).user?.id ?? null;
   }
 }
 
-function sql(statement: string): string {
-  return execFileSync("docker", ["exec", dbContainer, "psql", "-U", "postgres", "-tAc", statement], {
-    encoding: "utf8",
-  }).trim();
-}
+const sql = (statement: string) => localSql(statement, dbContainer);
 
 const literal = (value: string) => `'${value.replaceAll("'", "''")}'`;
 
@@ -117,14 +97,12 @@ function providers(userId: string): string[] {
 
 async function mailLinks(email: string, after: number): Promise<string[]> {
   for (let attempt = 0; attempt < 40; attempt += 1) {
-    const search = await fetch(
-      `${mailpitUrl}/api/v1/search?query=${encodeURIComponent(`to:"${email}"`)}`,
-    ).then((r) => r.json() as Promise<{ messages?: Array<{ ID: string; Created: string }> }>);
+    const search = await fetch(`${mailpitUrl}/api/v1/search?query=${encodeURIComponent(`to:"${email}"`)}`).then(
+      (r) => r.json() as Promise<{ messages?: Array<{ ID: string; Created: string }> }>,
+    );
     const messages = (search.messages ?? []).filter((m) => Date.parse(m.Created) >= after);
     if (messages.length) {
-      const full = await fetch(`${mailpitUrl}/api/v1/message/${messages[0].ID}`).then(
-        (r) => r.json() as Promise<{ HTML: string }>,
-      );
+      const full = await fetch(`${mailpitUrl}/api/v1/message/${messages[0].ID}`).then((r) => r.json() as Promise<{ HTML: string }>);
       return [...full.HTML.matchAll(/href="([^"]+)"/g)].map((m) => m[1].replaceAll("&amp;", "&"));
     }
     await new Promise((resolve) => setTimeout(resolve, 250));
@@ -132,12 +110,7 @@ async function mailLinks(email: string, after: number): Promise<string[]> {
   return [];
 }
 
-async function mailCount(email: string, after: number) {
-  const search = await fetch(
-    `${mailpitUrl}/api/v1/search?query=${encodeURIComponent(`to:"${email}"`)}`,
-  ).then((r) => r.json() as Promise<{ messages?: Array<{ Created: string }> }>);
-  return (search.messages ?? []).filter((m) => Date.parse(m.Created) >= after).length;
-}
+const mailCount = (email: string, after: number) => mailCountSince(email, after, mailpitUrl);
 
 /** Follows a Supabase verify link, then Cadence's redirects, as a browser would. */
 async function openLink(browser: Browser, link: string): Promise<string | null> {
@@ -154,8 +127,7 @@ async function openLink(browser: Browser, link: string): Promise<string | null> 
 run("Sign-in methods in Settings (Ticket 334)", () => {
   let admin: SupabaseClient;
   const created: string[] = [];
-  const address = (label: string, domain = "cadence-e2e.dev") =>
-    `e2e-334-${label}-${randomUUID().slice(0, 8)}@${domain}`;
+  const address = (label: string, domain = "cadence-e2e.dev") => `e2e-334-${label}-${randomUUID().slice(0, 8)}@${domain}`;
 
   async function createUser(email: string) {
     const { data, error } = await admin.auth.admin.createUser({ email, email_confirm: true });
@@ -188,9 +160,7 @@ run("Sign-in methods in Settings (Ticket 334)", () => {
   async function signIn(browser: Browser, email: string) {
     const { data, error } = await admin.auth.admin.generateLink({ type: "magiclink", email });
     if (error) throw error;
-    const response = await browser.request("/auth/confirm", {
-      form: { token_hash: data.properties.hashed_token },
-    });
+    const response = await browser.request("/auth/confirm", { form: { token_hash: data.properties.hashed_token } });
     expect(browser.location(response)).toBe("/timeline");
     return browser.signedInUserId();
   }
@@ -206,17 +176,12 @@ run("Sign-in methods in Settings (Ticket 334)", () => {
     if (host !== "127.0.0.1" && host !== "localhost") {
       throw new Error("The sign-in methods check runs only against loopback Supabase.");
     }
-    admin = createClient(supabaseUrl!, serviceKey!, {
-      auth: { persistSession: false, autoRefreshToken: false },
-    });
+    admin = createClient(supabaseUrl!, serviceKey!, { auth: { persistSession: false, autoRefreshToken: false } });
   });
 
   afterAll(async () => {
     for (const id of created) await admin.auth.admin.deleteUser(id).catch(() => undefined);
-    if (evidencePath) {
-      mkdirSync(evidencePath.replace(/\/[^/]+$/, ""), { recursive: true });
-      writeFileSync(evidencePath, `${JSON.stringify({ ranAt: new Date().toISOString(), evidence }, null, 2)}\n`);
-    }
+    writeEvidence(evidencePath, { ranAt: new Date().toISOString(), evidence });
   });
 
   it("a Google-only account lists Google and its address, and cannot remove its last way in", async () => {
@@ -236,9 +201,7 @@ run("Sign-in methods in Settings (Ticket 334)", () => {
     expect(refused.status).toBe(303);
     expect(browser.location(refused)).toBe("/settings?sign_in_method=last_method#sign-in-methods");
     expect(providers(userId)).toEqual(["google"]);
-    expect(await settings(browser, "/settings?sign_in_method=last_method")).toContain(
-      "Add another way to sign in before removing this one.",
-    );
+    expect(await settings(browser, "/settings?sign_in_method=last_method")).toContain("Add another way to sign in before removing this one.");
     record("last method refused on the server; UI offers no Remove", "passed");
   });
 
@@ -297,9 +260,7 @@ run("Sign-in methods in Settings (Ticket 334)", () => {
     const ids = sql(`select id from auth.identities where user_id = ${literal(userId)}`).split("\n");
     expect(ids).toHaveLength(2);
 
-    const responses = await Promise.all(
-      ids.map((id) => browser.request("/auth/sign-in-methods/remove", { form: { identity_id: id } })),
-    );
+    const responses = await Promise.all(ids.map((id) => browser.request("/auth/sign-in-methods/remove", { form: { identity_id: id } })));
     const results = responses.map((response) => new URL(browser.location(response)!, appUrl).searchParams.get("sign_in_method")).sort();
     expect(results).toEqual(["last_method", "removed"]);
     expect(providers(userId)).toEqual(["google"]);
@@ -385,10 +346,7 @@ run("Sign-in methods in Settings (Ticket 334)", () => {
     const userId = await createGoogleUser(email);
     const browser = new Browser();
     await signIn(browser, email);
-    const response = await browser.request("/auth/sign-in-methods/email", {
-      form: { email: address("attacker") },
-      site: "cross-site",
-    });
+    const response = await browser.request("/auth/sign-in-methods/email", { form: { email: address("attacker") }, site: "cross-site" });
     expect(response.status).toBe(403);
     expect(sql(`select coalesce(email_change, '') from auth.users where id = ${literal(userId)}`)).toBe("");
     record("cross-site post refused", "passed");

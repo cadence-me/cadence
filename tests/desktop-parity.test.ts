@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -21,17 +21,21 @@ const directory = mkdtempSync(join(tmpdir(), "cadence-desktop-parity-"));
 const registryText = readFileSync("interaction-registry.json", "utf8");
 afterAll(() => rmSync(directory, { recursive: true, force: true }));
 
+let checks = 0;
+// Each check writes its own registry file, so checks run concurrently.
 function check(mutate?: (registry: Registry) => void, release = false) {
   const registry = JSON.parse(registryText) as Registry;
   mutate?.(registry);
-  const file = join(directory, "registry.json");
+  const file = join(directory, `registry-${checks++}.json`);
   writeFileSync(file, JSON.stringify(registry));
-  const result = spawnSync(
-    process.execPath,
-    ["scripts/check-interactions.mjs", "--registry", file, ...(release ? ["--desktop-release"] : [])],
-    { encoding: "utf8" },
-  );
-  return { status: result.status, output: result.stdout + result.stderr };
+  return new Promise<{ status: number | null; output: string }>((resolve, reject) => {
+    const child = spawn(process.execPath, ["scripts/check-interactions.mjs", "--registry", file, ...(release ? ["--desktop-release"] : [])]);
+    let output = "";
+    child.stdout.setEncoding("utf8").on("data", (chunk) => { output += chunk; });
+    child.stderr.setEncoding("utf8").on("data", (chunk) => { output += chunk; });
+    child.on("error", reject);
+    child.on("close", (status) => resolve({ status, output }));
+  });
 }
 
 function desktop(registry: Registry): Platform {
@@ -39,7 +43,7 @@ function desktop(registry: Registry): Platform {
 }
 
 describe("desktop interaction parity gate", () => {
-  it("accepts an explicit planned fixture and blocks desktop release", () => {
+  it.concurrent("accepts an explicit planned fixture and blocks desktop release", async () => {
     const planned = (registry: Registry) => {
       const platform = desktop(registry);
       platform.status = "planned";
@@ -47,16 +51,15 @@ describe("desktop interaction parity gate", () => {
       delete platform.implementation;
       delete platform.evidence;
     };
-    const baseline = check(planned);
+    const [baseline, release] = await Promise.all([check(planned), check(planned, true)]);
     expect(baseline.output).toContain("interactions:check passed");
     expect(baseline.status).toBe(0);
-    const release = check(planned, true);
     expect(release.status).toBe(1);
     expect(release.output).toContain("INT-TIMELINE-005 desktop is incomplete for desktop release (planned)");
   });
 
-  it("rejects missing platforms and unresolved follow-up ticket references", () => {
-    const missing = check((registry) => {
+  it.concurrent("rejects missing platforms and unresolved follow-up ticket references", async () => {
+    const missing = await check((registry) => {
       delete registry.interactions[0].platforms.mobile;
       desktop(registry).follow_up = "docs/TICKETS.md#ticket-999-no-such-ticket";
     });
@@ -65,30 +68,20 @@ describe("desktop interaction parity gate", () => {
     expect(missing.output).toContain("reference does not resolve");
   });
 
-  it("rejects claimed implementation without real desktop code and evidence", () => {
-    const missing = check((registry) => {
+  it.concurrent("rejects claimed implementation without real desktop code and evidence", async () => {
+    const [missing, webOnly, benchOnly] = await Promise.all([check((registry) => {
       Object.assign(desktop(registry), {
         status: "implemented",
         implementation: ["apps/desktop/src/does-not-exist.tsx"],
         evidence: ["tests/does-not-exist.test.ts"],
       });
-    });
-    expect(missing.status).toBe(1);
-    expect(missing.output).toContain("reference does not exist: apps/desktop/src/does-not-exist.tsx");
-    expect(missing.output).toContain("reference does not exist: tests/does-not-exist.test.ts");
-
-    const webOnly = check((registry) => {
+    }), check((registry) => {
       Object.assign(desktop(registry), {
         status: "implemented",
         implementation: ["components/timeline/StatusButtons.tsx"],
         evidence: ["scripts/check-interactions.mjs"],
       });
-    }, true);
-    expect(webOnly.status).toBe(1);
-    expect(webOnly.output).toContain("needs a desktop implementation reference");
-    expect(webOnly.output).toContain("structural checks alone do not prove desktop parity");
-
-    const benchOnly = check((registry) => {
+    }, true), check((registry) => {
       for (const interaction of registry.interactions) {
         if (interaction.platforms.desktop.applicability !== "applicable") continue;
         Object.assign(interaction.platforms.desktop, {
@@ -97,7 +90,13 @@ describe("desktop interaction parity gate", () => {
           evidence: ["tests/desktop-native-spike.test.ts"],
         });
       }
-    }, true);
+    }, true)]);
+    expect(missing.status).toBe(1);
+    expect(missing.output).toContain("reference does not exist: apps/desktop/src/does-not-exist.tsx");
+    expect(missing.output).toContain("reference does not exist: tests/does-not-exist.test.ts");
+    expect(webOnly.status).toBe(1);
+    expect(webOnly.output).toContain("needs a desktop implementation reference");
+    expect(webOnly.output).toContain("structural checks alone do not prove desktop parity");
     expect(benchOnly.status).toBe(1);
     expect(benchOnly.output).toContain("needs a cataloged desktop source linked to this interaction");
   });

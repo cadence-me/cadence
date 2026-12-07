@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import React from "react";
 import { firstLinkIncludesTravel, hasRecognizedLocalData, preparePrivateFirstLinkImport } from "@cadence/core/services/first-account-link";
@@ -6,9 +6,16 @@ import { DEFAULT_CATEGORY_NAMES } from "@cadence/core/types/database";
 import { accountSyncFingerprint, type AccountSyncEntity, type AccountSyncSnapshot } from "@cadence/core/resolvers/account-sync.resolver";
 import type { PortabilitySnapshot } from "@cadence/core/types/portability-rows";
 import { FirstAccountLinkChoice } from "../apps/desktop/src/account/account-panel";
-import { portabilityEntities } from "../apps/desktop/src/account/account-sync";
+import { portabilityEntities, type HostedEnvelope } from "../apps/desktop/src/account/account-sync";
 import { canonicalJson } from "../apps/desktop/src/account/canonical-json";
-import { applyVerifiedFirstLinkPlan, assertFirstLinkLocalUnchanged, commitFirstLink, completedFirstLinkState, existingRecordsFromHostedEnvelope, finishReviewedFirstAccountLink, firstLinkAccountSyncBaseline, firstLinkFailureBackupPath, firstLinkLocalFingerprint, localChangedSinceFirstLinkAttempt, planFirstLinkReconciliation, reconcileLocalFromHosted, recoverRejectedFirstLinkReview, stabilizeFirstLinkAttempt } from "../apps/desktop/src/account/first-link";
+import { applyVerifiedFirstLinkPlan, assertFirstLinkLocalUnchanged, commitFirstLink, completedFirstLinkState, existingRecordsFromHostedEnvelope, finishFirstAccountLink, finishReviewedFirstAccountLink, firstLinkAccountSyncBaseline, firstLinkFailureBackupPath, firstLinkLocalFingerprint, localChangedSinceFirstLinkAttempt, planFirstLinkReconciliation, reconcileLocalFromHosted, recoverRejectedFirstLinkReview, stabilizeFirstLinkAttempt } from "../apps/desktop/src/account/first-link";
+
+
+// Only the travel-only first-link tests drive the native store; the rest inject their providers.
+const mocks = vi.hoisted(() => ({ command: vi.fn(), begin: vi.fn(), exported: vi.fn() }));
+vi.mock("../apps/desktop/src/local-store", () => ({ localCommand: mocks.command }));
+vi.mock("@tauri-apps/api/core", () => ({ invoke: mocks.begin }));
+vi.mock("../apps/desktop/src/local-export.service", () => ({ getLocalExportPageData: mocks.exported }));
 
 function snapshot(): PortabilitySnapshot {
   const profile = { id: "local", timezone: "America/New_York", email: "", display_name: null, created_at: "now", updated_at: "now" };
@@ -17,6 +24,22 @@ function snapshot(): PortabilitySnapshot {
 
 const graph = (entities: readonly AccountSyncEntity[] = []): AccountSyncSnapshot => ({
   entities: [{ kind: "profile" as const, id: "profile", value: { timezone: "America/New_York" } }, ...entities],
+});
+const behavior = (title: string, id = "shared") => ({ kind: "behavior" as const, id, value: { id, title } });
+type PlanArgs = Omit<Parameters<typeof planFirstLinkReconciliation>[0], "accountLinkId">;
+const plan = (args: PlanArgs) => planFirstLinkReconciliation({ accountLinkId: "hosted", ...args }).plan;
+// Private import of `local` into `hosted` with no post-choice edits.
+const importPlan = (local: AccountSyncSnapshot, hosted: AccountSyncSnapshot) =>
+  plan({ ...preparePrivateFirstLinkImport(local, hosted), hosted, choice: "import", localUnchanged: true, outboxHighWater: 0 });
+const emptyInputs = { accountLinkId: "hosted", baseline: { entities: [] }, local: { entities: [] }, hosted: { entities: [] }, baselineFingerprint: "b", hostedFingerprint: "h", outboxHighWater: 1 };
+const attempt = <C extends "import" | "ignore">(choice: C) => ({ attemptId: "attempt", localFingerprint: "l", hostedFingerprint: "h", preAttemptBaselineJson: '{"entities":[]}', choice });
+const conflict = <R extends "concurrent_update" | "append_id_collision">(reason: R) =>
+  ({ kind: "behavior", id: "shared", reason, baseline: null, local: { title: "Mac" }, hosted: { title: "Account" } } as const);
+type CommitDeps = Parameters<typeof commitFirstLink>[1];
+// commitFirstLink steps that succeed quietly unless a test overrides them.
+const steps = (overrides: Partial<CommitDeps> = {}): CommitDeps => ({
+  importHosted: async () => ({ conflictCount: 0 }), backupLocal: async () => "unused", readHosted: async () => ({}),
+  applyLocal: async () => undefined, saveBaseline: async () => undefined, ...overrides,
 });
 
 describe("first desktop account link", () => {
@@ -32,10 +55,9 @@ describe("first desktop account link", () => {
     const hosted = graph([category("web", null)]);
     expect(firstLinkIncludesTravel(hosted)).toBe(false);
     expect(firstLinkIncludesTravel(local)).toBe(true);
-    const prepared = preparePrivateFirstLinkImport(local, hosted);
-    const { plan } = planFirstLinkReconciliation({ ...prepared, hosted, accountLinkId: "hosted", choice: "import", localUnchanged: true, outboxHighWater: 0 });
-    expect(plan.conflicts).toMatchObject([{ kind: "category", id: "web", local: { description: "Appointments" }, hosted: { description: null } }]);
-    expect(plan.hostedWrites).toEqual([]);
+    const planned = importPlan(local, hosted);
+    expect(planned.conflicts).toMatchObject([{ kind: "category", id: "web", local: { description: "Appointments" }, hosted: { description: null } }]);
+    expect(planned.hostedWrites).toEqual([]);
   });
 
   it("offers the first-link choice for each saved travel preference", () => {
@@ -62,15 +84,14 @@ describe("first desktop account link", () => {
           emailReminderEnabled: false, reminderOffsetMinutes: 0, active: true, timezone: "America/New_York" } } },
     ] };
     const hosted = graph([category("hosted-category", "2026-09-21T00:00:00Z")]);
-    const prepared = preparePrivateFirstLinkImport(local, hosted);
-    const { plan } = planFirstLinkReconciliation({ ...prepared, hosted, accountLinkId: "hosted", choice: "import", localUnchanged: true, outboxHighWater: 0 });
-    expect(plan.conflicts).toEqual([]);
-    expect(plan.mergedEntities.filter(({ kind }) => kind === "category")).toHaveLength(1);
-    expect(plan.mergedEntities.find(({ kind }) => kind === "profile")?.value).toMatchObject({ base_location_text: "Private base", travel_mode: "walking" });
-    expect(plan.mergedEntities.find(({ kind }) => kind === "behavior")?.value).toMatchObject({ location_text: "Private destination", category_id: "hosted-category" });
-    expect(plan.mergedEntities.find(({ kind }) => kind === "configuration_event")?.value).toMatchObject({ next_configuration: { location_text: "Private destination", category_id: "hosted-category" } });
-    const retry = preparePrivateFirstLinkImport(local, { entities: plan.mergedEntities });
-    const retried = planFirstLinkReconciliation({ ...retry, hosted: { entities: plan.mergedEntities }, accountLinkId: "hosted", choice: "import", localUnchanged: true, outboxHighWater: 0 }).plan;
+    const planned = importPlan(local, hosted);
+    expect(planned.conflicts).toEqual([]);
+    expect(planned.mergedEntities.filter(({ kind }) => kind === "category")).toHaveLength(1);
+    const merged = (kind: string) => planned.mergedEntities.find((row) => row.kind === kind)?.value;
+    expect(merged("profile")).toMatchObject({ base_location_text: "Private base", travel_mode: "walking" });
+    expect(merged("behavior")).toMatchObject({ location_text: "Private destination", category_id: "hosted-category" });
+    expect(merged("configuration_event")).toMatchObject({ next_configuration: { location_text: "Private destination", category_id: "hosted-category" } });
+    const retried = importPlan(local, { entities: planned.mergedEntities });
     expect(retried.conflicts).toEqual([]);
     expect(retried.hostedWrites).toEqual([]);
   });
@@ -78,10 +99,9 @@ describe("first desktop account link", () => {
   it("reviews conflicting account travel preferences without picking a winner", () => {
     const profile = (base: string): AccountSyncSnapshot => ({ entities: [{ kind: "profile", id: "profile", value: { timezone: "America/New_York", base_location_text: base } }] });
     const hosted = profile("Account base");
-    const prepared = preparePrivateFirstLinkImport(profile("Local base"), hosted);
-    const { plan } = planFirstLinkReconciliation({ ...prepared, hosted, accountLinkId: "hosted", choice: "import", localUnchanged: true, outboxHighWater: 0 });
-    expect(plan.conflicts).toMatchObject([{ kind: "profile", reason: "concurrent_update" }]);
-    expect(plan.hostedWrites).toEqual([]);
+    const planned = importPlan(profile("Local base"), hosted);
+    expect(planned.conflicts).toMatchObject([{ kind: "profile", reason: "concurrent_update" }]);
+    expect(planned.hostedWrites).toEqual([]);
     const historyOnly = graph([{ kind: "configuration_event", id: "old-location", value: { previous_configuration: { location_text: "Removed address" }, next_configuration: { location_text: null } } }]);
     expect(firstLinkIncludesTravel(historyOnly)).toBe(true);
   });
@@ -157,11 +177,11 @@ describe("first desktop account link", () => {
 
   it("routes conflicts without writing either the local copy or baseline", async () => {
     const calls: string[] = [];
-    const result = await commitFirstLink("import", {
-      importHosted: async () => ({ conflictCount: 2 }), backupLocal: async () => "unused",
+    const result = await commitFirstLink("import", steps({
+      importHosted: async () => ({ conflictCount: 2 }),
       readHosted: async () => { calls.push("read"); return {}; }, applyLocal: async () => { calls.push("local"); },
       saveBaseline: async () => { calls.push("baseline"); },
-    });
+    }));
     expect(result).toEqual({ status: "conflict", count: 2 });
     expect(calls).toEqual([]);
   });
@@ -180,47 +200,43 @@ describe("first desktop account link", () => {
 
   it("finishes a hosted-success retry from the reconciled snapshot and saves the baseline last", async () => {
     const calls: string[] = [];
-    const result = await commitFirstLink("import", {
+    const result = await commitFirstLink("import", steps({
       importHosted: async () => { calls.push("hosted-idempotent"); return { conflictCount: 0 }; },
-      backupLocal: async () => "unused",
       readHosted: async () => { calls.push("read-hosted"); return { version: "after-import" }; },
       applyLocal: async () => { calls.push("reconcile-local"); return { baseline: { version: "after-reconcile" } }; },
       saveBaseline: async (baseline) => { calls.push(`baseline:${(baseline as { version: string }).version}`); },
-    });
+    }));
     expect(result.status).toBe("complete");
     expect(calls).toEqual(["hosted-idempotent", "read-hosted", "reconcile-local", "baseline:after-reconcile"]);
   });
 
   it("routes divergent recovery into whole-plan conflict review without advancing the baseline", async () => {
     const calls: string[] = [];
-    const inputs = { accountLinkId: "hosted", baseline: { entities: [] }, local: { entities: [] }, hosted: { entities: [] }, baselineFingerprint: "b", hostedFingerprint: "h", outboxHighWater: 1 };
-    const conflict = { kind: "behavior", id: "shared", reason: "concurrent_update", baseline: null, local: { title: "Mac" }, hosted: { title: "Account" } } as const;
-    const result = await commitFirstLink("import", {
-      importHosted: async () => ({ conflictCount: 0 }), backupLocal: async () => "unused", readHosted: async () => ({}),
-      applyLocal: async () => ({ inputs, conflicts: [conflict], attempt: { attemptId: "attempt", localFingerprint: "l", hostedFingerprint: "h", preAttemptBaselineJson: '{"entities":[]}', choice: "import" } }),
+    const review = conflict("concurrent_update");
+    const result = await commitFirstLink("import", steps({
+      applyLocal: async () => ({ inputs: emptyInputs, conflicts: [review], attempt: attempt("import") }),
       saveBaseline: async () => { calls.push("baseline"); },
-    });
-    expect(result).toMatchObject({ status: "conflict", count: 1, inputs, conflicts: [conflict] });
+    }));
+    expect(result).toMatchObject({ status: "conflict", count: 1, inputs: emptyInputs, conflicts: [review] });
     expect(calls).toEqual([]);
   });
 
   it("plans divergent first-link rows as reviewable whole-plan conflicts", () => {
-    const value = (title: string) => graph([{ kind: "behavior", id: "shared", value: { id: "shared", title } }]);
-    const { inputs, plan } = planFirstLinkReconciliation({ accountLinkId: "hosted", local: value("Mac"), hosted: value("Account"), choice: "import", localUnchanged: false, outboxHighWater: 4 });
+    const { inputs, plan: planned } = planFirstLinkReconciliation({ accountLinkId: "hosted", local: graph([behavior("Mac")]), hosted: graph([behavior("Account")]), choice: "import", localUnchanged: false, outboxHighWater: 4 });
     expect(inputs.baseline.entities).toEqual([]);
-    expect(plan.conflicts).toMatchObject([{ kind: "behavior", id: "shared", reason: "append_id_collision" }]);
-    expect(plan.localWrites).toEqual([]);
-    expect(plan.hostedWrites).toEqual([]);
+    expect(planned.conflicts).toMatchObject([{ kind: "behavior", id: "shared", reason: "append_id_collision" }]);
+    expect(planned.localWrites).toEqual([]);
+    expect(planned.hostedWrites).toEqual([]);
   });
 
   it("replaces untouched local seed IDs with hosted seed IDs through account sync", () => {
     const category = (id: string) => ({ kind: "category" as const, id, value: { id, user_id: "owner", name: "Medical", sort_order: 0 } });
     const local = graph([category("local-seed")]);
     const hosted = graph([category("hosted-seed")]);
-    const { plan } = planFirstLinkReconciliation({ accountLinkId: "hosted", baseline: local, local, hosted, choice: "hydrate", localUnchanged: true, outboxHighWater: 1 });
-    expect(plan.conflicts).toEqual([]);
-    expect(plan.hostedWrites).toEqual([]);
-    expect(plan.localWrites).toMatchObject([
+    const planned = plan({ baseline: local, local, hosted, choice: "hydrate", localUnchanged: true, outboxHighWater: 1 });
+    expect(planned.conflicts).toEqual([]);
+    expect(planned.hostedWrites).toEqual([]);
+    expect(planned.localWrites).toMatchObject([
       { kind: "category", id: "hosted-seed", operation: "upsert" },
       { kind: "category", id: "local-seed", operation: "delete" },
     ]);
@@ -234,51 +250,41 @@ describe("first desktop account link", () => {
       { kind: "occurrence", id: "occurrence", value: { id: "occurrence", behavior_id: "behavior", status: "completed" } },
       event("first"), event("second"),
     ]);
-    const { plan } = planFirstLinkReconciliation({ accountLinkId: "hosted", baseline: local, local, hosted, choice: "hydrate", localUnchanged: false, outboxHighWater: 1 });
-    expect(plan.conflicts).toEqual([]);
-    expect(plan.hostedWrites).toEqual([]);
-    expect(plan.localWrites.filter(({ kind }) => kind === "status_event")).toMatchObject([{ id: "first", operation: "upsert" }, { id: "second", operation: "upsert" }]);
+    const planned = plan({ baseline: local, local, hosted, choice: "hydrate", localUnchanged: false, outboxHighWater: 1 });
+    expect(planned.conflicts).toEqual([]);
+    expect(planned.hostedWrites).toEqual([]);
+    expect(planned.localWrites.filter(({ kind }) => kind === "status_event")).toMatchObject([{ id: "first", operation: "upsert" }, { id: "second", operation: "upsert" }]);
   });
 
-  it("uploads a post-attempt local edit when the hosted row still matches the baseline", () => {
-    const entity = (title: string) => ({ kind: "behavior" as const, id: "shared", value: { id: "shared", title } });
-    const baseline = graph([entity("Before")]);
-    const local = graph([entity("Edited on this Mac")]);
-    const hosted = graph([entity("Before")]);
-    const { plan } = planFirstLinkReconciliation({ accountLinkId: "hosted", baseline, local, hosted, choice: "import", localUnchanged: false, outboxHighWater: 2 });
-    expect(plan.conflicts).toEqual([]);
-    expect(plan.hostedWrites).toMatchObject([{ kind: "behavior", id: "shared", operation: "upsert", value: { title: "Edited on this Mac" } }]);
-    expect(plan.localWrites).toEqual([]);
-  });
-
-  it("pauses for review when both copies changed after the first-link attempt", () => {
-    const entity = (title: string) => ({ kind: "behavior" as const, id: "shared", value: { id: "shared", title } });
-    const baseline = graph([entity("Before")]);
-    const local = graph([entity("Edited on this Mac")]);
-    const hosted = graph([entity("Edited in the account")]);
-    const { plan } = planFirstLinkReconciliation({ accountLinkId: "hosted", baseline, local, hosted, choice: "import", localUnchanged: false, outboxHighWater: 2 });
-    expect(plan.conflicts).toMatchObject([{ kind: "behavior", id: "shared", reason: "concurrent_update" }]);
-    expect(plan.hostedWrites).toEqual([]);
-    expect(plan.localWrites).toEqual([]);
+  it.each([
+    ["uploads a post-attempt local edit when the hosted row still matches the baseline", "Before",
+      [], [{ kind: "behavior", id: "shared", operation: "upsert", value: { title: "Edited on this Mac" } }]],
+    ["pauses for review when both copies changed after the first-link attempt", "Edited in the account",
+      [{ kind: "behavior", id: "shared", reason: "concurrent_update" }], []],
+  ] as const)("%s", (_name, hostedTitle, conflicts, hostedWrites) => {
+    const planned = plan({ baseline: graph([behavior("Before")]), local: graph([behavior("Edited on this Mac")]), hosted: graph([behavior(hostedTitle)]),
+      choice: "import", localUnchanged: false, outboxHighWater: 2 });
+    expect(planned.conflicts).toMatchObject(conflicts);
+    expect(planned.conflicts).toHaveLength(conflicts.length);
+    expect(planned.hostedWrites).toMatchObject(hostedWrites);
+    expect(planned.hostedWrites).toHaveLength(hostedWrites.length);
+    expect(planned.localWrites).toEqual([]);
   });
 
   it("applies a post-attempt local deletion through the returned plan", () => {
     const entity = { kind: "category" as const, id: "shared", value: { id: "shared", name: "Before" } };
     const baseline = graph([entity]);
-    const { plan } = planFirstLinkReconciliation({ accountLinkId: "hosted", baseline, local: graph(), hosted: baseline,
-      choice: "import", localUnchanged: false, outboxHighWater: 2 });
-    expect(plan.conflicts).toEqual([]);
-    expect(plan.hostedWrites).toMatchObject([{ kind: "category", id: "shared", operation: "delete" }]);
+    const planned = plan({ baseline, local: graph(), hosted: baseline, choice: "import", localUnchanged: false, outboxHighWater: 2 });
+    expect(planned.conflicts).toEqual([]);
+    expect(planned.hostedWrites).toMatchObject([{ kind: "category", id: "shared", operation: "delete" }]);
   });
 
   it("preserves an Ignore backup through conflict review and exits first-link state after review", async () => {
-    const inputs = { accountLinkId: "hosted", baseline: { entities: [] }, local: { entities: [] }, hosted: { entities: [] }, baselineFingerprint: "b", hostedFingerprint: "h", outboxHighWater: 1 };
-    const conflict = { kind: "behavior", id: "shared", reason: "concurrent_update", baseline: null, local: { title: "Mac" }, hosted: { title: "Account" } } as const;
-    const result = await commitFirstLink("ignore", {
-      importHosted: async () => ({ conflictCount: 0 }), backupLocal: async () => "/protected.sqlite3", readHosted: async () => ({}),
-      applyLocal: async () => ({ inputs, conflicts: [conflict], attempt: { attemptId: "attempt", localFingerprint: "l", hostedFingerprint: "h", preAttemptBaselineJson: '{"entities":[]}', choice: "ignore" } }),
+    const result = await commitFirstLink("ignore", steps({
+      backupLocal: async () => "/protected.sqlite3",
+      applyLocal: async () => ({ inputs: emptyInputs, conflicts: [conflict("concurrent_update")], attempt: attempt("ignore") }),
       saveBaseline: async () => { throw new Error("baseline must wait"); },
-    });
+    }));
     expect(result).toMatchObject({ status: "conflict", backupPath: "/protected.sqlite3" });
     expect(completedFirstLinkState({ status: "complete", backupPath: result.backupPath ?? null })).toEqual({
       firstLink: { recognized: false, complete: true, backupPath: "/protected.sqlite3" }, syncReady: true,
@@ -286,8 +292,7 @@ describe("first desktop account link", () => {
   });
 
   it("rejects changed local Ignore data instead of planning hosted writes", () => {
-    const value = (title: string) => graph([{ kind: "behavior", id: "shared", value: { id: "shared", title } }]);
-    expect(() => planFirstLinkReconciliation({ accountLinkId: "hosted", local: value("Edited after choice"), hosted: value("Account"), choice: "ignore", localUnchanged: false, outboxHighWater: 5 }))
+    expect(() => plan({ local: graph([behavior("Edited after choice")]), hosted: graph([behavior("Account")]), choice: "ignore", localUnchanged: false, outboxHighWater: 5 }))
       .toThrow("before replacing local data");
   });
 
@@ -306,12 +311,10 @@ describe("first desktop account link", () => {
   });
 
   it("plans unchanged Ignore as a local-only hosted replacement", () => {
-    const local = graph([{ kind: "behavior", id: "local", value: { id: "local", title: "Mac" } }]);
-    const hosted = graph([{ kind: "behavior", id: "hosted", value: { id: "hosted", title: "Account" } }]);
-    const { plan } = planFirstLinkReconciliation({ accountLinkId: "hosted", local, hosted, choice: "ignore", localUnchanged: true, outboxHighWater: 5 });
-    expect(plan.conflicts).toEqual([]);
-    expect(plan.hostedWrites).toEqual([]);
-    expect(plan.localWrites).toMatchObject([
+    const planned = plan({ local: graph([behavior("Mac", "local")]), hosted: graph([behavior("Account", "hosted")]), choice: "ignore", localUnchanged: true, outboxHighWater: 5 });
+    expect(planned.conflicts).toEqual([]);
+    expect(planned.hostedWrites).toEqual([]);
+    expect(planned.localWrites).toMatchObject([
       { kind: "behavior", id: "hosted", operation: "upsert" },
       { kind: "behavior", id: "local", operation: "delete" },
     ]);
@@ -322,25 +325,23 @@ describe("first desktop account link", () => {
     const client = new Proxy({}, { get: () => { hostedProviderInvoked = true; throw new Error("Hosted provider must not be invoked."); } });
     await expect(finishReviewedFirstAccountLink({ client: client as never, profileId: "local", reviewed: {
       inputs: { accountLinkId: "hosted", baseline: graph(), local: graph(), hosted: graph(), baselineFingerprint: "b", hostedFingerprint: "h", outboxHighWater: 1 },
-      conflicts: [], attempt: { attemptId: "attempt", localFingerprint: "l", hostedFingerprint: "h", preAttemptBaselineJson: '{"entities":[]}', choice: "ignore" },
+      conflicts: [], attempt: attempt("ignore"),
       backupPath: "/protected.sqlite3",
     }, decisions: [] })).rejects.toThrow("Cancel the account link and start it again");
     expect(hostedProviderInvoked).toBe(false);
   });
 
   it("returns actionable typed review inputs for import-preview conflicts", async () => {
-    const inputs = { accountLinkId: "hosted", baseline: { entities: [] }, local: { entities: [] }, hosted: { entities: [] }, baselineFingerprint: "b", hostedFingerprint: "h", outboxHighWater: 1 };
-    const conflict = { kind: "behavior", id: "shared", reason: "append_id_collision", baseline: null, local: { title: "Mac" }, hosted: { title: "Account" } } as const;
-    const result = await commitFirstLink("import", {
-      importHosted: async () => ({ conflictCount: 1, conflict: { inputs, conflicts: [conflict], attempt: { attemptId: "attempt", localFingerprint: "l", hostedFingerprint: "h", preAttemptBaselineJson: '{"entities":[]}', choice: "import" } } }),
-      backupLocal: async () => "unused", readHosted: async () => { throw new Error("must not read"); }, applyLocal: async () => { throw new Error("must not apply"); }, saveBaseline: async () => { throw new Error("must not save"); },
-    });
-    expect(result).toMatchObject({ status: "conflict", count: 1, inputs, conflicts: [conflict], attempt: { attemptId: "attempt" } });
+    const review = conflict("append_id_collision");
+    const result = await commitFirstLink("import", steps({
+      importHosted: async () => ({ conflictCount: 1, conflict: { inputs: emptyInputs, conflicts: [review], attempt: attempt("import") } }),
+      readHosted: async () => { throw new Error("must not read"); }, applyLocal: async () => { throw new Error("must not apply"); }, saveBaseline: async () => { throw new Error("must not save"); },
+    }));
+    expect(result).toMatchObject({ status: "conflict", count: 1, inputs: emptyInputs, conflicts: [review], attempt: { attemptId: "attempt" } });
   });
 
   it("recovers a rejected reviewed plan by returning to the first-link choice", () => {
-    const reviewed = { inputs: { accountLinkId: "hosted", baseline: { entities: [] }, local: { entities: [] }, hosted: { entities: [] }, baselineFingerprint: "b", hostedFingerprint: "h", outboxHighWater: 1 },
-      conflicts: [], attempt: { attemptId: "attempt", localFingerprint: "l", hostedFingerprint: "h", preAttemptBaselineJson: '{"entities":[]}', choice: "ignore" as const }, backupPath: "/protected.sqlite3" };
+    const reviewed = { inputs: emptyInputs, conflicts: [], attempt: attempt("ignore"), backupPath: "/protected.sqlite3" };
     expect(recoverRejectedFirstLinkReview(reviewed, "The plan is stale.")).toEqual({ recognized: true, backupPath: "/protected.sqlite3",
       error: "The account data changed before those decisions were applied. Choose the data path again. The plan is stale." });
   });
@@ -364,11 +365,9 @@ describe("first desktop account link", () => {
   it.each(["read", "apply"] as const)("preserves the Ignore backup path after a %s failure", async (failure) => {
     let caught: unknown;
     try {
-      await commitFirstLink("ignore", {
-        importHosted: async () => ({ conflictCount: 0 }), backupLocal: async () => "/protected.sqlite3",
+      await commitFirstLink("ignore", steps({ backupLocal: async () => "/protected.sqlite3",
         readHosted: async () => { if (failure === "read") throw new Error("read failed"); return {}; },
-        applyLocal: async () => { if (failure === "apply") throw new Error("apply failed"); }, saveBaseline: async () => undefined,
-      });
+        applyLocal: async () => { if (failure === "apply") throw new Error("apply failed"); } }));
     } catch (error) { caught = error; }
     expect(caught).toBeInstanceOf(Error);
     expect((caught as Error).message).toBe(`${failure} failed`);
@@ -382,4 +381,69 @@ describe("first desktop account link", () => {
     expect(calls).toEqual(["hosted"]);
   });
 
+});
+
+describe("first link travel", () => {
+  const at = "2026-09-22T00:00:00Z";
+  const profile = { id: "local", timezone: "America/New_York", email: "", display_name: null, created_at: at, updated_at: at };
+  const local: PortabilitySnapshot = {
+    profile, revision: 0, categories: DEFAULT_CATEGORY_NAMES.map((name, sort_order) => ({ id: `local-${sort_order}`, user_id: "local", name, description: null, sort_order, created_at: at, updated_at: at })),
+    travelSettings: { enabled: false, baseLocationText: "Private base", mode: "walking", navigationPreference: "apple_maps", routingConsentAt: at, onboardingCompletedAt: at, updatedAt: at },
+    graphs: [], definitionEvents: [], configurationEvents: [], occurrences: [], statusEvents: [], timeSessions: [], importRuns: [], mappings: [], importedNotes: [], importedInterventions: [],
+  };
+
+  function fixture(base: string | null = null) {
+    const hostedAt = "2026-09-21T00:00:00Z";
+    let entities = portabilityEntities({ ...local, travelSettings: { ...local.travelSettings!, baseLocationText: base, mode: null, navigationPreference: null, routingConsentAt: null, onboardingCompletedAt: null, updatedAt: hostedAt },
+      categories: local.categories.map((row, index) => ({ ...row, id: `hosted-${index}`, created_at: hostedAt, updated_at: hostedAt })) });
+    const envelope = (): HostedEnvelope => ({ schemaVersion: 1, userId: "owner", entities, fingerprint: accountSyncFingerprint({ entities }) });
+    const rpc = vi.fn((name: string, args?: { sync_payload: { plan: { writes: { kind: AccountSyncEntity["kind"]; id: string; operation: string; value: AccountSyncEntity["value"] }[] } } }) => {
+      if (name === "read_account_sync_snapshot") return { abortSignal: () => Promise.resolve({ data: envelope(), error: null }) };
+      if (name !== "apply_account_sync_plan" || !args) throw new Error("Unexpected hosted RPC.");
+      for (const write of args.sync_payload.plan.writes) {
+        entities = entities.filter((row) => row.kind !== write.kind || row.id !== write.id);
+        if (write.operation === "upsert") entities.push({ kind: write.kind, id: write.id, value: write.value });
+      }
+      return Promise.resolve({ data: { status: "applied", fingerprint: envelope().fingerprint, snapshot: envelope() }, error: null });
+    });
+    return { client: { rpc } as never, envelope, rpc };
+  }
+
+  beforeEach(() => {
+    vi.resetAllMocks();
+    let pending: unknown;
+    mocks.begin.mockImplementation(async (_name, value) => pending ??= value);
+    mocks.command.mockImplementation(async (name) => name === "readImportSnapshot" ? local : undefined);
+    mocks.exported.mockRejectedValue(new Error("Private account import must not use the location-free export."));
+  });
+
+  it("imports travel-only settings atomically and retries a hosted-success/local-failure without export", async () => {
+    const hosted = fixture();
+    let failed = false;
+    mocks.command.mockImplementation(async (name) => {
+      if (name === "readImportSnapshot") return local;
+      if (name === "applyFirstLinkAccountSync" && !failed) { failed = true; throw new Error("Local commit interrupted"); }
+    });
+    const input = { client: hosted.client, profile, hostedUserId: "owner", choice: "import" as const, attemptId: "attempt" };
+    await expect(finishFirstAccountLink(input)).rejects.toThrow("Local commit interrupted");
+    expect(hosted.envelope().entities.find(({ kind }) => kind === "profile")?.value).toMatchObject({ base_location_text: "Private base", travel_mode: "walking" });
+    await expect(finishFirstAccountLink(input)).resolves.toMatchObject({ status: "complete" });
+    expect(mocks.exported).not.toHaveBeenCalled();
+    expect(hosted.envelope().entities.filter(({ kind }) => kind === "category")).toHaveLength(DEFAULT_CATEGORY_NAMES.length);
+    expect(mocks.command.mock.calls.filter(([name]) => name === "applyFirstLinkAccountSync").at(-1)?.[1]).toMatchObject({ writes: expect.arrayContaining([
+      expect.objectContaining({ kind: "category", operation: "delete", id: "local-0" }),
+      expect.objectContaining({ kind: "category", operation: "upsert", id: "hosted-0" }),
+    ]) });
+  });
+
+  it("uses the existing conflict review for different saved bases", async () => {
+    const hosted = fixture("Account base");
+    const review = await finishFirstAccountLink({ client: hosted.client, profile, hostedUserId: "owner", choice: "import" });
+    expect(review.status).toBe("conflict");
+    if (review.status !== "conflict" || !review.inputs || !review.attempt || !review.conflicts) throw new Error("Expected complete review inputs");
+    expect(hosted.rpc.mock.calls.some(([name]) => name === "apply_account_sync_plan")).toBe(false);
+    await expect(finishReviewedFirstAccountLink({ client: hosted.client, profileId: profile.id,
+      reviewed: { inputs: review.inputs, attempt: review.attempt, conflicts: review.conflicts }, decisions: [{ kind: "profile", id: "profile", choice: "local" }] })).resolves.toMatchObject({ status: "complete" });
+    expect(hosted.envelope().entities.find(({ kind }) => kind === "profile")?.value).toMatchObject({ base_location_text: "Private base" });
+  });
 });

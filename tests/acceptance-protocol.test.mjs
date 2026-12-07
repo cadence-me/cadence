@@ -7,7 +7,7 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { INTEGRATION_OPERATION_NAMES, INTEGRATION_OPERATIONS } from '@cadence/core/integration';
 import { assertSafe, createRun, resumeRun } from '../scripts/acceptance/ledger.mjs';
 import { GRANTS } from '../scripts/acceptance/consent-page.mjs';
@@ -15,6 +15,10 @@ import { AcceptanceError, Secret } from '../scripts/acceptance/test-account-sess
 import {
   READ_LIMIT, READ_TOOLS, REGISTRY_TOOLS, SAMPLE_NOTE, TRANSPORT_TOOLS, WRITE_LIMIT, WRITE_SCOPE, expectedTools, main, parseArgs, renderReport, runProtocolSuite, writeReport,
 } from '../scripts/acceptance/protocol.mjs';
+
+// The ledger fsyncs every record; its durability is tested in acceptance-ledger.test.mjs. Here
+// each suite run writes hundreds of records, so fsync is a no-op and the records stay in order.
+vi.mock('node:fs', async (importOriginal) => ({ ...(await importOriginal()), fsyncSync: () => {} }));
 
 const ISSUER = 'https://127.0.0.1:4440';
 const RESOURCE = `${ISSUER}/mcp`;
@@ -201,6 +205,11 @@ async function runFake({ target = 'local', fake = createFakeCadence(), root = te
     return { ...result, report, lines, dir: run.dir, fake, root };
   } finally { run.close(); }
 }
+// Several tests only read a run against the default, correct fake. They share one run,
+// kept until the file ends.
+let sharedRun;
+const defaultRun = () => (sharedRun ??= runFake({ root: mkdtempSync(join(tmpdir(), 'accept-249-shared-')) }));
+afterAll(async () => { if (sharedRun) rmSync((await sharedRun).root, { recursive: true, force: true }); });
 const failed = (checks) => checks.filter((c) => !c.ok && !c.skipped).map((c) => `${c.scenario}/${c.check}`);
 
 describe('Ticket 249 protocol acceptance suite', () => {
@@ -215,7 +224,7 @@ describe('Ticket 249 protocol acceptance suite', () => {
   });
 
   it('passes every check against a correct server and leaves no grant active', async () => {
-    const { ok, checks, report, fake } = await runFake();
+    const { ok, checks, report, fake } = await defaultRun();
     expect(failed(checks)).toEqual([]);
     expect(ok).toBe(true);
     expect(fake.grants).toHaveLength(6);
@@ -235,7 +244,7 @@ describe('Ticket 249 protocol acceptance suite', () => {
     for (const name of ['alongside-unanswered-on-create', 'alongside-saved', 'alongside-read-back']) {
       expect(checks.some((c) => c.check === name && c.ok)).toBe(true);
     }
-    const published = await runFake();
+    const published = await defaultRun();
     expect(published.checks.some((c) => c.check === 'alongside-absent-before-1.9.0' && c.ok)).toBe(true);
   });
 
@@ -253,7 +262,7 @@ describe('Ticket 249 protocol acceptance suite', () => {
     // Flag off stays strict: a server that lists show_day without reporting MCP Apps fails.
     expect(inventory(await runFake({ fake: createFakeCadence({ reportsApps: false, listedTools: withApps }) }))).toMatchObject({ ok: false, detail: 'count=31 apps=off' });
     expect(inventory(await runFake({ fake: createFakeCadence({ listedTools: withApps }) })).ok).toBe(false);
-    expect(inventory(await runFake())).toMatchObject({ ok: true, detail: 'count=30 apps=off' });
+    expect(inventory(await defaultRun())).toMatchObject({ ok: true, detail: 'count=30 apps=off' });
   });
 
   it.each(['token-request-failed', 'granted-scope-mismatch'])('cleans the final consent-created grant after %s', async reason => {
@@ -342,7 +351,7 @@ describe('Ticket 249 protocol acceptance suite', () => {
   });
 
   it('writes no token, session JWT or note text to stdout or the run folder', async () => {
-    const { lines, dir, fake } = await runFake();
+    const { lines, dir, fake } = await defaultRun();
     const files = readdirSync(dir).map((f) => readFileSync(join(dir, f), 'utf8'));
     const haystack = [...lines, ...files].join('\n');
     for (const secret of fake.secrets()) expect(haystack.includes(secret)).toBe(false);

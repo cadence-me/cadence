@@ -1,9 +1,10 @@
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 
 import { afterAll, describe, expect, it } from "vitest";
+import { runProductMapCommand } from "../scripts/build-product-map.mjs";
 
 type Baseline = {
   about: string;
@@ -19,20 +20,17 @@ afterAll(() => rmSync(directory, { recursive: true, force: true }));
 function check(baseline: Baseline, ...extra: string[]) {
   const file = join(directory, `baseline-${Math.random().toString(36).slice(2)}.json`);
   writeFileSync(file, `${JSON.stringify(baseline, null, 2)}\n`);
-  const result = spawnSync(
-    process.execPath,
-    ["scripts/build-product-map.mjs", "check", "--baseline", file, ...extra],
-    { encoding: "utf8" },
-  );
-  return { status: result.status, output: result.stdout + result.stderr, file };
+  const output: string[] = [];
+  const write = (line: string) => output.push(`${line}\n`);
+  const status = runProductMapCommand(["check", "--baseline", file, ...extra], { log: write, error: write });
+  return { status, output: output.join(""), file };
 }
 
 function copy(): Baseline {
   return JSON.parse(JSON.stringify(committed)) as Baseline;
 }
 
-// Each test runs the map builder once or twice as a child process. That takes about
-// 2 s here and has passed 5 s on a loaded CI shard, so the default timeout is too short.
+// The tests share one in-process build of the map, about 1 s, so the first check needs more than the default timeout.
 describe("product map warning ratchet", { timeout: 30_000 }, () => {
   it("keeps design-system.usage.json differences out of the ratchet", () => {
     expect(committed.unratcheted).toHaveProperty(["design-system.usage.json differences"]);
@@ -92,5 +90,82 @@ describe("product map warning ratchet", { timeout: 30_000 }, () => {
     expect(result.status).toBe(1);
     const written = JSON.parse(readFileSync(result.file, "utf8")) as Baseline;
     expect(written.ratcheted["token descriptions"]).toEqual(baseline.ratcheted["token descriptions"]);
+  });
+
+  it("reports graph errors through the injected callback and CLI without throwing", () => {
+    const logged: string[] = [];
+    const errored: string[] = [];
+    const baselineFile = join(directory, "baseline-graph-err.json");
+    writeFileSync(baselineFile, `${JSON.stringify(copy(), null, 2)}\n`);
+    const status = runProductMapCommand(["check", "--baseline", baselineFile], {
+      log: (line) => logged.push(line),
+      error: (line) => errored.push(line),
+      buildResult: {
+        map: {
+          counts: { nodes: { feature: 1 } },
+          nodes: [{ id: "feature:marketing-site", kind: "feature", name: "Marketing" }],
+          links: [],
+          warnings: committed.ratcheted,
+        },
+        scanned: 1,
+        errors: ["Duplicate id feature:marketing-site (interaction-registry.json)"],
+      },
+    });
+    expect(status).toBe(1);
+    expect(errored).toContain("map:check failed with 1 error(s):");
+    expect(errored).toContain("- Duplicate id feature:marketing-site (interaction-registry.json)");
+
+    // Also verify `show` honors the injected `log` callback instead of writing to console directly.
+    const shown: string[] = [];
+    const showStatus = runProductMapCommand(["show", "feature:marketing-site"], {
+      log: (line) => shown.push(line),
+      error: () => {},
+      buildResult: {
+        map: {
+          counts: { nodes: { feature: 1 } },
+          nodes: [{ id: "feature:marketing-site", kind: "feature", name: "Marketing" }],
+          links: [],
+          warnings: {},
+        },
+        scanned: 1,
+        errors: [],
+      },
+    });
+    expect(showStatus).toBe(0);
+    expect(shown.join("\n")).toContain("feature:marketing-site");
+
+    // Real CLI reproduction: duplicate features[0] in a disposable repo copy.
+    const repoRoot = resolve(__dirname, "..");
+    const sandbox = mkdtempSync(join(tmpdir(), "cadence-map-invalid-"));
+    try {
+      for (const entry of readdirSync(repoRoot)) {
+        if (entry === ".git" || entry === "interaction-registry.json" || entry === "scripts") continue;
+        symlinkSync(join(repoRoot, entry), join(sandbox, entry));
+      }
+      mkdirSync(join(sandbox, "scripts"));
+      for (const scriptEntry of readdirSync(join(repoRoot, "scripts"))) {
+        const src = join(repoRoot, "scripts", scriptEntry);
+        const dest = join(sandbox, "scripts", scriptEntry);
+        if (scriptEntry === "build-product-map.mjs") copyFileSync(src, dest);
+        else symlinkSync(src, dest);
+      }
+      const reg = JSON.parse(readFileSync(join(repoRoot, "interaction-registry.json"), "utf8")) as {
+        features: unknown[];
+      };
+      reg.features = [reg.features[0], reg.features[0], ...reg.features.slice(1)];
+      writeFileSync(join(sandbox, "interaction-registry.json"), `${JSON.stringify(reg, null, 2)}\n`);
+
+      const cli = spawnSync(process.execPath, [join(sandbox, "scripts/build-product-map.mjs"), "check"], {
+        cwd: sandbox,
+        encoding: "utf8",
+        timeout: 20_000,
+      });
+      expect(cli.status).toBe(1);
+      expect(cli.stderr).toContain("map:check failed with 1 error(s):");
+      expect(cli.stderr).toContain("- Duplicate id feature:marketing-site");
+      expect(cli.stderr).not.toContain("TypeError");
+    } finally {
+      rmSync(sandbox, { recursive: true, force: true });
+    }
   });
 });

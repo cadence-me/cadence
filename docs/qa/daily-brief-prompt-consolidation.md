@@ -13,7 +13,7 @@ layered text that `generateDailyBrief` builds in `lib/services/daily-brief-consu
 - `dailyBriefPromptRevision(variant)`. For `layered` it returns `DAILY_BRIEF_PROMPT_REVISION`.
   For `consolidated` it hashes every fixed fragment that variant can send.
 
-`layered` is byte-identical to the production string. `tests/daily-brief-instructions.test.ts`
+`layered` is byte-identical to the production string. `tests/daily-brief-production-pin.test.ts`
 proves this: it runs `generateDailyBrief` on every synthetic fixture, the connector-source
 context and every preset (plus lane-free 1.1 and 1.2 variants), captures the instructions,
 and compares. The run covers 119 captures in 28 combinations of recipe, route, analysis,
@@ -309,5 +309,6 @@ change is worth a production ticket. Production stays pinned until then.
 ## Verification
 
 - `npx vitest run tests/daily-brief-instructions.test.ts tests/daily-brief-consumer.test.ts`:
-  2 files, 27 tests passed on November 9, 2026.
+  2 files, 27 tests passed on November 9, 2026. The instruction tests now live in
+  `tests/daily-brief-production-pin.test.ts`.
 - No model call was made. Output quality of the consolidated variant is not verified.

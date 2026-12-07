@@ -42,25 +42,16 @@ describe("Note shortcut web service", () => {
     vi.mocked(manageNoteShortcuts).mockResolvedValue(state);
     const command = { operation: "analyze" } as const;
 
-    await expect(manageNoteShortcutsForCurrentUser(
-      "behavior-1",
-      command,
-      REVISION,
-    )).resolves.toBe(state);
+    await expect(manageNoteShortcutsForCurrentUser("behavior-1", command, REVISION)).resolves.toBe(state);
 
-    expect(manageNoteShortcuts).toHaveBeenCalledWith(STORE, expect.objectContaining({
-      behaviorId: "behavior-1",
-      command,
-      expectedRevision: REVISION,
-    }));
+    expect(manageNoteShortcuts).toHaveBeenCalledWith(
+      STORE,
+      expect.objectContaining({ behaviorId: "behavior-1", command, expectedRevision: REVISION }),
+    );
   });
 
   it("rejects malformed revision tokens before opening the store", async () => {
-    await expect(manageNoteShortcutsForCurrentUser(
-      null,
-      { operation: "enable", enabled: true },
-      "0",
-    )).rejects.toThrow("changed elsewhere");
+    await expect(manageNoteShortcutsForCurrentUser(null, { operation: "enable", enabled: true }, "0")).rejects.toThrow("changed elsewhere");
     expect(requireCurrentUserId).not.toHaveBeenCalled();
   });
 
@@ -72,11 +63,7 @@ describe("Note shortcut web service", () => {
     await expect(getNoteShortcutViewForCurrentUser(null)).resolves.toBe(view);
     await expect(listAcceptedNoteShortcutsForCurrentUser()).resolves.toEqual({});
 
-    expect(getNoteShortcutView).toHaveBeenCalledWith(
-      STORE,
-      null,
-      expect.anything(),
-    );
+    expect(getNoteShortcutView).toHaveBeenCalledWith(STORE, null, expect.anything());
     expect(listAcceptedNoteShortcuts).toHaveBeenCalledWith(STORE);
   });
   it("matches repeated Notes for the saved Behavior and never fails the saved Note", async () => {

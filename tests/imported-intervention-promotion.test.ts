@@ -21,23 +21,13 @@ import {
   type ImportedInterventionPromotionRecord,
 } from "@/lib/resolvers/imported-intervention-promotion.resolver";
 import { promoteImportedInterventionsToReminderDeliveries } from "@/lib/services/imported-intervention-promotion.service";
-import type {
-  Behavior,
-  ImportedIntervention,
-  Occurrence,
-} from "@/lib/types/database";
+import type { Behavior, ImportedIntervention, Occurrence } from "@/lib/types/database";
 
-vi.mock("@/lib/db/behaviors.repo", () => ({
-  getBehaviorById: vi.fn(),
-}));
+vi.mock("@/lib/db/behaviors.repo", () => ({ getBehaviorById: vi.fn() }));
 
-vi.mock("@/lib/db/importedInterventions.repo", () => ({
-  listImportedInterventionsByIds: vi.fn(),
-}));
+vi.mock("@/lib/db/importedInterventions.repo", () => ({ listImportedInterventionsByIds: vi.fn() }));
 
-vi.mock("@/lib/db/occurrences.repo", () => ({
-  getOccurrenceById: vi.fn(),
-}));
+vi.mock("@/lib/db/occurrences.repo", () => ({ getOccurrenceById: vi.fn() }));
 
 vi.mock("@/lib/db/reminderDeliveries.repo", () => ({
   attachImportProvenanceToPendingReminderDelivery: vi.fn(),
@@ -87,14 +77,21 @@ const BASE_IMPORTED_INTERVENTION: ImportedInterventionPromotionRecord = {
 
 describe("resolveImportedInterventionPromotion", () => {
   it.each(["sms", "mobile_push", "in_app", "calendar_notification", "voice_assistant", "webhook", "other", "none"])(
-    "keeps pending %s history passive even after explicit promotion confirmation", (channel) => {
-      const record = candidate(); record.importedIntervention.channel = channel;
-      const result = resolveImportedInterventionPromotion({ now: NOW,
-        selectedImportedInterventionIds: [IMPORTED_INTERVENTION_ID], confirmPromotion: true,
-        candidates: [record], existingReminderDeliveries: [] });
+    "keeps pending %s history passive even after explicit promotion confirmation",
+    (channel) => {
+      const record = candidate();
+      record.importedIntervention.channel = channel;
+      const result = resolveImportedInterventionPromotion({
+        now: NOW,
+        selectedImportedInterventionIds: [IMPORTED_INTERVENTION_ID],
+        confirmPromotion: true,
+        candidates: [record],
+        existingReminderDeliveries: [],
+      });
       expect(result.deliveryPlans).toEqual([]);
       expect(result.decisions).toEqual([expect.objectContaining({ eligible: false, reason: "disabled_channel" })]);
-    });
+    },
+  );
 
   it("plans a future pending reminder intervention that matches current reminder settings", () => {
     const result = resolveImportedInterventionPromotion({
@@ -136,15 +133,7 @@ describe("resolveImportedInterventionPromotion", () => {
         confirmPromotion: true,
         candidates: [candidate()],
       }),
-    ).toMatchObject({
-      deliveryPlans: [],
-      decisions: [
-        {
-          eligible: false,
-          reason: "selection_required",
-        },
-      ],
-    });
+    ).toMatchObject({ deliveryPlans: [], decisions: [{ eligible: false, reason: "selection_required" }] });
 
     expect(
       resolveImportedInterventionPromotion({
@@ -155,13 +144,7 @@ describe("resolveImportedInterventionPromotion", () => {
       }),
     ).toMatchObject({
       deliveryPlans: [],
-      decisions: [
-        {
-          importedInterventionId: IMPORTED_INTERVENTION_ID,
-          eligible: false,
-          reason: "confirmation_required",
-        },
-      ],
+      decisions: [{ importedInterventionId: IMPORTED_INTERVENTION_ID, eligible: false, reason: "confirmation_required" }],
     });
   });
 
@@ -171,100 +154,30 @@ describe("resolveImportedInterventionPromotion", () => {
     ["cancelled", "not_pending_status"],
     ["dismissed", "not_pending_status"],
     ["ambiguous", "not_pending_status"],
-  ] as const)(
-    "keeps %s imported deliveries passive",
-    (deliveryStatus, reason) => {
-      expect(
-        resolveImportedInterventionPromotion({
-          now: NOW,
-          selectedImportedInterventionIds: [IMPORTED_INTERVENTION_ID],
-          confirmPromotion: true,
-          candidates: [
-            candidate({
-              importedIntervention: {
-                deliveryStatus,
-              },
-            }),
-          ],
-        }).decisions[0],
-      ).toMatchObject({
-        eligible: false,
-        reason,
-      });
-    },
-  );
+  ] as const)("keeps %s imported deliveries passive", (deliveryStatus, reason) => {
+    expect(
+      resolveImportedInterventionPromotion({
+        now: NOW,
+        selectedImportedInterventionIds: [IMPORTED_INTERVENTION_ID],
+        confirmPromotion: true,
+        candidates: [candidate({ importedIntervention: { deliveryStatus } })],
+      }).decisions[0],
+    ).toMatchObject({ eligible: false, reason });
+  });
 
   it.each([
-    [
-      "historical",
-      candidate({
-        importedIntervention: {
-          scheduledSendAt: "2026-06-18T11:59:59Z",
-        },
-      }),
-      "historical",
-    ],
-    [
-      "ambiguous source",
-      candidate({
-        importedIntervention: {
-          sourceConfidence: "ambiguous",
-        },
-      }),
-      "ambiguous_source",
-    ],
-    [
-      "unresolved parent",
-      candidate({
-        behavior: null,
-      }),
-      "unresolved_parent",
-    ],
-    [
-      "resolved occurrence",
-      candidate({
-        occurrence: {
-          status: "completed",
-        },
-      }),
-      "resolved_occurrence",
-    ],
-    [
-      "inactive behavior",
-      candidate({
-        behavior: {
-          active: false,
-        },
-      }),
-      "inactive_behavior",
-    ],
-    [
-      "disabled channel",
-      candidate({
-        behavior: {
-          emailReminderEnabled: false,
-        },
-      }),
-      "disabled_channel",
-    ],
+    ["historical", candidate({ importedIntervention: { scheduledSendAt: "2026-06-18T11:59:59Z" } }), "historical"],
+    ["ambiguous source", candidate({ importedIntervention: { sourceConfidence: "ambiguous" } }), "ambiguous_source"],
+    ["unresolved parent", candidate({ behavior: null }), "unresolved_parent"],
+    ["resolved occurrence", candidate({ occurrence: { status: "completed" } }), "resolved_occurrence"],
+    ["inactive behavior", candidate({ behavior: { active: false } }), "inactive_behavior"],
+    ["disabled channel", candidate({ behavior: { emailReminderEnabled: false } }), "disabled_channel"],
     [
       "mismatched current settings",
-      candidate({
-        behavior: {
-          reminderOffsetMinutes: 30,
-        },
-      }),
+      candidate({ behavior: { reminderOffsetMinutes: 30 } }),
       "mismatched_current_reminder_settings",
     ],
-    [
-      "not a reminder",
-      candidate({
-        importedIntervention: {
-          interventionType: "prompt",
-        },
-      }),
-      "not_reminder",
-    ],
+    ["not a reminder", candidate({ importedIntervention: { interventionType: "prompt" } }), "not_reminder"],
   ] as const)("marks %s records ineligible", (_label, inputCandidate, reason) => {
     expect(
       resolveImportedInterventionPromotion({
@@ -273,29 +186,16 @@ describe("resolveImportedInterventionPromotion", () => {
         confirmPromotion: true,
         candidates: [inputCandidate],
       }).decisions[0],
-    ).toMatchObject({
-      eligible: false,
-      reason,
-    });
+    ).toMatchObject({ eligible: false, reason });
   });
 
   it("prevents duplicate selected imports from planning duplicate operational deliveries", () => {
     const secondImportedId = "33333333-3333-4333-8333-333333333334";
     const result = resolveImportedInterventionPromotion({
       now: NOW,
-      selectedImportedInterventionIds: [
-        IMPORTED_INTERVENTION_ID,
-        secondImportedId,
-      ],
+      selectedImportedInterventionIds: [IMPORTED_INTERVENTION_ID, secondImportedId],
       confirmPromotion: true,
-      candidates: [
-        candidate(),
-        candidate({
-          importedIntervention: {
-            id: secondImportedId,
-          },
-        }),
-      ],
+      candidates: [candidate(), candidate({ importedIntervention: { id: secondImportedId } })],
     });
 
     expect(result.deliveryPlans).toHaveLength(1);
@@ -307,9 +207,7 @@ describe("resolveImportedInterventionPromotion", () => {
   });
 
   it("links an existing pending delivery but refuses sent or differently sourced deliveries", () => {
-    const pendingExisting = existingDelivery({
-      importedInterventionId: null,
-    });
+    const pendingExisting = existingDelivery({ importedInterventionId: null });
     expect(
       resolveImportedInterventionPromotion({
         now: NOW,
@@ -319,17 +217,8 @@ describe("resolveImportedInterventionPromotion", () => {
         existingReminderDeliveries: [pendingExisting],
       }),
     ).toMatchObject({
-      deliveryPlans: [
-        {
-          existingReminderDeliveryId: "delivery-1",
-        },
-      ],
-      decisions: [
-        {
-          eligible: true,
-          existingReminderDeliveryId: "delivery-1",
-        },
-      ],
+      deliveryPlans: [{ existingReminderDeliveryId: "delivery-1" }],
+      decisions: [{ eligible: true, existingReminderDeliveryId: "delivery-1" }],
     });
 
     expect(
@@ -338,16 +227,9 @@ describe("resolveImportedInterventionPromotion", () => {
         selectedImportedInterventionIds: [IMPORTED_INTERVENTION_ID],
         confirmPromotion: true,
         candidates: [candidate()],
-        existingReminderDeliveries: [
-          existingDelivery({
-            status: "sent",
-          }),
-        ],
+        existingReminderDeliveries: [existingDelivery({ status: "sent" })],
       }).decisions[0],
-    ).toMatchObject({
-      eligible: false,
-      reason: "existing_delivery_not_pending",
-    });
+    ).toMatchObject({ eligible: false, reason: "existing_delivery_not_pending" });
 
     expect(
       resolveImportedInterventionPromotion({
@@ -355,16 +237,9 @@ describe("resolveImportedInterventionPromotion", () => {
         selectedImportedInterventionIds: [IMPORTED_INTERVENTION_ID],
         confirmPromotion: true,
         candidates: [candidate()],
-        existingReminderDeliveries: [
-          existingDelivery({
-            importedInterventionId: "99999999-9999-4999-8999-999999999999",
-          }),
-        ],
+        existingReminderDeliveries: [existingDelivery({ importedInterventionId: "99999999-9999-4999-8999-999999999999" })],
       }).decisions[0],
-    ).toMatchObject({
-      eligible: false,
-      reason: "existing_delivery_has_different_import_source",
-    });
+    ).toMatchObject({ eligible: false, reason: "existing_delivery_has_different_import_source" });
   });
 
   it("normalizes equivalent UTC timestamp spellings before comparing settings", () => {
@@ -372,13 +247,7 @@ describe("resolveImportedInterventionPromotion", () => {
       now: NOW,
       selectedImportedInterventionIds: [IMPORTED_INTERVENTION_ID],
       confirmPromotion: true,
-      candidates: [
-        candidate({
-          importedIntervention: {
-            scheduledSendAt: "2026-06-19T12:00:00+00:00",
-          },
-        }),
-      ],
+      candidates: [candidate({ importedIntervention: { scheduledSendAt: "2026-06-19T12:00:00+00:00" } })],
     });
 
     expect(result.deliveryPlans).toHaveLength(1);
@@ -390,14 +259,8 @@ describe("promoteImportedInterventionsToReminderDeliveries", () => {
   beforeEach(() => {
     vi.clearAllMocks();
 
-    vi.mocked(listImportedInterventionsByIds).mockResolvedValue([
-      importedInterventionRow(),
-    ]);
-    vi.mocked(getBehaviorById).mockResolvedValue({
-      ...behaviorRow(),
-      category: null,
-      schedule_slots: [],
-    });
+    vi.mocked(listImportedInterventionsByIds).mockResolvedValue([importedInterventionRow()]);
+    vi.mocked(getBehaviorById).mockResolvedValue({ ...behaviorRow(), category: null, schedule_slots: [] });
     vi.mocked(getOccurrenceById).mockResolvedValue(occurrenceRow());
     vi.mocked(listReminderDeliveriesByOccurrenceIds).mockResolvedValue([]);
     vi.mocked(createMissingReminderDeliveries).mockResolvedValue();
@@ -413,15 +276,9 @@ describe("promoteImportedInterventionsToReminderDeliveries", () => {
         confirmPromotion: true,
         now: NOW,
       }),
-    ).resolves.toMatchObject({
-      promotedCount: 1,
-      ineligibleCount: 0,
-    });
+    ).resolves.toMatchObject({ promotedCount: 1, ineligibleCount: 0 });
 
-    expect(listImportedInterventionsByIds).toHaveBeenCalledWith(SUPABASE, {
-      userId: USER_ID,
-      ids: [IMPORTED_INTERVENTION_ID],
-    });
+    expect(listImportedInterventionsByIds).toHaveBeenCalledWith(SUPABASE, { userId: USER_ID, ids: [IMPORTED_INTERVENTION_ID] });
     expect(createMissingReminderDeliveries).toHaveBeenCalledWith(SUPABASE, [
       expect.objectContaining({
         user_id: USER_ID,
@@ -436,17 +293,14 @@ describe("promoteImportedInterventionsToReminderDeliveries", () => {
         imported_intervention_id: IMPORTED_INTERVENTION_ID,
       }),
     ]);
-    expect(attachImportProvenanceToPendingReminderDelivery).toHaveBeenCalledWith(
-      SUPABASE,
-      {
-        userId: USER_ID,
-        occurrenceId: OCCURRENCE_ID,
-        channel: "email",
-        scheduledSendAt: FUTURE_SEND_AT,
-        importRunId: IMPORT_RUN_ID,
-        importedInterventionId: IMPORTED_INTERVENTION_ID,
-      },
-    );
+    expect(attachImportProvenanceToPendingReminderDelivery).toHaveBeenCalledWith(SUPABASE, {
+      userId: USER_ID,
+      occurrenceId: OCCURRENCE_ID,
+      channel: "email",
+      scheduledSendAt: FUTURE_SEND_AT,
+      importRunId: IMPORT_RUN_ID,
+      importedInterventionId: IMPORTED_INTERVENTION_ID,
+    });
   });
 
   it("does not write deliveries when promotion is not confirmed", async () => {
@@ -458,24 +312,14 @@ describe("promoteImportedInterventionsToReminderDeliveries", () => {
       now: NOW,
     });
 
-    expect(result).toMatchObject({
-      promotedCount: 0,
-      ineligibleCount: 1,
-      decisions: [
-        {
-          reason: "confirmation_required",
-        },
-      ],
-    });
+    expect(result).toMatchObject({ promotedCount: 0, ineligibleCount: 1, decisions: [{ reason: "confirmation_required" }] });
     expect(createMissingReminderDeliveries).not.toHaveBeenCalled();
     expect(attachImportProvenanceToPendingReminderDelivery).not.toHaveBeenCalled();
   });
 
   it("does not promote historical or resolved occurrence records", async () => {
     vi.mocked(listImportedInterventionsByIds).mockResolvedValue([
-      importedInterventionRow({
-        scheduled_send_at: "2026-06-18T11:00:00Z",
-      }),
+      importedInterventionRow({ scheduled_send_at: "2026-06-18T11:00:00Z" }),
     ]);
 
     const historical = await promoteImportedInterventionsToReminderDeliveries({
@@ -486,25 +330,13 @@ describe("promoteImportedInterventionsToReminderDeliveries", () => {
       now: NOW,
     });
 
-    expect(historical.decisions[0]).toMatchObject({
-      eligible: false,
-      reason: "historical",
-    });
+    expect(historical.decisions[0]).toMatchObject({ eligible: false, reason: "historical" });
     expect(createMissingReminderDeliveries).not.toHaveBeenCalled();
 
     vi.clearAllMocks();
-    vi.mocked(listImportedInterventionsByIds).mockResolvedValue([
-      importedInterventionRow(),
-    ]);
-    vi.mocked(getBehaviorById).mockResolvedValue({
-      ...behaviorRow(),
-      category: null,
-      schedule_slots: [],
-    });
-    vi.mocked(getOccurrenceById).mockResolvedValue({
-      ...occurrenceRow(),
-      status: "completed",
-    });
+    vi.mocked(listImportedInterventionsByIds).mockResolvedValue([importedInterventionRow()]);
+    vi.mocked(getBehaviorById).mockResolvedValue({ ...behaviorRow(), category: null, schedule_slots: [] });
+    vi.mocked(getOccurrenceById).mockResolvedValue({ ...occurrenceRow(), status: "completed" });
     vi.mocked(listReminderDeliveriesByOccurrenceIds).mockResolvedValue([]);
 
     const resolved = await promoteImportedInterventionsToReminderDeliveries({
@@ -515,10 +347,7 @@ describe("promoteImportedInterventionsToReminderDeliveries", () => {
       now: NOW,
     });
 
-    expect(resolved.decisions[0]).toMatchObject({
-      eligible: false,
-      reason: "resolved_occurrence",
-    });
+    expect(resolved.decisions[0]).toMatchObject({ eligible: false, reason: "resolved_occurrence" });
     expect(createMissingReminderDeliveries).not.toHaveBeenCalled();
   });
 });
@@ -526,24 +355,15 @@ describe("promoteImportedInterventionsToReminderDeliveries", () => {
 describe("imported intervention promotion provenance migration", () => {
   it("adds nullable reminder delivery provenance columns and constraints", () => {
     const migration = readFileSync(
-      join(
-        process.cwd(),
-        "supabase/migrations/20260618222427_add_imported_intervention_promotion_provenance.sql",
-      ),
+      join(process.cwd(), "supabase/migrations/20260618222427_add_imported_intervention_promotion_provenance.sql"),
       "utf8",
     );
 
     expect(migration).toContain("add column import_run_id uuid");
     expect(migration).toContain("add column imported_intervention_id uuid");
-    expect(migration).toContain(
-      "reminder_deliveries_import_provenance_pair_check",
-    );
-    expect(migration).toContain(
-      "reminder_deliveries_imported_intervention_owner_fkey",
-    );
-    expect(migration).toContain(
-      "reminder_deliveries_imported_intervention_id_key",
-    );
+    expect(migration).toContain("reminder_deliveries_import_provenance_pair_check");
+    expect(migration).toContain("reminder_deliveries_imported_intervention_owner_fkey");
+    expect(migration).toContain("reminder_deliveries_imported_intervention_id_key");
   });
 });
 
@@ -555,30 +375,13 @@ function candidate(
   } = {},
 ): ImportedInterventionPromotionCandidate {
   return {
-    importedIntervention: {
-      ...BASE_IMPORTED_INTERVENTION,
-      ...overrides.importedIntervention,
-    },
-    behavior:
-      overrides.behavior === null
-        ? null
-        : {
-            ...BASE_BEHAVIOR,
-            ...overrides.behavior,
-          },
-    occurrence:
-      overrides.occurrence === null
-        ? null
-        : {
-            ...BASE_OCCURRENCE,
-            ...overrides.occurrence,
-          },
+    importedIntervention: { ...BASE_IMPORTED_INTERVENTION, ...overrides.importedIntervention },
+    behavior: overrides.behavior === null ? null : { ...BASE_BEHAVIOR, ...overrides.behavior },
+    occurrence: overrides.occurrence === null ? null : { ...BASE_OCCURRENCE, ...overrides.occurrence },
   };
 }
 
-function existingDelivery(
-  overrides: Partial<ExistingReminderDeliveryForPromotion> = {},
-): ExistingReminderDeliveryForPromotion {
+function existingDelivery(overrides: Partial<ExistingReminderDeliveryForPromotion> = {}): ExistingReminderDeliveryForPromotion {
   return {
     id: "delivery-1",
     userId: USER_ID,
@@ -592,9 +395,7 @@ function existingDelivery(
   };
 }
 
-function importedInterventionRow(
-  overrides: Partial<ImportedIntervention> = {},
-): ImportedIntervention {
+function importedInterventionRow(overrides: Partial<ImportedIntervention> = {}): ImportedIntervention {
   return {
     id: IMPORTED_INTERVENTION_ID,
     user_id: USER_ID,

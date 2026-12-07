@@ -21271,3 +21271,29 @@ Open: turn the "edits that must happen together" lists in `docs/ARCHITECTURE_MAP
 | Future mobile | None. `changes:check` keeps iOS plan edits in their own pull request. |
 
 Messaging impact: none.
+
+---
+
+## Ticket 394: Cut `npm run test` wall-clock runtime and prune low-signal test noise
+
+Status: complete. December 6, 2026.
+
+Benchmark every file in `tests/`, categorize all 694 test files, remove immutable-migration-text assertions and trivial static checks, merge fragmented suites, extract shared test harnesses/fixtures, and optimize slow CLI/DOM/git tests and Vitest worker configuration without losing behavioral regression coverage.
+
+- **Wall-clock speed (`npm run test`):** `48.69s` → `14.61s` real (`48.09s` → `14.04s` Vitest, **−70.0% real / −70.8% Vitest** on cool run; `16.47s` real / `15.99s` Vitest back-to-back 3-run median on Apple M5 Max / Node 24.22.2 / Vitest 5.1.2). Exact 3-shard CI reproduction passes in `6.66s` / `6.24s` / `5.64s` Vitest.
+  - `scripts/desktop-release-acceptance.mjs` switched from ~160 `sqlite3` child spawns per run to `node:sqlite` (`DatabaseSync`) + exported runner (`44.9s` → `0.54s` on macOS arm64, 72/72 tests); `.github/workflows/desktop-native.yml` now automates this suite on `macos-15` when its script or tests change.
+  - `lib/services/oauth-maintenance.service.ts` exports `OAUTH_MAINTENANCE_TIMEOUT_MS = 8000` with an optional `timeoutMs` parameter (`8.0s` → `0.32s`, merged into `tests/oauth-maintenance.service.test.ts` with deterministic server/abort synchronization).
+  - `scripts/check-core-portability.mjs` and `scripts/build-product-map.mjs` export pure/in-process entrypoints (including injected callback error reporting without variable shadowing); `scripts/test-device.mjs` adds `--poll-ms`; git/CI/release tests reuse template repos, `git fast-import`, and `/bin/sh` stubs; DOM bench/view tests eliminate unnecessary remounts and fixed sleeps.
+  - `vitest.config.ts` and `scripts/vitest-config-helpers.mjs` use `pool: "threads"`, skip spawning idle workers for 41 always-skipped gated suites during default `npm run test` (correctly parsing space-separated CLI flags like `--maxWorkers 2` while preserving explicit paths and `related`), and conservatively route only pure Node `.ts`/`.mjs` files (without `@vitest-environment`, DOM/browser references, `.tsx`, mocks, or global/env mutations across local test helpers) into `node-shared` (`228` `node-shared`, `264` `isolated`).
+- **Test count & LOC:** `694` → `545` `*.test.*` files (−150 removed: 37 retired static/immutable-migration/markup files + 113 merged files; +1 `tests/vitest-config.test.ts`); `164,444` → `132,956` test LOC (**−31,488 LOC / −19.1%**; **−29,992 net LOC** across tests + `tests/helpers/` including 12 new shared helpers). Pushed back on forcing 40% LOC deletion because all remaining suites cover live behavioral invariants, domain resolvers, RPC/SQL contracts, security fences, or operational guardrails. Full migration inventory and benchmark record: `docs/qa/2026-12-07-ticket-394-test-suite-audit.md`.
+
+| Platform | Impact |
+| --- | --- |
+| Web | No product behavior change (`runOAuthMaintenance` default timeout stays 8,000 ms). Faster CI and local verification. |
+| Desktop | No runtime change (`desktop-release-acceptance.mjs` produces identical JSON via `node:sqlite`; `desktop:contract:test` updated for merged `desktop-opportunity-contract`). |
+| Marketing | None. |
+| Future mobile | None. |
+
+Messaging impact: none.
+
+Verification: `npm run verify -- --fast` passed every step (`agents:check`, `map:check`, `resolvers:check`, `migrations:check`, `changes:check`, `lint`, `typecheck`, `test`, `test:web-client`, `desktop:typecheck`).

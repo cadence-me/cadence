@@ -1,8 +1,4 @@
 import { createHash } from "node:crypto";
-import { spawnSync } from "node:child_process";
-import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import path from "node:path";
 
 import { Temporal } from "@js-temporal/polyfill";
 import { describe, expect, it } from "vitest";
@@ -16,6 +12,7 @@ import type { BehaviorLogExistingRecords } from "@cadence/core/types/behaviorlog
 import { USER_ID, storedBehavior, storedConfigurationEvent, storedExportOccurrence } from "./helpers/export-row-fixture";
 import { portabilityApplyRun, PORTABILITY_NOW } from "./helpers/portability-fixture";
 import { alongsideHistoryRows } from "./helpers/alongside-history-fixture";
+import { runReferenceValidator } from "./helpers/behaviorlog-reference-validator";
 
 /**
  * Ticket 364 (D33): Full JSON, JSONL, CSV and BehaviorLog carry the person's alongside
@@ -116,18 +113,8 @@ describe("alongside export (Ticket 364)", () => {
 
   it("stays a valid BehaviorLog bundle for the vendored reference validator", async () => {
     const files = assembleExportBundle(input(false, { includeAlongside: true })).behaviorLog.files;
-    const root = await mkdtemp(path.join(tmpdir(), "cadence-alongside-"));
-    const bundlePath = path.join(root, "cadence.behaviorlog");
-    try {
-      for (const file of files) {
-        await mkdir(path.dirname(path.join(bundlePath, file.path)), { recursive: true });
-        await writeFile(path.join(bundlePath, file.path), file.content, "utf8");
-      }
-      const result = spawnSync(process.execPath, ["scripts/behaviorlog-conformance.mjs", bundlePath], { cwd: process.cwd(), encoding: "utf8" });
-      expect(result.status, result.stderr || result.stdout).toBe(0);
-    } finally {
-      await rm(root, { recursive: true, force: true });
-    }
+    const result = await runReferenceValidator(files);
+    expect(result.status, result.stderr || result.stdout).toBe(0);
   });
 });
 
@@ -256,18 +243,8 @@ describe("alongside configuration history in exports (Ticket 363, defect D1)", (
   it("stays a valid BehaviorLog bundle with alongside on and off", async () => {
     for (const includeAlongside of [true, false]) {
       const files = assembleExportBundle(historyInput(true, includeAlongside)).behaviorLog.files;
-      const root = await mkdtemp(path.join(tmpdir(), "cadence-alongside-history-"));
-      const bundlePath = path.join(root, "cadence.behaviorlog");
-      try {
-        for (const file of files) {
-          await mkdir(path.dirname(path.join(bundlePath, file.path)), { recursive: true });
-          await writeFile(path.join(bundlePath, file.path), file.content, "utf8");
-        }
-        const result = spawnSync(process.execPath, ["scripts/behaviorlog-conformance.mjs", bundlePath], { cwd: process.cwd(), encoding: "utf8" });
-        expect(result.status, result.stderr || result.stdout).toBe(0);
-      } finally {
-        await rm(root, { recursive: true, force: true });
-      }
+      const result = await runReferenceValidator(files);
+      expect(result.status, result.stderr || result.stdout).toBe(0);
     }
   });
 

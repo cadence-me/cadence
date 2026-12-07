@@ -1,13 +1,10 @@
 import { Temporal } from "@js-temporal/polyfill";
-import { spawnSync } from "node:child_process";
-import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { assembleExportBundle, type ExportAssemblyInput } from "@cadence/core/services/export-assembly";
 import { resolveBehaviorLogImportPreview } from "@cadence/core/resolvers/behaviorlog-import.resolver";
 import { USER_ID, storedBehavior, storedConfigurationEvent, storedExportOccurrence } from "./helpers/export-row-fixture";
 import { portabilityApplyRun } from "./helpers/portability-fixture";
+import { runReferenceValidator } from "./helpers/behaviorlog-reference-validator";
 
 const input: ExportAssemblyInput = {
   userId: USER_ID, timezone: "America/New_York", now: Temporal.Instant.from("2026-06-08T16:00:00Z"), range: "all",
@@ -287,16 +284,8 @@ describe("BehaviorLog complete portable export", () => {
     expect(event.changed_fields).toEqual(["schedules", "intervention_rules", "timezone"]);
     expect(event.previous.schedules[0].anchor_local_date).toBe("2026-05-01");
     expect(event.next.schedules[0].anchor_local_date).toBe("2026-04-30");
-    const directory = await mkdtemp(path.join(tmpdir(), "cadence-config-export-"));
-    try {
-      for (const file of bundle.behaviorLog.files) {
-        const target = path.join(directory, file.path);
-        await mkdir(path.dirname(target), { recursive: true });
-        await writeFile(target, file.content);
-      }
-      const result = spawnSync(process.execPath, ["scripts/behaviorlog-conformance.mjs", directory], { encoding: "utf8" });
-      expect(result.status, result.stdout + result.stderr).toBe(0);
-    } finally { await rm(directory, { recursive: true, force: true }); }
+    const result = await runReferenceValidator(bundle.behaviorLog.files);
+    expect(result.status, result.stdout + result.stderr).toBe(0);
   });
 
   it("retains extension-only category revisions without inventing a canonical category change", () => {

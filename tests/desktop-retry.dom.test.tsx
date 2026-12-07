@@ -63,11 +63,25 @@ const profile = { id: "11111111-1111-4111-8111-111111111111", email: "", display
   created_at: now.toString(), updated_at: now.toString() };
 let root: Root;
 let container: HTMLDivElement;
-async function settle() { await act(async () => { await new Promise((resolve) => setTimeout(resolve, 5)); }); }
+// Flushes promise chains (reads, sync, reminder repair) without waiting on real timers.
+async function settle() { await act(async () => { for (let turn = 0; turn < 20; turn++) await Promise.resolve(); }); }
+function button(label: string) {
+  return Array.from(container.querySelectorAll<HTMLButtonElement>("button")).find((item) =>
+    item.getAttribute("aria-label") === label || item.textContent?.trim() === label);
+}
 async function retry() {
-  const button = Array.from(container.querySelectorAll("button")).find((element) => element.textContent === "Try again");
-  expect(button).toBeDefined();
-  await act(() => button!.click()); await settle();
+  const tryAgain = button("Try again");
+  expect(tryAgain).toBeDefined();
+  await act(() => tryAgain!.click()); await settle();
+}
+/** Delivers one native lifecycle event through the Tauri listener. */
+async function nativeEvent(kind: string, at: string) {
+  mocks.events.mockResolvedValueOnce([{ kind, at }]);
+  await act(async () => { mocks.listen.mock.calls[0][1]({ payload: null }); });
+}
+async function wheelReload() {
+  const timeline = container.querySelector<HTMLElement>("h1")!.parentElement!;
+  await act(() => timeline.dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: -60 })));
 }
 beforeEach(() => {
   vi.clearAllMocks(); mocks.linked = false; mocks.sync.mockResolvedValue({ state: "current", completedAt: "2026-08-30T12:00:00Z" }); Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -128,8 +142,7 @@ describe("desktop lifecycle refresh", () => {
     expect(mocks.sync).toHaveBeenCalledTimes(1);
     const loaded = await mocks.timeline.mock.results[0].value;
     mocks.timeline.mockResolvedValue({ ...loaded, profile: { ...profile } });
-    mocks.events.mockResolvedValueOnce([{ kind: "resume", at: "2026-08-30T12:00:00Z" }]);
-    await act(async () => { mocks.listen.mock.calls[0][1]({ payload: null }); });
+    await nativeEvent("resume", "2026-08-30T12:00:00Z");
     expect(mocks.sync).toHaveBeenCalledTimes(2);
     await act(async () => { window.dispatchEvent(new Event("online")); });
     expect(mocks.sync).toHaveBeenCalledTimes(3);
@@ -142,8 +155,7 @@ describe("desktop lifecycle refresh", () => {
     mocks.timeline.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
     await mountAt("2026-08-30T12:00:00Z");
     for (let index = 0; index < 8; index++) {
-      mocks.events.mockResolvedValueOnce([{ kind: "resume", at: "2026-08-30T12:00:00Z" }]);
-      await act(async () => { mocks.listen.mock.calls[0][1]({ payload: null }); });
+      await nativeEvent("resume", "2026-08-30T12:00:00Z");
     }
     await act(() => vi.advanceTimersByTimeAsync(60_000));
     expect(mocks.timeline).toHaveBeenCalledTimes(1);
@@ -160,8 +172,7 @@ describe("desktop lifecycle refresh", () => {
     let fail!: (reason: Error) => void;
     mocks.timeline.mockImplementationOnce(() => new Promise((_resolve, reject) => { fail = reject; }));
     await mountAt("2026-08-30T12:00:00Z");
-    mocks.events.mockResolvedValueOnce([{ kind: "resume", at: "2026-08-30T12:00:00Z" }]);
-    await act(async () => { mocks.listen.mock.calls[0][1]({ payload: null }); });
+    await nativeEvent("resume", "2026-08-30T12:00:00Z");
     await act(async () => { fail(new Error("Superseded read failed")); });
     expect(mocks.timeline).toHaveBeenCalledTimes(2);
     expect(container.querySelector("h1")?.textContent).toBe("Timeline");
@@ -173,8 +184,7 @@ describe("desktop lifecycle refresh", () => {
     let finish!: (value: unknown) => void;
     mocks.sync.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
     await mountAt("2026-08-30T12:00:00Z");
-    mocks.events.mockResolvedValueOnce([{ kind: "resume", at: "2026-08-30T12:02:00Z" }]);
-    await act(async () => { mocks.listen.mock.calls[0][1]({ payload: null }); });
+    await nativeEvent("resume", "2026-08-30T12:02:00Z");
     expect(mocks.sync).toHaveBeenCalledTimes(1);
     await act(async () => { finish({ state: "current", completedAt: "2026-08-30T12:02:00Z" }); });
     expect(mocks.sync).toHaveBeenCalledTimes(2);
@@ -186,8 +196,7 @@ describe("desktop lifecycle refresh", () => {
     const loaded = await mocks.timeline.mock.results[0].value;
     let finish!: (value: unknown) => void;
     mocks.timeline.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
-    mocks.events.mockResolvedValueOnce([{ kind: "resume", at: "2026-08-30T12:00:00Z" }]);
-    await act(async () => { mocks.listen.mock.calls[0][1]({ payload: null }); });
+    await nativeEvent("resume", "2026-08-30T12:00:00Z");
     expect(mocks.sync).toHaveBeenCalledTimes(1);
     await act(async () => { finish(loaded); });
     expect(mocks.sync).toHaveBeenCalledTimes(2);
@@ -218,8 +227,7 @@ describe("desktop lifecycle refresh", () => {
     await settle();
     mocks.timeline.mockClear();
     mocks.sync.mockClear();
-    const timeline = container.querySelector<HTMLElement>("h1")!.parentElement!;
-    await act(() => timeline.dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: -60 })));
+    await wheelReload();
     await settle();
     expect(mocks.timeline).toHaveBeenCalledOnce();
     expect(mocks.sync).toHaveBeenCalledTimes(linked ? 1 : 0);
@@ -236,8 +244,7 @@ describe("desktop lifecycle refresh", () => {
     await settle();
     await vi.waitFor(() => expect(mocks.sync).toHaveBeenCalledTimes(1));
     mocks.timeline.mockClear();
-    const timeline = container.querySelector<HTMLElement>("h1")!.parentElement!;
-    await act(() => timeline.dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: -60 })));
+    await wheelReload();
     expect(mocks.sync).toHaveBeenCalledOnce();
     expect(mocks.timeline).not.toHaveBeenCalled();
 
@@ -258,8 +265,7 @@ describe("desktop lifecycle refresh", () => {
     mocks.sync.mockClear();
     mocks.timeline.mockClear();
     mocks.sync.mockResolvedValueOnce({ state: "revoked" });
-    const timeline = container.querySelector<HTMLElement>("h1")!.parentElement!;
-    await act(() => timeline.dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: -60 })));
+    await wheelReload();
     await settle();
     expect(mocks.sync).toHaveBeenCalledOnce();
     expect(mocks.timeline).toHaveBeenCalledOnce();
@@ -278,11 +284,10 @@ describe("desktop lifecycle refresh", () => {
 
   it.each(["wake", "resume"])("refreshes Timeline and reminder state after %s without leaving the selected screen", async (kind) => {
     await mountAt("2026-08-30T12:00:00Z");
-    const behaviors = Array.from(container.querySelectorAll("button")).find((button) => button.textContent?.trim() === "Behaviors")!;
+    const behaviors = button("Behaviors")!;
     await act(() => behaviors.click());
     vi.setSystemTime(new Date("2026-08-31T14:00:00Z"));
-    mocks.events.mockResolvedValueOnce([{ kind, at: "2026-08-31T14:00:00Z" }]);
-    await act(async () => { mocks.listen.mock.calls[0][1]({ payload: null }); });
+    await nativeEvent(kind, "2026-08-31T14:00:00Z");
     expect(mocks.timeline).toHaveBeenCalledTimes(2);
     expect(mocks.timeline.mock.calls[1][1].epochMilliseconds).toBe(Date.parse("2026-08-31T14:00:00Z"));
     expect(mocks.reminders).toHaveBeenCalledTimes(2);
@@ -319,8 +324,7 @@ describe("desktop lifecycle refresh", () => {
     const changedProfile = { ...profile, timezone: "UTC" };
     mocks.timeline.mockResolvedValueOnce({ profile: changedProfile, behaviors: [], categories: [],
       timeline: resolveTimeline({ now, timezone: changedProfile.timezone, occurrences: [] }) });
-    mocks.events.mockResolvedValueOnce([{ kind: "resume", at: "2026-08-31T03:59:59.500Z" }]);
-    await act(async () => { mocks.listen.mock.calls[0][1]({ payload: null }); });
+    await nativeEvent("resume", "2026-08-31T03:59:59.500Z");
     expect(mocks.timeline).toHaveBeenCalledTimes(2);
     await act(() => vi.advanceTimersByTimeAsync(500));
     expect(mocks.timeline).toHaveBeenCalledTimes(2);
@@ -352,7 +356,7 @@ describe("desktop lifecycle refresh", () => {
     await act(async () => { finishInitial(events); });
     expect(mocks.retainDeliveries).toHaveBeenCalledExactlyOnceWith(events);
     expect(mocks.retainDeliveries.mock.invocationCallOrder[0]).toBeLessThan(mocks.reminders.mock.invocationCallOrder[0]);
-    const settings = Array.from(container.querySelectorAll("button")).find((button) => button.textContent?.trim() === "Settings")!;
+    const settings = button("Settings")!;
     await act(() => settings.click());
     expect(container.textContent).toContain("Could not persist OS delivery");
   });
@@ -364,7 +368,7 @@ describe("desktop failed-read retries", () => {
     mocks.shortcutStates.mockRejectedValue(new Error("Shortcut state unavailable"));
     await act(() => root.render(<Product />)); await settle();
     expect(container.querySelector("h1")?.textContent).toBe("Timeline");
-    const settings = Array.from(container.querySelectorAll("button")).find((button) => button.textContent?.trim() === "Settings")!;
+    const settings = button("Settings")!;
     await act(() => settings.click()); await settle();
     // Note shortcuts revamp: desktop Settings has no global or Day note shortcuts drawer; Settings stays usable.
     expect(container.querySelector("#note-shortcuts")).toBeNull();
@@ -376,8 +380,7 @@ describe("desktop failed-read retries", () => {
   it("clears the Product forced-setup request after dismissal and screen navigation", async () => {
     await act(() => root.render(<Product />)); await settle();
     async function click(label: string) {
-      const element = Array.from(container.querySelectorAll<HTMLButtonElement>("button")).find((item) =>
-        item.getAttribute("aria-label") === label || item.textContent?.trim() === label);
+      const element = button(label);
       expect(element).toBeDefined(); await act(() => element!.click()); await settle();
     }
     await click("Settings"); await click("Show setup guide");

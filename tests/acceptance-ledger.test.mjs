@@ -251,12 +251,23 @@ describe('acceptance run ledger', () => {
   it('keeps STATE.md within 60 lines and shows blocked, human and next first', async () => {
     const root = tmpRoot();
     const planned = Array.from({ length: 120 }, (_, i) => `step-${String(i).padStart(3, '0')}`);
-    const run = createRun(base(root, { runId: 'big', steps: planned }));
-    for (const name of planned.slice(0, 90)) await run.step(name, async () => ({ ok: true }));
+    createRun(base(root, { runId: 'big', steps: planned })).close();
+    // Each ledger write is fsynced, so the 90 finished steps, 12 human steps and 40 grants are
+    // written as the checkpoint lines run.step() and recordCheckpoint() would append.
+    const seeded = [
+      ...planned.slice(0, 90).flatMap((name) => [
+        { kind: 'step', name, state: 'started', attempt: 1 },
+        { kind: 'step', name, state: 'done', attempt: 1, result: { ok: true } },
+      ]),
+      ...Array.from({ length: 12 }, (_, i) => ({ kind: 'human', name: `human-${i}`, state: 'pending', instruction: 'Create the OpenAI API key in the Cadence QA project' })),
+      ...Array.from({ length: 40 }, (_, i) => ({ kind: 'grant', clientName: 'Claude', ...grantCheckpoint(`g-${i}`, id(1000 + i)) })),
+    ];
+    const at = new Date().toISOString();
+    appendFileSync(join(root, 'big', 'checkpoints.jsonl'), seeded.map((record, i) => `${JSON.stringify({ seq: i + 1, at, ...record })}\n`).join(''));
+    const run = resumeRun({ runId: 'big', root });
     for (const name of planned.slice(90, 95)) await expect(run.step(name, async () => { throw new LedgerStop('server-500'); })).rejects.toThrow();
-    for (let i = 0; i < 12; i += 1) run.recordCheckpoint('human', { name: `human-${i}`, state: 'pending', instruction: 'Create the OpenAI API key in the Cadence QA project' });
     run.recordCheckpoint('human', { name: 'human-0', state: 'done' });
-    for (let i = 0; i < 40; i += 1) run.recordCheckpoint('grant', grantCheckpoint(`g-${i}`, id(1000 + i)));
+    expect(run.cleanupInputs().grants).toHaveLength(40);
     const state = run.renderState();
     run.close();
     const lines = state.trimEnd().split('\n');

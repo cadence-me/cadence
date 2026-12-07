@@ -2,24 +2,10 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import {
-  ICLOUD_READ_DEADLINE_MS,
-  IcloudCalendarProviderError,
-  discoverIcloudCalendar,
-  icloudCalendarQueryBody,
-  listIcloudCalendars,
-  parseIcalDuration,
-  readIcloudCalendarEvents,
-  type IcloudCalendarCollection,
-  type IcloudCalendarReadInput,
-  type IcloudRequestOptions,
+  ICLOUD_READ_DEADLINE_MS, IcloudCalendarProviderError, discoverIcloudCalendar, icloudCalendarQueryBody, listIcloudCalendars, parseIcalDuration,
+  readIcloudCalendarEvents, type IcloudCalendarCollection, type IcloudCalendarReadInput, type IcloudRequestOptions,
 } from "@/lib/services/icloud-calendar-provider";
-import {
-  ICLOUD_CALDAV_ENDPOINT,
-  assertIcloudCalDavMethod,
-  icloudCalDavRequest,
-  icloudCalDavUrlAllowed,
-  parseIcloudXml,
-} from "@/lib/services/icloud-calendar-request";
+import { ICLOUD_CALDAV_ENDPOINT, assertIcloudCalDavMethod, icloudCalDavRequest, icloudCalDavUrlAllowed, parseIcloudXml } from "@/lib/services/icloud-calendar-request";
 import { validateVersionedExternalEventSnapshot } from "@cadence/core/services/external-event-validation";
 import type { NormalizedTimedExternalEvent } from "@cadence/core/types/day-progress";
 
@@ -58,6 +44,12 @@ function options(h: ReturnType<typeof harness>, overrides: Partial<IcloudRequest
 function readInput(h: ReturnType<typeof harness>, overrides: Partial<IcloudCalendarReadInput> = {}): IcloudCalendarReadInput {
   return { ...options(h), accountId: "account-1", connectionGeneration: 2, calendars: [HOME], range: RANGE, fetchedAt: "2026-11-01T13:00:00Z", ...overrides };
 }
+/** The root PROPFIND and the Home calendar REPORT, as `icloudCalDavRequest` inputs. */
+const rootPropfind = (body = "") => ({ method: "PROPFIND", url: new URL(ICLOUD_CALDAV_ENDPOINT), depth: "0" as const, body, calendarId: null });
+const homeReport = () => ({ method: "REPORT", url: new URL(HOME.href), depth: "1" as const, body: "", calendarId: "ic_home" });
+const redirect = (status: number, location: string) => new Response(null, { status, headers: { location } });
+const read = (h: ReturnType<typeof harness>, overrides: Partial<IcloudCalendarReadInput> = {}) => readIcloudCalendarEvents(readInput(h, overrides));
+const readFixture = (name: string, overrides: Partial<IcloudCalendarReadInput> = {}) => read(harness([xml(fixture(name))]), overrides);
 async function failure(promise: Promise<unknown>) {
   try { await promise; } catch (error) { if (error instanceof IcloudCalendarProviderError) return error.failure; throw error; }
   throw new Error("expected a provider failure");
@@ -70,7 +62,7 @@ describe("CalDAV request boundary", () => {
     const h = harness([]);
     for (const method of ["PUT", "DELETE", "MKCALENDAR", "PROPPATCH", "MOVE", "COPY", "POST", "GET", "propfind"]) {
       expect(() => assertIcloudCalDavMethod(method)).toThrow(TypeError);
-      await expect(icloudCalDavRequest({ method, url: new URL(ICLOUD_CALDAV_ENDPOINT), depth: "0", body: "", calendarId: null }, options(h))).rejects.toThrow(TypeError);
+      await expect(icloudCalDavRequest({ ...rootPropfind(), method }, options(h))).rejects.toThrow(TypeError);
     }
     expect(h.fetch).not.toHaveBeenCalled();
   });
@@ -86,12 +78,8 @@ describe("CalDAV request boundary", () => {
   });
 
   it("sends Basic credentials only to vetted hosts and follows at most three same-domain HTTPS redirects", async () => {
-    const h = harness([
-      new Response(null, { status: 301, headers: { location: "https://p01-caldav.icloud.com/" } }),
-      new Response(null, { status: 307, headers: { location: "/next/" } }),
-      xml(fixture("principal.xml")),
-    ]);
-    const result = await icloudCalDavRequest({ method: "PROPFIND", url: new URL(ICLOUD_CALDAV_ENDPOINT), depth: "0", body: "<x/>", calendarId: null }, options(h));
+    const h = harness([redirect(301, "https://p01-caldav.icloud.com/"), redirect(307, "/next/"), xml(fixture("principal.xml"))]);
+    const result = await icloudCalDavRequest(rootPropfind("<x/>"), options(h));
     expect(result.url.toString()).toBe("https://p01-caldav.icloud.com/next/");
     expect(h.calls.map((call) => [call.method, call.url, call.auth, call.redirect])).toEqual([
       ["PROPFIND", "https://caldav.icloud.com/", BASIC, "manual"],
@@ -103,20 +91,19 @@ describe("CalDAV request boundary", () => {
   it("refuses off-domain, downgrade, userinfo, loop, method-changing, and excessive redirects without following them", async () => {
     const run = async (responses: Response[]) => {
       const h = harness(responses);
-      const result = await failure(icloudCalDavRequest({ method: "PROPFIND", url: new URL(ICLOUD_CALDAV_ENDPOINT), depth: "0", body: "", calendarId: null }, options(h)));
+      const result = await failure(icloudCalDavRequest(rootPropfind(), options(h)));
       return { result, urls: h.calls.map((call) => call.url) };
     };
     for (const location of ["https://attacker.invalid/", "http://caldav.icloud.com/", "https://me:pw@caldav.icloud.com/"]) {
-      const { result, urls } = await run([new Response(null, { status: 302, headers: { location } })]);
+      const { result, urls } = await run([redirect(302, location)]);
       expect(result.code).toBe("malformed_provider_response");
       expect(urls).toEqual(["https://caldav.icloud.com/"]);
     }
-    const loop = await run([new Response(null, { status: 302, headers: { location: "https://p1-caldav.icloud.com/" } }),
-      new Response(null, { status: 302, headers: { location: "https://caldav.icloud.com/" } })]);
+    const loop = await run([redirect(302, "https://p1-caldav.icloud.com/"), redirect(302, "https://caldav.icloud.com/")]);
     expect(loop.result).toMatchObject({ code: "provider_unavailable", retryable: false });
-    const changed = await run([new Response(null, { status: 303, headers: { location: "/x/" } })]);
+    const changed = await run([redirect(303, "/x/")]);
     expect(changed.result).toMatchObject({ code: "provider_unavailable", retryable: false });
-    const many = await run([1, 2, 3, 4].map((hop) => new Response(null, { status: 302, headers: { location: `https://p${hop}-caldav.icloud.com/` } })));
+    const many = await run([1, 2, 3, 4].map((hop) => redirect(302, `https://p${hop}-caldav.icloud.com/`)));
     expect(many.result).toMatchObject({ code: "provider_unavailable" });
     expect(many.urls).toHaveLength(4);
   });
@@ -126,7 +113,7 @@ describe("CalDAV request boundary", () => {
       [507, "incomplete_pagination", false], [400, "invalid_request", false]];
     for (const [status, code, retryable] of cases) {
       const h = harness([new Response("<html>provider text</html>", { status })]);
-      const result = await failure(icloudCalDavRequest({ method: "REPORT", url: new URL(HOME.href), depth: "1", body: "", calendarId: "ic_home" }, options(h)));
+      const result = await failure(icloudCalDavRequest(homeReport(), options(h)));
       expect(result).toMatchObject({ code, retryable, calendarId: "ic_home" });
       expect(result.message).not.toContain("provider text");
       expect(h.calls).toHaveLength(1);
@@ -135,17 +122,17 @@ describe("CalDAV request boundary", () => {
 
   it("retries 503 and 429 twice under the deadline and honors a fitting Retry-After", async () => {
     const h = harness([new Response("", { status: 503 }), new Response("", { status: 429, headers: { "retry-after": "2" } }), xml(fixture("principal.xml"))]);
-    await icloudCalDavRequest({ method: "PROPFIND", url: new URL(ICLOUD_CALDAV_ENDPOINT), depth: "0", body: "", calendarId: null }, options(h));
+    await icloudCalDavRequest(rootPropfind(), options(h));
     expect(h.sleeps).toEqual([250, 2000]);
     const exhausted = harness([0, 1, 2].map(() => new Response("", { status: 503 })));
-    expect(await failure(icloudCalDavRequest({ method: "PROPFIND", url: new URL(ICLOUD_CALDAV_ENDPOINT), depth: "0", body: "", calendarId: null }, options(exhausted))))
+    expect(await failure(icloudCalDavRequest(rootPropfind(), options(exhausted))))
       .toMatchObject({ code: "provider_unavailable", retryable: true });
     expect(exhausted.calls).toHaveLength(3);
   });
 
   it("stops at once with retryAfterSeconds when Retry-After does not fit before the deadline", async () => {
     const h = harness([new Response("", { status: 429, headers: { "retry-after": "30" } })]);
-    const result = await failure(icloudCalDavRequest({ method: "PROPFIND", url: new URL(ICLOUD_CALDAV_ENDPOINT), depth: "0", body: "", calendarId: null }, options(h)));
+    const result = await failure(icloudCalDavRequest(rootPropfind(), options(h)));
     expect(result).toMatchObject({ code: "rate_limited", retryAfterSeconds: 30 });
     expect(h.sleeps).toEqual([]);
   });
@@ -154,26 +141,26 @@ describe("CalDAV request boundary", () => {
     // A fetch that never settles and ignores abort still ends at the absolute deadline (real clock, 60 ms budget).
     const hanging = vi.fn(() => new Promise<Response>(() => undefined));
     const started = Date.now();
-    expect(await failure(icloudCalDavRequest({ method: "PROPFIND", url: new URL(ICLOUD_CALDAV_ENDPOINT), depth: "0", body: "", calendarId: null },
+    expect(await failure(icloudCalDavRequest(rootPropfind(),
       { login: LOGIN, deadlineAt: started + 60, fetch: hanging, random: () => 0 }))).toMatchObject({ code: "timeout" });
     expect(Date.now() - started).toBeLessThan(2_000);
     const late = harness([xml(fixture("principal.xml"))], { stepMs: 30_000 });
-    expect(await failure(icloudCalDavRequest({ method: "PROPFIND", url: new URL(ICLOUD_CALDAV_ENDPOINT), depth: "0", body: "", calendarId: null }, options(late))))
+    expect(await failure(icloudCalDavRequest(rootPropfind(), options(late))))
       .toMatchObject({ code: "timeout" });
     const spent = harness([]);
-    expect(await failure(icloudCalDavRequest({ method: "PROPFIND", url: new URL(ICLOUD_CALDAV_ENDPOINT), depth: "0", body: "", calendarId: null }, options(spent, { deadlineAt: 0 }))))
+    expect(await failure(icloudCalDavRequest(rootPropfind(), options(spent, { deadlineAt: 0 }))))
       .toMatchObject({ code: "timeout" });
     expect(spent.fetch).not.toHaveBeenCalled();
   });
 
   it("caps bodies at 5 MB by header and by stream", async () => {
     const declared = harness([xml("<x/>", 207, { "content-length": "5000001" })]);
-    expect(await failure(icloudCalDavRequest({ method: "REPORT", url: new URL(HOME.href), depth: "1", body: "", calendarId: "ic_home" }, options(declared))))
+    expect(await failure(icloudCalDavRequest(homeReport(), options(declared))))
       .toMatchObject({ code: "incomplete_pagination" });
     const big = "<d:multistatus xmlns:d=\"DAV:\">" + " ".repeat(5_000_001) + "</d:multistatus>";
     const streamed = harness([new Response(new ReadableStream({ start(controller) { controller.enqueue(new TextEncoder().encode(big)); controller.close(); } }),
       { status: 207, headers: { "content-type": "application/xml" } })]);
-    expect(await failure(icloudCalDavRequest({ method: "REPORT", url: new URL(HOME.href), depth: "1", body: "", calendarId: "ic_home" }, options(streamed))))
+    expect(await failure(icloudCalDavRequest(homeReport(), options(streamed))))
       .toMatchObject({ code: "incomplete_pagination" });
   });
 });
@@ -248,13 +235,13 @@ describe("calendar-query events", () => {
     expect(body).toContain("<c:time-range start=\"20261031T040000Z\" end=\"20261105T050000Z\"/>");
     expect(body).toContain("<c:expand start=\"20261031T040000Z\" end=\"20261105T050000Z\"/>");
     const h = harness([xml(fixture("events.xml"))]);
-    await readIcloudCalendarEvents(readInput(h));
+    await read(h);
     expect(h.calls.map((call) => [call.method, call.url, call.depth, call.auth])).toEqual([["REPORT", HOME.href, "1", BASIC]]);
   });
 
   it("maps timed, all-day missing end, DURATION, unspecified end, floating, expanded, moved, and cancelled instances", async () => {
     const h = harness([xml(fixture("events.xml"))]);
-    const result = await readIcloudCalendarEvents(readInput(h));
+    const result = await read(h);
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     const snapshot = result.snapshot;
@@ -286,17 +273,17 @@ describe("calendar-query events", () => {
 
   it("interprets floating times in the collection timezone and DURATION days across DST by wall time", async () => {
     const madrid = { ...HOME, timezone: "Europe/Madrid" };
-    const floating = await readIcloudCalendarEvents(readInput(harness([xml(fixture("events.xml"))]), { calendars: [madrid] }));
+    const floating = await readFixture("events.xml", { calendars: [madrid] });
     if (!floating.ok) throw new Error("expected ok");
     expect(floating.snapshot.events.find((event) => event.providerEventId === "floating-1")).toMatchObject({ startAt: "2026-11-01T08:00:00Z", sourceTimezone: "Europe/Madrid", sourceTimezoneFallback: "calendar" });
-    const dst = await readIcloudCalendarEvents(readInput(harness([xml(fixture("events-dst.xml"))]), { range: { ...RANGE, startLocalDate: "2026-10-31" } }));
+    const dst = await readFixture("events-dst.xml", { range: { ...RANGE, startLocalDate: "2026-10-31" } });
     if (!dst.ok) throw new Error("expected ok");
     // 2026-11-01 is the US DST end: one nominal day from 09:00 EDT is 25 elapsed hours.
     expect(dst.snapshot.events[0]).toMatchObject({ startAt: "2026-10-31T13:00:00Z", endAt: "2026-11-01T14:00:00Z", duration: { seconds: 90_000 }, sourceTimezone: "America/New_York", sourceTimezoneFallback: "none" });
   });
 
   it("marks a calendar incomplete when the server returns an unexpanded RRULE and never expands it locally", async () => {
-    const result = await readIcloudCalendarEvents(readInput(harness([xml(fixture("events-unexpanded.xml"))])));
+    const result = await readFixture("events-unexpanded.xml");
     if (!result.ok) throw new Error("expected ok");
     expect(result.snapshot).toMatchObject({ completeness: "incomplete", coverage: [{ paginationComplete: false }],
       capabilities: { recurrence: { support: "unsupported" } }, freshness: { canAssertNoOverlap: false } });
@@ -305,33 +292,27 @@ describe("calendar-query events", () => {
   });
 
   it("quarantines malformed items, reversed intervals, and unresolved zones without claiming completeness", async () => {
-    const result = await readIcloudCalendarEvents(readInput(harness([xml(fixture("events-malformed-item.xml"))])));
+    const result = await readFixture("events-malformed-item.xml");
     if (!result.ok) throw new Error("expected ok");
     expect(result.snapshot.completeness).toBe("incomplete");
     expect(result.snapshot.failures[0]).toMatchObject({ code: "malformed_provider_response", calendarId: "ic_home" });
-    expect(result.snapshot.failures[0].message).toContain("invalid_interval=1");
-    expect(result.snapshot.failures[0].message).toContain("malformed_item=1");
-    expect(result.snapshot.failures[0].message).toContain("timezone_unresolved=1");
+    for (const reason of ["invalid_interval=1", "malformed_item=1", "timezone_unresolved=1"]) expect(result.snapshot.failures[0].message).toContain(reason);
   });
 
   it("returns a complete empty snapshot only for a successful empty multistatus", async () => {
-    const empty = await readIcloudCalendarEvents(readInput(harness([xml(fixture("events-empty.xml"))])));
+    const empty = await readFixture("events-empty.xml");
     expect(empty).toMatchObject({ ok: true, snapshot: { completeness: "complete", events: [], coverage: [{ paginationComplete: true, itemCount: 0 }] } });
   });
 
   it("never infers an empty calendar from 507, truncated, malformed, DOCTYPE, off-calendar, or failed responses", async () => {
     const cases: Array<[Response, string]> = [
-      [xml(fixture("events-507.xml")), "incomplete_pagination"],
-      [new Response("", { status: 507 }), "incomplete_pagination"],
-      [xml(fixture("events-truncated.xml")), "incomplete_pagination"],
-      [xml(fixture("events-malformed.xml")), "malformed_provider_response"],
-      [xml(fixture("events-doctype.xml")), "malformed_provider_response"],
-      [xml(fixture("events-offcalendar.xml")), "malformed_provider_response"],
-      [new Response("", { status: 403 }), "permission_denied"],
-      [new Response("", { status: 401 }), "reconnect_required"],
+      [xml(fixture("events-507.xml")), "incomplete_pagination"], [new Response("", { status: 507 }), "incomplete_pagination"],
+      [xml(fixture("events-truncated.xml")), "incomplete_pagination"], [xml(fixture("events-malformed.xml")), "malformed_provider_response"],
+      [xml(fixture("events-doctype.xml")), "malformed_provider_response"], [xml(fixture("events-offcalendar.xml")), "malformed_provider_response"],
+      [new Response("", { status: 403 }), "permission_denied"], [new Response("", { status: 401 }), "reconnect_required"],
     ];
     for (const [response, code] of cases) {
-      const result = await readIcloudCalendarEvents(readInput(harness([response])));
+      const result = await read(harness([response]));
       expect(result.ok, code).toBe(false);
       if (result.ok) continue;
       expect(result.error.code).toBe(code);
@@ -341,9 +322,9 @@ describe("calendar-query events", () => {
 
   it("rejects out-of-bounds input before any request", async () => {
     const h = harness([]);
-    await expect(readIcloudCalendarEvents(readInput(h, { range: { ...RANGE, endLocalDate: "2026-12-15" } }))).rejects.toThrow(RangeError);
-    await expect(readIcloudCalendarEvents(readInput(h, { calendars: [] }))).rejects.toThrow(TypeError);
-    await expect(readIcloudCalendarEvents(readInput(h, { connectionGeneration: 0 }))).rejects.toThrow(TypeError);
+    await expect(read(h, { range: { ...RANGE, endLocalDate: "2026-12-15" } })).rejects.toThrow(RangeError);
+    await expect(read(h, { calendars: [] })).rejects.toThrow(TypeError);
+    await expect(read(h, { connectionGeneration: 0 })).rejects.toThrow(TypeError);
     expect(h.fetch).not.toHaveBeenCalled();
   });
 
@@ -357,9 +338,7 @@ describe("calendar-query events", () => {
 
 describe("iCloud strict response boundaries", () => {
   it("rejects encoded path separators before forwarding login values", () => {
-    for (const path of ["/home/%2f../other/", "/home/%5cother/", "/home/%00/", "/home/%252f../other/"]) {
-      expect(icloudCalDavUrlAllowed(path)).toBeNull();
-    }
+    for (const path of ["/home/%2f../other/", "/home/%5cother/", "/home/%00/", "/home/%252f../other/"]) expect(icloudCalDavUrlAllowed(path)).toBeNull();
   });
 
   it("rejects raw XML control characters and ambiguous DAV properties", async () => {
@@ -373,7 +352,7 @@ describe("iCloud strict response boundaries", () => {
     const cancel = vi.fn();
     const h = harness([new Response(new ReadableStream({ start(controller) { controller.enqueue(new TextEncoder().encode('<d:multistatus')); }, cancel }),
       { status: 207, headers: { "content-type": "application/xml" } })]);
-    expect(await failure(icloudCalDavRequest({ method: "PROPFIND", url: new URL(ICLOUD_CALDAV_ENDPOINT), depth: "0", body: "", calendarId: null },
+    expect(await failure(icloudCalDavRequest(rootPropfind(),
       options(h, { deadlineAt: Date.now() + 30, now: Date.now })))).toMatchObject({ code: "timeout" });
     expect(cancel).toHaveBeenCalled();
   });
@@ -381,18 +360,17 @@ describe("iCloud strict response boundaries", () => {
   it("quarantines impossible seconds instead of converting them to valid times", async () => {
     const body = fixture("events.xml").replace(/T(\d{4})00Z/g, 'T$199Z');
     const h = harness([xml(body)]);
-    const result = await readIcloudCalendarEvents(readInput(h));
+    const result = await read(h);
     expect(result.ok).toBe(true);
     if (result.ok) expect(result.snapshot.completeness).toBe("incomplete");
   });
 });
 
-
 describe("normalization deadline", () => {
   it("refuses complete coverage when the budget ends after the body arrives", async () => {
     const h = harness([xml(fixture("events.xml"))]);
     let reads = 0;
-    const result = await readIcloudCalendarEvents(readInput(h, { now: () => ++reads <= 2 ? 0 : 25_000 }));
+    const result = await read(h, { now: () => ++reads <= 2 ? 0 : 25_000 });
     expect(result.ok).toBe(false);
     if (!result.ok) {
       expect(result.error.code).toBe("timeout");
@@ -404,7 +382,7 @@ describe("normalization deadline", () => {
 
 describe("travel location read (Ticket 283)", () => {
   it("keeps the LOCATION text only for a travel read, and every other detail stays out", async () => {
-    const result = await readIcloudCalendarEvents(readInput(harness([xml(fixture("events.xml"))]), { includeLocation: true }));
+    const result = await readFixture("events.xml", { includeLocation: true });
     if (!result.ok) throw new Error("expected ok");
     expect(validateVersionedExternalEventSnapshot(result.snapshot)).toEqual(result.snapshot);
     const timed = result.snapshot.events.find((event) => event.providerEventId === "timed-1")!;
@@ -419,9 +397,21 @@ describe("travel location read (Ticket 283)", () => {
     const body = fixture("events.xml")
       .replace("LOCATION:Secret place", "LOCATION:1 Main St\\, Springfield")
       .replace("UID:duration-1", "UID:duration-1\r\nLOCATION:A\r\nLOCATION:B");
-    const result = await readIcloudCalendarEvents(readInput(harness([xml(body)]), { includeLocation: true }));
+    const result = await read(harness([xml(body)]), { includeLocation: true });
     if (!result.ok) throw new Error("expected ok");
     expect(result.snapshot.events.find((event) => event.providerEventId === "timed-1")!.location).toBe("1 Main St, Springfield");
     expect(result.snapshot.events.find((event) => event.providerEventId === "duration-1")).toMatchObject({ location: "", fieldAvailability: { location: "not_provided" } });
   });
+});
+
+it("D2 caller abort settles an unresponsive provider request", async () => {
+  const abort = new AbortController();
+  const fetch = vi.fn(() => new Promise<Response>(() => {}));
+  // The retry back-off is skipped; the loop must still stop on the aborted signal.
+  const work = icloudCalDavRequest({ method: "REPORT", url: new URL("https://p42-caldav.icloud.com/1/cal/"), depth: "1", body: "", calendarId: "calendar-1" },
+    { login: LOGIN, deadlineAt: Date.now() + 25000, signal: abort.signal, fetch, sleep: async () => undefined });
+  await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+  abort.abort();
+  await expect(work).rejects.toMatchObject({ failure: { code: "timeout" } });
+  expect(fetch).toHaveBeenCalledTimes(1);
 });

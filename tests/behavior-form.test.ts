@@ -14,14 +14,9 @@ const BEHAVIOR_ID = "22222222-2222-4222-8222-222222222222";
 const categories = [{ id: CATEGORY_ID, name: "Grooming" }];
 
 it("presents a behavior edit conflict without losing the browser draft", () => {
-  expect(
-    behaviorErrorToActionState({
-      message: "Behavior schedule graph changed after it was read.",
-    }),
-  ).toEqual({
+  expect(behaviorErrorToActionState({ message: "Behavior schedule graph changed after it was read." })).toEqual({
     status: "error",
-    message:
-      "This behavior changed elsewhere. Reload it before saving again. Your draft is still here.",
+    message: "This behavior changed elsewhere. Reload it before saving again. Your draft is still here.",
     conflict: true,
   });
 });
@@ -65,29 +60,11 @@ describe("parseBehaviorFormData", () => {
         {
           id: null,
           recurrenceRule: { frequency: "daily", interval: 1 },
-          timeEntries: [
-            {
-              id: null,
-              kind: "exact",
-              preset: null,
-              startTime: "22:00",
-              endTime: null,
-              sortOrder: 0,
-            },
-          ],
+          timeEntries: [{ id: null, kind: "exact", preset: null, startTime: "22:00", endTime: null, sortOrder: 0 }],
           sortOrder: 0,
         },
       ],
-      scheduleSlots: [
-        {
-          id: null,
-          kind: "exact",
-          preset: null,
-          startTime: "22:00",
-          endTime: null,
-          sortOrder: 0,
-        },
-      ],
+      scheduleSlots: [{ id: null, kind: "exact", preset: null, startTime: "22:00", endTime: null, sortOrder: 0 }],
       browserReminderEnabled: true,
       emailReminderEnabled: false,
       reminderOffsetMinutes: 0,
@@ -113,11 +90,7 @@ describe("parseBehaviorFormData", () => {
       { mode: "update", categories },
     );
 
-    expect(result.recurrenceRule).toEqual({
-      frequency: "weekly",
-      interval: 2,
-      daysOfWeek: ["monday", "friday"],
-    });
+    expect(result.recurrenceRule).toEqual({ frequency: "weekly", interval: 2, daysOfWeek: ["monday", "friday"] });
     expect(result.emailReminderEnabled).toBe(true);
     expect(result.active).toBe(true);
   });
@@ -142,22 +115,8 @@ describe("parseBehaviorFormData", () => {
 
     expect(result.scheduledTime).toBe("06:00");
     expect(result.scheduleSlots).toEqual([
-      {
-        id: null,
-        kind: "range",
-        preset: "morning",
-        startTime: "06:00",
-        endTime: "12:00",
-        sortOrder: 0,
-      },
-      {
-        id: null,
-        kind: "exact",
-        preset: null,
-        startTime: "21:30",
-        endTime: null,
-        sortOrder: 1,
-      },
+      { id: null, kind: "range", preset: "morning", startTime: "06:00", endTime: "12:00", sortOrder: 0 },
+      { id: null, kind: "exact", preset: null, startTime: "21:30", endTime: null, sortOrder: 1 },
     ]);
   });
 
@@ -194,38 +153,15 @@ describe("parseBehaviorFormData", () => {
         id: null,
         recurrenceRule: { frequency: "daily", interval: 1 },
         timeEntries: [
-          {
-            id: null,
-            kind: "exact",
-            preset: null,
-            startTime: "08:00",
-            endTime: null,
-            sortOrder: 0,
-          },
-          {
-            id: null,
-            kind: "exact",
-            preset: null,
-            startTime: "23:00",
-            endTime: null,
-            sortOrder: 1,
-          },
+          { id: null, kind: "exact", preset: null, startTime: "08:00", endTime: null, sortOrder: 0 },
+          { id: null, kind: "exact", preset: null, startTime: "23:00", endTime: null, sortOrder: 1 },
         ],
         sortOrder: 0,
       },
       {
         id: null,
         recurrenceRule: { frequency: "interval_days", intervalDays: 2 },
-        timeEntries: [
-          {
-            id: null,
-            kind: "range",
-            preset: null,
-            startTime: "23:00",
-            endTime: "23:30",
-            sortOrder: 0,
-          },
-        ],
+        timeEntries: [{ id: null, kind: "range", preset: null, startTime: "23:00", endTime: "23:30", sortOrder: 0 }],
         sortOrder: 1,
       },
     ]);
@@ -253,10 +189,7 @@ describe("parseBehaviorFormData", () => {
     );
 
     expect(result.schedules).toHaveLength(2);
-    expect(result.scheduleSlots.map((slot) => slot.startTime)).toEqual([
-      "23:00",
-      "23:00",
-    ]);
+    expect(result.scheduleSlots.map((slot) => slot.startTime)).toEqual(["23:00", "23:00"]);
   });
 
   it("rejects duplicate start times inside one schedule", () => {
@@ -301,16 +234,7 @@ describe("parseBehaviorFormData", () => {
     );
 
     expect(result.categoryId).toBe(CATEGORY_ID);
-    expect(result.scheduleSlots).toEqual([
-      {
-        id: null,
-        kind: "exact",
-        preset: null,
-        startTime: "12:00",
-        endTime: null,
-        sortOrder: 0,
-      },
-    ]);
+    expect(result.scheduleSlots).toEqual([{ id: null, kind: "exact", preset: null, startTime: "12:00", endTime: null, sortOrder: 0 }]);
   });
 
   it("rejects duplicate schedule start times", () => {
@@ -359,9 +283,7 @@ describe("parseBehaviorFormData", () => {
       );
     } catch (error) {
       expect(error).toBeInstanceOf(BehaviorValidationError);
-      expect((error as BehaviorValidationError).fieldErrors.recurrence).toBe(
-        "Choose at least one weekday.",
-      );
+      expect((error as BehaviorValidationError).fieldErrors.recurrence).toBe("Choose at least one weekday.");
     }
   });
 
@@ -380,11 +302,7 @@ describe("parseBehaviorFormData", () => {
     );
 
     expect(result.active).toBe(false);
-    expect(result.recurrenceRule).toEqual({
-      frequency: "monthly",
-      interval: 1,
-      dayOfMonth: 31,
-    });
+    expect(result.recurrenceRule).toEqual({ frequency: "monthly", interval: 1, dayOfMonth: 31 });
   });
 
   it("rejects a category that is not owned by the current user", () => {
@@ -406,43 +324,59 @@ describe("parseBehaviorFormData", () => {
 
 describe("stored recurrence helpers", () => {
   it("normalizes stored monthly rules for form defaults and summaries", () => {
-    const recurrenceRule = normalizeRecurrenceRule({
-      frequency: "monthly",
-      interval: 2,
-      dayOfMonth: 31,
-    });
+    const recurrenceRule = normalizeRecurrenceRule({ frequency: "monthly", interval: 2, dayOfMonth: 31 });
 
-    expect(recurrenceDefaultsFromRule(recurrenceRule)).toMatchObject({
-      kind: "monthly",
-      monthlyInterval: 2,
-      monthlyDay: 31,
-    });
-    expect(summarizeRecurrenceRule(recurrenceRule)).toBe(
-      "Every 2 months on day 31",
-    );
+    expect(recurrenceDefaultsFromRule(recurrenceRule)).toMatchObject({ kind: "monthly", monthlyInterval: 2, monthlyDay: 31 });
+    expect(summarizeRecurrenceRule(recurrenceRule)).toBe("Every 2 months on day 31");
   });
 });
 
 describe("Behavior planning fields", () => {
   function planningForm(duration: string, endDate: string, field = "end_on", extra: [string, string][] = []) {
-    return formData([["title", "Walk"], ["scheduled_time", "09:00"], ["recurrence_kind", "daily"],
-      ["daily_interval", "1"], ["reminder_offset", "0"], ["default_duration_minutes", duration], [field, endDate], ...extra]);
+    return formData([
+      ["title", "Walk"],
+      ["scheduled_time", "09:00"],
+      ["recurrence_kind", "daily"],
+      ["daily_interval", "1"],
+      ["reminder_offset", "0"],
+      ["default_duration_minutes", duration],
+      [field, endDate],
+      ...extra,
+    ]);
   }
   it("accepts and clears a default duration and a real calendar end day", () => {
-    expect(parseBehaviorFormData(planningForm("45", "2028-02-29"), { mode: "create" }))
-      .toMatchObject({ defaultDurationMinutes: 45, endOn: "2028-02-29", endTime: null });
-    expect(parseBehaviorFormData(planningForm("45", "2028-02-29", "end_on", [["end_time", "18:30"]]), { mode: "create" }))
-      .toMatchObject({ endOn: "2028-02-29", endTime: "18:30" });
-    expect(parseBehaviorFormData(planningForm("", ""), { mode: "create" }))
-      .toMatchObject({ defaultDurationMinutes: null, endOn: null, endTime: null });
+    expect(parseBehaviorFormData(planningForm("45", "2028-02-29"), { mode: "create" })).toMatchObject({
+      defaultDurationMinutes: 45,
+      endOn: "2028-02-29",
+      endTime: null,
+    });
+    expect(parseBehaviorFormData(planningForm("45", "2028-02-29", "end_on", [["end_time", "18:30"]]), { mode: "create" })).toMatchObject({
+      endOn: "2028-02-29",
+      endTime: "18:30",
+    });
+    expect(parseBehaviorFormData(planningForm("", ""), { mode: "create" })).toMatchObject({
+      defaultDurationMinutes: null,
+      endOn: null,
+      endTime: null,
+    });
   });
   it("reads a legacy end_date field as the day before", () => {
-    expect(parseBehaviorFormData(planningForm("", "2028-03-01", "end_date"), { mode: "create" }))
-      .toMatchObject({ endOn: "2028-02-29", endTime: null });
+    expect(parseBehaviorFormData(planningForm("", "2028-03-01", "end_date"), { mode: "create" })).toMatchObject({
+      endOn: "2028-02-29",
+      endTime: null,
+    });
   });
   it("leaves end and pause out when the form has no such fields", () => {
-    const result = parseBehaviorFormData(formData([["title", "Walk"], ["scheduled_time", "09:00"], ["recurrence_kind", "daily"],
-      ["daily_interval", "1"], ["reminder_offset", "0"]]), { mode: "create" });
+    const result = parseBehaviorFormData(
+      formData([
+        ["title", "Walk"],
+        ["scheduled_time", "09:00"],
+        ["recurrence_kind", "daily"],
+        ["daily_interval", "1"],
+        ["reminder_offset", "0"],
+      ]),
+      { mode: "create" },
+    );
     expect(result).not.toHaveProperty("endOn");
     expect(result).not.toHaveProperty("pause");
   });
@@ -454,20 +388,29 @@ describe("Behavior planning fields", () => {
     expect(() => parseBehaviorFormData(planningForm("", date, "end_date"), { mode: "create" })).toThrow(BehaviorValidationError);
   });
   it("rejects a pause without a back-on day after the first paused day", () => {
-    expect(() => parseBehaviorFormData(planningForm("", "", "end_on", [["pause_from_on", "2028-03-02"]]), { mode: "create" }))
-      .toThrow(BehaviorValidationError);
-    expect(() => parseBehaviorFormData(planningForm("", "", "end_on", [["pause_from_on", "2028-03-02"], ["pause_back_on", "2028-03-02"]]), { mode: "create" }))
-      .toThrow(BehaviorValidationError);
+    expect(() => parseBehaviorFormData(planningForm("", "", "end_on", [["pause_from_on", "2028-03-02"]]), { mode: "create" })).toThrow(
+      BehaviorValidationError,
+    );
+    expect(() =>
+      parseBehaviorFormData(
+        planningForm("", "", "end_on", [
+          ["pause_from_on", "2028-03-02"],
+          ["pause_back_on", "2028-03-02"],
+        ]),
+        { mode: "create" },
+      ),
+    ).toThrow(BehaviorValidationError);
   });
 });
 
 describe("parseBehaviorFormData for Behaviors of Opportunity", () => {
-  const opportunityForm = (flags: string[], scheduleCount: string) => formData([
-    ["title", "Stretch"],
-    ...flags.map((value): [string, string] => ["is_opportunity", value]),
-    ["behavior_schedule_count", scheduleCount],
-    ["reminder_offset", "0"],
-  ]);
+  const opportunityForm = (flags: string[], scheduleCount: string) =>
+    formData([
+      ["title", "Stretch"],
+      ...flags.map((value): [string, string] => ["is_opportunity", value]),
+      ["behavior_schedule_count", scheduleCount],
+      ["reminder_offset", "0"],
+    ]);
 
   it("saves an opportunity Behavior with no schedule", () => {
     const result = parseBehaviorFormData(opportunityForm(["false", "true"], "0"), { mode: "create" });
@@ -476,19 +419,21 @@ describe("parseBehaviorFormData for Behaviors of Opportunity", () => {
   });
 
   it("reads the hidden false alone as an unticked box and then requires a schedule", () => {
-    expect(() => parseBehaviorFormData(opportunityForm(["false"], "0"), { mode: "create" }))
-      .toThrow(BehaviorValidationError);
+    expect(() => parseBehaviorFormData(opportunityForm(["false"], "0"), { mode: "create" })).toThrow(BehaviorValidationError);
   });
 
   it("leaves the stored flag alone when the form has no field", () => {
-    const result = parseBehaviorFormData(formData([
-      ["behavior_id", BEHAVIOR_ID],
-      ["title", "Stretch"],
-      ["recurrence_kind", "daily"],
-      ["daily_interval", "1"],
-      ["scheduled_time", "09:00"],
-      ["reminder_offset", "0"],
-    ]), { mode: "update" });
+    const result = parseBehaviorFormData(
+      formData([
+        ["behavior_id", BEHAVIOR_ID],
+        ["title", "Stretch"],
+        ["recurrence_kind", "daily"],
+        ["daily_interval", "1"],
+        ["scheduled_time", "09:00"],
+        ["reminder_offset", "0"],
+      ]),
+      { mode: "update" },
+    );
     expect(result).not.toHaveProperty("isOpportunity");
   });
 });
@@ -496,8 +441,11 @@ describe("parseBehaviorFormData for Behaviors of Opportunity", () => {
 // Ticket 358 (D33): "Can be done alongside other things" is read only when the caller asks.
 describe("parseBehaviorFormData alongside", () => {
   const base: Array<[string, string]> = [
-    ["title", "Red light helmet"], ["scheduled_time", "20:00"], ["recurrence_kind", "daily"],
-    ["daily_interval", "1"], ["reminder_offset", "0"],
+    ["title", "Red light helmet"],
+    ["scheduled_time", "20:00"],
+    ["recurrence_kind", "daily"],
+    ["daily_interval", "1"],
+    ["reminder_offset", "0"],
   ];
   const parse = (value: string | null, readAlongside: boolean) =>
     parseBehaviorFormData(formData(value === null ? base : [...base, ["alongside", value]]), { mode: "create", readAlongside });

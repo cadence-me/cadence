@@ -1,8 +1,8 @@
-import { spawnSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { expect, test } from "vitest";
+import { checkCorePortability } from "../scripts/check-core-portability.mjs";
 
 function checkFixture(source: string, config: Record<string, unknown> = {}) {
   const directory = mkdtempSync(path.join(tmpdir(), "cadence-core-boundary-"));
@@ -16,10 +16,8 @@ function checkFixture(source: string, config: Record<string, unknown> = {}) {
       },
       include: ["src/**/*.ts"],
     }));
-    const result = spawnSync(process.execPath, [
-      "scripts/check-core-portability.mjs", "--core-root", directory,
-    ], { encoding: "utf8" });
-    return { status: result.status, output: `${result.stdout}${result.stderr}` };
+    const { ok, message } = checkCorePortability(directory);
+    return { status: ok ? 0 : 1, output: message };
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
@@ -53,7 +51,7 @@ test("core boundary accepts portable code but rejects runtime and ambient depend
   expect(clock.output).toMatch(/injected instant/);
   // One failure for one clock read, not a second one from the Date rule.
   expect(clock.output.match(/index\.ts/g)).toHaveLength(1);
-}, 20_000);
+}, 15_000);
 
 test("core rejects building or parsing a JavaScript Date and points at Temporal and the time helpers", () => {
   for (const [source, use] of [
@@ -74,10 +72,4 @@ test("core rejects building or parsing a JavaScript Date and points at Temporal 
   const allowed = checkFixture('export type Stamp = Date;\nexport const isDate = (value: unknown): value is Date => value instanceof Date;');
   expect(allowed.output).toMatch(/core:check passed/);
   expect(allowed.status).toBe(0);
-}, 30_000);
-
-test("the real core passes, with its Date baseline exact", () => {
-  const result = spawnSync(process.execPath, ["scripts/check-core-portability.mjs"], { encoding: "utf8" });
-  expect(`${result.stdout}${result.stderr}`).toMatch(/core:check passed/);
-  expect(result.status).toBe(0);
-}, 30_000);
+}, 15_000);
