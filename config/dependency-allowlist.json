@@ -1,0 +1,103 @@
+{
+  "package.json": {
+    "dependencies": [
+      "@ai-sdk/anthropic",
+      "@ai-sdk/openai",
+      "@cadence/core",
+      "@cadence/ui",
+      "@js-temporal/polyfill",
+      "@modelcontextprotocol/server",
+      "@supabase/ssr",
+      "@supabase/supabase-js",
+      "ai",
+      "lucide-react",
+      "next",
+      "react",
+      "react-dom",
+      "web-push"
+    ],
+    "devDependencies": [
+      "@cadence-fixture/supabase-js",
+      "@modelcontextprotocol/client",
+      "@tailwindcss/postcss",
+      "@types/node",
+      "@types/react",
+      "@types/react-dom",
+      "@types/web-push",
+      "@typescript/native",
+      "agentmail-cli",
+      "ajv",
+      "esbuild",
+      "eslint",
+      "eslint-config-next",
+      "jsdom",
+      "playwright-core",
+      "supabase",
+      "tailwindcss",
+      "typescript",
+      "vitest"
+    ]
+  },
+  "apps/desktop/package.json": {
+    "dependencies": [
+      "@cadence/core",
+      "@cadence/ui",
+      "@js-temporal/polyfill",
+      "@supabase/supabase-js",
+      "@tauri-apps/api",
+      "@tauri-apps/plugin-deep-link",
+      "@tauri-apps/plugin-updater",
+      "fflate",
+      "lucide-react",
+      "react",
+      "react-dom"
+    ],
+    "devDependencies": [
+      "@tailwindcss/postcss",
+      "@tauri-apps/cli",
+      "@types/react",
+      "@types/react-dom",
+      "typescript",
+      "vite"
+    ]
+  },
+  "apps/marketing/package.json": {
+    "dependencies": [
+      "@cadence/core",
+      "@cadence/ui",
+      "@fontsource-variable/ibm-plex-sans",
+      "@fontsource/ibm-plex-mono",
+      "@js-temporal/polyfill",
+      "astro"
+    ],
+    "devDependencies": [
+      "@astrojs/check",
+      "typescript"
+    ]
+  },
+  "packages/core/package.json": {
+    "dependencies": [
+      "@js-temporal/polyfill",
+      "ohash"
+    ]
+  },
+  "packages/mcp-views/package.json": {
+    "dependencies": [
+      "@modelcontextprotocol/ext-apps",
+      "preact",
+      "zod"
+    ],
+    "devDependencies": [
+      "vite",
+      "vite-plugin-singlefile"
+    ]
+  },
+  "packages/ui/package.json": {
+    "dependencies": [
+      "@fontsource-variable/ibm-plex-sans"
+    ],
+    "peerDependencies": [
+      "react"
+    ]
+  }
+}

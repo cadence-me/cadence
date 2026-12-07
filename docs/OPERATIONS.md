@@ -6,37 +6,7 @@ For a new external service, complete the reusable brief in
 `docs/INTEGRATION_PLAYBOOK.md` before committing to scope. Keep runtime product
 connections separate from agent access to provider accounts.
 
-## Current state
-
-The repository contains the authenticated Next.js web app, the sibling Astro
-marketing site, the Tauri macOS desktop app (published on the public
-`desktop-stable` release), the remote MCP server and Cadence-owned OAuth server
-(live on production since October 29, 2026), and the Claude and ChatGPT plugin
-packages under `integrations/`. IA-024 remains the only product-decision-gated
-interaction-audit item. Check "Open work" in `STATUS.md` before starting or
-continuing any ticket.
-
-Cadence's product posture has moved from private-only usage to a public
-open-source product with multiple surfaces. See
-`docs/PUBLIC_PRODUCT_ARCHITECTURE.md` before starting public-product,
-marketing-site, workspace, desktop, or mobile work.
-
 ## Setup
-
-```bash
-npm ci
-npm run agents:check
-npm run interactions:check
-npm run map:check
-npm run resolvers:check
-npm run lint
-npm run typecheck
-npm run test
-npm run build
-```
-
-Use Node.js 24.x. Local release verification, GitHub Actions, and both Vercel
-projects use the same major. The root `package.json` enforces that version.
 
 If local `npm` or `node` is not on the shell path, load the workspace
 dependencies and use their Node 24 runtime. Do not run release checks with the
@@ -218,24 +188,7 @@ No Calendar connector or cache is enabled by the synthetic bench.
 
 ### Required commands
 
-Before marking a coding task complete, run:
-
-```bash
-npm run agents:check
-npm run interactions:check
-npm run map:check
-npm run resolvers:check
-npm run lint
-npm run typecheck
-npm run test
-npm run build
-```
-
-`npm run test` skips the tests in `tests/acceptance-web-client/`. After changing
-`scripts/acceptance/**`, `scripts/mcp-acceptance-cleanup.mjs`,
-`scripts/mcp-fixture-cleanup.mjs`, `scripts/mcp-session-broker.mjs` or those tests,
-also run `npm run test:web-client`. It needs installed Google Chrome. The ten test
-files run in parallel, each with its own headless Chrome and stub servers.
+Run `npm run verify` (`scripts/verify.mjs` lists the steps); `-- --fast` skips the builds.
 
 ### GitHub Actions CI
 
@@ -245,7 +198,7 @@ Its checks run as parallel jobs:
 | Job | Runs |
 | --- | --- |
 | `changes` | `scripts/ci-classify-changes.mjs`, outputting `run_full` (`true` or `false`) |
-| `checks` | `agents:check`, `interactions:check`, `map:check`, `resolvers:check`, the full-history check, `public-source:check`, `public-trust:check`, `public-trust:fixtures`, `typecheck` |
+| `checks` | `agents:check`, `interactions:check`, `map:check`, `resolvers:check`, `migrations:check`, `changes:check` (pull requests and pushes, not the merge queue), the full-history check, `public-source:check`, `public-trust:check`, `public-trust:fixtures`, `typecheck` |
 | `lint` | `lint` (skipped when `changes.outputs.run_full == 'false'`) |
 | `test` | `npm run test` in three shards (`--shard=N/3`), one runner each (skipped when `changes.outputs.run_full == 'false'`) |
 | `build` | `build`, with the Next.js build cache (skipped when `changes.outputs.run_full == 'false'`) |
@@ -320,11 +273,6 @@ runs), 145 s on the first run after it and 100 s with warm caches.
 
 ### Dagger checks
 
-Dagger runs the CI checks in containers on a local machine.
-`dagger.toml` lists the workspace modules, and `dagger.lock` pins module
-versions and image digests. `.dagger/modules/cadence/main.dang` defines one
-check per CI step, each running the matching npm script.
-
 Do not install `dagger.io/js/vitest` while the CLI is v1.0.0-beta.21. Its test
 discovery uses a brace glob that this engine's workspace search does not match,
 so `dagger check` would skip every test and still pass.
@@ -338,7 +286,7 @@ curl -fsSL https://dl.dagger.io/dagger/install.sh | DAGGER_VERSION=1.0.0-beta.21
 Run from the repository root:
 
 ```bash
-dagger check --cadence                # the eleven Cadence checks, concurrently
+dagger check --cadence                # the Cadence checks, concurrently
 dagger check -l --cadence             # list them
 dagger check cadence/typecheck        # one check
 dagger check cadence/lint cadence/test
@@ -348,11 +296,7 @@ dagger call cadence shell terminal    # shell in the checks' container
 
 Agents run `dagger check --cadence --progress=report` before every push. Always
 pass `--cadence`. A bare `dagger check` also runs `dang-sdk/generate/stale`, a
-check that belongs to the Dang SDK module; it took 268 s and 337 s in two runs
-on November 11, 2026, against about 30 s for the ten Cadence checks. A passing run
-prints one line per check. A failing check prints only its own log; the `test`
-check uses Vitest's `agent` reporter, so a failure prints the failing tests and
-the summary, not every test file. Set `DAGGER_NO_NAG=1` to drop the Dagger Cloud
+check that belongs to the Dang SDK module. Set `DAGGER_NO_NAG=1` to drop the Dagger Cloud
 sign-up hint from the output.
 
 Dagger never blocks work (`docs/DECISIONS.md`, 2026-11-11, "Keep Dagger"). When
@@ -360,19 +304,8 @@ Docker or the Dagger CLI is unavailable, or a check fails for a reason outside
 your change, run the npm commands above, note the fault in the pull request and
 continue. GitHub Actions `CI` stays the merge gate.
 
-The engine caches every step by its inputs. An unchanged check finishes from
-cache. Only a change to a `package.json` or `package-lock.json` reinstalls
-dependencies. Cadence checks run on `node:24-bookworm`, which ships the `git`
-and `python3` that some tests call.
-
-**What the container sees.** The module reads the working tree with `.gitignore`
-rules and also excludes `.env*` files, `node_modules`, `.next`, `.local`,
-`.vercel` and `.dagger`. Dagger does not read `.git/info/exclude`, so the module
-lists each of the owner's entries there by name: the local Claude state under
-`.claude` (`worktrees`, `checkpoints`, `mailbox` and the rest), `.intent/acceptance`,
-`apps/desktop/signing`, `exports` and the two local files under `public/sounds`.
-Tracked files under `.claude/skills` and `.intent/artifacts` stay in, because
-tests read them. When you add a local-only path to `.git/info/exclude`, add it to
+**What the container sees.** Dagger does not read `.git/info/exclude`, so the module
+lists each of the owner's entries there by name. When you add a local-only path to `.git/info/exclude`, add it to
 the exclude list in `main.dang` as well. Otherwise Dagger copies it into the
 check containers and the engine cache, and every change to it reruns all checks.
 
@@ -383,8 +316,7 @@ extension. The `test` check mounts the Git data of one pinned commit instead,
 `fixtureCommit` in `main.dang`. Dagger fetches it once from GitHub and caches it.
 It must equal `FIXTURE_SOURCE` in `scripts/build-mcp-hosted-fixtures.mjs`;
 `tests/dagger-module.test.mjs` fails when they differ. Inside the container,
-`HEAD` is that commit, not your local commit. The other nine checks have no
-`.git`. This works the same from the main checkout and from a worktree.
+`HEAD` is that commit, not your local commit. This works the same from the main checkout and from a worktree.
 
 **Not covered.** `public-source:check` needs the full local history, and
 the tests in `tests/acceptance-web-client/` need installed Google Chrome, which the
@@ -395,16 +327,7 @@ Checks or Cloud engines (`docs/DECISIONS.md`, 2026-10-24).
 Each check reads the whole working tree, minus the excluded paths. So any edit,
 even to a doc, reruns every check, but not the dependency install. Per-check
 input filters are deferred until a full run after an edit passes about 3
-minutes. Measured on the owner's Mac from a worktree on November 11, 2026, with
-dependencies already installed in the engine: 31 s after a change (`build` 30 s,
-`lint` 24 s, `test` 24 s) and 1 s unchanged. The first run on a machine took
-217 s in October, mostly image pulls and `npm ci`.
-
-Docker Desktop's VM has 16 GB of the owner's Mac's 128 GB since November 11, 2026,
-so ten concurrent checks do not run short of memory. The default was 8 GB. The
-value is `MemoryMiB` in Docker Desktop's `settings-store.json`, also shown under
-Settings › Resources. After that restart, ten checks passed from the main checkout
-in 42 s.
+minutes.
 
 For UI changes, also run the app and inspect at least:
 
@@ -539,7 +462,7 @@ Not yet verified in a cloud session:
 
 ### Branches and worktrees
 
-The rules are in `AGENTS.md`, "Git branches and worktrees". The decision is in
+The rule is in `AGENTS.md`, "Git". The decision is in
 `docs/DECISIONS.md`, 2026-11-10, "Agents branch from fresh origin/main". Every
 piece works the same for any agent and for the owner. Agent-specific files only
 call the shared command.
@@ -574,14 +497,15 @@ branch predates a hook has no copy of it until it is rebased.
 **Pre-push checks.** Git runs `.githooks/pre-push` before every push. It runs,
 in order:
 
-- `npm run agents:check`, `interactions:check`, `map:check` and
-  `resolvers:check`;
+- `npm run agents:check` (which runs the interaction check), `map:check`,
+  `resolvers:check`, `migrations:check` and `changes:check` (on committed work);
 - a fixed list of tests that read source, docs or registries through `fs`,
   which `vitest related` cannot find: `tests/scheduled-for-drift.test.ts`,
   `tests/developer-docs.test.ts`, `tests/acceptance-watch.test.mjs`,
   `tests/integration-contract.test.ts`, `tests/desktop-parity.test.ts`,
-  `tests/interaction-registry-labels.test.ts` and
-  `tests/rls-policy-registry.test.ts`;
+  `tests/interaction-registry-labels.test.ts`,
+  `tests/rls-policy-registry.test.ts` and five `tests/governance-*.test.ts` files
+  (the list is `GOVERNANCE_TESTS` in the hook);
 - `npx vitest related --run` for the `.ts`, `.tsx` and `.mjs` files changed
   between `git merge-base HEAD origin/main` and `HEAD`. It excludes
   `.local/**`, `.claude/**` and `tests/acceptance-web-client/**`, as
@@ -666,6 +590,56 @@ npm run smoke:rls
 The command uses service-role credentials only to create and clean up temporary
 auth users. Data access checks run through ordinary signed-in publishable-key
 clients.
+
+## Installed and live acceptance
+
+Agents run installed desktop and live checks themselves. Step one of every run is the
+test-access preflight for its suites: `npm run qa:preflight -- --suite <suite>` (suites
+in `.agentic/test-access.json`; `docs/qa/agent-secrets.md`). It renews what agents may
+renew. Exit 10 prints one numbered owner list: send it as one message, end the turn and
+rerun the preflight after the owner answers. Then use the first step in this order that
+can answer the question:
+
+1. Read state without the UI: read-only SQLite on the installed database, the app's
+   APIs as the signed-in user, and logs.
+2. Use the web app in the in-app browser. Desktop Settings and Behaviors use the
+   same components and the same hosted server.
+3. Drive the Mac app window with Computer Use or the apple-automation skill.
+4. Ask the owner only for steps that stay the owner's: sign-ins and credentials, consent or permission prompts, provider revocation, settings
+   that change synced data or send data to a provider, and creating macOS users.
+   Sign-in, credential, consent and permission asks come only from the preflight's list.
+   Agents may quit Cadence for Mac with a normal quit event (`docs/DECISIONS.md`,
+   2026-11-21).
+
+For test accounts A and B, sign-ins, consent, provider-sending settings, test Calendar
+fixtures and permission grants in the Cadence QA Chrome profile are agent steps, using
+the "Cadence Agents" vault and `scripts/acceptance/google-signin.mjs`. Agents also
+re-enroll the kept Cadence sessions, connect A's Outlook, iCloud and Hevy test identities,
+and sign Cadence for Mac in as A on test devices. The owner still sets each paid test's
+spend cap and creates the vault items (`docs/DECISIONS.md`, 2026-11-06, "Agents act as the
+test accounts, end to end", and 2026-11-07, "Agents also renew sessions, connectors and
+test-device sign-in").
+
+Send owner asks as one numbered list. If a tool is missing, name it and ask the
+owner to enable it instead of handing its work to the owner. Test devices other
+than the owner's Mac are driven over Tailscale SSH with `scripts/test-device.mjs`
+(`docs/TEST_DEVICES.md`). Desktop suites: `desktop-owner-mac`, `desktop-test-mac` and
+`desktop-release`. Procedure: the project skill `.claude/skills/desktop-acceptance` and
+`docs/DESKTOP_RELEASE.md`, "Agent-run installed acceptance".
+
+MCP and AI-client acceptance follows the same rule, with suites `mcp-local`,
+`mcp-protocol`, `mcp-clients` and `mcp-web`. Agents run every tier from the
+command line: the protocol suite, headless clients, and ChatGPT web and Claude web
+in the dedicated QA Chrome profile. They check each step against Cadence's own
+records with `npm run mcp:watch`, and resume from the run ledger in
+`.intent/acceptance/<run-id>/`. Agents sign in as test accounts A and B from kept
+sessions, re-enroll those sessions when they end, click consent for them and read
+agent-scoped keys through `npm run agent:secret`. The owner keeps the owner's own
+sign-ins, creating keys, vaults and service accounts, owner-secret approvals and
+release decisions. Run the testing agent as a
+top-level agent so it can ask the owner directly, one numbered list per batch, and
+never ask the owner to report outputs. Procedure: the project skill
+`.claude/skills/mcp-acceptance` and `docs/qa/mcp-server.md`, "Automated acceptance".
 
 ## Local Locust protocol smoke
 
@@ -1424,18 +1398,6 @@ can remove Cadence at account.apple.com under Sign in with Apple. Record the cou
 `STATUS.md`. If the key itself was revoked or lost, create a new key in the Apple
 Developer portal (owner blockers row 4), store it in the vault, and run the same steps.
 
-## Source-of-truth order
-
-1. `AGENTS.md`: operating rules and architecture constraints.
-2. `STATUS.md`: open work and recent entries. History lives in
-   `docs/status/archive/`.
-3. This runbook plus provider workflow docs.
-4. Product docs under `docs/`.
-5. Tests and implementation.
-6. Current user prompt, when it intentionally changes scope.
-
-If docs conflict, report and fix the conflict before implementing product code.
-
 ## Provider workflows
 
 - Supabase: `docs/SUPABASE_WORKFLOW.md`
@@ -1694,9 +1656,8 @@ npm run design-system:check
 
 `interaction-registry.json` is the canonical machine-readable inventory of
 implemented user interaction intents across the marketing site, public
-account-information surfaces, login, and authenticated app. Its contract and
-maintenance rules live in `docs/INTERACTION_REGISTRY.md` and
-`interaction-registry.schema.json`.
+account-information surfaces, login, and authenticated app. Its contract is
+`interaction-registry.schema.json`, and `npm run interactions:check` enforces it.
 
 Update the registry whenever a user-facing interaction is added, removed,
 renamed, moved to another route, gated differently, or given a materially
@@ -1915,30 +1876,19 @@ publication.
 
 ## Secrets and local files
 
-- Never commit `.env`, `.env.local`, `.env.*.local`, CLI auth config, service-role keys, API keys, approval codes, or generated secrets.
 - `.env.example` is names only plus safe default URLs.
 - If a tool prints credentials, redact them in final summaries.
 
 ## Status updates
 
-Update `STATUS.md` when a ticket starts, completes, becomes blocked, is reopened, or materially changes scope. Record verification commands with real pass/fail results.
-
 Follow "Update rules" at the top of `STATUS.md`. Add each entry under "Recent
-entries", newest first, and keep "Open work" current. `npm run agents:check`
-fails when `STATUS.md` exceeds 40,000 bytes. Run `npm run status:archive` to move
-older entries to `docs/status/archive/YYYY-MM.md`. `docs/status/README.md` maps
-each ticket number to its archive file. Search the archive with grep; never read
-it in full.
+entries", newest first, and keep "Open work" current.
 
 Run the archive in its own docs-only PR, never inside a feature commit. Use the
 branch `chore/status-archive`, created from `origin/main`. The fixed name makes
 a second session's archive collide on push instead of moving the same entries
-twice. `npm run git:fresh` prints the prompt at session start when `STATUS.md`
-on `origin/main` is above 34,000 bytes. When `origin/chore/status-archive`
-already exists, it says the archive is in progress instead. Merge that PR before
+twice. Merge that PR before
 your feature branch adds more entries.
-
-Do not use `STATUS.md` to expand v1 product scope. Put future ideas in `docs/FUTURE_UPDATES.md` unless the user explicitly changes v1 scope.
 
 ## Ticket 102 Public Trust publication
 

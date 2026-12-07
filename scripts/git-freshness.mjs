@@ -1,7 +1,6 @@
 #!/usr/bin/env node
 // Git freshness for any agent or person working in this repository
-// (AGENTS.md, "Git branches and worktrees"; docs/OPERATIONS.md, "Branches and
-// worktrees").
+// (AGENTS.md, "Git"; docs/OPERATIONS.md, "Branches and worktrees").
 //
 //   npm run git:fresh
 //     Turns on the versioned Git hooks in .githooks for this clone, fetches

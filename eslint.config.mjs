@@ -9,6 +9,13 @@ const STORAGE_MESSAGE =
 const STORAGE_NAMES = ["localStorage", "sessionStorage"];
 const STORAGE_OWNERS = ["window", "globalThis", "self"];
 
+// `new Date("2026-01-31")` and `Date.parse("2026-01-31")` read a bare calendar date as UTC
+// midnight, which is the previous local day west of Greenwich (docs/DATETIME_STRATEGY.md).
+const CALENDAR_DATE_MESSAGE =
+  "A calendar date has no instant: Date parses \"YYYY-MM-DD\" as UTC midnight. Use Temporal.PlainDate.from(\"YYYY-MM-DD\") from @js-temporal/polyfill, or the core time helpers (localDayBounds, zonedInstant, localDateAt in @cadence/core/resolvers/time.resolver).";
+const CALENDAR_DATE_ARGUMENT =
+  ":matches(Literal[value=/^\\d{4}-\\d{2}-\\d{2}$/], TemplateLiteral[expressions.length=0][quasis.0.value.cooked=/^\\d{4}-\\d{2}-\\d{2}$/])";
+
 const eslintConfig = defineConfig([
   ...nextVitals,
   ...nextTs,
@@ -25,6 +32,23 @@ const eslintConfig = defineConfig([
         ...STORAGE_OWNERS.flatMap((object) =>
           STORAGE_NAMES.map((property) => ({ object, property, message: STORAGE_MESSAGE })),
         ),
+      ],
+    },
+  },
+  {
+    files: ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"],
+    ignores: ["tests/**"],
+    rules: {
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector: `NewExpression[callee.name="Date"] > ${CALENDAR_DATE_ARGUMENT}.arguments:first-child`,
+          message: CALENDAR_DATE_MESSAGE,
+        },
+        {
+          selector: `CallExpression[callee.object.name="Date"][callee.property.name="parse"] > ${CALENDAR_DATE_ARGUMENT}.arguments:first-child`,
+          message: CALENDAR_DATE_MESSAGE,
+        },
       ],
     },
   },

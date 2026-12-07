@@ -91,7 +91,7 @@ Illustrations of the register, not approved copy:
   work."
 - "A record your assistant can read is a record you can reason about."
 
-`Behavioral Adherence Application Design Research.md` is the starting evidence
+`docs/research/behavioral-adherence-design-research.md` is the starting evidence
 base. Its citation markers are broken. Find and read each source again before
 citing it in public.
 

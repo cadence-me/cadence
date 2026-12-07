@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Safe, clean-only Git worktree and branch reaper
-// (AGENTS.md, "Git branches and worktrees").
+// (AGENTS.md, "Git"; docs/OPERATIONS.md, "Branches and worktrees").
 //
 //   npm run git:prune
 //     Fetches origin, fast-forwards local main, deletes unattached merged local

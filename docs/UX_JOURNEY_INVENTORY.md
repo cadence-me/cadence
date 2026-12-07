@@ -8,7 +8,7 @@ surface model into a research-ready set of journeys.
 
 For the canonical machine-readable index of implemented user interaction
 intents, implementation references, confirmation gates, and test coverage, use
-`interaction-registry.json` with `docs/INTERACTION_REGISTRY.md`.
+`interaction-registry.json` with `interaction-registry.schema.json`.
 
 Use this document to decide what to test, which persona lens to apply, and what
 success looks like before proposing UX or implementation changes.

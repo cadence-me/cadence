@@ -3,7 +3,7 @@
 Part of the running iOS blueprint. The hub is `docs/IOS_PLAN.md`. This file is
 not a source-of-truth document and authorizes nothing. No Mac App Store build,
 target, entitlement change, ticket or ticket number exists. Mobile and Mac App
-Store work stay out of scope in `AGENTS.md` until the owner activates the track
+Store work stay out of scope in `docs/PRODUCT_SPEC.md` until the owner activates the track
 (`docs/DECISIONS.md`, 2026-11-18 and 2026-11-25).
 
 Step IDs such as `IOS-MAS-1` are plan-local. They are not ticket numbers. Real
@@ -38,7 +38,7 @@ Read from the repository on November 25, 2026. Recheck at activation.
 |---|---|---|
 | Bundle identifier | `app.cadence.desktop` | `apps/desktop/src-tauri/tauri.conf.json` |
 | Version in source | `0.1.20`, published December 1, 2026 (schema 32, contract 13) | `tauri.conf.json`; `STATUS.md` |
-| Minimum macOS | 14.0 declared and compiled; macOS 14 runtime untested (owner-deferred) | `tauri.conf.json`; `AGENTS.md` |
+| Minimum macOS | 14.0 declared and compiled; macOS 14 runtime untested (owner-deferred) | `tauri.conf.json`; `docs/DESKTOP_RELEASE.md` |
 | Architecture | Apple silicon only (`aarch64`) | `docs/DESKTOP_RELEASE.md` |
 | Team ID | `HK26VT477G` | `apps/desktop/src-tauri/Entitlements.plist` |
 | Entitlements today | `application-identifier`, `team-identifier`, `keychain-access-groups` (`HK26VT477G.app.cadence.desktop`), `personal-information.location`. No App Sandbox | `Entitlements.plist` |
@@ -51,7 +51,7 @@ Read from the repository on November 25, 2026. Recheck at activation.
 | File dialogs | Native save, backup and restore dialogs | `apps/desktop/src-tauri/src/files.rs` |
 | Data location | `app_data_dir()`: `cadence.sqlite3`, `calendar-cache.sqlite3`, the old spike database | `lib.rs` |
 | Sign-in | Google, email and Apple through the hosted web flow (Ticket 336, Mac 0.1.11, November 14, 2026). Not native `ASAuthorizationAppleIDProvider` | `STATUS.md`; D31 |
-| ChatGPT plan | Mac connects one ChatGPT account; tokens in Keychain (D27, Tickets 294–300) | `AGENTS.md` |
+| ChatGPT plan | Mac connects one ChatGPT account; tokens in Keychain (D27, Tickets 294–300) | `docs/PRODUCT_SPEC.md` |
 | Google Calendar for AI | `purpose=ai_mcp` broker through the hosted web flow and `cadence://` (0.1.17). Its pending connect state is in Keychain since 0.1.18 (PR #432). Recheck under the sandbox's Keychain group | `STATUS.md`; PR #398, PR #432 |
 
 ## 3. Build variant (`IOS-MAS-1`)
@@ -152,8 +152,8 @@ Decided November 25, 2026 (`docs/DECISIONS.md`):
   build needs native Sign in with Apple. Reread 4.8 and L-024 at activation.
 - If native is needed, reuse the iPhone server path from `IOS-203`: hashed nonce
   to Apple, raw nonce to Supabase `signInWithIdToken`, the Sign in with Apple
-  capability on the App ID. Native Sign in with Apple is out of scope in
-  `AGENTS.md` and D31 today; activation amends that line.
+  capability on the App ID. Native Sign in with Apple is out of scope under
+  D31 today; activation records the change in `docs/DECISIONS.md`.
 - The Apple action must be at least as prominent as Google's and visible
   without scrolling. L-024's November 14 update records that the owner styled
   Continue with Apple like the other text actions, which departs from Apple's
@@ -243,7 +243,7 @@ set. Keys never enter git or an agent prompt.
    external testing needs Beta App Review for a version's first build.
 6. Submission, review and release on the owner's instruction for each
    version, as Apple notarization and publication already require
-   (`AGENTS.md`, "Agent operating model").
+   (`AGENTS.md`, "The owner decides").
 7. A direct-channel publication never waits on store review. Store review of
    version `V` may trail the direct release of `V`.
 

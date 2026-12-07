@@ -2,7 +2,7 @@
 
 > **Status:** Part of the running iOS blueprint (`docs/IOS_PLAN.md`). Not authorized for
 > implementation. No iOS code, real ticket or ticket number exists. Mobile work stays out
-> of scope in `AGENTS.md` until the owner activates the track.
+> of scope in `docs/PRODUCT_SPEC.md` until the owner activates the track.
 >
 > **Synced through:** `2ed46141` (`origin/main`, December 2, 2026).
 >
@@ -301,7 +301,7 @@ Both Controls appear on a paired Apple Watch automatically through the iPhone
 
 ### 4.1 Local reminder horizon
 
-Mirrors the Mac rules (`docs/DESKTOP_BUILD.md`; `AGENTS.md`, "Reminder rules"):
+Mirrors the Mac rules (`docs/DESKTOP_BUILD.md`; `docs/NOTIFICATION_SPEC.md`):
 
 - Behavior reminders are on by default; email reminders keep the hosted rules and stay
   off by default.
@@ -350,8 +350,8 @@ Mirrors the Mac rules (`docs/DESKTOP_BUILD.md`; `AGENTS.md`, "Reminder rules"):
   significant-change service.
 - Device position is read only while the app is open: for travel origin, **Use my current
   location** for Home, and completion place labels (Ticket 216). No positions, route
-  durations or Google event details are stored on the server (`AGENTS.md`, "Security
-  rules").
+  durations or Google event details are stored on the server (`docs/PRODUCT_SPEC.md`, "What stays
+  banned").
 - **Leave reminders** (D3): off by default; when on, the hosted leave-reminder job sends
   them through **APNs** (the iPhone replaces web push), and the app also schedules local
   leave notifications from the last estimate as Mac does. One reminder per trip, one
@@ -394,7 +394,7 @@ None of these ships in v1.0. Each needs an owner decision before it gets a ticke
   confirmation, arrival-based nudges ("You're at the gym"), and leave-by alerts that
   adjust while the app is closed.
 - Requires its own privacy and battery review, App Store review of purpose strings, a
-  change to the `AGENTS.md` out-of-scope list ("Background location tracking") and
+  change to the `docs/PRODUCT_SPEC.md` out-of-scope list ("Background location tracking") and
   messaging entries. Off by default and removable at any time.
 
 ---

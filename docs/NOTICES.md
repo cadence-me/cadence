@@ -4,7 +4,7 @@ Every sentence Cadence shows about what just happened or the state something is 
 
 Styles: **outcome** is Ink italic (what an action did; links beside it stay upright). **error** is one Rust Signal line, through the Alert notice. **note** is Readable Ash, the only grey. **question** is Ink and asks the person to choose. Values in braces are filled in when the notice shows; see `packages/core/src/notices/format.ts` for `select` and `plural`.
 
-Show a notice with `<Notice id="…" />` (`components/feedback/Notice.tsx`) or its words with `noticeText("…")` (`@cadence/core/notices`). Guide: [PRODUCT_MAP_GUIDE.md](PRODUCT_MAP_GUIDE.md#notices).
+Show a notice with `<Notice id="…" />` (`components/feedback/Notice.tsx`) or its words with `noticeText("…")` (`@cadence/core/notices`).
 
 | Style | Notices |
 | --- | ---: |

@@ -2,7 +2,7 @@
 # Cadence pre-push checks (docs/OPERATIONS.md, "Branches and worktrees").
 #
 # Git runs this hook before every push, once core.hooksPath is .githooks.
-# It runs the four fast governance checks, the tests that import a file this
+# It runs the five fast governance checks, the tests that import a file this
 # branch changed against origin/main, and a short list of tests that read
 # source and docs through fs (vitest related cannot find those).
 #
@@ -60,7 +60,12 @@ tests/acceptance-watch.test.mjs
 tests/integration-contract.test.ts
 tests/desktop-parity.test.ts
 tests/interaction-registry-labels.test.ts
-tests/rls-policy-registry.test.ts"
+tests/rls-policy-registry.test.ts
+tests/governance-dependency-allowlist.test.ts
+tests/governance-service-role-boundary.test.ts
+tests/governance-public-env-names.test.ts
+tests/governance-rls-ownership.test.ts
+tests/governance-shared-component-boundary.test.ts"
 
 # vitest.config.ts excludes these already; the flags keep the hook correct when
 # CADENCE_WEB_CLIENT_TEST=1 is set in the shell.
@@ -86,9 +91,12 @@ step() {
   fi
 }
 
-for check in agents:check interactions:check map:check resolvers:check; do
+# agents:check runs the interaction check itself.
+for check in agents:check map:check resolvers:check migrations:check; do
   step "$check" npm run --silent "$check"
 done
+# Committed work only: a file left dirty or untracked in the worktree is not pushed.
+step "changes:check" npm run --silent changes:check -- --head HEAD
 
 # Lists below are newline-separated; split on newlines only and never glob.
 IFS='

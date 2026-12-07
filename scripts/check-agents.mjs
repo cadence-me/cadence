@@ -166,28 +166,57 @@ export function duplicateTicketHeadings(content) {
   return duplicates;
 }
 
+// AGENTS.md is loaded into every agent session, so every byte of it is paid for on
+// every task. An ablation (docs/qa/2026-12-03-instruction-ablation) measured what the
+// text buys; the cap keeps the file from growing back. Before raising it, turn the new
+// rule into a check, lint or test.
+export const AGENTS_MAX_BYTES = 4_000;
+
+const CITED_PATH = /^(?:[\w.()[\]-]+\/)+[\w.()[\]-]*$|^[\w.-]+\.(?:md|json|mjs|ts|tsx|sh|yml|toml)$/;
+// Placeholders that show the shape of a path, not a real file.
+const CITED_PATH_EXAMPLES = new Set(["tests/x.test.ts", "origin/main"]);
+// `next dev` appends this block and rewrites it. It is not ours to cap or check.
+const TOOL_BLOCK_HEADING = "\n## This is NOT the Next.js you know";
+
+/** The part of AGENTS.md that people here write: everything before the tool-written block. */
+export function ownedInstructions(content) {
+  const start = content.indexOf(TOOL_BLOCK_HEADING);
+  return start === -1 ? content : content.slice(0, start);
+}
+
+/**
+ * Returns the repository paths and `npm run` scripts that instruction text cites in
+ * backticks but that do not exist. Instructions that name a missing file or command
+ * send every reader on a failed search.
+ */
+export function brokenCitations(content, { pathExists, scripts }) {
+  const broken = [];
+  for (const [, cited] of content.matchAll(/`([^`\n]+)`/g)) {
+    const script = /^npm run ([\w:-]+)/.exec(cited);
+    if (script) {
+      if (!scripts.has(script[1])) broken.push(`npm run ${script[1]}`);
+      continue;
+    }
+    if (!CITED_PATH.test(cited) || CITED_PATH_EXAMPLES.has(cited)) continue;
+    // Slash prose such as `read/write` or `GET/POST` is not a path: a path with a
+    // directory starts at a top-level entry of the repository.
+    if (cited.includes("/") && !pathExists(cited.split("/")[0])) continue;
+    if (!pathExists(cited.replace(/\/$/, ""))) broken.push(cited);
+  }
+  return [...new Set(broken)];
+}
+
 function runAgentsCheck() {
+  // Only files that a script or check parses. A document that nothing reads is
+  // not required to exist: a check must not pin prose in place.
   const requiredFiles = [
     "AGENTS.md",
     "STATUS.md",
     "README.md",
     ".env.example",
     "package.json",
-    "docs/OPERATIONS.md",
-    "docs/SUPABASE_WORKFLOW.md",
-    "docs/SEQUENZY_WORKFLOW.md",
-    "docs/DATETIME_STRATEGY.md",
-    "docs/ROUTE_MAP.md",
-    "docs/AGENT_RESOLVERS.md",
-    "docs/INTERACTION_REGISTRY.md",
-    "docs/LOAD_TESTING_PLAN.md",
-    "docs/LOAD_TESTING_RUNBOOK.md",
-    "docs/PERFORMANCE_SPEED_LOG.md",
     "docs/TICKETS.md",
     "docs/DECISIONS.md",
-    "docs/NOTIFICATION_SPEC.md",
-    "docs/DATA_MODEL.md",
-    ".agents/skills/impeccable/SKILL.md",
     "interaction-registry.json",
     "interaction-registry.schema.json",
     "scripts/check-interactions.mjs",
@@ -364,22 +393,17 @@ function runAgentsCheck() {
     "README.md must not reference the removed CODEX_FIRST_PROMPT.md bootstrap file.",
   );
 
-  const agents = read("AGENTS.md");
-  for (const snippet of [
-    "STATUS.md",
-    "docs/OPERATIONS.md",
-    "docs/SUPABASE_WORKFLOW.md",
-    "docs/SEQUENZY_WORKFLOW.md",
-    "docs/DATETIME_STRATEGY.md",
-    "docs/ROUTE_MAP.md",
-    "interaction-registry.json",
-    "npm run agents:check",
-    "npm run interactions:check",
-    "npm run resolvers:check",
-    "Sequenzy",
-    "Supabase CLI",
-  ]) {
-    assert(agents.includes(snippet), `AGENTS.md must mention ${snippet}.`);
+  const ownedAgents = ownedInstructions(read("AGENTS.md"));
+  const agentsBytes = Buffer.byteLength(ownedAgents);
+  assert(
+    agentsBytes <= AGENTS_MAX_BYTES,
+    `AGENTS.md is ${agentsBytes} bytes before the Next.js block; the limit is ${AGENTS_MAX_BYTES}. Every session loads this file. Put a rule in a check, lint or test whose failure message explains the fix, and keep here only what no check can see.`,
+  );
+  for (const cited of brokenCitations(ownedAgents, {
+    pathExists: exists,
+    scripts: new Set(Object.keys(packageJson.scripts ?? {})),
+  })) {
+    failures.push(`AGENTS.md cites \`${cited}\`, which does not exist. Fix the citation or remove the sentence.`);
   }
 
   const envExample = read(".env.example");
@@ -462,22 +486,6 @@ function runAgentsCheck() {
     assert(!exists(route), `Forbidden dashboard route exists: ${route}`);
   }
   assert(!read("lib/navigation.ts").includes("/dashboard"), "Navigation must not include /dashboard.");
-
-  const docsMustMentionChecks = [
-    ["docs/SUPABASE_WORKFLOW.md", "supabase db push"],
-    ["docs/SUPABASE_WORKFLOW.md", "supabase db reset"],
-    ["docs/SUPABASE_WORKFLOW.md", "never change the hosted database directly"],
-    ["docs/SEQUENZY_WORKFLOW.md", "npm run sequenzy -- login"],
-    ["docs/SEQUENZY_WORKFLOW.md", "npm run sequenzy -- whoami"],
-    ["docs/DATETIME_STRATEGY.md", "Temporal"],
-    ["docs/ROUTE_MAP.md", "/timeline"],
-    ["docs/OPERATIONS.md", "npm run agents:check"],
-    ["docs/OPERATIONS.md", "npm run interactions:check"],
-    ["docs/OPERATIONS.md", "npm run map:check"],
-  ];
-  for (const [file, snippet] of docsMustMentionChecks) {
-    assert(read(file).toLowerCase().includes(snippet.toLowerCase()), `${file} must mention ${snippet}.`);
-  }
 
   const interactionCheck = spawnSync(
     process.execPath,

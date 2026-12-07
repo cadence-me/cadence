@@ -2,7 +2,7 @@
 // committed QA config, so production runs need no key lookup. The watcher, the
 // session store, every runner and the skill read it from there.
 import { describe, expect, it } from 'vitest';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { PRODUCTION_QA, QA_PUBLISHABLE_KEY_ENV, qaPublishableKey } from '../scripts/acceptance/qa-config.mjs';
 import { PRODUCTION } from '../scripts/acceptance/test-account-sessions.mjs';
 import { PRODUCTION_SUPABASE_ORIGIN, publishableKeyFrom } from '../scripts/acceptance/watch.mjs';
@@ -46,7 +46,10 @@ describe('production QA config', () => {
   });
 
   it('the skill points at the config and no longer asks for the key', () => {
-    const skill = source('.claude/skills/mcp-acceptance/SKILL.md');
+    // The skill is prose and may be removed; while it exists it must not ask for the key.
+    const skillPath = '.claude/skills/mcp-acceptance/SKILL.md';
+    if (!existsSync(new URL(`../${skillPath}`, import.meta.url))) return;
+    const skill = source(skillPath);
     expect(skill).toContain('scripts/acceptance/qa-config.mjs');
     expect(skill).not.toMatch(/ask the coordinator\s+once per session/);
     expect(skill).not.toMatch(/export CADENCE_QA_SUPABASE_PUBLISHABLE_KEY=/);

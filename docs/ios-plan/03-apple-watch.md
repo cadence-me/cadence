@@ -3,7 +3,7 @@
 Part of the running iOS blueprint. The hub is `docs/IOS_PLAN.md`. This file is
 not a source-of-truth document and authorizes nothing. No watchOS code, target,
 ticket or ticket number exists. Mobile and watch work stay out of scope in
-`AGENTS.md` until the owner activates the track (`docs/DECISIONS.md`,
+`docs/PRODUCT_SPEC.md` until the owner activates the track (`docs/DECISIONS.md`,
 2026-11-18 and 2026-11-25).
 
 Step IDs such as `IOS-201a` are plan-local. They are not ticket numbers. Real
@@ -163,7 +163,7 @@ model. The watch shows it immediately and never decides a status rule
 - Input: SwiftUI `TextField`, which offers dictation, Scribble and the
   keyboard on supported models. The system dictation sheet is the fallback.
   Speech recognition runs in the system; Cadence adds no speech feature and no
-  audio recording (speech features stay out of scope in `AGENTS.md`).
+  audio recording (AI speech features stay out of scope in `docs/PRODUCT_SPEC.md`).
 - Target: an Occurrence Note or a day Note. Both already accept an expected
   value in core: `updateOccurrenceNote({ occurrenceId, expectedNote, note })`
   and `DayNoteSaveCommit { localDate, expectedNote, note }`

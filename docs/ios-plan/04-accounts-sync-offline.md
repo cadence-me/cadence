@@ -3,7 +3,7 @@
 Part of the running iOS blueprint. The hub is `docs/IOS_PLAN.md`. This file is
 not a source-of-truth document and authorizes nothing. No iOS code, target,
 crate, package, ticket or ticket number exists. Mobile work stays out of scope in
-`AGENTS.md` until the owner activates the track (`docs/DECISIONS.md`,
+`docs/PRODUCT_SPEC.md` until the owner activates the track (`docs/DECISIONS.md`,
 2026-11-18 and 2026-11-25).
 
 Step IDs such as `IOS-189a` are plan-local. They are not ticket numbers. Real
@@ -166,7 +166,7 @@ notes explain how to add sample data.
 | B. React Native/Expo | TS in Hermes (no JIT) | React Native | Slow; Hermes `Intl` gaps | Rejected |
 | **C. SwiftUI + JSContext engines + Rust store** | TS | SwiftUI | Portability slow but bounded; sync needs a separate path | **Recommended**, gated by `IOS-189` |
 | D. Full Swift port | Swift | SwiftUI | Swift | Rejected; duplicates ~30k lines |
-| D-lite. Swift port of the tracking slice (~3–4k lines) | Mixed | SwiftUI | TS | Fallback if device budgets fail; needs an `AGENTS.md` policy change |
+| D-lite. Swift port of the tracking slice (~3–4k lines) | Mixed | SwiftUI | TS | Fallback if device budgets fail; needs a change to `AGENTS.md`, "Where logic goes" |
 
 Widgets, Live Activities, notification actions and the watch cannot run a web
 view. Rules carry over; screens do not.
@@ -423,8 +423,8 @@ Replace full-snapshot planning with cursor-based deltas.
   small native merge where the rule is mechanical. Domain rules stay in
   TypeScript.
 - It benefits every client: iPhone, Mac and hosted server load. It is
-  cross-platform work under `AGENTS.md` and needs its own tickets and a sync
-  contract bump.
+  cross-platform work under `AGENTS.md` ("Where logic goes") and needs its own
+  tickets and a sync contract bump.
 - Tombstones, the transactional outbox and cursors are already in the desktop
   design (Tickets 116–122). Delta sync extends them; it does not start over.
 

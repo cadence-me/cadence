@@ -3,7 +3,7 @@
 Part of the running iOS blueprint. The hub is `docs/IOS_PLAN.md`. This file is
 not a source-of-truth document and authorizes nothing. No iOS, watchOS or Mac
 App Store code, target, ticket or ticket number exists. Mobile and Mac App Store
-work stay out of scope in `AGENTS.md` until the owner activates the track
+work stay out of scope in `docs/PRODUCT_SPEC.md` until the owner activates the track
 (`docs/DECISIONS.md`, 2026-11-18 and 2026-11-25).
 
 **Step IDs are plan-local.** `IOS-188` through `IOS-211` and `IOS-MAS-1` through
@@ -57,7 +57,7 @@ starts in M2.
 
 | Step | Contents | Depends on | Size |
 |---|---|---|---|
-| `IOS-188` | Activation: amend `AGENTS.md` scope lines (mobile, native Sign in with Apple), `docs/PRODUCT_SPEC.md`, `docs/PUBLIC_PRODUCT_ARCHITECTURE.md`; registry schema 1.4.0 (native surfaces may omit `routes`, optional `entry_points` on the `mobile` record for `INT-TIMELINE-002/005/006/008/009` and `INT-NOTIFICATION-001`, `additionalProperties: false` kept); `scripts/check-interactions.mjs` scans Swift and gains `--mobile-release <milestone>`; reclassify `INT-AUTH-*` as applicable in v1.0, `INT-DESKTOP-002` per channel, Daily Brief and Travel as deferred | Owner says "go" | S |
+| `IOS-188` | Activation: amend `docs/PRODUCT_SPEC.md` scope lines ("Native mobile app" out of scope), record native Sign in with Apple against D31 in `docs/DECISIONS.md`, amend `docs/PUBLIC_PRODUCT_ARCHITECTURE.md`; registry schema 1.4.0 (native surfaces may omit `routes`, optional `entry_points` on the `mobile` record for `INT-TIMELINE-002/005/006/008/009` and `INT-NOTIFICATION-001`, `additionalProperties: false` kept); `scripts/check-interactions.mjs` scans Swift and gains `--mobile-release <milestone>`; reclassify `INT-AUTH-*` as applicable in v1.0, `INT-DESKTOP-002` per channel, Daily Brief and Travel as deferred | Owner says "go" | S |
 | `IOS-188a` | Organization membership, identifiers, portal and App Store Connect setup, API key, repository hygiene (`.gitignore`, secret scan, signing files out); `rust-toolchain.toml` with `aarch64-apple-ios` and `aarch64-apple-ios-sim`; owner creates the four-target Xcode shell from templates with `Config/Base.xcconfig` and gitignored `Local.xcconfig`; first internal TestFlight build | `06-app-store-readiness.md` items 1, 6.2, 6.5, 8 | M |
 
 Exit: owner decisions recorded; membership settled and team ID confirmed;
@@ -201,9 +201,9 @@ these budgets test.
 | Widget extension memory, largest read model | ≤ 15 MB |
 
 Fallback: tracking misses → D-lite, a Swift port of the tracking slice (about
-3–4k lines), which needs an `AGENTS.md` policy change. Portability misses → a
-heavy-job `WKWebView` evaluation or algorithm work. Sync stays out of the no-JIT
-engine in every case.
+3–4k lines), which needs a change to `AGENTS.md`, "Where logic goes". Portability
+misses → a heavy-job `WKWebView` evaluation or algorithm work. Sync stays out of the
+no-JIT engine in every case.
 
 ## 4. Tooling and agentic workflow
 
@@ -409,8 +409,8 @@ From B 17. Most items are also wired into the modules; this is the checklist vie
 
 ## 9. Risks and mitigations
 
-1. **Device budgets miss.** D-lite with an `AGENTS.md` policy change, decided
-   with the owner at the M1 gate.
+1. **Device budgets miss.** D-lite with a change to `AGENTS.md`, "Where logic goes",
+   decided with the owner at the M1 gate.
 2. **Extraction regresses desktop.** Strangler order; native and installed desktop
    checks after each P step; P lands as ordinary Mac releases.
 3. **Sync on the v1.0 critical path.** No-JIT makes the snapshot planner about
@@ -467,8 +467,9 @@ Run in order when the owner says "go".
 4. Allocate real ticket numbers with `npm run ids:next`, one per step here. Write
    each ticket in `docs/TICKETS.md` with its web, desktop, marketing and mobile
    impact and its messaging impact.
-5. Amend `AGENTS.md` (scope lines for mobile, the Mac App Store and native Sign
-   in with Apple; the "iOS running plan" section), `docs/PRODUCT_SPEC.md` and
+5. Amend `docs/PRODUCT_SPEC.md` (scope lines for mobile and the Mac App Store; since
+   Ticket 392, `AGENTS.md` holds no scope lines and defers scope to that file), record
+   native Sign in with Apple against D31 in `docs/DECISIONS.md`, and amend
    `docs/PUBLIC_PRODUCT_ARCHITECTURE.md` (`IOS-188`).
 6. Update `STATUS.md` when the first ticket starts.
 7. Stop the every-other-day `ios-plan-sync` refresh. From then on, a web change
