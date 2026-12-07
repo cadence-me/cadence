@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -10,7 +9,6 @@ import {
   readHostedPreflightManifest,
   runHostedPreflight,
   validateHostedPreflightManifest,
-  // @ts-expect-error The hosted preflight helper is a plain Node ESM module.
 } from "../scripts/load-test-hosted-preflight.mjs";
 
 const NOW = new Date("2026-07-31T12:00:00.000Z");
@@ -35,8 +33,11 @@ function writeOwnerOnly(file: string, content = JSON.stringify(manifest()), mode
 
 const allTrue = (keys: string) => Object.fromEntries(keys.split(" ").map((key) => [key, true]));
 
-function manifest(changes: Record<string, unknown> = {}): Record<string, any> {
-  const value: Record<string, any> = {
+type Section = "target" | "approvals" | "traffic" | "data" | "monitoring" | "verification";
+type Manifest = { schema_version: string } & Record<Section, Record<string, unknown>>;
+
+function manifest(changes: Record<string, unknown> = {}): Manifest {
+  const value: Manifest = {
     schema_version: "1.0.0",
     target: {
       classification: "hosted_staging",
@@ -91,8 +92,8 @@ function manifest(changes: Record<string, unknown> = {}): Record<string, any> {
     },
   };
   for (const [key, change] of Object.entries(changes)) {
-    const [sectionName, field] = key.split(".");
-    value[sectionName][field] = typeof change === "function" ? change(value) : change;
+    const [sectionName, field] = key.split(".") as [Section, string];
+    value[sectionName][field] = typeof change === "function" ? (change as (m: Manifest) => unknown)(value) : change;
   }
   return value;
 }
@@ -132,14 +133,14 @@ describe("hosted load preflight manifest", () => {
   it.each<[string, Record<string, unknown>, RegExp]>([
     ["non-Enterprise Vercel", { "approvals.vercel_plan": "pro" }, /enterprise/],
     ["missing Vercel approval", { "approvals.vercel_approval_reference": null }, /approval reference/],
-    ["production application", { "target.application_url": (m: any) => m.target.production_application_url },
+    ["production application", { "target.application_url": (m: Manifest) => m.target.production_application_url },
       /isolated from production/],
-    ["production Supabase", { "target.supabase_project_ref": (m: any) => m.target.production_supabase_project_ref },
+    ["production Supabase", { "target.supabase_project_ref": (m: Manifest) => m.target.production_supabase_project_ref },
       /isolated from production/],
     ["Team without coordination", { "approvals.supabase_plan": "team" }, /support coordination/],
     ["Pro with coordination reference", { "approvals.supabase_coordination_reference": "supabase-case-12345" },
       /null reference/],
-    ["production provider", { "data.provider_stub_url": (m: any) => m.data.production_provider_url },
+    ["production provider", { "data.provider_stub_url": (m: Manifest) => m.data.production_provider_url },
       /provider stub URL.*isolated/],
     ["hostname source IP", { "traffic.source_ips": ["load-generator.invalid"] }, /literal IPv4 or IPv6/],
     ["duplicate source IPs", { "traffic.source_ips": ["192.0.2.10", "192.0.2.10"] }, /unique/],

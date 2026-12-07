@@ -71,18 +71,23 @@ const BASE_ENV = (() => {
 
 function exec(file: string, args: readonly string[], cwd: string, env = BASE_ENV) {
   return new Promise<{ status: number; stdout: string; stderr: string }>((done) => {
-    execFile(file, args, { cwd, env, encoding: "utf8" }, (error, stdout, stderr) => {
+    execFile(file, args, { cwd, env, encoding: "utf8", timeout: 10_000, maxBuffer: 16 * 1024 * 1024 }, (error, stdout, stderr) => {
       const code = (error as { code?: unknown } | null)?.code;
       done({ status: error ? (typeof code === "number" ? code : -1) : 0, stdout, stderr });
     });
   });
 }
 
-const tempDirs: string[] = [];
+const tempDirs = new Set<string>();
 function tempDir(prefix: string): string {
   const dir = mkdtempSync(join(tmpdir(), prefix));
-  tempDirs.push(dir);
+  tempDirs.add(dir);
   return dir;
+}
+
+function removeTempDir(dir: string): void {
+  tempDirs.delete(dir);
+  rmSync(dir, { recursive: true, force: true });
 }
 
 function writeFiles(root: string, paths: readonly string[]): void {
@@ -94,8 +99,51 @@ function writeFiles(root: string, paths: readonly string[]): void {
 
 let template = "";
 let seed = "";
+let deepTemplate = "";
+let deepHead = "";
 
-// One seeded repository; each test works on its own copy.
+function gitSync(cwd: string, args: readonly string[], input?: string): string {
+  const result = spawnSync("git", args, { cwd, env: BASE_ENV, encoding: "utf8", input, timeout: 10_000 });
+  if (result.status !== 0) throw new Error(`git ${args.join(" ")} failed: ${result.stderr}`);
+  return result.stdout.trim();
+}
+
+type FastCommitSpec = {
+  ref: string;
+  from?: string;
+  message: string;
+  files?: readonly string[];
+};
+
+/** Creates a batch of real commits in a single `git fast-import` invocation and returns each ref's SHA. */
+function fastImportCommits(cwd: string, specs: readonly FastCommitSpec[]): Map<string, string> {
+  const chunks: string[] = [];
+  for (const spec of specs) {
+    const msgBytes = Buffer.byteLength(spec.message, "utf8");
+    chunks.push(
+      `commit ${spec.ref}\n`,
+      `committer Test <test@example.com> 1700000000 +0000\n`,
+      `data ${msgBytes}\n${spec.message}\n`,
+    );
+    if (spec.from) chunks.push(`from ${spec.from}\n`);
+    for (const filePath of spec.files ?? []) {
+      const body = `${filePath} ${Math.random()}\n`;
+      chunks.push(`M 100644 inline ${filePath}\n`, `data ${Buffer.byteLength(body, "utf8")}\n${body}\n`);
+    }
+    chunks.push("\n");
+  }
+  gitSync(cwd, ["fast-import", "--quiet"], chunks.join(""));
+  const refs = new Map<string, string>();
+  for (const line of gitSync(cwd, ["show-ref"]).split("\n")) {
+    if (!line) continue;
+    const [sha, ref] = line.split(" ");
+    refs.set(ref, sha);
+  }
+  return refs;
+}
+
+// Two seeded repositories: a single-commit base and a 12-docs-commit deep history
+// so shallow-clone tests do not rebuild the same 12 commits in every case.
 beforeAll(() => {
   template = tempDir("cadence-vercel-ignore-template-");
   mkdirSync(join(template, "scripts"));
@@ -109,22 +157,34 @@ beforeAll(() => {
     ["add", "-A"],
     ["commit", "-q", "-m", "seed"],
   ];
-  for (const args of steps) {
-    const result = spawnSync("git", args, { cwd: template, env: BASE_ENV, encoding: "utf8" });
-    if (result.status !== 0) throw new Error(`git ${args.join(" ")} failed: ${result.stderr}`);
-  }
-  seed = spawnSync("git", ["rev-parse", "HEAD"], { cwd: template, env: BASE_ENV, encoding: "utf8" }).stdout.trim();
+  for (const args of steps) gitSync(template, args);
+  seed = gitSync(template, ["rev-parse", "HEAD"]);
+
+  deepTemplate = tempDir("cadence-vercel-ignore-deep-");
+  cpSync(template, deepTemplate, { recursive: true });
+  const deepSpecs: FastCommitSpec[] = Array.from({ length: 12 }, (_, index) => ({
+    ref: "refs/heads/main",
+    from: index === 0 ? seed : undefined,
+    message: `docs ${index}`,
+    files: [`docs/note-${index}.md`],
+  }));
+  const refs = fastImportCommits(deepTemplate, deepSpecs);
+  gitSync(deepTemplate, ["reset", "--hard", "-q", "refs/heads/main"]);
+  deepHead = refs.get("refs/heads/main")!;
 });
 
 afterAll(() => {
-  for (const dir of tempDirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+  for (const dir of [...tempDirs]) removeTempDir(dir);
 });
 
 class Repo {
-  readonly root = tempDir("cadence-vercel-ignore-");
+  readonly root: string;
+  private readonly ownedDirs: string[] = [];
 
-  constructor() {
-    cpSync(template, this.root, { recursive: true });
+  constructor(source = template) {
+    this.root = tempDir("cadence-vercel-ignore-");
+    this.ownedDirs.push(this.root);
+    cpSync(source, this.root, { recursive: true });
   }
 
   async git(...args: string[]): Promise<string> {
@@ -141,16 +201,31 @@ class Repo {
   }
 
   async docsCommits(count: number): Promise<string> {
-    for (let index = 0; index < count; index += 1) await this.commit([`docs/note-${index}.md`], `docs ${index}`);
-    return this.git("rev-parse", "HEAD");
+    const branch = await this.git("rev-parse", "--abbrev-ref", "HEAD");
+    const ref = `refs/heads/${branch}`;
+    const parent = await this.git("rev-parse", "HEAD");
+    const specs: FastCommitSpec[] = Array.from({ length: count }, (_, index) => ({
+      ref,
+      from: index === 0 ? parent : undefined,
+      message: `docs ${index}`,
+    }));
+    const refs = fastImportCommits(this.root, specs);
+    await this.git("reset", "--hard", "-q", ref);
+    return refs.get(ref)!;
   }
 
   // Vercel clones with --depth=10. A file:// URL makes git honor --depth locally.
   async shallowClone(extra: readonly string[] = []): Promise<string> {
-    const target = join(tempDir("cadence-vercel-ignore-clone-"), "clone");
+    const parent = tempDir("cadence-vercel-ignore-clone-");
+    this.ownedDirs.push(parent);
+    const target = join(parent, "clone");
     const result = await exec("git", ["clone", "-q", "--depth=10", ...extra, `file://${this.root}`, target], tmpdir());
     if (result.status !== 0) throw new Error(`git clone failed: ${result.stderr}`);
     return target;
+  }
+
+  cleanup(): void {
+    for (const dir of this.ownedDirs.splice(0)) removeTempDir(dir);
   }
 }
 
@@ -188,17 +263,40 @@ describe("vercel ignore scripts: previews", () => {
     ["builds a same-commit manual redeploy on a preview branch without opt-in", "feat/redeploy", ["docs/IOS_PLAN.md"], "docs", true, "head", { app: 1, marketing: 1 }],
   ];
 
-  it.concurrent.each(cases)("%s", async (_name, branch, paths, message, sendMessage, previous, expected) => {
-    const repo = new Repo();
-    await repo.git("switch", "-q", "-c", branch);
-    const head = await repo.commit(paths, message);
-    const env: ScriptEnv = { VERCEL_ENV: "preview", VERCEL_GIT_COMMIT_REF: branch, VERCEL_GIT_COMMIT_SHA: head };
-    if (sendMessage) env.VERCEL_GIT_COMMIT_MESSAGE = message;
-    if (previous !== undefined) {
-      env.VERCEL_GIT_PREVIOUS_SHA = previous === "base" ? seed : previous === "head" ? head : previous;
+  // Full non-shallow preview checks only read commit objects and merge-base, so they share one fixture repo.
+  let previewsRepo: Repo;
+  const previewHeads = new Map<number, string>();
+
+  beforeAll(() => {
+    previewsRepo = new Repo();
+    const specs: FastCommitSpec[] = cases.map(([, , paths, message], index) => ({
+      ref: `refs/heads/preview-case-${index}`,
+      from: seed,
+      message,
+      files: paths,
+    }));
+    const refs = fastImportCommits(previewsRepo.root, specs);
+    for (let index = 0; index < cases.length; index += 1) {
+      previewHeads.set(index, refs.get(`refs/heads/preview-case-${index}`)!);
     }
-    expect(await runBoth(env, repo.root)).toEqual(expected);
   });
+
+  afterAll(() => {
+    previewsRepo?.cleanup();
+  });
+
+  it.concurrent.each(cases.map((entry, index) => [...entry, index] as const))(
+    "%s",
+    async (_name, branch, _paths, message, sendMessage, previous, expected, index) => {
+      const head = previewHeads.get(index)!;
+      const env: ScriptEnv = { VERCEL_ENV: "preview", VERCEL_GIT_COMMIT_REF: branch, VERCEL_GIT_COMMIT_SHA: head };
+      if (sendMessage) env.VERCEL_GIT_COMMIT_MESSAGE = message;
+      if (previous !== undefined) {
+        env.VERCEL_GIT_PREVIOUS_SHA = previous === "base" ? seed : previous === "head" ? head : previous;
+      }
+      expect(await runBoth(env, previewsRepo.root)).toEqual(expected);
+    },
+  );
 });
 
 describe("vercel ignore scripts: production", () => {
@@ -219,12 +317,6 @@ describe("vercel ignore scripts: production", () => {
     ),
   ];
 
-  it.concurrent.each(changes)("when only %s changes, builds %o", async (path, expected) => {
-    const repo = new Repo();
-    const head = await repo.commit([path], "change");
-    expect(await runBoth(production(head, "change"), repo.root)).toEqual(expected);
-  });
-
   const docsCases: Array<[string, string, (env: ScriptEnv, head: string) => ScriptEnv, Outcome]> = [
     ["detects production from the main ref when VERCEL_ENV is absent", "change", (env) => ({ ...env, VERCEL_ENV: undefined }), none],
     ["fails open when VERCEL_GIT_PREVIOUS_SHA is empty", "change", (env) => ({ ...env, VERCEL_GIT_PREVIOUS_SHA: "" }), both],
@@ -240,10 +332,52 @@ describe("vercel ignore scripts: production", () => {
     ],
   ];
 
+  // Production diff checks without remotes are read-only against the shared fixture repo.
+  let prodRepo: Repo;
+  const changeHeads = new Map<string, string>();
+  const docsHeads = new Map<string, string>();
+
+  beforeAll(() => {
+    prodRepo = new Repo();
+    const specs: FastCommitSpec[] = changes.map(([filePath], index) => ({
+      ref: `refs/heads/prod-change-${index}`,
+      from: seed,
+      message: "change",
+      files: [filePath],
+    }));
+    const uniqueDocsMessages: string[] = [];
+    for (const [, message] of docsCases) {
+      if (!uniqueDocsMessages.includes(message)) {
+        specs.push({
+          ref: `refs/heads/prod-docs-${uniqueDocsMessages.length}`,
+          from: seed,
+          message,
+          files: ["docs/IOS_PLAN.md"],
+        });
+        uniqueDocsMessages.push(message);
+      }
+    }
+    const refs = fastImportCommits(prodRepo.root, specs);
+    for (let index = 0; index < changes.length; index += 1) {
+      changeHeads.set(changes[index][0], refs.get(`refs/heads/prod-change-${index}`)!);
+    }
+    for (let index = 0; index < uniqueDocsMessages.length; index += 1) {
+      docsHeads.set(uniqueDocsMessages[index], refs.get(`refs/heads/prod-docs-${index}`)!);
+    }
+  });
+
+  afterAll(() => {
+    prodRepo?.cleanup();
+  });
+
+  it.concurrent.each(changes)("when only %s changes, builds %o", async (path, expected) => {
+    const head = changeHeads.get(path)!;
+    expect(await runBoth(production(head, "change"), prodRepo.root)).toEqual(expected);
+  });
+
   it.concurrent.each(docsCases)("docs-only commit: %s", async (_name, message, adjust, expected) => {
-    const repo = new Repo();
-    const head = await repo.commit(["docs/IOS_PLAN.md"], message);
-    expect(await runBoth(adjust(production(head, message), head), repo.root)).toEqual(expected);
+    const head = docsHeads.get(message)!;
+    expect(await runBoth(adjust(production(head, message), head), prodRepo.root)).toEqual(expected);
   });
 });
 
@@ -279,60 +413,80 @@ describe("vercel ignore wiring", () => {
   });
 });
 
-describe("vercel ignore scripts: clone shape and merges", () => {
-  it.concurrent("fetches a base commit older than the shallow clone depth", async () => {
-    const repo = new Repo();
-    const head = await repo.docsCommits(12);
-    const clone = await repo.shallowClone();
-    expect((await exec("git", ["cat-file", "-e", `${seed}^{commit}`], clone)).status).not.toBe(0);
-    expect(await runBoth(production(head, "docs 11"), clone)).toEqual({ app: 0, marketing: 0 });
+// Expensive clone/fetch cases run sequentially with a scoped timeout so CI runners
+// do not starve concurrent git processes against the default 5-second deadline.
+describe("vercel ignore scripts: clone shape and merges", { timeout: 15_000 }, () => {
+  it("fetches a base commit older than the shallow clone depth", async () => {
+    const repo = new Repo(deepTemplate);
+    try {
+      const clone = await repo.shallowClone();
+      expect((await exec("git", ["cat-file", "-e", `${seed}^{commit}`], clone)).status).not.toBe(0);
+      expect(await runBoth(production(deepHead, "docs 11"), clone)).toEqual({ app: 0, marketing: 0 });
+    } finally {
+      repo.cleanup();
+    }
   });
 
-  it.concurrent("builds after a targeted fetch when a dependency changed beyond the clone depth", async () => {
+  it("builds after a targeted fetch when a dependency changed beyond the clone depth", async () => {
     const repo = new Repo();
-    await repo.commit(["lib/services/zip.ts"], "zip change");
-    const head = await repo.docsCommits(12);
-    const clone = await repo.shallowClone();
-    expect(await runBoth(production(head, "docs 11"), clone)).toEqual({ app: 1, marketing: 1 });
+    try {
+      await repo.commit(["lib/services/zip.ts"], "zip change");
+      const head = await repo.docsCommits(12);
+      const clone = await repo.shallowClone();
+      expect(await runBoth(production(head, "docs 11"), clone)).toEqual({ app: 1, marketing: 1 });
+    } finally {
+      repo.cleanup();
+    }
   });
 
-  it.concurrent("fails open when the base commit does not exist on the remote", async () => {
-    const repo = new Repo();
-    const head = await repo.docsCommits(12);
-    const clone = await repo.shallowClone();
-    expect(await runBoth(production(head, "docs 11", MISSING_SHA), clone)).toEqual({ app: 1, marketing: 1 });
+  it("fails open when the base commit does not exist on the remote", async () => {
+    const repo = new Repo(deepTemplate);
+    try {
+      const clone = await repo.shallowClone();
+      expect(await runBoth(production(deepHead, "docs 11", MISSING_SHA), clone)).toEqual({ app: 1, marketing: 1 });
+    } finally {
+      repo.cleanup();
+    }
   });
 
-  it.concurrent.each([
+  it.each([
     ["preview/app", ["app/page.tsx"], { app: 1, marketing: 0 }],
     ["preview/site", [MARKETING_PAGE], { app: 0, marketing: 1 }],
   ] as const)("fetches origin/main in a single-branch clone of %s", async (branch, paths, expected) => {
     const repo = new Repo();
-    await repo.git("switch", "-q", "-c", branch);
-    await repo.commit(paths, "surface change");
-    const head = await repo.docsCommits(12);
-    await repo.git("switch", "-q", "main");
-    await repo.commit(["docs/main-only.md"], "main moves on");
-    const clone = await repo.shallowClone(["--single-branch", "--branch", branch]);
-    expect((await exec("git", ["rev-parse", "--verify", "--quiet", "origin/main"], clone)).status).not.toBe(0);
-    const env: ScriptEnv = {
-      VERCEL_ENV: "preview",
-      VERCEL_GIT_COMMIT_REF: branch,
-      VERCEL_GIT_COMMIT_SHA: head,
-      VERCEL_GIT_PREVIOUS_SHA: "",
-      VERCEL_GIT_COMMIT_MESSAGE: "docs 11",
-    };
-    expect(await runBoth(env, clone)).toEqual(expected);
+    try {
+      await repo.git("switch", "-q", "-c", branch);
+      await repo.commit(paths, "surface change");
+      const head = await repo.docsCommits(12);
+      await repo.git("switch", "-q", "main");
+      await repo.commit(["docs/main-only.md"], "main moves on");
+      const clone = await repo.shallowClone(["--single-branch", "--branch", branch]);
+      expect((await exec("git", ["rev-parse", "--verify", "--quiet", "origin/main"], clone)).status).not.toBe(0);
+      const env: ScriptEnv = {
+        VERCEL_ENV: "preview",
+        VERCEL_GIT_COMMIT_REF: branch,
+        VERCEL_GIT_COMMIT_SHA: head,
+        VERCEL_GIT_PREVIOUS_SHA: "",
+        VERCEL_GIT_COMMIT_MESSAGE: "docs 11",
+      };
+      expect(await runBoth(env, clone)).toEqual(expected);
+    } finally {
+      repo.cleanup();
+    }
   });
 
-  it.concurrent("detects a dependency change brought in by a --no-ff merge commit on main", async () => {
+  it("detects a dependency change brought in by a --no-ff merge commit on main", async () => {
     const repo = new Repo();
-    await repo.git("switch", "-q", "-c", "feat/zip");
-    await repo.commit(["lib/services/zip.ts"], "zip change");
-    await repo.git("switch", "-q", "main");
-    await repo.git("merge", "-q", "--no-ff", "-m", "Merge feat/zip", "feat/zip");
-    const head = await repo.git("rev-parse", "HEAD");
-    expect(await runBoth(production(head, "Merge feat/zip"), repo.root)).toEqual({ app: 1, marketing: 1 });
+    try {
+      await repo.git("switch", "-q", "-c", "feat/zip");
+      await repo.commit(["lib/services/zip.ts"], "zip change");
+      await repo.git("switch", "-q", "main");
+      await repo.git("merge", "-q", "--no-ff", "-m", "Merge feat/zip", "feat/zip");
+      const head = await repo.git("rev-parse", "HEAD");
+      expect(await runBoth(production(head, "Merge feat/zip"), repo.root)).toEqual({ app: 1, marketing: 1 });
+    } finally {
+      repo.cleanup();
+    }
   });
 });
 

@@ -1144,31 +1144,31 @@ function noticesMarkdown(map) {
   return `${lines.join("\n")}`;
 }
 
-function show(map, query) {
+function show(map, query, log = console.log) {
   const graph = index(map);
   const node = graph.node.get(query);
   if (!node) {
     const matches = map.nodes.filter(candidate => candidate.id.toLowerCase().includes(query.toLowerCase())
       || candidate.name?.toLowerCase().includes(query.toLowerCase()));
     if (!matches.length) {
-      console.log(`No item matches "${query}".`);
+      log(`No item matches "${query}".`);
       return 1;
     }
-    console.log(`${matches.length} items match "${query}":`);
-    for (const match of matches.slice(0, 50)) console.log(`  ${match.id}  ${match.name ?? ""}`);
+    log(`${matches.length} items match "${query}":`);
+    for (const match of matches.slice(0, 50)) log(`  ${match.id}  ${match.name ?? ""}`);
     return 0;
   }
-  console.log(JSON.stringify(node, null, 2));
+  log(JSON.stringify(node, null, 2));
   const print = (title, list, end) => {
     if (!list?.length) return;
-    console.log(`\n${title}`);
-    for (const link of list) console.log(`  ${link.type} ${link[end]}  (${link.grade}; ${link.source})`);
+    log(`\n${title}`);
+    for (const link of list) log(`  ${link.type} ${link[end]}  (${link.grade}; ${link.source})`);
   };
   print("Links out", graph.out.get(query), "to");
   print("Links in", graph.into.get(query), "from");
   if (node.kind === "feature") {
-    console.log("\nArchitecture");
-    for (const [key, values] of Object.entries(featureArchitecture(map, graph, node.id))) console.log(`  ${key}: ${values.length ? values.join(", ") : "none"}`);
+    log("\nArchitecture");
+    for (const [key, values] of Object.entries(featureArchitecture(map, graph, node.id))) log(`  ${key}: ${values.length ? values.join(", ") : "none"}`);
   }
   return 0;
 }
@@ -1258,22 +1258,22 @@ function buildOnce() {
  * Runs one map command (`check`, `build` or `show <id|text>`) with `argv` as the CLI receives it.
  * Writes through `log` and `error`, and returns the exit code. Every call in a process shares one build.
  */
-export function runProductMapCommand(argv, { log = console.log, error = console.error } = {}) {
+export function runProductMapCommand(argv, { log = console.log, error = console.error, buildResult } = {}) {
   const [mode = "check", ...rest] = argv;
   const verbose = rest.includes("--verbose");
   const lowerBaseline = rest.includes("--lower-baseline");
   const baselineArgument = rest.indexOf("--baseline");
   const warningBaselinePath = baselineArgument === -1 ? DEFAULT_WARNING_BASELINE : rest[baselineArgument + 1];
-  const { map, scanned } = buildOnce();
-    let exitCode = 0;
+  const { map, scanned, errors: buildErrors = errors } = buildResult ?? buildOnce();
+  let exitCode = 0;
 
   if (mode === "show") {
-    exitCode = show(map, rest.filter(arg => arg !== "--verbose").join(" "));
+    exitCode = show(map, rest.filter(arg => arg !== "--verbose").join(" "), log);
   } else if (mode === "check" || mode === "build") {
     const summary = Object.entries(map.counts.nodes).map(([kind, count]) => `${count} ${kind}`).join(", ");
-    if (errors.length) {
-      error(`map:${mode} failed with ${errors.length} error(s):`);
-      for (const error of errors.sort()) error(`- ${error}`);
+    if (buildErrors.length) {
+      error(`map:${mode} failed with ${buildErrors.length} error(s):`);
+      for (const message of [...buildErrors].sort()) error(`- ${message}`);
       exitCode = 1;
     } else {
       log(`map:${mode} passed: ${summary}; ${map.links.length} links; ${scanned} source files scanned.`);

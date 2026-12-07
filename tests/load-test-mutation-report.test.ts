@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 import { describe, expect, it } from "vitest";
 import {
   OPERATOR_REQUEST_NAMES,
@@ -42,7 +41,7 @@ function interactionManifest() {
   };
 }
 
-function validIntegritySummary(): Record<string, any> {
+function validIntegritySummary() {
   return {
     workloadClassification: "mutation",
     violations: 0,
@@ -52,7 +51,7 @@ function validIntegritySummary(): Record<string, any> {
     duePastReminderNonReactivation: {
       tracked_occurrences: 10, tracked_deliveries: 10, exercised_occurrences: 2, clear_events: 2,
       unresolved_occurrences: 10, cancelled_deliveries: 2, reactivated_deliveries: 0,
-    },
+    } as Record<string, number>,
     activePushSubscriptions: 0,
     databaseConnectionCount: null,
     mutationDeltas: {
@@ -313,7 +312,7 @@ describe("Ticket 065 mutation report helpers", () => {
     expect(soak({ samples })).toMatchObject(failingWith("RSS growth"));
   });
 
-  it.each<[string, (samples: ReturnType<typeof soakResourceSamples>) => unknown[], string[]]>([
+  it.each<[string, (samples: ReturnType<typeof soakResourceSamples>) => ReturnType<typeof soakResourceSamples>, string[]]>([
     ["missing baseline coverage",
       (samples) => samples.filter((s) => s.elapsed_milliseconds < 545_000 || s.elapsed_milliseconds >= 600_000),
       ["baseline RSS window lacks the required valid sample count", "baseline RSS window ends too far before"]],
@@ -328,7 +327,7 @@ describe("Ticket 065 mutation report helpers", () => {
         samples.map((s, i) => (i === 121 ? { ...s, elapsed_milliseconds: samples[120].elapsed_milliseconds } : s)),
       ["strictly increasing"]],
   ])("fails closed when RSS windows have %s", (_label, transform, messages) => {
-    expect(soak({ samples: transform(soakResourceSamples()) as any })).toMatchObject(failingWith(...messages));
+    expect(soak({ samples: transform(soakResourceSamples()) })).toMatchObject(failingWith(...messages));
   });
 
   it("fails closed for overlapping evidence windows", () => {

@@ -1,8 +1,8 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 import { mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import type { LocalResourceSample } from "../scripts/load-test-local-runtime.mjs";
 
 const { spawnSyncMock } = vi.hoisted(() => ({ spawnSyncMock: vi.fn() }));
 
@@ -22,10 +22,9 @@ const permissiveCeilings = {
   max_app_rss_bytes: Number.POSITIVE_INFINITY,
   max_locust_rss_bytes: Number.POSITIVE_INFINITY,
 };
-let runtime: any;
+let runtime: typeof import("../scripts/load-test-local-runtime.mjs");
 
 beforeAll(async () => {
-  // @ts-expect-error The load-test runtime is a plain Node ESM module.
   runtime = await import("../scripts/load-test-local-runtime.mjs");
 });
 
@@ -52,7 +51,7 @@ function configureProcessRssSamples(samplesByPid: Record<number, ProcessSample[]
 const processRssReadCount = () => spawnSyncMock.mock.calls.filter(([command]) => command === "ps").length;
 const startMonitor = (options: Record<string, unknown> = {}) =>
   runtime.startLocalResourceMonitor({ appPid: 101, locustPid: 202, ceilings: permissiveCeilings, ...options });
-const rss = (samples: any[], key: string) => samples.map((sample) => sample[key]);
+const rss = (samples: LocalResourceSample[], key: string) => samples.map((sample) => sample[key]);
 
 function expectMonotonicElapsedMilliseconds(samples: Array<{ elapsed_milliseconds: number }>) {
   for (let index = 1; index < samples.length; index += 1) {

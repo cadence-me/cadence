@@ -105,12 +105,12 @@ Check the cited entry before acting on a row.
 
 ## Recent entries
 
-## Ticket 394 complete: test runtime cut 72% and low-signal test noise pruned — December 6, 2026
+## Ticket 394 complete: test runtime cut 70% and low-signal test noise pruned — December 7, 2026
 
-Benchmarked and categorized all 694 test files, deleted 38 immutable-migration-text / redundant static-markup files, merged 112 fragmented suites into cohesive domain targets, extracted 12 shared helpers in `tests/helpers/`, sped up the slowest CLI/git/DOM suites (`desktop-release-acceptance.mjs` via `node:sqlite`, template git repos, `/bin/sh` stubs, injectable `OAUTH_MAINTENANCE_TIMEOUT_MS`), and tuned `vitest.config.ts` (`pool: "threads"`, non-isolated pure-Node project, excluding 41 always-skipped gated suites from default discovery).
+Benchmarked and categorized all 694 test files, retired 37 immutable-migration-text / redundant static-markup files, merged 113 fragmented suites into cohesive domain targets, extracted 12 shared helpers in `tests/helpers/`, sped up the slowest CLI/git/DOM suites (`desktop-release-acceptance.mjs` via `node:sqlite` + macOS CI automation, template/`fast-import` git repos, `/bin/sh` stubs, injectable `OAUTH_MAINTENANCE_TIMEOUT_MS`), and tuned `vitest.config.ts` + `scripts/vitest-config-helpers.mjs` (`pool: "threads"`, conservative pure-Node `node-shared` project with regression tests, excluding 41 always-skipped gated suites from default discovery while preserving CLI option parsing).
 
-- **Metrics:** `npm run test` wall-clock `48.69s` → `13.65s` (−72.0%; Vitest `48.09s` → `13.23s`), test files `694` → `544` (−150), test LOC `164,444` → `132,555` (−31,889 / −19.4%; −30,393 net across `tests/`). Pushed back on forcing 40% LOC deletion to avoid dropping real behavioral, resolver, security, or contract regression coverage.
-- **Verification:** `npm run verify -- --fast` passed all steps (`agents:check`, `map:check`, `resolvers:check`, `migrations:check`, `changes:check`, `lint`, `typecheck`, `test`, `test:web-client`, `desktop:typecheck`).
+- **Metrics:** `npm run test` wall-clock `48.69s` → `14.61s` real / `14.04s` Vitest (−70.0% / −70.8% cool run; `16.47s` real / `15.99s` Vitest back-to-back 3-run median; 3-shard CI `6.66s` / `6.24s` / `5.64s`), test files `694` → `545` (−149 net), test LOC `164,444` → `132,956` (−31,488 / −19.1%; −29,992 net across tests + helpers). Full migration inventory and benchmark record: `docs/qa/2026-12-07-ticket-394-test-suite-audit.md`. Pushed back on forcing 40% LOC deletion to avoid dropping real behavioral, resolver, security, or contract regression coverage.
+- **Verification:** `npm run verify -- --fast` passed all steps (`agents:check`, `map:check`, `resolvers:check`, `migrations:check`, `changes:check`, `lint`, `typecheck`, `test`, `test:web-client`, `desktop:typecheck`), plus `tests/desktop-release-acceptance.test.ts` on macOS arm64 (72/72 passed).
 
 Platform impact: Ticket 394 table (no product behavior change). Messaging impact: none.
 

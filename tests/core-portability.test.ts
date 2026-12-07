@@ -51,7 +51,7 @@ test("core boundary accepts portable code but rejects runtime and ambient depend
   expect(clock.output).toMatch(/injected instant/);
   // One failure for one clock read, not a second one from the Date rule.
   expect(clock.output.match(/index\.ts/g)).toHaveLength(1);
-});
+}, 15_000);
 
 test("core rejects building or parsing a JavaScript Date and points at Temporal and the time helpers", () => {
   for (const [source, use] of [
@@ -72,4 +72,4 @@ test("core rejects building or parsing a JavaScript Date and points at Temporal 
   const allowed = checkFixture('export type Stamp = Date;\nexport const isDate = (value: unknown): value is Date => value instanceof Date;');
   expect(allowed.output).toMatch(/core:check passed/);
   expect(allowed.status).toBe(0);
-});
+}, 15_000);

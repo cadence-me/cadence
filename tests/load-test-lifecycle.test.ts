@@ -1,8 +1,8 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 import { Temporal } from "@js-temporal/polyfill";
 import { beforeAll, describe, expect, it } from "vitest";
+import type { FixtureIntegrityEvaluation, FixturePlan, LoadAccount } from "../scripts/load-test-fixtures.mjs";
 
-type Row = Record<string, any>;
+type Row = Record<string, unknown>;
 const RUN_ID = "20260729t120000z-abcdef123456";
 const USER_ID = "11111111-1111-4111-8111-111111111111";
 const CATEGORY_ID = "22222222-2222-4222-8222-222222222222";
@@ -11,14 +11,13 @@ const BASE_URL = "http://127.0.0.1:3100";
 const TZ = "America/New_York";
 const OWNER_MARKER = /^cadence-owner-[a-f0-9]{20}$/;
 const MUTATION_COHORTS = ["typical_daily", "review_heavy", "export_heavy", "heavy_schedule"] as const;
-let lifecycle: any;
+let lifecycle: typeof import("../scripts/load-test-fixtures.mjs");
 
 beforeAll(async () => {
-  // @ts-expect-error The lifecycle command is a plain Node ESM module.
   lifecycle = await import("../scripts/load-test-fixtures.mjs");
 });
 
-function buildAccount(cohort: string): Row {
+function buildAccount(cohort: string): LoadAccount {
   const account = lifecycle.buildAccountPlan({ runId: RUN_ID, accountCount: 1, cohort })[0];
   account.user_id = USER_ID;
   return account;
@@ -32,8 +31,9 @@ function freshPlan(cohort: string, fixtureMode?: "mutation") {
   return { account, plan };
 }
 
-const planCache = new Map<string, { account: Row; plan: Row }>();
-function cachedPlan(cohort: string, fixtureMode?: "mutation"): { account: Row; plan: Row } {
+type CachedPlan = { account: LoadAccount; plan: FixturePlan };
+const planCache = new Map<string, CachedPlan>();
+function cachedPlan(cohort: string, fixtureMode?: "mutation"): CachedPlan {
   const key = `${cohort}:${fixtureMode ?? "read"}`;
   if (!planCache.has(key)) planCache.set(key, freshPlan(cohort, fixtureMode));
   return structuredClone(planCache.get(key)!);
@@ -53,10 +53,10 @@ function defaultCategories(userId: string) {
   }));
 }
 
-function completeSnapshot(account: Row, plan: Row): Record<string, Row[]> {
+function completeSnapshot(account: LoadAccount, plan: FixturePlan): Record<string, Row[]> {
   return structuredClone({
     profiles: [{ id: account.user_id, timezone: TZ }],
-    categories: defaultCategories(account.user_id),
+    categories: defaultCategories(String(account.user_id)),
     behaviors: plan.behaviors,
     behavior_definition_events: plan.definitionEvents,
     behavior_schedules: plan.schedules,
@@ -85,7 +85,7 @@ function mutationFixture(cohort: string, extra: Row = {}) {
   return { account, plan, snapshot, metadata };
 }
 
-const baselineEvaluations = new Map<string, Row>();
+const baselineEvaluations = new Map<string, FixtureIntegrityEvaluation>();
 function baselineEvaluation(cohort: string) {
   if (!baselineEvaluations.has(cohort)) {
     const { snapshot, metadata } = mutationFixture(cohort);
@@ -96,7 +96,7 @@ function baselineEvaluation(cohort: string) {
 
 describe("Ticket 064 load fixture safety", () => {
   it("reconciles large append-only fixture sets without a long ID query", async () => {
-    const calls: Row[] = [];
+    const calls: Array<{ table: string; rows: Row[]; options: Row }> = [];
     const client = {
       from: (table: string) => ({
         upsert: async (rows: Row[], options: Row) => {
@@ -289,7 +289,7 @@ describe("Ticket 064 deterministic cohort fixtures", () => {
 
   it("covers the complete typical recurrence, schedule, status, and note shape", () => {
     const plan = buildPlan("typical_daily");
-    const rules: Row[] = plan.behaviors.map((row: Row) => row.recurrence_rule);
+    const rules = plan.behaviors.map((row) => row.recurrence_rule as Row);
     const statuses = new Set(["unresolved", "completed", "not_completed"]);
     expect(plan.expected.counts).toMatchObject({ activeBehaviors: 10, archivedBehaviors: 2, reminders: 0 });
     expect(new Set(rules.map((rule) => rule.frequency))).toEqual(
@@ -527,7 +527,7 @@ describe("Ticket 065 mutation fixture and integrity contracts", () => {
     })]);
     const serialized = JSON.stringify(artifact);
     for (const secret of [account.email, account.password, USER_ID]) expect(serialized).not.toContain(secret);
-    account.contention_cookies = { ...account.cookies };
+    account.contention_cookies = { ...(account.cookies as Row) };
     expect(build).toThrow("distinct ordinary cookie jars");
   });
 

@@ -1441,7 +1441,7 @@ Plan: `docs/plans/2026-10-27-sync-compatibility.md`. Applied to hosted on Octobe
 
 `tests/sql/account-sync-contract-smoke.sql` freezes the contract 2 columns of
 every synced table. It fails when a column is added without a registry entry and
-default. `tests/account-sync-contract.test.ts` keeps `ACCOUNT_SYNC_CONTRACT` equal
+default. `tests/desktop-account-sync-adapter.test.ts` keeps `ACCOUNT_SYNC_CONTRACT` equal
 to the newest registered contract.
 
 The client includes its contract in the idempotency key. Identical projected

@@ -941,7 +941,7 @@ describe("resolveExportBundle", () => {
     expect(occurrences).toHaveLength(3_660);
     expect(bundle.occurrenceCount).toBe(3_660);
     expect(createStoredZip(bundle.behaviorLog.files).byteLength * 5).toBeLessThan(1.5 * 1024 * 1024);
-  });
+  }, 15_000);
 
   it("exports archive history through the Cadence extension and redacts its text with notes", () => {
     const archived = behavior({

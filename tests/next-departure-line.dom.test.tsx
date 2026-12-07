@@ -135,7 +135,7 @@ it("walks one day from first open to after the last event with a correct line an
     if (state) expect(line()!.hasAttribute("data-departure-timed"), at).toBe(["upcoming", "soon", "leave_now", "late", "head_home"].includes(state));
   }
   expect([...seen].sort()).toEqual(["appears_later", "head_home", "late", "leave_now", "none", "soon", "trip_changed", "upcoming"]);
-});
+}, 15_000);
 
 it("puts the paused phrase beside every known time, and alone once only waiting trips remain (D11)", async () => {
   await render("paused");

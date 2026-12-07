@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 import { createHash } from "node:crypto";
 import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -6,10 +5,9 @@ import path from "node:path";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 
 const temporaryDirectories: string[] = [];
-let finalization: any;
+let finalization: typeof import("../scripts/load-test-mutation-suite.mjs");
 
 beforeAll(async () => {
-  // @ts-expect-error The mutation suite is a plain Node ESM module.
   finalization = await import("../scripts/load-test-mutation-suite.mjs");
 });
 

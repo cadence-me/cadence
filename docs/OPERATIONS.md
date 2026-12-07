@@ -503,9 +503,9 @@ in order:
   which `vitest related` cannot find: `tests/scheduled-for-drift.test.ts`,
   `tests/developer-docs.test.ts`, `tests/acceptance-watch.test.mjs`,
   `tests/integration-contract.test.ts`, `tests/desktop-parity.test.ts`,
-  `tests/interaction-registry-labels.test.ts`,
-  `tests/rls-policy-registry.test.ts` and five `tests/governance-*.test.ts` files
-  (the list is `GOVERNANCE_TESTS` in the hook);
+  and four `tests/governance-*.test.ts` files (`governance-service-role-boundary`
+  also checks public environment variable names; the list is `GOVERNANCE_TESTS`
+  in the hook);
 - `npx vitest related --run` for the `.ts`, `.tsx` and `.mjs` files changed
   between `git merge-base HEAD origin/main` and `HEAD`. It excludes
   `.local/**`, `.claude/**` and `tests/acceptance-web-client/**`, as
@@ -559,7 +559,7 @@ Branch protection on `main` also blocks a merge while the PR has an open code-sc
 alert or an unresolved review thread, even when `verify` passes. Fix the alert
 and resolve the threads before merging (seen on PR #210, November 11, 2026).
 
-Tests: `tests/git-freshness.test.ts`, `tests/git-freshness-hooks-archive.test.ts`
+Tests: `tests/git-freshness.test.ts` (including hooks and STATUS archive checks)
 and `tests/pre-push-hook.test.ts` run the real hooks and command against
 throwaway repositories. The pre-push tests put stub `npm`, `npx` and `node`
 commands on `PATH`.

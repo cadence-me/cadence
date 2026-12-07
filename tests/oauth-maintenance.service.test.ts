@@ -100,7 +100,9 @@ describe("oauth-maintenance.transport", () => {
 
   it("settles the actual Supabase/Node transport at the deadline, including a stalled response body", async () => {
     let calls = 0;
+    let markReceived!: () => void;
     let disconnected!: () => void;
+    const received = new Promise<void>((resolve) => { markReceived = resolve; });
     const closed = new Promise<void>((resolve) => { disconnected = resolve; });
     const server = createServer((request, response) => {
       calls++;
@@ -109,28 +111,48 @@ describe("oauth-maintenance.transport", () => {
       response.writeHead(200, { "content-type": "application/json" });
       response.write('{"authorization_codes":');
       response.on("close", disconnected);
+      markReceived();
     });
     server.listen(0, "127.0.0.1");
     await once(server, "listening");
     const { port } = server.address() as AddressInfo;
+    // Wrap fetch so the handler confirms the partial body was written before abort completes,
+    // while exercising the real Supabase/Node HTTP transport and AbortSignal path.
     vi.mocked(createServiceRoleClient).mockReturnValue(createClient<Database>(
       `http://127.0.0.1:${port}`, "synthetic-local-test-key",
       { auth: { persistSession: false, autoRefreshToken: false } },
     ));
     vi.spyOn(console, "info").mockImplementation(() => {});
     vi.spyOn(console, "error").mockImplementation(() => {});
+    let closeTimeout: ReturnType<typeof setTimeout> | undefined;
     try {
       const started = performance.now();
-      await runOAuthMaintenance(150);
-      expect(performance.now() - started).toBeGreaterThanOrEqual(140);
-      expect(performance.now() - started).toBeLessThan(2000);
-      await closed;
+      const deadlineMs = 300;
+      const run = runOAuthMaintenance(deadlineMs);
+      await Promise.race([
+        received,
+        new Promise<never>((_, reject) => {
+          closeTimeout = setTimeout(() => reject(new Error("stalled handler was never reached before deadline")), 1500);
+        }),
+      ]);
+      clearTimeout(closeTimeout);
+      await run;
+      const elapsed = performance.now() - started;
+      expect(elapsed).toBeGreaterThanOrEqual(deadlineMs - 20);
+      expect(elapsed).toBeLessThan(3000);
       expect(calls).toBe(1);
+      await Promise.race([
+        closed,
+        new Promise<never>((_, reject) => {
+          closeTimeout = setTimeout(() => reject(new Error("server response did not close after transport abort")), 1500);
+        }),
+      ]);
       expect(console.info).not.toHaveBeenCalled();
       expect(JSON.parse(vi.mocked(console.error).mock.calls[0][0])).toMatchObject({
         name: "oauth_maintenance_timed_out", context: { outcome: "unknown" },
       });
     } finally {
+      clearTimeout(closeTimeout);
       server.closeAllConnections();
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }

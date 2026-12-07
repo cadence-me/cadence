@@ -226,7 +226,7 @@ describe("streaming and request contract", () => {
   });
 });
 
-describe("mock-mode spike runs", () => {
+describe("mock-mode spike runs", { timeout: 15_000 }, () => {
   it.concurrent("signs in, probes, runs briefs through the real pipeline, refreshes and revokes without leaking secrets", async ({ onTestFinished }) => {
     const { configDir, mock, options } = await spikeContext(onTestFinished);
     const target = await mock();

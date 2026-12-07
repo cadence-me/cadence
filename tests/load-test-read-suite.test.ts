@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 import { Temporal } from "@js-temporal/polyfill";
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -6,10 +5,9 @@ import path from "node:path";
 import { deflateRawSync } from "node:zlib";
 import { beforeAll, describe, expect, it } from "vitest";
 
-let suite: any;
+let suite: typeof import("../scripts/load-test-read-suite.mjs");
 
 beforeAll(async () => {
-  // @ts-expect-error The supervised load command is a plain Node ESM module.
   suite = await import("../scripts/load-test-read-suite.mjs");
 });
 
@@ -21,15 +19,15 @@ describe("Ticket 064 supervised read suite", () => {
   it("declares the full required sequence, ticketed durations, and heavy identities", () => {
     const plan = suite.buildReadSuitePlan("full");
     expect(plan).toMatchObject({ accountCount: 105, heavyCount: 5 });
-    expect(plan.stages.map((stage: any) => stage.name)).toEqual([
+    expect(plan.stages.map((stage) => stage.name)).toEqual([
       "smoke-1", "warm-1", "baseline-5", "baseline-10", "ramp-10",
       "ramp-25", "ramp-50", "ramp-100", "recovery-10", "heavy-5",
     ]);
     expect(
-      plan.stages.filter((stage: any) => stage.name !== "heavy-5").every((stage: any) => stage.cohortFilter === null),
+      plan.stages.filter((stage) => stage.name !== "heavy-5").every((stage) => stage.cohortFilter === null),
     ).toBe(true);
     expect(plan.stages.at(-1)).toMatchObject({ users: 5, cohortFilter: "heavy_schedule" });
-    expect(Object.fromEntries(plan.stages.map((stage: any) => [stage.name, stage]))).toMatchObject({
+    expect(Object.fromEntries(plan.stages.map((stage) => [stage.name, stage]))).toMatchObject({
       "smoke-1": { users: 1, spawnRate: 1, durationSeconds: 180 },
       "warm-1": { users: 1, spawnRate: 1, durationSeconds: 120 },
       "baseline-5": { users: 5, durationSeconds: 600 },

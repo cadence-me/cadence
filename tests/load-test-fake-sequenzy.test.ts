@@ -1,6 +1,6 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import { sendSequenzyReminderEmail } from "@/lib/services/sequenzy.service";
+import type { FakeSequenzyServer } from "../scripts/load-test-fake-sequenzy.mjs";
 
 const RUN_ID = "20260729t120000z-abcdef123456";
 const API_KEY = "cadence-load-fake-abcdefghijklmnopqrstuvwxyz";
@@ -10,11 +10,10 @@ const OCCURRENCE_ID = "33333333-3333-4333-8333-333333333333";
 const OWNER_MARKER = "cadence-owner-aaaaaaaaaaaaaaaaaaaa";
 const SERVER_OPTIONS = { runId: RUN_ID, apiKey: API_KEY, reminderTemplateSlug: TEMPLATE_SLUG };
 
-let fake: any;
-let server: any;
+let fake: typeof import("../scripts/load-test-fake-sequenzy.mjs");
+let server: FakeSequenzyServer | undefined;
 
 beforeAll(async () => {
-  // @ts-expect-error The fake provider is a plain Node ESM module.
   fake = await import("../scripts/load-test-fake-sequenzy.mjs");
 });
 
@@ -50,7 +49,7 @@ function payload({ to, ...variables }: Record<string, string> = {}) {
 }
 
 async function send(body: unknown, { apiKey = API_KEY, path = "/api/v1/transactional/send" } = {}) {
-  const response = await fetch(`${server.apiUrl}${path}`, {
+  const response = await fetch(`${server!.apiUrl}${path}`, {
     method: "POST",
     headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
     body: JSON.stringify(body),
@@ -60,7 +59,7 @@ async function send(body: unknown, { apiKey = API_KEY, path = "/api/v1/transacti
 
 describe("Ticket 065 local fake Sequenzy", () => {
   it("accepts the existing app adapter without a product-code seam", async () => {
-    await start();
+    const server = await start();
     const { to, subscriberExternalId, variables } = payload();
     await expect(
       sendSequenzyReminderEmail(
@@ -72,7 +71,7 @@ describe("Ticket 065 local fake Sequenzy", () => {
   });
 
   it("accepts only a signed synthetic reminder and retains aggregate evidence", async () => {
-    await start();
+    const server = await start();
     const health = await fetch(`${server.apiUrl}/health`);
     await expect(health.json()).resolves.toEqual({
       ok: true, target_classification: "local", provider: "fake_sequenzy",
@@ -98,7 +97,7 @@ describe("Ticket 065 local fake Sequenzy", () => {
   });
 
   it("rejects duplicate sends before recording another accepted provider call", async () => {
-    await start();
+    const server = await start();
     expect([await send(payload()), await send(payload())]).toEqual([202, 409]);
     expect(server.snapshot()).toMatchObject({
       requests_total: 2, accepted: 1, rejected: 1, unique_delivery_fingerprints: 1,
@@ -107,7 +106,7 @@ describe("Ticket 065 local fake Sequenzy", () => {
   });
 
   it("rejects real recipients, nonlocal links, wrong keys, and Web Push paths", async () => {
-    await start();
+    const server = await start();
     expect([
       await send(payload({ to: "person@example.com" })),
       await send(payload({ TIMELINE_URL: "https://cadence.example.com/timeline" })),
@@ -128,7 +127,7 @@ describe("Ticket 065 local fake Sequenzy", () => {
   });
 
   it("stops accepting provider calls after its declared request ceiling", async () => {
-    await start({ maxRequests: 1 });
+    const server = await start({ maxRequests: 1 });
     expect(await send(payload())).toBe(202);
     expect(await send(payload({ OCCURRENCE_ID: "44444444-4444-4444-8444-444444444444" }))).toBe(429);
     expect(server.snapshot()).toMatchObject({

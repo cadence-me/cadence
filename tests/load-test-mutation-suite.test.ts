@@ -1,11 +1,9 @@
 import { Temporal } from "@js-temporal/polyfill";
 import { beforeAll, describe, expect, it } from "vitest";
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-let suiteModule: any;
+let suiteModule: typeof import("../scripts/load-test-mutation-suite.mjs");
 
 beforeAll(async () => {
-  // @ts-expect-error The supervised load command is a plain Node ESM module.
   suiteModule = await import("../scripts/load-test-mutation-suite.mjs");
 });
 
@@ -404,7 +402,7 @@ describe("Ticket 065 supervised mutation suite", () => {
     for (const [stageOutcome, continuation] of [
       [outcome("ramp-50", "ramp"), "next-ramp-plateau"],
       [spikeOutcome, "recovery"],
-    ]) {
+    ] as const) {
       expect(suiteModule.mutationStageRequiresIntegrityCheckpoint({ stageDefinition, stageOutcome })).toBe(
         true,
       );
