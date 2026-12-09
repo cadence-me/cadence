@@ -1,0 +1,13 @@
+# Example
+
+A hand-written paragraph above the block.
+
+<!-- BEGIN GENERATED: example list. Do not edit by hand. -->
+
+- alpha
+- beta, edited by hand
+- gamma
+
+<!-- END GENERATED: example list -->
+
+A hand-written paragraph below the block.
