@@ -609,9 +609,19 @@ export function Product() {
       accountDeletedHandled.current = false;
       refresh();
     };
-    if (!service || !chatGptAccountScope.beginTransition()) { finish(); return; }
-    setAccountBusy(true);
-    void service.disconnect("keep").then(finish, finish)
+    // The link could not be dropped (the Keychain or the ChatGPT session refused, or another
+    // account change is under way): the saved session is still there, so signing in again
+    // would bring the deleted account back. Sync stays stopped, the panel says why, and the
+    // account stays shown as linked so that Disconnect can be tried again. The next launch
+    // sees the deletion again and retries by itself.
+    const kept = (failure?: unknown) => {
+      setAccount((value) => value.status === "linked" ? { ...value, notice: ACCOUNT_DELETED_MESSAGE } : value);
+      if (failure !== undefined) setDisconnectError(localErrorMessage(failure));
+      accountDeletedHandled.current = false;
+    };
+    if (!service || !chatGptAccountScope.beginTransition()) { kept(); return; }
+    setAccountBusy(true); setDisconnectError(""); setDisconnectResult("");
+    void service.disconnect("keep").then(finish, kept)
       .finally(() => { chatGptAccountScope.endTransition(); setAccountBusy(false); });
   }, [chatGptAccountScope, refresh]);
   const syncAccount = useCallback((): Promise<SyncCompletion> => {

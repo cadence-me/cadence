@@ -1034,8 +1034,10 @@ call it. Three rules close two defects the sync chaos simulator found
    (`disconnect_keep_local_copy`), keeps every local row, and the account panel says once:
    "Your Cadence account was deleted. This Mac stopped syncing and keeps all its data." The
    closed account drawer reads "Account deleted". The person may sign in again; that is a
-   first link like any other. If dropping the link fails, the message is still shown and sync
-   stays stopped for the session; the next launch sees the deletion again and drops the link
-   then. Once the access token has expired, a deleted account cannot
+   first link like any other. If dropping the link fails (the Keychain or the ChatGPT session
+   refuses), the saved session is still on the Mac, so the app does not say the link is
+   gone: sync stays stopped for the session, the account stays shown as linked with the
+   same message and the failure, and Disconnect can be tried again. The next launch sees
+   the deletion again and retries by itself. Once the access token has expired, a deleted account cannot
    be told apart from an expired session, and the Mac shows the existing revoked state
    ("Reconnect account").

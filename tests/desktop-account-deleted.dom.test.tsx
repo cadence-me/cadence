@@ -104,4 +104,32 @@ describe("Cadence for Mac: an account deleted elsewhere", () => {
       expect(mocks.command.mock.calls.map(([operation]) => operation).filter((operation) => !/^read/.test(operation))).toEqual([]);
     } finally { vi.useRealTimers(); }
   });
+
+  // The saved session is still on the Mac when the link cannot be dropped, so the app must not
+  // say the link is gone: signing in again would bring the deleted account back.
+  it("keeps Disconnect within reach when the link cannot be dropped, and does not sync again", async () => {
+    mocks.disconnect.mockRejectedValueOnce(new Error("The Keychain item could not be removed."));
+    await act(() => root.render(createElement(Product)));
+    await settle();
+    await vi.waitFor(() => expect(mocks.disconnect).toHaveBeenCalledTimes(1));
+    await settle();
+    await act(async () => { window.dispatchEvent(new Event("online")); });
+    await settle();
+    expect(mocks.sync).toHaveBeenCalledTimes(1);
+
+    await act(() => button("Settings")!.click());
+    await settle();
+    expect(Array.from(container.querySelectorAll('[role="status"]')).map((node) => node.textContent)).toContain(ACCOUNT_DELETED_MESSAGE);
+    expect(Array.from(container.querySelectorAll('[role="alert"]')).map((node) => node.textContent)).not.toContain(ACCOUNT_DELETED_MESSAGE);
+    expect(container.textContent).toContain("The Keychain item could not be removed.");
+    expect(button("Sync now")).toBeUndefined();
+
+    // The person tries again; this time the link is dropped.
+    await act(() => button("Keep a local copy")!.click());
+    await settle();
+    expect(mocks.disconnect).toHaveBeenCalledTimes(2);
+    expect(mocks.disconnect).toHaveBeenLastCalledWith("keep");
+    expect(container.textContent).toContain("Local copy kept at /synthetic/cadence.sqlite");
+    expect(mocks.sync).toHaveBeenCalledTimes(1);
+  });
 });
