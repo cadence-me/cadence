@@ -14,7 +14,6 @@ vi.mock("next/cache", () => ({ revalidatePath: vi.fn(), revalidateTag: vi.fn(), 
 const config = process.env.CADENCE_SYNC_CHAOS === "1" ? readHostedConfig() : null;
 
 const SLOT_UNIQUE = "duplicate key value violates unique constraint \"behavior_schedule_slots_schedule_start_time_key\"";
-const LOCAL_CONSTRAINT = "A local ownership, uniqueness, history, or data constraint rejected the transaction.";
 const CONFIGURATION_HISTORY = "A Behavior configuration change requires append-only configuration history.";
 const failed = (message: string) => ({ state: "failed", message });
 
@@ -55,18 +54,19 @@ describe.skipIf(!config)("known sync bugs: schedule slot uniqueness", () => {
     });
   }, 120_000);
 
-  // Correct: the Mac applies the web's swap. Today the Rust sync apply (`sync_apply.rs`,
-  // `row_write::<BehaviorScheduleSlot>`) also writes slot rows one at a time against the
-  // SQLite index `slot_parent_start`, which raises "UNIQUE constraint failed:
-  // behavior_schedule_slots.behavior_schedule_id, behavior_schedule_slots.start_time"; `db::error`
-  // reports it with the generic message below, and the Mac can never sync again.
-  it("known bug: swapping two times on the web fails the Mac's local apply on every sync", async () => {
+  // B5, fixed by Ticket 403: the Mac applies the web's swap. The Rust sync apply
+  // (`sync_apply.rs`) parks every moved time and Occurrence identity before it writes rows one
+  // at a time against the SQLite index `slot_parent_start`, as the Behavior editor does.
+  it("swapping two times on the web applies on the Mac", async () => {
     await withScript(config!, "known-slots-web-swap", "2026-12-01T15:00:00Z", async ({ macA, a, web, sync }) => {
       const walk = await a.createBehavior(dailyBehavior("Walk", ["09:00", "10:00"]));
       expect(await sync(macA)).toMatchObject({ state: "current" });
       await edit(web, walk.id, swapTimes);
-      expect(await sync(macA)).toEqual(failed(LOCAL_CONSTRAINT));
-      expect(await sync(macA)).toEqual(failed(LOCAL_CONSTRAINT));
+      expect(await sync(macA)).toMatchObject({ state: "current" });
+      expect(await sync(macA)).toMatchObject({ state: "current" });
+      const times = async (surface: Surface) => (await surface.behaviors()).find((row) => row.id === walk.id)!
+        .schedule_slots.map((slot) => [slot.id, slot.start_time]).sort();
+      expect(await times(a)).toEqual(await times(web));
     });
   }, 120_000);
 

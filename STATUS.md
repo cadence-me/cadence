@@ -106,6 +106,10 @@ Check the cited entry before acting on a row.
 
 ## Recent entries
 
+## Ticket 403 complete: Mac fixes for six sync defects, SQLite schema 33 — December 10, 2026
+
+Pre-iOS foundation program, Wave 1. Cadence for Mac's local generation and SQLite store fix their half of B1, B3, B5, B30, B37 and B38; SQLite migration `0033_slot_retirement_clears_lineage.sql` adds one trigger and rewrites no rows. B14 is not fixed here: it needs the account merge, the next ticket. An independent Rust review found that the first B30 guard could refuse a valid delete on every sync; the guard now reads no clock, as in Postgres (D39). On Linux: `cargo test --lib` 205 passed, `npm run desktop:contract:test` passed, all 63 simulator repro tests passed with Tickets 402 and 403 together. Not verified: a macOS build beyond CI, and the upgrade on a real installed database. The fixes reach people with the next Mac release. Platform impact: Ticket 403 table. Messaging impact: none.
+
 ## Ticket 402 complete: hosted fixes for seven sync defects, D39 recorded — December 10, 2026
 
 Pre-iOS foundation program, Wave 1. One migration, `20261210165213_hosted_account_sync_fixes.sql`, fixes the Postgres half of B2, B4, B7, B27, B29, B30 and B37, with no contract, snapshot or signature change. D39 (the owner's decision: the scheduler wins) is recorded; the sync delete guard reads no clock, because generation judges "future" and a device's delete can arrive later. An independent SQL review found one blocker (a parked Occurrence kept its temporary start time), fixed with three new fixture cases. `npm run local -- rehearse` passed; all 63 simulator repro tests passed. **Not pushed to the hosted database: the owner approves that.** Platform impact: Ticket 402 table. Messaging impact: none.

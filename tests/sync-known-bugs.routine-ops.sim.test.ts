@@ -19,7 +19,6 @@ const config = process.env.CADENCE_SYNC_CHAOS === "1" ? readHostedConfig() : nul
 
 const SORT_ORDERS = "Time entry sort orders must be unique non-negative integers.";
 const FOLLOWERS_TOGETHER = "The shared time and its followers must be updated together.";
-const MAC_COVERAGE = "The sync plan has a different creation instant or profile timezone.";
 const failed = (message: string) => ({ state: "failed", message });
 /** The message a person sees when an action fails, or "ok". */
 const outcome = async (run: () => Promise<unknown>) => { try { await run(); return "ok"; } catch (error) { return errorMessage(error); } };
@@ -85,47 +84,44 @@ describe.skipIf(!config)("known sync bugs: routine operations", () => {
     });
   }, 120_000);
 
-  // Seed 383. A routine step keeps its parent link when archived, and a timezone change moves
-  // only active Behaviors (docs/DATA_MODEL.md: "Archived behavior rows ... remain historical
-  // records"), so the archived step keeps New York while its parent moves to Madrid. Correct:
-  // the routine checks ignore an archived step's timezone (or the change moves the step with
-  // its routine), and both Macs take the new timezone. Today the web save succeeds (the
-  // account's routine trigger does not watch `timezone`), but each Mac's sync apply runs
-  // `validate_routine_members` over the whole profile and refuses every sync. Mac B, which did
-  // nothing, is stopped too. A later web save of the routine parent mirrors the archived step
-  // and clears it; restoring the step on the web instead hangs on the account's 40001 refusal.
-  it("known bug: changing the timezone on the web with an archived routine step stops every Mac's sync", async () => {
+  // Seed 383, B37, fixed on the Mac by Ticket 403. A routine step keeps its parent link when
+  // archived, and a timezone change moves only active Behaviors (docs/DATA_MODEL.md: "Archived
+  // behavior rows ... remain historical records"), so the archived step keeps New York while its
+  // parent moves to Madrid. `validate_routine_members` (apps/desktop/src-tauri/src/local_store/
+  // behavior.rs) now skips archived steps, so both Macs take the new timezone. (The account's
+  // own check, `cadence_private.selected_schedule_matches`, is the hosted half.)
+  it("changing the timezone on the web with an archived routine step syncs to every Mac", async () => {
     await withScript(config!, "known-routine-ops-archived-step-web-zone", "2026-12-01T15:00:00Z", async (script) => {
-      const { macA, macB, web, sync } = script;
+      const { macA, macB, a, b, web, sync } = script;
       await routine(script);
       await web.setActive((await web.behaviors()).find((row) => row.title === "Stretch")!, false);
       await web.setTimezone("Europe/Madrid");
-      expect(await zones(web)).toEqual([
+      const moved = [
         ["Floss", true, "Europe/Madrid"], ["Morning routine", true, "Europe/Madrid"], ["Read", true, "Europe/Madrid"], ["Stretch", false, "America/New_York"],
-      ]);
+      ];
+      expect(await zones(web)).toEqual(moved);
       for (const mac of [macA, macB]) {
-        expect(await sync(mac)).toEqual(failed(FOLLOWERS_TOGETHER));
-        expect(await sync(mac)).toEqual(failed(FOLLOWERS_TOGETHER));
+        expect(await sync(mac)).toMatchObject({ state: "current" });
+        expect(await sync(mac)).toMatchObject({ state: "current" });
       }
+      expect(await zones(a)).toEqual(moved);
+      expect(await zones(b)).toEqual(moved);
     });
   }, 120_000);
 
-  // The same rule on the Mac, as in seed 383 (End now, Pause or Resume on Read). Correct: the
-  // archived step keeps New York and Read's actions work. Today the timezone save commits
-  // (its screen load then fails with B1), and every later Behavior save on that Mac, of any
-  // Behavior, is refused, because `validate_routine_members` (apps/desktop/src-tauri/src/
-  // local_store/behavior.rs) compares the archived step's zone with its parent's.
-  it("known bug: changing the timezone on the Mac with an archived routine step refuses every Behavior save on that Mac", async () => {
+  // The same rule on the Mac, as in seed 383 (End now, Pause or Resume on Read): the archived
+  // step keeps New York, the timezone saves (B1 is fixed too) and Read's actions work.
+  it("changing the timezone on the Mac with an archived routine step keeps every Behavior save working", async () => {
     await withScript(config!, "known-routine-ops-archived-step-mac-zone", "2026-12-01T15:00:00Z", async (script) => {
       const { a } = script;
       const { read } = await routine(script);
       await a.setActive((await a.behaviors()).find((row) => row.title === "Stretch")!, false);
-      expect(await outcome(() => a.setTimezone("Europe/Madrid"))).toBe(MAC_COVERAGE);
+      expect(await outcome(() => a.setTimezone("Europe/Madrid"))).toBe("ok");
       expect(await zones(a)).toEqual([
         ["Floss", true, "Europe/Madrid"], ["Morning routine", true, "Europe/Madrid"], ["Read", true, "Europe/Madrid"], ["Stretch", false, "America/New_York"],
       ]);
-      expect(await outcome(async () => a.runAction((await a.behaviors()).find((row) => row.id === read.id)!, { kind: "end_now" }))).toBe(FOLLOWERS_TOGETHER);
-      expect(await outcome(() => edit(a, read.id, (values) => ({ ...values, description: "Before bed" })))).toBe(FOLLOWERS_TOGETHER);
+      expect(await outcome(() => edit(a, read.id, (values) => ({ ...values, description: "Before bed" })))).toBe("ok");
+      expect(await outcome(async () => a.runAction((await a.behaviors()).find((row) => row.id === read.id)!, { kind: "end_now" }))).toBe("ok");
     });
   }, 120_000);
 });

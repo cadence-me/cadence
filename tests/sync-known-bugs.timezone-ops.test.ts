@@ -9,15 +9,20 @@ import type { BehaviorConfigurationSnapshot } from "@cadence/core/types/behavior
 // tests/sync-known-bugs.timezone-ops.sim.test.ts.
 
 /**
- * The Mac's guard for an elapsed delete, as `run_may_stop_day` in
- * apps/desktop/src-tauri/src/local_store/occurrence.rs writes it (pause half): the row's
- * stored `local_date` against the pause days, from the day before the pause to the back-on day.
+ * The Mac's guard for an elapsed exact-time delete, as `run_stops_window` in
+ * apps/desktop/src-tauri/src/local_store/occurrence.rs writes it since Ticket 403 (pause half):
+ * the row's instant against the pause instants in the Behavior's current zone. The Rust test
+ * `b38_the_guard_judges_a_passed_row_by_its_instant_in_the_behaviors_new_zone` checks the store.
  */
-const macGuardAllowsElapsedDelete = (localDate: string, pauseFromOn: string, pauseBackOn: string) =>
-  localDate >= Temporal.PlainDate.from(pauseFromOn).subtract({ days: 1 }).toString() && localDate < pauseBackOn;
+const macGuardAllowsElapsedDelete = (scheduledFor: string, zone: string, pauseFromOn: string, pauseFromTime: string, pauseBackOn: string) => {
+  const at = Temporal.Instant.from(scheduledFor);
+  const start = Temporal.PlainDate.from(pauseFromOn).toZonedDateTime({ timeZone: zone, plainTime: pauseFromTime }).toInstant();
+  const back = Temporal.PlainDate.from(pauseBackOn).toZonedDateTime({ timeZone: zone }).toInstant();
+  return Temporal.Instant.compare(at, start) >= 0 && Temporal.Instant.compare(at, back) < 0;
+};
 
 describe("known sync bugs: timezone operations (pure)", () => {
-  it("known bug: after a westward timezone change the planner deletes a passed row the Mac's guard calls protected", () => {
+  it("after a westward timezone change the Mac's guard allows the passed row the planner deletes", () => {
     // Walk was paused in Tokyo and is back on 2 December. At 11:00 on 2 December in Tokyo the
     // person moves to Los Angeles (still 1 December, 18:00). The pause start, already past, is
     // re-expressed in Los Angeles; the back-on day does not move (docs/RECURRENCE_RULES.md,
@@ -43,10 +48,10 @@ describe("known sync bugs: timezone operations (pure)", () => {
     // The planner (and Postgres, `behavior_stops_occurrence`) judge the row by its instant in
     // Los Angeles: 1 December 13:30, inside the re-expressed pause, so it is removed (rule T4).
     expect(plan.deleteUnresolved.map((row) => row.id)).toEqual(["passed"]);
-    // The Mac's guard reads the Tokyo day, 2 December, which is not before the back-on day, so
-    // it treats the passed row as protected and refuses the whole plan ("An occurrence delete
-    // target changed or is protected."). Correct: both sides apply the same rule to the row.
-    expect(macGuardAllowsElapsedDelete("2026-12-02", "2026-11-30", "2026-12-02")).toBe(false);
+    // B38, fixed by Ticket 403: the Mac's guard used to read the Tokyo day, 2 December, which is
+    // not before the back-on day, and refused the whole plan ("An occurrence delete target
+    // changed or is protected."). It now judges the same instant in Los Angeles.
+    expect(macGuardAllowsElapsedDelete("2026-12-01T21:30:00Z", "America/Los_Angeles", "2026-11-30", "16:00:00", "2026-12-02")).toBe(true);
   });
 
   it("known bug: two schedules at one position are ordered by content on the web but by id in Postgres", () => {

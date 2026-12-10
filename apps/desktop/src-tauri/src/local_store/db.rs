@@ -173,6 +173,11 @@ pub(super) const MIGRATIONS: &[(i64, &str, &str)] = &[
         include_str!("../../migrations/0031_periods.sql"),
     ),
     (32, "routine_schedules", include_str!("../../migrations/0032_routine_schedules.sql")),
+    (
+        33,
+        "slot_retirement_clears_lineage",
+        include_str!("../../migrations/0033_slot_retirement_clears_lineage.sql"),
+    ),
 ];
 
 /// Migrations that rebuild a table other tables reference. SQLite ignores the foreign-key
@@ -1378,14 +1383,31 @@ pub fn error(error: rusqlite::Error) -> String {
         {
             message
         }
-        rusqlite::Error::SqliteFailure(code, _)
+        // Ticket 403: name the constraint. SQLite's constraint messages carry schema names
+        // (tables, columns, CHECK expressions) and migration text only, never row values.
+        rusqlite::Error::SqliteFailure(code, message)
             if code.code == rusqlite::ErrorCode::ConstraintViolation =>
         {
-            "A local ownership, uniqueness, history, or data constraint rejected the transaction."
-                .into()
+            let detail = message
+                .as_deref()
+                .map(constraint_detail)
+                .filter(|detail| !detail.is_empty())
+                .unwrap_or_else(|| format!("SQLite code {}", code.extended_code));
+            format!("A local ownership, uniqueness, history, or data constraint rejected the transaction ({detail}).")
         }
         _ => format!("Local SQLite operation failed: {error}"),
     }
+}
+
+/// A bounded, printable copy of a SQLite constraint message.
+fn constraint_detail(message: &str) -> String {
+    message
+        .chars()
+        .filter(|character| !character.is_control())
+        .take(200)
+        .collect::<String>()
+        .trim()
+        .to_string()
 }
 
 #[cfg(test)]
