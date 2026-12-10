@@ -1,3 +1,4 @@
+import { ACCOUNT_SYNC_CONTRACT } from "@cadence/core/resolvers/account-sync.resolver";
 import { integrationWriteHash } from "@/lib/services/integration-write.service";
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -229,7 +230,7 @@ localDescribe("integration writes on isolated local Supabase", () => {
     expect(Object.keys(webEvents[0]).sort()).toEqual(Object.keys(integrationEvents[0]).sort());
     expect(webEvents[0].status_semantics).toBe(integrationEvents[0].status_semantics);
     expect(webEvents[0].source_capture_method).toBe("manual_tap");
-    const sync = await a.supabase.rpc("read_account_sync_snapshot");
+    const sync = await a.supabase.rpc("read_account_sync_snapshot", { contract: ACCOUNT_SYNC_CONTRACT });
     expect(sync.error).toBeNull();
     expect(JSON.stringify(sync.data)).toContain(behaviorId);
     const activity = await listOAuthActivity(a.supabase, { limit: 100 });

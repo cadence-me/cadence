@@ -80,72 +80,47 @@ try {
   assert(otherProfile.value.travel_habits_updated_at === null, "learned habits stay with their owner");
   first.snapshot = habitResult.snapshot;
   first.fingerprint = habitResult.fingerprint;
-  // Contract 1 is the pre-contract shape of desktop 0.1.5: no contract argument or field.
-  const current = await readSnapshot(clients[0], 2);
-  const legacy = await readSnapshot(clients[0], null);
-  const c1Profile = legacy.entities.find((row) => row.kind === "profile");
-  const c2Profile = current.entities.find((row) => row.kind === "profile");
-  assert(c2Profile.value.travel_preparation_minutes !== null, "contract 2 shows learned habits");
-  assert(Object.keys(c1Profile.value).length === 8 && !("travel_place_modes" in c1Profile.value), "contract 1 profile omits learned habits");
-  assert(!legacy.entities.some((row) => ["place_label_settings", "place_marker", "completion_place_label", "where_suggestion_dismissal"].includes(row.kind)), "contract 1 omits place-label kinds");
-  assert(legacy.fingerprint === entityDigest(legacy.entities), "contract 1 fingerprint covers its projection");
-  assert((await readSnapshot(clients[0], 1)).fingerprint === legacy.fingerprint, "contract 1 by argument matches the legacy read");
-  // Contract 3 adds the day_note kind (Ticket 292); contract 2 builds never see it.
+  // Ticket 405: contract 14 is the writer floor. A build below it can never complete a round
+  // (every round ends in apply_account_sync_plan, which refuses it), so its read is refused
+  // the same way: it shows "Update Cadence" instead of failing on rows it cannot read. The
+  // older projections stay covered by the SQL fixtures, which lower the floor in their own
+  // rolled-back transaction. Contract 1 is the pre-contract read: no argument.
+  for (const contract of [null, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]) {
+    const refused = contract === null ? await clients[0].rpc("read_account_sync_snapshot") : await clients[0].rpc("read_account_sync_snapshot", { contract });
+    assert(refused.error?.message === "Update Cadence before synchronizing account data." && refused.error?.code === "22023", `contract ${contract ?? 1} reads are refused below the writer floor`);
+  }
+  // Day notes (contract 3) and the day-note shortcut pool (contract 4) reach the current contract.
   const savedDayNote = await applied(clients[0].rpc("save_day_note", { target_local_date: "2026-09-01", expected_note: null, next_note: "Account sync smoke day note" }));
-  assert(Array.isArray(savedDayNote) && savedDayNote.length === 1, "day note saved for contract 3");
-  const c3 = await readSnapshot(clients[0], 3);
-  assert(c3.entities.some((row) => row.kind === "day_note" && row.value.note === "Account sync smoke day note"), "contract 3 shows day notes");
-  assert(!(await readSnapshot(clients[0], 2)).entities.some((row) => row.kind === "day_note"), "contract 2 omits day notes");
-  assert(!(await readSnapshot(clients[1], 3)).entities.some((row) => row.kind === "day_note"), "day notes stay with their owner");
-  assert(c3.fingerprint === entityDigest(c3.entities), "contract 3 fingerprint covers its projection");
-  // Contract 4 adds the day_notes Note shortcut state (Ticket 292); contracts 1-3 never see it.
+  assert(Array.isArray(savedDayNote) && savedDayNote.length === 1, "day note saved");
   const dayPoolContext = await applied(clients[0].rpc("read_day_note_shortcut_context"));
   await applied(clients[0].rpc("commit_note_shortcut_state", { expected_context: dayPoolContext, require_enabled: false, next_state: {
     id: "day_notes", user_id: users[0].id, behavior_id: null, enabled: true, entries: [], excluded_occurrence_ids: [],
     revision: 1, updated_at: "2026-09-01T06:05:00.000Z" } }));
   const isDayPool = (row) => row.kind === "note_shortcut_state" && row.id === "day_notes";
-  const c4 = await readSnapshot(clients[0], 4);
-  assert(c4.entities.some((row) => isDayPool(row) && row.value.enabled === true && row.value.behavior_id === null), "contract 4 shows the day-note shortcut pool");
-  for (const contract of [null, 1, 2, 3]) assert(!(await readSnapshot(clients[0], contract)).entities.some(isDayPool), `contract ${contract ?? 1} omits the day-note shortcut pool`);
-  assert((await readSnapshot(clients[0], 3)).fingerprint === c3.fingerprint, "the day-note shortcut pool leaves the contract 3 fingerprint unchanged");
-  assert(!(await readSnapshot(clients[1], 4)).entities.some(isDayPool), "the day-note shortcut pool stays with its owner");
-  assert(c4.fingerprint === entityDigest(c4.entities), "contract 4 fingerprint covers its projection");
-  // Contract 5 adds read-only connector completion kinds (Ticket 320); this account has none.
-  assert((await readSnapshot(clients[0], 5)).entities.length === c4.entities.length, "contract 5 reads the contract 4 rows when no connector records exist");
-  // Contract 6 adds read-only per-day moves (advisor Phase 2A); this account has none.
-  assert((await readSnapshot(clients[0], 6)).entities.length === c4.entities.length, "contract 6 reads the contract 5 rows when no moves exist");
-  // Contract 7 replaces the Behavior end_date with end_on, end_time and the pause fields.
-  const c7 = await readSnapshot(clients[0], 7);
-  assert(c7.entities.filter((row) => row.kind === "behavior").every((row) => "end_on" in row.value && !("end_date" in row.value)), "contract 7 behaviors carry end_on");
-  assert(c7.entities.every((row) => !("is_opportunity" in row.value) && !("origin" in row.value) && !("added_by" in row.value)), "contract 7 omits the opportunity fields");
-  // Contract 8 adds behaviors.is_opportunity and occurrences.origin and added_by.
-  const c8 = await readSnapshot(clients[0], 8);
-  assert(c8.entities.filter((row) => row.kind === "behavior").every((row) => row.value.is_opportunity === false), "contract 8 behaviors carry is_opportunity");
-  assert(c8.fingerprint === entityDigest(c8.entities), "contract 8 fingerprint covers its projection");
-  const subBehaviorFields = ["parent_behavior_id", "sub_behavior_sort_order", "inherit_parent_schedule"];
-  assert(c8.entities.every((row) => subBehaviorFields.every((field) => !(field in row.value))), "contract 8 omits the sub-behavior fields");
-  // Contract 9 adds the sub-behavior link, sibling order and schedule inheritance.
-  const c9 = await readSnapshot(clients[0], 9);
-  assert(c9.entities.filter((row) => row.kind === "behavior").every((row) => row.value.parent_behavior_id === null
-    && row.value.sub_behavior_sort_order === 0 && row.value.inherit_parent_schedule === false), "contract 9 behaviors carry the sub-behavior fields");
-  assert(c9.fingerprint === entityDigest(c9.entities), "contract 9 fingerprint covers its projection");
+  const legacy = await readSnapshot(clients[0]);
+  const c1Profile = legacy.entities.find((row) => row.kind === "profile");
+  assert(c1Profile.value.travel_preparation_minutes !== null, "the current contract shows learned habits");
+  assert(legacy.entities.some((row) => row.kind === "day_note" && row.value.note === "Account sync smoke day note"), "the current contract shows day notes");
+  assert(legacy.entities.some((row) => isDayPool(row) && row.value.enabled === true && row.value.behavior_id === null), "the current contract shows the day-note shortcut pool");
+  assert(!(await readSnapshot(clients[1])).entities.some((row) => row.kind === "day_note" || isDayPool(row)), "day notes and the shortcut pool stay with their owner");
+  assert(legacy.entities.filter((row) => row.kind === "behavior").every((row) => "end_on" in row.value && !("end_date" in row.value)
+    && row.value.is_opportunity === false && row.value.parent_behavior_id === null && row.value.sub_behavior_sort_order === 0
+    && row.value.inherit_parent_schedule === false && "routine_schedule" in row.value), "current behaviors carry every contract's fields");
+  assert(legacy.fingerprint === entityDigest(legacy.entities), "the current fingerprint covers its projection");
   await rejects(clients[0].rpc("read_account_sync_snapshot", { contract: UNKNOWN_CONTRACT }), "unknown read contract");
   await rejects(clients[0].rpc("read_account_sync_snapshot", { contract: null }), "null read contract");
   const c1Value = { ...c1Profile.value, base_location_text: "Legacy client base", updated_at: "2026-09-01T06:10:00.000Z" };
   const c1Merged = legacy.entities.map((row) => row.kind === "profile" ? { ...row, value: c1Value } : row);
   const c1Request = (writes, key) => { const value = payload(legacy, writes, entityDigest(c1Merged), key); delete value.contract; return value; };
   await rejects(clients[0].rpc("apply_account_sync_plan", { sync_payload: { ...payload(legacy, [], legacy.fingerprint, "c9c9".repeat(16)), contract: UNKNOWN_CONTRACT } }), "unknown apply contract");
-  // Builds before contract 8 write end_date or omit the opportunity fields, so the writer floor refuses them.
+  // Builds before contract 14 are refused by the writer floor, whatever they send.
   const c1Refused = await clients[0].rpc("apply_account_sync_plan", { sync_payload: c1Request(
     [{ kind: "profile", id: "profile", operation: "upsert", expected: c1Profile.value, value: c1Value }], "c1c1".repeat(16)) });
   assert(c1Refused.error?.message.includes("Update Cadence"), "contract 1 writes are refused below the writer floor");
-  const c6 = await readSnapshot(clients[0], 6);
-  const c6Refused = await clients[0].rpc("apply_account_sync_plan", { sync_payload: { ...payload(c6, [], c6.fingerprint, "c6c6".repeat(16)), contract: 6 } });
-  assert(c6Refused.error?.message.includes("Update Cadence"), "contract 6 writes are refused below the writer floor");
-  const c7Refused = await clients[0].rpc("apply_account_sync_plan", { sync_payload: { ...payload(c7, [], c7.fingerprint, "c7c7".repeat(16)), contract: 7 } });
-  assert(c7Refused.error?.message.includes("Update Cadence"), "contract 7 writes are refused below the writer floor");
-  const c13Refused = await clients[0].rpc("apply_account_sync_plan", { sync_payload: { ...payload(c9, [], c9.fingerprint, "c13c".repeat(16)), contract: 13 } });
-  assert(c13Refused.error?.message.includes("Update Cadence"), "contract 13 writes are refused below the writer floor");
+  for (const contract of [6, 7, 13]) {
+    const refused = await clients[0].rpc("apply_account_sync_plan", { sync_payload: { ...payload(legacy, [], legacy.fingerprint, `c${contract}`.padEnd(4, "c").repeat(16)), contract } });
+    assert(refused.error?.message.includes("Update Cadence"), `contract ${contract} writes are refused below the writer floor`);
+  }
   const afterContracts = await readSnapshot(clients[0]);
   first.snapshot = afterContracts;
   first.fingerprint = afterContracts.fingerprint;
@@ -342,22 +317,15 @@ try {
 
   await rejects(clients[0].rpc("apply_account_sync_plan", { sync_payload: { ...request, localFingerprint: "e".repeat(64) } }), "idempotency-key substitution");
 
-  // Contract 12 adds the period kind (Ticket 374); contracts 8 to 11 never see it.
-  const beforePeriod = await readSnapshot(clients[0], 11);
+  // Periods (contract 12, Ticket 374) reach the current contract and stay with their owner.
   const savedPeriod = await applied(clients[0].rpc("create_period", { p_label: "Account sync smoke", p_start_on: "2026-09-01", p_end_on: null, p_note: null }));
-  assert(Array.isArray(savedPeriod) && savedPeriod.length === 1, "period saved for contract 12");
-  const c12 = await readSnapshot(clients[0], 12);
-  assert(c12.entities.some((row) => row.kind === "period" && row.id === savedPeriod[0].id && row.value.label === "Account sync smoke"
-    && row.value.end_on === null && !("user_id" in row.value)), "contract 12 shows periods");
-  for (const contract of [8, 9, 10, 11]) assert(!(await readSnapshot(clients[0], contract)).entities.some((row) => row.kind === "period"), `contract ${contract} omits periods`);
-  assert((await readSnapshot(clients[0], 11)).fingerprint === beforePeriod.fingerprint, "a period leaves the contract 11 fingerprint unchanged");
-  assert(!(await readSnapshot(clients[1], 12)).entities.some((row) => row.kind === "period"), "periods stay with their owner");
-  assert(c12.fingerprint === entityDigest(c12.entities), "contract 12 fingerprint covers its projection");
-  const c13 = await readSnapshot(clients[0], 13);
-  assert(c13.entities.some(row => row.kind === "behavior" && "routine_schedule" in row.value)
-    && c12.entities.every(row => row.kind !== "behavior" || !("routine_schedule" in row.value)),
-    "contract 13 carries routine metadata and contract 12 keeps its own shape");
-  console.log("Account sync RPC smoke passed: unauthenticated rejection, two-account isolation, stale and cross-account rejection, bounded receipt replay, serialized same-account plans and cross-account identities, timestamp precision, learned travel habits, contract 1 projection, the contract 8 writer floor and opportunity fields, the contract 4 day-note shortcut pool, compare-and-set rejection, dependency-safe all-status reminder deletion, occurrence history, a reorder without configuration history, and idempotency substitution rejection.");
+  assert(Array.isArray(savedPeriod) && savedPeriod.length === 1, "period saved");
+  const withPeriod = await readSnapshot(clients[0]);
+  assert(withPeriod.entities.some((row) => row.kind === "period" && row.id === savedPeriod[0].id && row.value.label === "Account sync smoke"
+    && row.value.end_on === null && !("user_id" in row.value)), "the current contract shows periods");
+  assert(!(await readSnapshot(clients[1])).entities.some((row) => row.kind === "period"), "periods stay with their owner");
+  assert(withPeriod.fingerprint === entityDigest(withPeriod.entities), "the current fingerprint covers periods");
+  console.log("Account sync RPC smoke passed: unauthenticated rejection, two-account isolation, stale and cross-account rejection, bounded receipt replay, serialized same-account plans and cross-account identities, timestamp precision, learned travel habits, reads and writes below the contract 14 floor refused, the day-note shortcut pool, compare-and-set rejection, dependency-safe all-status reminder deletion, occurrence history, a reorder without configuration history, and idempotency substitution rejection.");
 } finally {
   await cleanupTemporaryUsers(admin, users);
 }

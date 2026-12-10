@@ -94,7 +94,7 @@ grant select, insert on pg_temp.ids to authenticated;
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"40500000-0000-4000-8000-000000000001","role":"authenticated"}', true);
 insert into pg_temp.ids values ('read', pg_temp.create_behavior('Read')), ('occurrence', gen_random_uuid()), ('session', gen_random_uuid()),
-  ('pending', gen_random_uuid()), ('failed', gen_random_uuid());
+  ('pending', gen_random_uuid()), ('failed', gen_random_uuid()), ('claimed', gen_random_uuid());
 reset role;
 
 -- An opportunity Occurrence with 30 minutes of tracked time.
@@ -111,6 +111,10 @@ insert into public.reminder_deliveries (id, user_id, occurrence_id, channel, sch
 select (select id from pg_temp.ids where name = state), '40500000-0000-4000-8000-000000000001',
   (select id from pg_temp.ids where name = 'occurrence'), 'browser_push', send_at, state, case when state = 'failed' then 'error' end
 from (values ('pending', timestamptz '2026-12-10 16:50:00+00'), ('failed', timestamptz '2026-12-10 16:40:00+00')) reminder(state, send_at);
+-- Claimed by the reminder job (processing_started_at set), not sent yet.
+insert into public.reminder_deliveries (id, user_id, occurrence_id, channel, scheduled_send_at, status, processing_started_at)
+select (select id from pg_temp.ids where name = 'claimed'), '40500000-0000-4000-8000-000000000001',
+  (select id from pg_temp.ids where name = 'occurrence'), 'email', timestamptz '2026-12-10 16:50:00+00', 'pending', timestamptz '2026-12-10 16:50:01+00';
 
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"40500000-0000-4000-8000-000000000001","role":"authenticated"}', true);
@@ -124,9 +128,36 @@ declare
   session jsonb;
   occurrence jsonb;
   refused boolean := false;
+  kept text;
 begin
   if cadence_private.account_sync_current_contract() <> 14 then
     raise exception 'Expected account sync contract 14, found %.', cadence_private.account_sync_current_contract();
+  end if;
+  if cadence_private.account_sync_min_writer_contract() <> 14 then
+    raise exception 'Expected the minimum writer contract 14, found %.', cadence_private.account_sync_min_writer_contract();
+  end if;
+
+  -- A build below the writer floor cannot complete a round, so its read is refused too, with
+  -- the message the Mac maps to "Update Cadence"; the pre-contract read (no argument) as well.
+  for kept in select unnest(array['13', 'legacy']) loop
+    refused := false;
+    begin
+      if kept = 'legacy' then perform public.read_account_sync_snapshot(); else perform public.read_account_sync_snapshot(13); end if;
+    exception when others then
+      refused := sqlerrm = 'Update Cadence before synchronizing account data.' and sqlstate = '22023';
+    end;
+    if not refused then
+      raise exception 'A % read below the writer floor was not refused.', kept;
+    end if;
+  end loop;
+  refused := false;
+  begin
+    perform public.read_account_sync_snapshot(15);
+  exception when others then
+    refused := sqlerrm = 'The account synchronization contract is not supported.';
+  end;
+  if not refused then
+    raise exception 'A read above the current contract was not refused as unsupported.';
   end if;
 
   -- An Occurrence that still has tracked time is not deleted.
@@ -161,21 +192,23 @@ begin
     raise exception 'Deleting a time session removed its Occurrence.';
   end if;
 
-  -- A pending reminder leaves on its own; a failed one leaves only with its Occurrence.
+  -- A pending reminder leaves on its own; a failed or claimed one leaves only with its Occurrence.
   snapshot := public.read_account_sync_snapshot(14);
-  refused := false;
-  begin
-    perform public.apply_account_sync_plan(pg_temp.sync_payload(14, snapshot, jsonb_build_array(jsonb_build_object(
-        'kind', 'reminder_delivery', 'id', (select id from pg_temp.ids where name = 'failed')::text, 'operation', 'delete',
-        'expected', pg_temp.entity(snapshot, 'reminder_delivery', (select id from pg_temp.ids where name = 'failed')::text))),
-      pg_temp.merged(snapshot, jsonb_build_array(jsonb_build_object('kind', 'reminder_delivery', 'id', (select id from pg_temp.ids where name = 'failed')::text, 'value', null))),
-      repeat('7', 64)));
-  exception when others then
-    refused := sqlerrm = 'A reminder can be deleted only with its Occurrence.';
-  end;
-  if not refused then
-    raise exception 'A failed reminder left without its Occurrence.';
-  end if;
+  for kept in select unnest(array['failed', 'claimed']) loop
+    refused := false;
+    begin
+      perform public.apply_account_sync_plan(pg_temp.sync_payload(14, snapshot, jsonb_build_array(jsonb_build_object(
+          'kind', 'reminder_delivery', 'id', (select id from pg_temp.ids where name = kept)::text, 'operation', 'delete',
+          'expected', pg_temp.entity(snapshot, 'reminder_delivery', (select id from pg_temp.ids where name = kept)::text))),
+        pg_temp.merged(snapshot, jsonb_build_array(jsonb_build_object('kind', 'reminder_delivery', 'id', (select id from pg_temp.ids where name = kept)::text, 'value', null))),
+        repeat(case kept when 'failed' then '7' else '9' end, 64)));
+    exception when others then
+      refused := sqlerrm = 'A reminder can be deleted only with its Occurrence.';
+    end;
+    if not refused then
+      raise exception 'A % reminder left without its Occurrence.', kept;
+    end if;
+  end loop;
   perform public.apply_account_sync_plan(pg_temp.sync_payload(14, snapshot, jsonb_build_array(jsonb_build_object(
       'kind', 'reminder_delivery', 'id', (select id from pg_temp.ids where name = 'pending')::text, 'operation', 'delete',
       'expected', pg_temp.entity(snapshot, 'reminder_delivery', (select id from pg_temp.ids where name = 'pending')::text))),

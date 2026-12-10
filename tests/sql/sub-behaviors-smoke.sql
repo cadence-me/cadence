@@ -5,6 +5,14 @@
 
 begin;
 
+-- Ticket 405 raised the minimum writer contract to 14 and refuses reads below it. This
+-- fixture checks what older contracts read and write, so it lowers the minimum writer to 8
+-- and lets every contract read, for its own transaction (rolled back).
+create or replace function cadence_private.account_sync_min_writer_contract()
+returns integer language sql immutable set search_path = '' as $$ select 8 $$;
+create or replace function cadence_private.account_sync_readable_contract(contract integer)
+returns integer language sql stable set search_path = '' as $$ select contract $$;
+
 insert into auth.users (id, aud, role, email, raw_app_meta_data, raw_user_meta_data)
 values
   ('14100000-0000-4000-8000-000000000001', 'authenticated', 'authenticated', 'routine-a@example.invalid', '{}', '{}'),
@@ -335,9 +343,8 @@ begin
   if entity -> 'value' ->> 'parent_behavior_id' <> '14100000-0000-4000-8000-0000000000a0' then
     raise exception 'Contract 9 did not see the sub-behavior link.';
   end if;
-  if cadence_private.account_sync_min_writer_contract() < 8 then
-    raise exception 'The minimum writer contract fell below 8 (contract 14 raised it, Ticket 405).';
-  end if;
+  -- The writer floor is lowered for this transaction; the real floor (14) is asserted in
+  -- tests/sql/ticket-405-time-session-deletes.sql and the RPC smoke.
 end;
 $$;
 

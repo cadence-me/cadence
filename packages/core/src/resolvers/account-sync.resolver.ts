@@ -9,6 +9,7 @@ import { legacyEndDateColumns } from "../services/behavior-run-fields";
 import { toBehaviorConfigurationSnapshot, toStoredBehaviorScheduleGraph } from "../services/behavior.service";
 import { toBehaviorConfigurationEventPlanPayload } from "../services/configuration-payload";
 import { planBehaviorConfigurationChangeEvent } from "./behavior-configuration.resolver";
+import { reexpressPastStops, runFieldsFromStored } from "./behavior-run.resolver";
 import type { BehaviorGraphRecord } from "../behavior-store";
 import { Temporal } from "@js-temporal/polyfill";
 import type { Json } from "../types/json";
@@ -595,13 +596,34 @@ function followKeptConfiguration(graph: Map<string, AccountSyncEntity>, baseline
  * a step restored there), it ends in the merged profile zone; its configuration event comes
  * from withBehaviorHistory. Archived Behaviors keep their zone.
  */
+function normalizeTime(value: string): string { return /^\d\d:\d\d$/.test(value) ? `${value}:00` : value.slice(0, 8); }
+
 function followProfileTimezone(graph: Map<string, AccountSyncEntity>, ...copies: readonly Map<string, AccountSyncEntity>[]): void {
   const zone = (rows: Map<string, AccountSyncEntity>) => field(rows.get("profile:profile")?.value ?? null, "timezone");
   const after = zone(graph);
   if (!after || copies.every((copy) => { const before = zone(copy); return !before || before === after; })) return;
+  const changedAt = field(graph.get("profile:profile")?.value ?? null, "updated_at");
   for (const [key, entity] of graph) {
     if (entity.kind !== "behavior" || !isObject(entity.value) || entity.value.active === false || typeof entity.value.timezone !== "string" || entity.value.timezone === after) continue;
-    graph.set(key, { ...entity, value: { ...entity.value, timezone: after } });
+    // Rule T1 (docs/DATETIME_STRATEGY.md), as planProfileTimezoneChange: an end or pause
+    // start that already happened keeps its moment in the new zone; one still to come
+    // keeps its wall-clock time. "Already" is judged at the latest time the rows record
+    // (the profile change or the Behavior's history), never a clock.
+    const value: Record<string, Json> = { ...entity.value, timezone: after };
+    try {
+      const stamps = [historyStamp(graph, entity.id, [entity.value]), ...(changedAt ? [changedAt] : [])].map((stamp) => Temporal.Instant.from(stamp));
+      const now = stamps.reduce((max, stamp) => Temporal.Instant.compare(stamp, max) > 0 ? stamp : max);
+      const stops = reexpressPastStops(runFieldsFromStored(entity.value as unknown as Parameters<typeof runFieldsFromStored>[0]), after, now);
+      const next: Record<string, string | null> = { end_on: stops.endOn, end_time: stops.endTime, pause_from_on: stops.pauseFromOn, pause_from_time: stops.pauseFromTime };
+      for (const [name, stop] of Object.entries(next)) {
+        const stored = entity.value[name] ?? null;
+        // The stored time keeps its own form when the stop did not move.
+        if (name in entity.value && (name.endsWith("_time") ? (stored === null ? null : normalizeTime(String(stored))) : stored) !== stop) value[name] = stop;
+      }
+    } catch {
+      // A row without run columns (a partial snapshot) has no stops to re-express.
+    }
+    graph.set(key, { ...entity, value });
   }
 }
 
@@ -803,7 +825,9 @@ function reconcileBranchedHistory(occurrenceId: string, choice: "local" | "hoste
   // The answer decides the status; every other group only one side changed stays (a Note
   // the other side alone added is kept, as in B17).
   const base = baseline.get(key), mine = local.get(key), theirs = hosted.get(key);
-  const fieldwise = base && mine && theirs ? mergeFieldGroups(base, mine, theirs, new Map(), choice) : null;
+  // With no baseline row (both sides added it), each group starts empty: a group only one
+  // side set (a Note) stays. Only a row the other side lacks is taken whole.
+  const fieldwise = mine && theirs ? mergeFieldGroups(base ?? { ...chosen, value: {} }, mine, theirs, new Map(), choice) : null;
   const row: AccountSyncEntity = fieldwise && isObject(fieldwise.value) && isObject(chosen.value)
     ? { ...chosen, value: { ...fieldwise.value, ...Object.fromEntries(OCCURRENCE_STATUS_FIELDS.map((name) => [name, (chosen.value as Record<string, Json>)[name] ?? null])) } }
     : chosen;
@@ -968,8 +992,15 @@ function nestedGroupLeaders(rows: readonly AccountSyncEntity[]): string[] {
     .map(({ id }) => id).sort(compareText);
 }
 
-/** Fields a Behavior write may change without configuration history (apply_account_sync_plan). */
-const OUTSIDE_CONFIGURATION = ["title", "description", "updated_at", "sub_behavior_sort_order"] as const;
+/**
+ * Fields a Behavior write may change without configuration history (apply_account_sync_plan).
+ * The default duration, archive notes and the automatic-archive marker are current Behavior
+ * metadata outside the configuration-history vocabulary (docs/DATA_MODEL.md, Tickets 125,
+ * 142-143): no store writes an event for them.
+ */
+const OUTSIDE_CONFIGURATION = ["title", "description", "updated_at", "sub_behavior_sort_order", "default_duration_minutes", "archive_notes", "auto_archived_at"] as const;
+/** Legacy columns each store derives from a Behavior's schedules (its first schedule's rule and time). */
+const SCHEDULE_MIRRORS = ["recurrence_rule", "scheduled_time"] as const;
 
 /**
  * B11, B14, B16, B17, B18: the account accepts a Behavior's definition or configuration
@@ -1025,13 +1056,14 @@ function withBehaviorHistory(rows: readonly AccountSyncEntity[], hosted: Map<str
       } else if (configuration({ ...value, current_configuration_event_id: before.current_configuration_event_id ?? null }) === configuration(before)) {
         // Nothing the account describes changed; the account keeps its current event.
         value.current_configuration_event_id = before.current_configuration_event_id ?? null;
-      } else if (sameConfiguration(reference, graph, entity.id)) {
-        // Only columns the configuration does not describe differ (a legacy schedule mirror
-        // one store derives differently). The account refuses them without an event and
-        // there is no change to record, so the account's values stay.
-        for (const name of Object.keys({ ...before, ...value })) {
-          if ((OUTSIDE_CONFIGURATION as readonly string[]).includes(name)) continue;
-          if (name in before) value[name] = before[name]!; else delete value[name];
+      } else if (sameConfiguration(reference, graph, entity.id)
+        && [...graph.values()].some((row) => row.kind === "schedule" && field(row.value, "behavior_id") === entity.id)) {
+        // The schedules are the same, so a differing legacy mirror is only derived
+        // differently by one store: the account keeps its own. Any other column stays as
+        // merged (never dropped); the account's history check decides it.
+        for (const name of SCHEDULE_MIRRORS) if (name in before) value[name] = before[name]!;
+        if (configuration({ ...value, current_configuration_event_id: before.current_configuration_event_id ?? null }) === configuration(before)) {
+          value.current_configuration_event_id = before.current_configuration_event_id ?? null;
         }
       }
     }

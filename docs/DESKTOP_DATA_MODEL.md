@@ -1057,9 +1057,12 @@ session back (B21). `ACCOUNT_SYNC_CONTRACT` is 14; migration
 `status_event`/`branched_history` (it hides nothing from any reader; it makes 14 the
 current contract) and raises `account_sync_min_writer_contract()` to 14. No field or kind
 changes, so `shapes/contract-14.json` equals contract 13's shape plus the rule. Once the
-owner pushes the migration, every Mac build below contract 14 shows "Update Cadence" on
-apply; a build that reads branched history first fails with the message above until it
-updates (reads stay open to older contracts, as for earlier breaking contracts). The
+owner pushes the migration, every Mac build below contract 14 shows "Update Cadence". A
+build below the floor can never complete a round (every round ends in the apply, and local
+writes apply only after it), so the migration refuses its read too, with the message the
+Mac already maps to `update_required` ("Update Cadence before synchronizing account
+data.", `22023`). Without that, a contract 13 build reading branched history would fail
+while planning with the message above instead. The
 contract 14 Mac release must therefore be available before the migration reaches the
 account: both steps are the owner's. Idempotency keys include the contract, so no contract
 14 plan reuses a contract 13 receipt; a contract 13 receipt is only looked up to recover an

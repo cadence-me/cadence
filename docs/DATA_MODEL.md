@@ -1485,7 +1485,14 @@ refuses the first and writes a reset session back, so this is a breaking change
 migration raises `account_sync_min_writer_contract()` to 14 (row rule
 `status_event`/`branched_history`, which hides nothing). Once the owner pushes the
 migration, Mac builds below contract 14 show "Update Cadence", so the contract 14 Mac
-release must be available first.
+release must be available first. A build below the floor can never complete a round
+(every round ends in `apply_account_sync_plan`, and local writes apply only after it), so
+`read_account_sync_snapshot` refuses contracts below `account_sync_min_writer_contract()`
+too, with the same message ("Update Cadence before synchronizing account data.",
+`22023`); that includes the pre-contract read with no argument. Without it, a contract 13
+Mac reading branched status history fails while planning with "The hosted account
+snapshot contains branched status history." The older projections stay in
+`project_account_sync_snapshot`, covered by the SQL fixtures.
 
 - **Delete semantics (B6).** The merge and a reviewed answer follow the databases: a
   removed time entry leaves its Occurrences with a null time entry and no captured
@@ -1512,7 +1519,8 @@ release must be available first.
   nothing to is taken as it is, so a pair of equal marks one Mac merged never stops
   another Mac. Divergent marks or corrections are a review on the Occurrence. The
   answer decides the status only: every other group of the row one side alone changed
-  (a Note the other side added) stays. It keeps every event (history is append-only) and
+  (a Note the other side added) stays, also when both sides added the Occurrence (each
+  group then starts empty). It keeps every event (history is append-only) and
   appends a correction to the chosen status at each branch that ends elsewhere, with a
   deterministic id: `explicit_user_correction` (the status is the person's answer),
   `system_generated` capture, `reason_code` `account_sync_merge`. A connector match counts
@@ -1542,7 +1550,17 @@ release must be available first.
   zone, with its configuration event, whatever the merge or an answer took for it (a row
   the other side added or edited in the old zone, a step restored there). An active
   Behavior's zone is the profile's (`docs/DATETIME_STRATEGY.md`), and the account refuses
-  a plan that leaves one behind. Archived Behaviors keep their zone.
+  a plan that leaves one behind. Archived Behaviors keep their zone. As in
+  `planProfileTimezoneChange` (rule T1), an end or pause start that already happened is
+  re-expressed in the new zone so its moment stays, and one still to come keeps its wall
+  clock; "already" is judged at the latest time the rows record (the profile's
+  `updated_at` or the Behavior's history), never a clock. A top-level Behavior the other
+  side restored in the old zone moves the same way. The merge does not regenerate
+  Occurrences, set the stale sync marker or supersede today's moves. The web's next
+  generation (Timeline load or the reminder job) regenerates the moved Behavior's future
+  Unresolved Occurrences in the new zone, and the next sync carries them to the Mac (the
+  Mac's own generation leaves existing rows as they are); until then both stores show the
+  old-zone times. Today's moves are not superseded by a merged timezone change.
 - **Groups (B18, B27, B28).** A Behavior the merge leaves both under a parent and leading
   a group, and a routine whose followers no longer mirror the parent times they follow
   (or whose parent names a time it lacks), is a review on that Behavior or parent. So is
@@ -1581,10 +1599,17 @@ release must be available first.
   current configuration event, so a moved Occurrence keeps its lineage only when that is
   the current event. A Behavior detached from the parent the account's copy has gets no
   inheritance, position 0 and no selection of the parent's times
-  (`normalize_behavior_parent_link`). A Behavior whose configuration snapshot the merge
-  leaves equal to the account's keeps the account's legacy mirror columns
-  (`recurrence_rule`, `scheduled_time`), since the account accepts a configuration column
-  change only with a configuration event.
+  (`normalize_behavior_parent_link`). When a Behavior has schedules and the merge leaves
+  its configuration snapshot equal to the account's, the legacy mirror columns
+  (`recurrence_rule`, `scheduled_time`, derived from the schedules) keep the account's
+  values: a store derived them differently, and the account accepts a configuration column
+  change only with a configuration event. No other column is reverted.
+- **Behavior metadata outside configuration history.** The default duration, archive
+  notes and the automatic-archive marker are not in the configuration snapshot, and the
+  web saves them without a configuration event (Tickets 125, 142–143). They merge with the
+  rest of the Behavior's configuration group, and the account's history check in
+  `apply_account_sync_plan` no longer requires an event for them (migration
+  `20261210180833`). Before, a Mac edit of the default duration alone stopped every sync.
 - **Regenerated reminders.** A pending reminder nothing has claimed, sent or imported is
   a plan, not history. When one side replaced it with a new pending row at the same
   Occurrence, channel and send time (the Occurrence stays there) and the other side left
@@ -1594,7 +1619,12 @@ release must be available first.
   `20261210180833_account_sync_time_session_deletes.sql`, `apply_account_sync_plan`
   (its guard "A reminder can be deleted only with its Occurrence." now exempts such a
   row). Without a replacement, a reminder one side removed still comes back, and a
-  claimed, sent, failed or cancelled reminder still leaves only with its Occurrence.
+  claimed, sent, failed or cancelled reminder still leaves only with its Occurrence. The
+  store guards are deliberately wider than the merge: they accept any pending, unclaimed,
+  unsent, non-imported reminder leaving alone, because such a row holds nothing a person
+  made and the merge decides when it leaves. The `error` column is not consulted: the
+  reminder job records a failure as `failed`, and re-arming a reminder clears its error,
+  so a pending row is a plan whatever its error says.
 - **Reviewed answers that move a step.** An answer that settles a step's place takes the
   group of each parent it names from the chosen side, unless the parent has an answer of
   its own; a parent only the other side has stays as that side made it. Where an answer

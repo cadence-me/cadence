@@ -2015,3 +2015,84 @@ describe("review answers keep what only the other side changed (Ticket 405, roun
     });
   });
 });
+
+describe("complete Behavior rows (Ticket 405, round 3)", () => {
+  type Value = Record<string, Json>;
+  const at = "2026-12-01T15:00:00.000000Z";
+  const profile = (timezone: string, updatedAt = at): AccountSyncEntity => ({ kind: "profile", id: "profile", value: { id: "profile", timezone, updated_at: updatedAt } });
+  const complete = (id: string, extra: Value = {}): AccountSyncEntity => ({ kind: "behavior", id, value: {
+    id, user_id: "owner", title: id, description: null, category_id: null, recurrence_rule: { frequency: "daily", interval: 1 }, scheduled_time: "09:00:00",
+    timezone: "America/New_York", browser_reminder_enabled: true, email_reminder_enabled: false, reminder_offset_minutes: 0, active: true,
+    archived_at: null, archive_notes: [], default_duration_minutes: 20, end_on: null, end_time: null, pause_from_on: null, pause_from_time: null,
+    pause_back_on: null, auto_archived_at: null, location_text: null, where_kind: null, is_opportunity: false, parent_behavior_id: null,
+    sub_behavior_sort_order: 0, inherit_parent_schedule: false, routine_schedule: null, alongside: null, current_configuration_event_id: `c-${id}`,
+    created_at: "2026-11-01T12:00:00.000000Z", updated_at: "2026-11-01T12:00:00.000000Z", ...extra,
+  } });
+  const scheduleOf = (id: string): AccountSyncEntity[] => [
+    { kind: "schedule", id: `s-${id}`, value: { id: `s-${id}`, behavior_id: id, recurrence_rule: { frequency: "daily", interval: 1 }, sort_order: 0 } },
+    { kind: "schedule_slot", id: `t-${id}`, value: { id: `t-${id}`, behavior_id: id, behavior_schedule_id: `s-${id}`, kind: "exact", preset: null, start_time: "09:00:00", end_time: null, sort_order: 0 } },
+    { kind: "configuration_event", id: `c-${id}`, value: { id: `c-${id}`, behavior_id: id, recorded_at: "2026-11-01T12:00:00.000000Z", created_at: "2026-11-01T12:00:00.000000Z" } },
+  ];
+  const rows = (...entities: AccountSyncEntity[]) => snapshot(entities);
+  const behaviorIn = (result: { mergedEntities: readonly AccountSyncEntity[] }, id: string) => result.mergedEntities.find(({ kind, id: rowId }) => kind === "behavior" && rowId === id)!.value as Value;
+
+  it("carries a default duration only the Mac changed to the account, with no configuration event (finding 1)", () => {
+    const base = rows(profile("America/New_York"), complete("b"), ...scheduleOf("b"));
+    const local = rows(profile("America/New_York"), complete("b", { default_duration_minutes: 45, updated_at: "2026-12-01T15:05:00.000000Z" }), ...scheduleOf("b"));
+    const result = plan(base, local, base);
+    expect(result.conflicts).toEqual([]);
+    expect(result.localWrites).toEqual([]);
+    expect(result.hostedWrites.map(({ kind, id }) => `${kind}:${id}`)).toEqual(["behavior:b"]);
+    expect(result.hostedWrites[0]!.value).toMatchObject({ default_duration_minutes: 45, current_configuration_event_id: "c-b" });
+  });
+
+  it("keeps archive notes only one side edited, and the account's schedule mirrors when the schedules match (finding 1)", () => {
+    const note = { id: "11111111-1111-4111-8111-111111111111", archived_at: "2026-11-02T12:00:00.000000Z", note: "Too cold", updated_at: "2026-11-02T12:00:00.000000Z" };
+    const base = rows(profile("America/New_York"), complete("b", { scheduled_time: "09:00:00" }), ...scheduleOf("b"));
+    const local = rows(profile("America/New_York"), complete("b", { scheduled_time: "09:00", archive_notes: [note], updated_at: "2026-12-01T15:05:00.000000Z" }), ...scheduleOf("b"));
+    const result = plan(base, local, base);
+    expect(result.conflicts).toEqual([]);
+    expect(behaviorIn(result, "b")).toMatchObject({ archive_notes: [note], scheduled_time: "09:00:00", current_configuration_event_id: "c-b" });
+    expect(result.hostedWrites.filter(({ kind }) => kind === "configuration_event")).toEqual([]);
+  });
+
+  it("re-expresses a past end when the profile timezone moves an active Behavior (finding 2)", () => {
+    const base = rows(profile("America/New_York"), complete("walk"), ...scheduleOf("walk"));
+    // The Mac moved the profile (and its own Behavior) to Tokyo; the account added one in New York.
+    const moved = complete("walk", { timezone: "Asia/Tokyo", current_configuration_event_id: "c-walk-tokyo", updated_at: at });
+    const local = rows(profile("Asia/Tokyo"), moved, ...scheduleOf("walk"),
+      { kind: "configuration_event", id: "c-walk-tokyo", value: { id: "c-walk-tokyo", behavior_id: "walk", recorded_at: at, created_at: at } });
+    const ended = complete("read", { end_on: "2026-11-20", end_time: "20:00:00", pause_from_on: "2027-01-10", pause_from_time: "20:00:00", pause_back_on: "2027-01-20" });
+    const hosted = rows(profile("America/New_York"), complete("walk"), ...scheduleOf("walk"), ended, ...scheduleOf("read"));
+    const result = plan(base, local, hosted);
+    expect(result.conflicts).toEqual([]);
+    // 2026-11-20 20:00 in New York is 2026-11-21 10:00 in Tokyo; the pause still to come keeps its wall clock.
+    expect(behaviorIn(result, "read")).toMatchObject({ timezone: "Asia/Tokyo", end_on: "2026-11-21", end_time: "10:00:00", pause_from_on: "2027-01-10", pause_from_time: "20:00:00", pause_back_on: "2027-01-20" });
+  });
+
+  it("re-expresses the past stops of a top-level Behavior the account restored in its old zone (finding 2)", () => {
+    const archived = complete("old", { active: false, archived_at: "2026-11-05T12:00:00.000000Z", end_on: "2026-11-04", end_time: "08:00:00" });
+    const base = rows(profile("America/New_York"), archived, ...scheduleOf("old"));
+    const local = rows(profile("Europe/Madrid"), archived, ...scheduleOf("old"));
+    const restored = complete("old", { active: true, end_on: "2026-11-04", end_time: "08:00:00", current_configuration_event_id: "c-old-2", updated_at: "2026-11-30T12:00:00.000000Z" });
+    const hosted = rows(profile("America/New_York"), restored, ...scheduleOf("old"),
+      { kind: "configuration_event", id: "c-old-2", value: { id: "c-old-2", behavior_id: "old", recorded_at: "2026-11-30T12:00:00.000000Z", created_at: "2026-11-30T12:00:00.000000Z" } });
+    const result = plan(base, local, hosted);
+    expect(result.conflicts).toEqual([]);
+    // 2026-11-04 08:00 in New York (13:00 UTC) is 14:00 in Madrid.
+    expect(behaviorIn(result, "old")).toMatchObject({ active: true, timezone: "Europe/Madrid", end_on: "2026-11-04", end_time: "14:00:00" });
+  });
+
+  it("keeps a Note only the other side added when both sides added the Occurrence with branched marks (finding 3)", () => {
+    const row = (status: string, note: string | null): AccountSyncEntity => ({ kind: "occurrence", id: "occ", value: { id: "occ", behavior_id: "b", status, note, origin: "opportunity", added_by: "user", scheduled_for: "2026-09-01T12:00:00Z" } });
+    const mark = (id: string, status: string): AccountSyncEntity => ({ ...history(id, "occ", null, status), value: { ...(history(id, "occ", null, status).value as Value), behavior_id: "b" } });
+    const baseline = snapshot([]);
+    const local = snapshot([row("completed", "felt good"), mark("mac", "completed")]);
+    const hosted = snapshot([row("not_completed", null), mark("web", "not_completed")]);
+    const first = plan(baseline, local, hosted);
+    expect(first.conflicts.map(({ kind, id }) => `${kind}:${id}`)).toEqual(["occurrence:occ"]);
+    const merged = resolveReviewedAccountSync({ accountLinkId: "link", baseline, local, hosted, reviewedFingerprints: first.fingerprints,
+      decisions: [{ kind: "occurrence", id: "occ", choice: "hosted" }] }).mergedEntities.find(({ kind }) => kind === "occurrence")!.value;
+    expect(merged).toMatchObject({ status: "not_completed", note: "felt good" });
+  });
+});
