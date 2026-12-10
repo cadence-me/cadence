@@ -2230,6 +2230,21 @@ npm run desktop:native:test
 npm run desktop:native:build
 ```
 
+`desktop:native:test` and `desktop:contract:test` run cargo through
+`scripts/desktop-cargo.mjs` (Ticket 400). On macOS, and on Linux with cargo and the
+Tauri libraries (`webkit2gtk-4.1`, `javascriptcoregtk-4.1`, `libsoup-3.0`), that is
+the host's own cargo, unchanged. On any other Linux host it runs the same cargo command
+in the Docker image `cadence-native-dependency-audit:1.100.1` (Rust 1.100.1 plus those
+libraries) as the calling user, with no sudo: the repository is mounted at its own
+path, so output lands in the usual `apps/desktop/src-tauri/target`, and cargo's registry
+is cached in `~/.cache/cadence-desktop-cargo`. If the image is missing the script prints
+the command that builds it from `scripts/desktop-cargo.Dockerfile`.
+`CADENCE_DESKTOP_CARGO=native|container` forces a mode. Any other cargo command for the
+crate: `npm run desktop:cargo -- test --lib` (the manifest is added). The non-macOS
+build links because `src/auth.rs` replaces the Keychain and browser functions with ones
+that fail; the app itself ships only for macOS. Native code, Keychain and WKWebView
+behaviour can only be verified on a Mac.
+
 `desktop:build` verifies frontend output. `desktop:native:build` produces
 an ad hoc signed development app with a bound bundle identity; it does not
 satisfy Developer ID signing, notarization, or final-release gates. The local
@@ -2286,6 +2301,11 @@ npm run desktop:contract:test
 SUPABASE_TELEMETRY_DISABLED=1 CADENCE_SUPABASE_CONTRACT=1 npx vitest run tests/behavior-store-supabase.contract.test.ts
 ```
 
+On Linux without `tzdata-legacy`, `desktop:contract:test` runs vitest through
+`scripts/legacy-zoneinfo.mjs`, which points `TZDIR` at `.local/zoneinfo`, a copy of the
+system zoneinfo with every link from its `tzdata.zi` (for example `Asia/Calcutta`). When
+the system already has those names, nothing changes.
+
 The Supabase contract accepts only the isolated local API on port 55321. It
 captures local CLI credentials internally, uses ordinary sessions for domain
 operations, and limits admin access to synthetic account setup and cleanup.
@@ -2306,32 +2326,48 @@ appeared, and both Macs and Postgres hold the same rows. Files named
 `*.sim.test.ts` (the simulator and the `tests/sync-known-bugs.*.sim.test.ts`
 repros) are excluded from `npm run test` unless `CADENCE_SYNC_CHAOS=1`.
 
-1. Start a local stack as in `docs/SUPABASE_WORKFLOW.md`. If another session uses
-   `habit-tracking-app`, start a second copy with its own `project_id` and ports
-   in a copied `config.toml`, behind a copy of the proxy that names that project.
-   Every published binding must show `127.0.0.1`.
-2. Build the contract binary: `cargo build --manifest-path
-   apps/desktop/src-tauri/Cargo.toml --features contract-harness --bin
-   local-store-contract`.
+1. Start a local stack with every migration applied whose API accepts HS256 tokens
+   signed with its `JWT_SECRET` (the simulator mints its own sessions). The
+   `npm run local` stack does not serve the simulator: it signs with a generated ES256
+   key and rejects those tokens. Start a second copy of the default configuration with
+   its own `project_id` and ports in a copied `config.toml`, behind a copy of
+   `scripts/supabase-docker-proxy.mjs` that names that project. Every published binding
+   must show `127.0.0.1`. Never reset or stop a stack another session uses.
+2. Build the contract binary: `npm run desktop:cargo -- build --features
+   contract-harness --bin local-store-contract`. On Linux without the Tauri libraries
+   this builds in Docker (see "Desktop commands" above); it lands in
+   `apps/desktop/src-tauri/target/debug/local-store-contract`.
 3. Export, without printing them, `CADENCE_SYNC_CHAOS=1`,
-   `CADENCE_LOCAL_SUPABASE_URL` (`API_URL` from `npm run supabase -- status -o env`,
-   loopback only), `CADENCE_LOCAL_SUPABASE_SERVICE_KEY` (`SERVICE_ROLE_KEY`),
-   `CADENCE_LOCAL_SUPABASE_PUBLISHABLE_KEY` (`PUBLISHABLE_KEY`),
-   `CADENCE_LOCAL_SUPABASE_JWT_SECRET` (`JWT_SECRET`),
-   `CADENCE_SQLITE_CONTRACT_BINARY` (the built binary; the default is
-   `apps/desktop/src-tauri/target/debug/local-store-contract`) and, for Hevy
-   completions, `CADENCE_LOCAL_SUPABASE_DB_CONTAINER` (the stack's `supabase_db_…`
-   container). On Linux the binary also needs the backward-compatible zone names
-   that macOS ships, because Node stores `Asia/Kolkata` as `Asia/Calcutta`: install
-   `tzdata-legacy`, or point `TZDIR` at a zoneinfo copy that holds them.
+   `CADENCE_LOCAL_SUPABASE_URL` (`API_URL` from `supabase status -o env` in that
+   stack's workdir, loopback only), `CADENCE_LOCAL_SUPABASE_SERVICE_KEY`
+   (`SERVICE_ROLE_KEY`), `CADENCE_LOCAL_SUPABASE_PUBLISHABLE_KEY` (`PUBLISHABLE_KEY`),
+   `CADENCE_LOCAL_SUPABASE_JWT_SECRET` (`JWT_SECRET`) and, for Hevy completions,
+   `CADENCE_LOCAL_SUPABASE_DB_CONTAINER` (the stack's `supabase_db_…` container).
+   Keeping them in a mode-0600 file outside the repository and loading it with
+   `set -a; . <file>; set +a` is the simplest way. `CADENCE_SQLITE_CONTRACT_BINARY`
+   overrides the binary path. `npm run sync:chaos` refuses to start, naming what is
+   missing, when a stack variable is absent.
+   Node stores `Asia/Kolkata` as `Asia/Calcutta`, a backward-compatible name that macOS
+   ships and Linux keeps in `tzdata-legacy`. When the system zoneinfo lacks it,
+   `sync:chaos` points `TZDIR` at `.local/zoneinfo` (built by
+   `scripts/legacy-zoneinfo.mjs`, no sudo). A replay through `npx vitest` needs
+   `node scripts/legacy-zoneinfo.mjs -- npx vitest …` for the same effect.
 4. Run `npm run sync:chaos` (seeds 0–499 in 6 shards, about an hour) or
    `npm run sync:chaos -- --seeds 0-47 --shards 4`. It prints the failures grouped
    by signature and writes `summary.jsonl` and one trace per failing seed under
    `.local/sync-chaos/`. It exits 0 only when every seed ran and converged; it lists
    seeds that wrote no result, which means a shard crashed or was stopped. A seed
    whose request the server never answers within 20 s ends there as a stall. Replay one seed with
-   `CADENCE_SYNC_CHAOS_SEEDS=17 CADENCE_SYNC_CHAOS_TRACE=all CADENCE_SYNC_CHAOS_OUT=<dir> npx vitest run tests/sync-chaos.sim.test.ts`;
+   `CADENCE_SYNC_CHAOS_SEEDS=17 CADENCE_SYNC_CHAOS_TRACE=all CADENCE_SYNC_CHAOS_OUT=<dir> node scripts/legacy-zoneinfo.mjs -- npx vitest run tests/sync-chaos.sim.test.ts`;
    `CADENCE_SYNC_CHAOS_TODAY=<date>` pins the day a campaign ran.
+
+On Linux, after the stack is up and its variables are in a file, the whole sequence is:
+
+```bash
+npm run desktop:cargo -- build --features contract-harness --bin local-store-contract
+set -a; . ~/.config/cadence/sync-chaos.env; set +a   # your file; values never printed
+CADENCE_SYNC_CHAOS=1 npm run sync:chaos -- --seeds 0-3 --shards 2
+```
 
 Each seed creates and deletes its own synthetic user. The simulator never resets
 the database. The `tests/sync-known-bugs.*` files pin each defect the simulator

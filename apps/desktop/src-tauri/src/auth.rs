@@ -13,6 +13,7 @@ const ALLOWED_KEYS: &[&str] = &[
     "pending-outlook-calendar-attempt",
 ];
 
+#[cfg(target_os = "macos")]
 extern "C" {
     fn cadence_auth_open_url(value: *const c_char) -> bool;
     fn cadence_auth_secret_set(key: *const c_char, value: *const c_char) -> bool;
@@ -20,6 +21,28 @@ extern "C" {
     fn cadence_auth_secret_remove(key: *const c_char) -> bool;
     fn cadence_auth_free(value: *mut c_char);
 }
+
+// Cadence ships only for macOS, where `native/auth.m` provides the functions above. Other
+// hosts build the crate for tests and the contract harness: there the browser and the
+// Keychain are unavailable, so every call fails the way a refused native call does.
+#[cfg(not(target_os = "macos"))]
+unsafe fn cadence_auth_open_url(_value: *const c_char) -> bool {
+    false
+}
+#[cfg(not(target_os = "macos"))]
+unsafe fn cadence_auth_secret_set(_key: *const c_char, _value: *const c_char) -> bool {
+    false
+}
+#[cfg(not(target_os = "macos"))]
+unsafe fn cadence_auth_secret_get(_key: *const c_char) -> *mut c_char {
+    std::ptr::null_mut()
+}
+#[cfg(not(target_os = "macos"))]
+unsafe fn cadence_auth_secret_remove(_key: *const c_char) -> bool {
+    false
+}
+#[cfg(not(target_os = "macos"))]
+unsafe fn cadence_auth_free(_value: *mut c_char) {}
 
 /// Keychain items (same service) that only native code reads and writes. The webview
 /// secret commands refuse these names, so ChatGPT tokens never cross the IPC boundary

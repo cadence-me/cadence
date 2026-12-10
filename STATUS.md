@@ -106,6 +106,10 @@ Check the cited entry before acting on a row.
 
 ## Recent entries
 
+## Ticket 400 complete: Rust and the desktop contract harness run on Linux — December 10, 2026
+
+Pre-iOS foundation program, Wave 0. Closes the Ticket 396 follow-up (Rust bootstrap and the `auth.rs` cfg gate). `npm run desktop:cargo` runs cargo natively or in the `cadence-native-dependency-audit:1.100.1` image with no sudo; `scripts/legacy-zoneinfo.mjs` supplies legacy zone names. On the Linux host: `cargo test --lib` 194 passed, `npm run desktop:contract:test` passed, a 4-seed `sync:chaos` smoke ran. Not verified: the macOS build (CI covers it). The simulator still needs its own stack (HS256 tokens). Platform impact: Ticket 400 table. Messaging impact: none.
+
 ## Ticket 398 complete: typed Behavior form validation in core — December 10, 2026
 
 Pre-iOS foundation program, Wave 0 (plan step `IOS-190b`). The Behavior form's rules and limits moved from `lib/services/behavior-form.ts` to the pure `packages/core/src/services/behavior-form-validation.ts`; the lib file only reads `FormData`. No behavior or message changed. `npm run verify` passed. Platform impact: Ticket 398 table. Messaging impact: none.
