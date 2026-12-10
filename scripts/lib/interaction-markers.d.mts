@@ -55,7 +55,6 @@ export function inspectDesktopReach(options: {
   interactions: Interaction[];
   files: ScannedFile[];
   exclusions: SourceExclusion[];
-  exceptions: unknown[];
   graph: { reach(file: string): Set<string> };
   registryPath?: string;
 }): string[];

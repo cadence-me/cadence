@@ -14,7 +14,6 @@ type Platform = {
   reason?: string;
 };
 type Registry = {
-  desktop_import_exceptions: Array<{ id: string; desktop_files: string[]; reason: string }>;
   interactions: Array<{ id: string; platforms: Record<string, Platform> }>;
 };
 
@@ -115,7 +114,7 @@ describe("desktop interaction parity gate", { timeout: 30_000 }, () => {
 
   it.concurrent("rejects a desktop record that cites a desktop screen which does not import the control", async () => {
     const entry = (registry: Registry, id: string) => registry.interactions.find((interaction) => interaction.id === id)!.platforms.desktop;
-    const [crossWired, falseClaim, staleException, missingException, crossWiredException] = await Promise.all([
+    const [crossWired, falseClaim, unrenderedPanel, slotOnly] = await Promise.all([
       // The Mac Export screen is cataloged, but it does not import the behavior list that INT-BEHAVIOR-001 renders.
       check((registry) => {
         entry(registry, "INT-BEHAVIOR-001").implementation = ["apps/desktop/src/export-screen.tsx"];
@@ -132,26 +131,23 @@ describe("desktop interaction parity gate", { timeout: 30_000 }, () => {
           evidence: ["tests/prompt-library-ui.test.tsx"],
         });
       }, true),
+      // The Mac's notification controls live in settings-screen.tsx; it never renders the web NotificationPermissionPanel.
       check((registry) => {
-        registry.desktop_import_exceptions.push({ id: "INT-EXPORT-009", desktop_files: ["apps/desktop/src/export-screen.tsx"], reason: "Not needed." });
+        entry(registry, "INT-SETTINGS-004").implementation!.push("components/settings/NotificationPermissionPanel.tsx");
       }),
+      // settings-screen.tsx only hosts the categoryControls slot; product.tsx renders CategoryPanel into it.
       check((registry) => {
-        registry.desktop_import_exceptions = registry.desktop_import_exceptions.filter((exception) => exception.id !== "INT-SETTINGS-004");
-      }),
-      // An excepted record still may not move to another desktop screen.
-      check((registry) => {
-        entry(registry, "INT-SETTINGS-004").implementation = ["apps/desktop/src/export-screen.tsx", "components/settings/NotificationPermissionPanel.tsx"];
+        const platform = entry(registry, "INT-SETTINGS-010");
+        platform.implementation = platform.implementation!.filter((file) => file !== "apps/desktop/src/product.tsx");
       }),
     ]);
     expect(crossWired.status).toBe(1);
     expect(crossWired.output).toContain("INT-BEHAVIOR-001 desktop needs its cited apps/desktop files (apps/desktop/src/export-screen.tsx) to reach the control: they import none of the top-level implementation's interactive files");
     expect(falseClaim.status).toBe(1);
     expect(falseClaim.output).toContain("INT-AUTH-015 desktop needs its cited apps/desktop files (apps/desktop/src/export-screen.tsx) to reach the control");
-    expect(staleException.status).toBe(1);
-    expect(staleException.output).toContain("INT-EXPORT-009 is in desktop_import_exceptions, but the Mac's imports now reach its control.");
-    expect(missingException.status).toBe(1);
-    expect(missingException.output).toContain("they do not import the desktop record's shared files components/settings/NotificationPermissionPanel.tsx");
-    expect(crossWiredException.status).toBe(1);
-    expect(crossWiredException.output).toContain("INT-SETTINGS-004 desktop cites apps/desktop/src/export-screen.tsx, but its desktop_import_exceptions entry accepts apps/desktop/src/settings-screen.tsx.");
+    expect(unrenderedPanel.status).toBe(1);
+    expect(unrenderedPanel.output).toContain("INT-SETTINGS-004 desktop needs its cited apps/desktop files (apps/desktop/src/settings-screen.tsx) to reach the control: they do not import the desktop record's shared files components/settings/NotificationPermissionPanel.tsx");
+    expect(slotOnly.status).toBe(1);
+    expect(slotOnly.output).toContain("INT-SETTINGS-010 desktop needs its cited apps/desktop files (apps/desktop/src/settings-screen.tsx) to reach the control");
   });
 });

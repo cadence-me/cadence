@@ -374,10 +374,6 @@ assert(
   `${registryPath} source_exclusions must be an array.`,
 );
 assert(
-  Array.isArray(registry.desktop_import_exceptions),
-  `${registryPath} desktop_import_exceptions must be an array.`,
-);
-assert(
   registry.source_inventory === undefined,
   `${registryPath} must not have source_inventory (removed in schema 1.5.0). Fix: list developer benches in source_exclusions with a reason, cite every other interactive file from an interaction's implementation, and run "npm run codegen" for ${LOCK_PATH}.`,
 );
@@ -681,7 +677,6 @@ failures.push(...inspectDesktopReach({
   interactions,
   files: scan.files,
   exclusions: sourceExclusions,
-  exceptions: Array.isArray(registry.desktop_import_exceptions) ? registry.desktop_import_exceptions : [],
   graph: importGraph(reader),
   registryPath,
 }));
