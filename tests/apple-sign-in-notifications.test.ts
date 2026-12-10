@@ -9,14 +9,17 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("@/lib/db/apple-sign-in.repo", () => ({
   forgetAppleSignInToken: vi.fn(),
   readAppleSignInTokens: vi.fn(),
+  receiveAppleNotification: vi.fn(),
   storeAppleSignInToken: vi.fn(),
 }));
 
 import { POST } from "@/app/api/auth/apple-notifications/route";
+import { receiveAppleNotification } from "@/lib/db/apple-sign-in.repo";
 import {
   APPLE_KEYS_URL,
   APPLE_REVOKE_URL,
   APPLE_TOKEN_URL,
+  appleNotificationJtiDigest,
   appleSubjectDigest,
   handleAppleNotificationRequest,
   prepareAppleCodeRevocation,
@@ -84,12 +87,76 @@ describe("POST /api/auth/apple-notifications", () => {
     vi.unstubAllEnvs();
   });
 
-  it.each(["consent-revoked", "account-delete"])("%s forgets the kept Apple token by subject digest only", async (type) => {
+  it.each(["consent-revoked", "account-delete"])("%s forgets the kept Apple token by subject and jti digests only", async (type) => {
     const response = await handle(post({ payload: notification(type) }));
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ result: "accepted" });
-    expect(forgetSubjectTokens).toHaveBeenCalledWith(appleSubjectDigest(SUBJECT));
+    expect(forgetSubjectTokens).toHaveBeenCalledWith({
+      jtiDigest: appleNotificationJtiDigest("jti-1"),
+      type,
+      subjectDigest: appleSubjectDigest(SUBJECT),
+    });
+    expect(appleNotificationJtiDigest("jti-1")).toMatch(/^[a-f0-9]{64}$/);
     expect(appleFetch).toHaveBeenCalledWith(APPLE_KEYS_URL, expect.anything());
+  });
+
+  it("a replayed notification answers success, acts no further, and logs nothing personal", async () => {
+    const lines: string[] = [];
+    vi.spyOn(console, "info").mockImplementation((line: unknown) => { lines.push(String(line)); });
+    forgetSubjectTokens.mockResolvedValueOnce("forgotten").mockResolvedValueOnce("replayed");
+    const first = await handle(post({ payload: notification("consent-revoked") }));
+    const replay = await handle(post({ payload: notification("consent-revoked") }));
+    expect(first.status).toBe(200);
+    expect(replay.status).toBe(200);
+    // The two answers are identical: a caller learns nothing about the receipt or the account.
+    expect(await replay.json()).toEqual(await first.json());
+    expect(forgetSubjectTokens).toHaveBeenCalledTimes(2);
+    expect(lines.join("\n")).toContain("replayed");
+    expect(lines.join("\n")).not.toContain(SUBJECT);
+    expect(lines.join("\n")).not.toContain(RELAY);
+    expect(lines.join("\n")).not.toContain("jti-1");
+  });
+
+  it.each([
+    ["no jti", { jti: undefined }],
+    ["an empty jti", { jti: "" }],
+    ["a numeric jti", { jti: 7 }],
+    ["an oversized jti", { jti: "j".repeat(257) }],
+  ])("refuses a notification with %s and forgets nothing", async (_label, extra) => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    for (const type of ["account-delete", "email-disabled"]) {
+      const response = await handle(post({ payload: notification(type, extra) }));
+      expect(response.status).toBe(400);
+      expect(await response.json()).toEqual({ result: "rejected" });
+    }
+    expect(forgetSubjectTokens).not.toHaveBeenCalled();
+  });
+
+  it("answers 503 without saying why when the database fails, so Apple sends it again", async () => {
+    const lines: string[] = [];
+    const capture = (line: unknown) => { lines.push(String(line)); };
+    vi.spyOn(console, "warn").mockImplementation(capture);
+    vi.spyOn(console, "error").mockImplementation(capture);
+    forgetSubjectTokens.mockRejectedValueOnce(new Error(`relation apple_notification_receipts for ${SUBJECT} failed`));
+    const response = await handle(post({ payload: notification("account-delete") }));
+    expect(response.status).toBe(503);
+    const body = await response.text();
+    expect(JSON.parse(body)).toEqual({ result: "unavailable" });
+    expect(body).not.toContain("relation");
+    expect(lines.join("\n")).toContain("apple_notification_unavailable");
+    expect(lines.join("\n")).not.toContain(SUBJECT);
+    expect(lines.join("\n")).not.toContain("relation");
+  });
+
+  it("calls the database through the repository by default", async () => {
+    vi.mocked(receiveAppleNotification).mockResolvedValueOnce("forgotten");
+    const response = await handleAppleNotificationRequest(post({ payload: notification("consent-revoked") }), { env, fetch: appleFetch, nowMs: NOW_MS });
+    expect(response.status).toBe(200);
+    expect(receiveAppleNotification).toHaveBeenCalledWith({
+      jtiDigest: appleNotificationJtiDigest("jti-1"),
+      type: "consent-revoked",
+      subjectDigest: appleSubjectDigest(SUBJECT),
+    });
   });
 
   it.each(["email-disabled", "email-enabled"])("%s records nothing personal and changes nothing", async (type) => {
@@ -105,13 +172,6 @@ describe("POST /api/auth/apple-notifications", () => {
 
   it("accepts a second configured audience", async () => {
     expect((await handle(post({ payload: notification("account-delete", { aud: "me.cadence.ios" }) }))).status).toBe(200);
-  });
-
-  it("without the pending database function, verifies and reports the notification, forgetting nothing", async () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
-    const response = await handleAppleNotificationRequest(post({ payload: notification("account-delete") }), { env, fetch: appleFetch, nowMs: NOW_MS });
-    expect(response.status).toBe(200);
-    expect(warn.mock.calls.flat().join(" ")).toContain("pending_schema");
   });
 
   it.each([

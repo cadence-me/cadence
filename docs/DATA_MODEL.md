@@ -278,6 +278,18 @@ method reads that identity's token before the unlink, revokes it at Apple after,
 forgets the row even when Apple refuses or is unreachable. Local check:
 `tests/apple-sign-in.local-integration.test.ts`. The bearer deletion API (Ticket 404,
 `POST /api/account/delete`) reads and revokes these rows through the same path as Settings.
+Sign in with Apple notifications (Ticket 404, migration
+`20261210174800_apple_sign_in_notification_receipts.sql`, `service_role` only):
+`apple_sign_in_forget_subject_tokens(apple_subject_digest)` deletes the rows of one subject
+digest on every account and returns the count (a digest that is not 64 lowercase hex
+characters removes nothing). `apple_sign_in_receive_notification(notification_jti_digest,
+notification_type, apple_subject_digest)` returns `(replayed, forgotten_count)`: in one
+transaction it deletes receipts older than a day, records the receipt and, only when the
+`jti` digest is new, calls the forget function. Table
+`cadence_calendar_private.apple_notification_receipts`: `jti_digest` (primary key, SHA-256
+of Apple's `jti` with a Cadence prefix), `event_type` (`consent-revoked` or
+`account-delete`), `received_at`. No Apple subject or email. RLS on, no grants to `anon` or
+`authenticated`. Local check: `tests/sql/ticket-404-apple-notification-receipts.sql`.
 
 **At least one Auth identity per user (Ticket 334, D31.3).** Trigger `keep_one_auth_identity`
 (`before delete on auth.identities`, function `cadence_private.keep_one_auth_identity()`,

@@ -1417,10 +1417,16 @@ against `https://appleid.apple.com/auth/keys` (cached an hour, refetched for an 
 most once a minute), the issuer, the audience, `exp` and an age of at most an hour, before it
 reads the event. `consent-revoked` and `account-delete` forget the kept Apple refresh token;
 the Apple sign-in method and the account stay (open question in Ticket 404). `email-disabled`
-and `email-enabled` record nothing. Until the pending database function
-`apple_sign_in_forget_subject_tokens` ships, a verified notification is answered 200 and
-reported as `apple_notification_received` with `action: pending_schema`, and nothing is
-forgotten. Other events: `apple_notification_rejected` (`reason`), `apple_notification_unavailable`
+and `email-enabled` record nothing. A notification without a `jti` is refused (400). A
+forgetting event goes to `apple_sign_in_receive_notification`, which records a receipt keyed
+by a digest of the `jti` and, on the first delivery only, deletes the kept tokens of that
+Apple subject on every account, in one transaction. A replay answers the same 200 and acts no
+further, so a replayed `consent-revoked` cannot forget a token kept by a later sign-in. A
+verified notification is reported as `apple_notification_received` with `event_type` and
+`action` (`forgotten`, `replayed` or `ignored`); `forgotten` does not say whether any row
+existed. The migration `20261210174800_apple_sign_in_notification_receipts.sql` awaits the
+owner's approval to push to the hosted database; until it is pushed a forgetting event fails
+at the database and answers 503, and Apple retries. Other events: `apple_notification_rejected` (`reason`), `apple_notification_unavailable`
 (503, so Apple may send it again). 20 rejected payloads a minute per address answer 429.
 
 **Client-secret rotation (every 5 months).** Apple rejects a client secret after its
