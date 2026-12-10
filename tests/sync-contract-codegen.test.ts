@@ -402,13 +402,15 @@ describe("add-only shape files (the versioning guard)", () => {
     const copy = schema();
     const base = kindOf(copy, "category");
     const goal = { ...structuredClone(base), kind: "codegen_goal", table: "codegen_goals", since: first };
-    goal.fields = goal.fields.map((field) => ({ ...field, since: undefined }));
-    goal.fields.push({ ...structuredClone(base.fields.find((field) => !field.owner)!), name: "codegen_color", since: first + 1, default: null });
+    type ShapeField = { name: string; owner?: boolean; since?: number };
+    type Shape = { kinds: { kind: string; fields: ShapeField[] }[]; fields: ShapeField[] };
+    goal.fields = goal.fields.map((field: ShapeField) => ({ ...field, since: undefined }));
+    goal.fields.push({ ...structuredClone(base.fields.find((field: ShapeField) => !field.owner)!), name: "codegen_color", since: first + 1, default: null });
     copy.kinds.push(goal);
-    const published = shapeOf(copy, first);
+    const published = shapeOf(copy, first) as Shape;
     const goalShape = published.kinds.find((kind) => kind.kind === "codegen_goal")!;
     expect(goalShape.fields.map((field) => field.name)).not.toContain("codegen_color");
-    expect(shapeOf(copy, first + 1).fields).toEqual([expect.objectContaining({ kind: "codegen_goal", name: "codegen_color" })]);
+    expect((shapeOf(copy, first + 1) as Shape).fields).toEqual([expect.objectContaining({ kind: "codegen_goal", name: "codegen_color" })]);
   });
 
   it("does not count a field reorder as a shape change", () => {
