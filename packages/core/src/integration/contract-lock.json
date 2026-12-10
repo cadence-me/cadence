@@ -6,13 +6,13 @@
       "contractSha256": "60dbc48411d4d5c29146e9e50a649b70e62f2ce9292cbd275833cc8c06afb0da",
       "toolsListSha256": "693fd4257b1aa436e0b3edb76a170a2c94fbf4b4697e4b2d29ce645d3c268425",
       "sections": {
-        "errors": "d003a7cc6a4532b8",
+        "errors": "527ec9bd740808a7",
         "limits": "b1f5cdd8ff079905",
         "scopes": "3d9e692aade70c54",
         "data": "3c5c0f450973758b"
       },
       "tools": [
-        { "name": "get_account_context", "since": "1.0.0", "shape": "bf80c64f44491327", "text": "a899489712190a0b" },
+        { "name": "get_account_context", "since": "1.0.0", "shape": "7a7278e326313975", "text": "a899489712190a0b" },
         { "name": "list_behaviors", "since": "1.0.0", "shape": "1989084e32c24a62", "text": "da764b6154af23d2" },
         { "name": "get_behavior", "since": "1.0.0", "shape": "af80f24c5dc92abf", "text": "faec0c00961d16c0" },
         { "name": "list_categories", "since": "1.0.0", "shape": "d043c84cace6e73a", "text": "b0f67da58f55d533" },
@@ -51,13 +51,13 @@
       "contractSha256": "5c79c767eba42dceab803b6228ec12654f8322848b0ada90307b7148fea3dc83",
       "toolsListSha256": "8b391a14f0a314f5ba5b4c39e9b6b0a4da126e8df31d3718736fe9afdfe855ab",
       "sections": {
-        "errors": "d003a7cc6a4532b8",
+        "errors": "527ec9bd740808a7",
         "limits": "b1f5cdd8ff079905",
         "scopes": "3d9e692aade70c54",
         "data": "3c5c0f450973758b"
       },
       "tools": [
-        { "name": "get_account_context", "since": "1.0.0", "shape": "d6e404bda3eebdab", "text": "a899489712190a0b" },
+        { "name": "get_account_context", "since": "1.0.0", "shape": "7a7278e326313975", "text": "a899489712190a0b" },
         { "name": "list_behaviors", "since": "1.0.0", "shape": "c0dff4199ced1302", "text": "252ac00fa338f0d3" },
         { "name": "get_behavior", "since": "1.0.0", "shape": "e4c509dc76bf3c8f", "text": "19c0a8dacdb9986d" },
         { "name": "list_categories", "since": "1.0.0", "shape": "d043c84cace6e73a", "text": "b0f67da58f55d533" },

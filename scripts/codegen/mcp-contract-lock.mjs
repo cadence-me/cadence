@@ -34,9 +34,8 @@ const digest = (value) => sha256(value).slice(0, 16);
  */
 function partDigest(value, versions) {
   let text = JSON.stringify(value);
-  versions.forEach((version, index) => {
-    text = text.replaceAll(JSON.stringify(version), `"$VERSION${index}"`);
-  });
+  // One token for both editions, so the digests still compare when the two versions meet (an R4 failure).
+  for (const version of versions) text = text.replaceAll(JSON.stringify(version), '"$VERSION"');
   return digest(text);
 }
 
