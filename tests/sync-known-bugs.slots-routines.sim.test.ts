@@ -83,7 +83,7 @@ describe.skipIf(!config)("sync bugs fixed: schedule slot uniqueness", () => {
         expect(await sync(macA)).toMatchObject({ state: "current" });
         const times = async (surface: Surface) => (await surface.behaviors()).find((row) => row.id === walk.id)!
           .schedule_slots.map((slot) => [slot.id, slot.start_time]).sort();
-        expect((await times(web)).map(([, time]) => time)).toEqual(["09:00:00", "10:00:00"]);
+        expect((await times(web)).map(([, time]) => time).sort()).toEqual(["09:00:00", "10:00:00"]);
         expect(await times(a)).toEqual(await times(web));
       });
     }

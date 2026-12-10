@@ -1602,6 +1602,38 @@ describe("sub-behavior links (contract 9)", () => {
     expect(parents("hosted")).toEqual({ a: null, b: "c", c: null });
   });
 
+  it("reviews a step linked on one side to a parent the other side archived (Ticket 405, B27)", () => {
+    const archived = (entity: AccountSyncEntity): AccountSyncEntity => ({ ...entity, value: { ...(entity.value as Record<string, unknown> as never), active: false } });
+    const baseline = snapshot([linked("p", "Routine", null), linked("c", "Floss", null)]);
+    const local = snapshot([linked("p", "Routine", null), linked("c", "Floss", "p")]);
+    const hosted = snapshot([archived(linked("p", "Routine", null)), linked("c", "Floss", null)]);
+    const review = plan(baseline, local, hosted);
+    expect(review.conflicts.map(({ kind, id }) => [kind, id])).toEqual([["behavior", "p"]]);
+    const merged = (choice: "local" | "hosted") => Object.fromEntries(resolveReviewedAccountSync({ accountLinkId: "link", baseline, local, hosted, reviewedFingerprints: review.fingerprints,
+      decisions: [{ kind: "behavior", id: "p", choice }] }).mergedEntities.filter(({ kind }) => kind === "behavior").map(({ id, value }) => [id, value as { active?: boolean; parent_behavior_id: string | null }]));
+    expect(merged("local")).toMatchObject({ p: { parent_behavior_id: null }, c: { parent_behavior_id: "p" } });
+    expect(merged("local").p!.active).not.toBe(false);
+    expect(merged("hosted")).toMatchObject({ p: { active: false }, c: { parent_behavior_id: null } });
+    // A step that was already in the archived group before the last sync is not asked about.
+    expect(plan(snapshot([archived(linked("p", "Routine", null)), linked("c", "Floss", "p")]), snapshot([archived(linked("p", "Routine", null)), linked("c", "Floss", "p")]),
+      snapshot([archived(linked("p", "Routine", null)), { ...linked("c", "Floss", "p"), value: { ...(linked("c", "Floss", "p").value as never), title: "Floss daily" } }])).conflicts).toEqual([]);
+  });
+
+  it("points an Occurrence one side generated at the configuration the merged Behavior keeps (Ticket 405, B26)", () => {
+    const behavior = (event: string, offset: number): AccountSyncEntity => ({ kind: "behavior", id: "b", value: { id: "b", title: "Walk", user_id: "owner", current_configuration_event_id: event, reminder_offset_minutes: offset } });
+    const event = (id: string): AccountSyncEntity => ({ kind: "configuration_event", id, value: { id, behavior_id: "b" } });
+    const generated = (id: string, event: string): AccountSyncEntity => ({ kind: "occurrence", id, value: { id, behavior_id: "b", behavior_configuration_event_id: event, status: "unresolved", note: null, origin: "scheduled", local_date: "2027-01-01" } });
+    const baseline = snapshot([event("e0"), behavior("e0", 0)]);
+    const local = snapshot([event("e0"), event("eMac"), behavior("eMac", 5), generated("o-mac", "eMac")]);
+    const hosted = snapshot([event("e0"), event("eWeb"), behavior("eWeb", 15)]);
+    const review = plan(baseline, local, hosted);
+    expect(review.conflicts.map(({ kind, id }) => [kind, id])).toEqual([["behavior", "b"]]);
+    const pointer = (choice: "local" | "hosted") => (resolveReviewedAccountSync({ accountLinkId: "link", baseline, local, hosted, reviewedFingerprints: review.fingerprints,
+      decisions: [{ kind: "behavior", id: "b", choice }] }).mergedEntities.find(({ id }) => id === "o-mac")!.value as { behavior_configuration_event_id: string }).behavior_configuration_event_id;
+    expect(pointer("local")).toBe("eMac");
+    expect(pointer("hosted")).toBe("eWeb");
+  });
+
   it("rejects invalid links and links to a missing parent", () => {
     expect(() => plan(empty, snapshot([linked("s", "Self", "s")]), empty)).toThrow("sub-behavior link is invalid");
     expect(() => plan(empty, snapshot([linked("s", "Solo", null, true)]), empty)).toThrow("sub-behavior link is invalid");
