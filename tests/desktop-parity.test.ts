@@ -69,7 +69,7 @@ describe("desktop interaction parity gate", () => {
   });
 
   it.concurrent("rejects claimed implementation without real desktop code and evidence", async () => {
-    const [missing, webOnly, benchOnly] = await Promise.all([check((registry) => {
+    const [missing, webOnly, benchOnly, noControl] = await Promise.all([check((registry) => {
       Object.assign(desktop(registry), {
         status: "implemented",
         implementation: ["apps/desktop/src/does-not-exist.tsx"],
@@ -90,7 +90,14 @@ describe("desktop interaction parity gate", () => {
           evidence: ["tests/desktop-native-spike.test.ts"],
         });
       }
-    }, true)]);
+    }, true), check((registry) => {
+      // A real desktop file without a control (a .ts module) is not a cataloged source either.
+      Object.assign(desktop(registry), {
+        status: "implemented",
+        implementation: ["apps/desktop/src/local-actions.ts"],
+        evidence: ["tests/desktop-store-contract.test.ts"],
+      });
+    })]);
     expect(missing.status).toBe(1);
     expect(missing.output).toContain("reference does not exist: apps/desktop/src/does-not-exist.tsx");
     expect(missing.output).toContain("reference does not exist: tests/does-not-exist.test.ts");
@@ -99,5 +106,7 @@ describe("desktop interaction parity gate", () => {
     expect(webOnly.output).toContain("structural checks alone do not prove desktop parity");
     expect(benchOnly.status).toBe(1);
     expect(benchOnly.output).toContain("needs a cataloged desktop source linked to this interaction");
+    expect(noControl.status).toBe(1);
+    expect(noControl.output).toContain("INT-TIMELINE-005 desktop needs a cataloged desktop source linked to this interaction");
   });
 });

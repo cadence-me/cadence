@@ -1,13 +1,26 @@
 import fs from "node:fs";
 import path from "node:path";
 
+import {
+  catalogedSourcePaths,
+  describeLockDrift,
+  diskReader,
+  inspectSourceLinks,
+  LOCK_PATH,
+  parseLock,
+  scanSources,
+} from "./lib/interaction-markers.mjs";
+
 const root = process.cwd();
 const arguments_ = process.argv.slice(2);
 const desktopRelease = arguments_.includes("--desktop-release");
-const registryArgument = arguments_.indexOf("--registry");
-const registryPath = registryArgument === -1
-  ? "interaction-registry.json"
-  : path.relative(root, path.resolve(arguments_[registryArgument + 1] ?? ""));
+const pathArgument = (flag, fallback) => {
+  const index = arguments_.indexOf(flag);
+  return index === -1 ? fallback : path.relative(root, path.resolve(arguments_[index + 1] ?? ""));
+};
+// --registry and --lock let tests pass a mutated copy; sources are still read from the working directory.
+const registryPath = pathArgument("--registry", "interaction-registry.json");
+const lockPath = pathArgument("--lock", LOCK_PATH);
 const schemaPath = "interaction-registry.schema.json";
 const journeyPath = "docs/UX_JOURNEY_INVENTORY.md";
 const userGuideDirectory = "docs/user-guide";
@@ -19,7 +32,7 @@ const platforms = ["web", "desktop", "marketing", "mobile"];
 
 for (let index = 0; index < arguments_.length; index += 1) {
   const argument = arguments_[index];
-  if (argument === "--registry" && arguments_[index + 1]) {
+  if ((argument === "--registry" || argument === "--lock") && arguments_[index + 1]) {
     index += 1;
   } else if (argument !== "--desktop-release") {
     failures.push(`Unknown or incomplete argument: ${argument}.`);
@@ -242,13 +255,12 @@ function inspectPlatformRecords(interaction) {
         assert(Array.isArray(record.implementation) && record.implementation.some((reference) =>
           isNonEmptyString(reference) && reference.startsWith("apps/desktop/")),
           `${label} needs a desktop implementation reference; shared or web code alone does not prove desktop usage.`);
+        // A cataloged source is a scanned file (it holds a control) that is not in source_exclusions.
         assert(Array.isArray(record.implementation) && record.implementation.some((reference) => {
           if (!isNonEmptyString(reference)) return false;
           const { file } = splitReference(reference);
-          return file.startsWith("apps/desktop/") && sourceInventory.some((source) =>
-            source.path === file && source.classification === "cataloged" &&
-            source.interaction_ids?.includes(interaction.id));
-        }), `${label} needs a cataloged desktop source linked to this interaction; a developer bench cannot establish parity.`);
+          return file.startsWith("apps/desktop/") && catalogedSources.has(file);
+        }), `${label} needs a cataloged desktop source linked to this interaction; a developer bench cannot establish parity. Fix: cite the apps/desktop file that renders the control; a file in source_exclusions or one without a control does not count.`);
       }
     } else {
       assert(record.implementation === undefined && record.evidence === undefined,
@@ -305,43 +317,6 @@ function inspectPlatformRecords(interaction) {
   }
 }
 
-function walk(directory) {
-  const files = [];
-  for (const entry of fs.readdirSync(absolute(directory), {
-    withFileTypes: true,
-  })) {
-    const relativePath = path.join(directory, entry.name);
-    if (entry.isDirectory()) {
-      files.push(...walk(relativePath));
-      continue;
-    }
-
-    files.push(relativePath);
-  }
-  return files;
-}
-
-function interactiveSourceFiles() {
-  const roots = ["app", "components", "apps/marketing/src", "public"];
-  if (exists("apps/desktop/src")) roots.push("apps/desktop/src");
-  // MCP Apps views (Ticket 377): drawn by an AI client, but still Cadence's controls.
-  if (exists("packages/mcp-views/src")) roots.push("packages/mcp-views/src");
-
-  return roots
-    .flatMap(walk)
-    .filter((file) => /\.(?:tsx|astro|js)$/.test(file))
-    .filter((file) => interactionMarkerCount(read(file)) > 0)
-    .sort();
-}
-
-function interactionMarkerCount(content) {
-  return (
-    content.match(
-      /<(?:Link|a|button|form|input|select|textarea|summary)\b|\bon(?:Click|Submit|Change|KeyDown|MouseDown|PointerDown|TouchStart|TouchMove|TouchEnd|Toggle)=|\bself\.addEventListener\(\s*["']notificationclick["']/g,
-    ) ?? []
-  ).length;
-}
-
 assert(exists(registryPath), `Missing ${registryPath}.`);
 assert(exists(schemaPath), `Missing ${schemaPath}.`);
 assert(exists(journeyPath), `Missing ${journeyPath}.`);
@@ -360,8 +335,8 @@ assert(
   `${registryPath} must reference ./interaction-registry.schema.json.`,
 );
 assert(
-  registry.schema_version === "1.4.0" && schema.properties.schema_version.const === "1.4.0",
-  `${registryPath} and schema schema_version must be 1.4.0.`,
+  registry.schema_version === "1.5.0" && schema.properties.schema_version.const === "1.5.0",
+  `${registryPath} and schema schema_version must be 1.5.0.`,
 );
 assert(
   registry.registry_id === "cadence.user-interactions",
@@ -386,8 +361,12 @@ assert(
 );
 assert(Array.isArray(registry.surfaces), `${registryPath} surfaces must be an array.`);
 assert(
-  Array.isArray(registry.source_inventory),
-  `${registryPath} source_inventory must be an array.`,
+  Array.isArray(registry.source_exclusions),
+  `${registryPath} source_exclusions must be an array.`,
+);
+assert(
+  registry.source_inventory === undefined,
+  `${registryPath} must not have source_inventory (removed in schema 1.5.0). Fix: list developer benches in source_exclusions with a reason, cite every other interactive file from an interaction's implementation, and run "npm run codegen" for ${LOCK_PATH}.`,
 );
 assert(
   Array.isArray(registry.interactions),
@@ -395,15 +374,20 @@ assert(
 );
 
 const surfaces = Array.isArray(registry.surfaces) ? registry.surfaces : [];
-const sourceInventory = Array.isArray(registry.source_inventory)
-  ? registry.source_inventory
+const sourceExclusions = Array.isArray(registry.source_exclusions)
+  ? registry.source_exclusions
   : [];
+// Every .tsx, .astro and .js file under the source roots that holds a control
+// (scripts/lib/interaction-markers.mjs). Scanned before the entries, because
+// the desktop parity rule reads it.
+const scan = scanSources(diskReader(root));
+failures.push(...scan.problems);
+const catalogedSources = catalogedSourcePaths(scan.files, sourceExclusions);
 const interactions = Array.isArray(registry.interactions)
   ? registry.interactions
   : [];
 const surfaceIds = new Set();
 const interactionIds = new Set();
-const sourcePaths = new Set();
 const allowedSurfaceKinds = new Set([
   "public",
   "authenticated",
@@ -668,106 +652,26 @@ for (const interaction of interactions) {
   }
 }
 
-// Interaction ids whose implementation references (top-level or per platform) name a file.
-const interactionIdsByImplementationFile = new Map();
-for (const interaction of interactions) {
-  if (!isNonEmptyString(interaction?.id)) continue;
-  const references = [
-    ...(Array.isArray(interaction.implementation) ? interaction.implementation : []),
-    ...Object.values(interaction.platforms && typeof interaction.platforms === "object" ? interaction.platforms : {})
-      .flatMap((record) => (Array.isArray(record?.implementation) ? record.implementation : [])),
-  ];
-  for (const reference of references) {
-    if (typeof reference !== "string") continue;
-    const { file } = splitReference(reference);
-    if (!interactionIdsByImplementationFile.has(file)) interactionIdsByImplementationFile.set(file, new Set());
-    interactionIdsByImplementationFile.get(file).add(interaction.id);
-  }
-}
+// Source files and links: G1 every interactive file is cited or excluded, G2 no
+// stale exclusion, G4 no cited exclusion, G5 every interaction cites a
+// cataloged file, plus data-interaction ids in source.
+failures.push(...inspectSourceLinks({ files: scan.files, exclusions: sourceExclusions, interactions, registryPath }));
 
-const MARKER_COUNT_ID_LIMIT = 12;
-
-function interactionsTiedToSource(source) {
-  const ids = new Set([
-    ...(Array.isArray(source.interaction_ids) ? source.interaction_ids : []),
-    ...(interactionIdsByImplementationFile.get(source.path) ?? []),
-  ]);
-  const sorted = [...ids].filter((id) => typeof id === "string").sort();
-  if (sorted.length === 0) return "No interaction ids are tied to this file.";
-  const shown = sorted.slice(0, MARKER_COUNT_ID_LIMIT).join(", ");
-  const more = sorted.length > MARKER_COUNT_ID_LIMIT ? ` and ${sorted.length - MARKER_COUNT_ID_LIMIT} more` : "";
-  return `Interactions tied to this file: ${shown}${more}.`;
-}
-
-for (const source of sourceInventory) {
-  assert(isNonEmptyString(source.path), "Every source_inventory entry needs a path.");
-  assert(!sourcePaths.has(source.path), `Duplicate source_inventory path: ${source.path}.`);
-  sourcePaths.add(source.path);
-  assert(exists(source.path), `Interactive source does not exist: ${source.path}.`);
-  assert(
-    Number.isInteger(source.interaction_marker_count) &&
-      source.interaction_marker_count > 0,
-    `${source.path} interaction_marker_count must be a positive integer.`,
-  );
-  if (exists(source.path)) {
-    const actualMarkerCount = interactionMarkerCount(read(source.path));
-    assert(
-      source.interaction_marker_count === actualMarkerCount,
-      `${source.path} interaction marker count changed: registry=${String(
-        source.interaction_marker_count,
-      )}, source=${actualMarkerCount}. ${interactionsTiedToSource(source)} A control was added or removed: review those entries' text (name, triggers, effects, platforms), not only the number, then update the registry count.`,
-    );
-  }
-  assert(
-    source.classification === "cataloged" || source.classification === "excluded",
-    `${source.path} has invalid classification ${String(source.classification)}.`,
-  );
-  assert(Array.isArray(source.interaction_ids), `${source.path} interaction_ids must be an array.`);
-  if (source.classification === "cataloged") {
-    assert(
-      source.interaction_ids.length > 0,
-      `${source.path} is cataloged but has no interaction ids.`,
-    );
+// The committed lock records the controls at the last acknowledgement. A
+// difference names what changed and the interactions to re-read.
+if (!exists(lockPath)) {
+  failures.push(`Missing ${lockPath}. Rule: the interaction marker lock is committed so a changed control shows in review. Fix: run "npm run codegen" and commit ${LOCK_PATH}.`);
+} else {
+  const lock = parseLock(read(lockPath));
+  if (!lock) {
+    failures.push(`${lockPath} is not an interaction marker lock (a JSON object with a "markers" array of "<file> <control>" strings). Fix: run "npm run codegen" and commit ${LOCK_PATH}.`);
   } else {
-    assert(
-      source.interaction_ids.length === 0,
-      `${source.path} is excluded and must not list interaction ids.`,
-    );
-    assert(isNonEmptyString(source.reason), `${source.path} exclusion needs a reason.`);
-  }
-  for (const interactionId of source.interaction_ids ?? []) {
-    assert(
-      interactionIds.has(interactionId),
-      `${source.path} references unknown interaction ${interactionId}.`,
-    );
+    failures.push(...describeLockDrift({ lock, files: scan.files, interactions, exclusions: sourceExclusions, lockPath: LOCK_PATH }));
   }
 }
 
-const inventoriedInteractionIds = new Set(
-  sourceInventory.flatMap((source) => source.interaction_ids ?? []),
-);
-for (const interactionId of interactionIds) {
-  assert(
-    inventoriedInteractionIds.has(interactionId),
-    `${interactionId} is not linked from source_inventory.`,
-  );
-}
-
-const scannedSources = interactiveSourceFiles();
-for (const scannedSource of scannedSources) {
-  assert(
-    sourcePaths.has(scannedSource),
-    `Interactive source is missing from source_inventory: ${scannedSource}.`,
-  );
-}
 for (const featureId of featureIds) {
   assert(coveredFeatureIds.has(featureId), `Feature ${featureId} has no interaction in ${registryPath}.`);
-}
-for (const sourcePath of sourcePaths) {
-  assert(
-    scannedSources.includes(sourcePath),
-    `source_inventory path no longer contains a recognized interaction marker: ${sourcePath}.`,
-  );
 }
 
 const journeyIds = [...read(journeyPath).matchAll(/^### (J\d{2})\b/gm)].map(

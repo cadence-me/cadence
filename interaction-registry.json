@@ -1,9 +1,9 @@
 {
   "$schema": "./interaction-registry.schema.json",
-  "schema_version": "1.4.0",
+  "schema_version": "1.5.0",
   "registry_id": "cadence.user-interactions",
   "product": "Cadence",
-  "updated": "2026-11-30",
+  "updated": "2026-12-09",
   "scope": {
     "unit": "One entry per meaningful user intent; equivalent controls with the same effect are represented as variants or multiple triggers.",
     "includes": [
@@ -144,1494 +144,94 @@
       ]
     }
   ],
-  "source_inventory": [
-    {
-      "path": "apps/desktop/src/account/account-panel.tsx",
-      "classification": "cataloged",
-      "interaction_marker_count": 41,
-      "interaction_ids": [
-        "INT-AUTH-004",
-        "INT-AUTH-005",
-        "INT-AUTH-006",
-        "INT-AUTH-007",
-        "INT-AUTH-008",
-        "INT-AUTH-009",
-        "INT-AUTH-011",
-        "INT-AUTH-012",
-        "INT-AUTH-013",
-        "INT-AUTH-014"
-      ]
-    },
-    {
-      "path": "apps/desktop/src/local-database-controls.tsx",
-      "classification": "cataloged",
-      "interaction_marker_count": 12,
-      "interaction_ids": [
-        "INT-DATABASE-001",
-        "INT-DATABASE-002",
-        "INT-DATABASE-003",
-        "INT-DATABASE-004"
-      ]
-    },
-    {
-      "path": "apps/desktop/src/desktop-update-panel.tsx",
-      "classification": "cataloged",
-      "interaction_marker_count": 20,
-      "interaction_ids": [
-        "INT-DESKTOP-002"
-      ]
-    },
-    {
-      "path": "apps/desktop/src/export-screen.tsx",
-      "classification": "cataloged",
-      "interaction_marker_count": 2,
-      "interaction_ids": [
-        "INT-DESKTOP-001",
-        "INT-EXPORT-001",
-        "INT-EXPORT-002",
-        "INT-EXPORT-003",
-        "INT-EXPORT-004",
-        "INT-EXPORT-005",
-        "INT-EXPORT-006",
-        "INT-EXPORT-007",
-        "INT-EXPORT-008",
-        "INT-EXPORT-009",
-        "INT-EXPORT-010",
-        "INT-EXPORT-011",
-        "INT-EXPORT-012",
-        "INT-EXPORT-013",
-        "INT-EXPORT-014",
-        "INT-EXPORT-015",
-        "INT-EXPORT-016",
-        "INT-EXPORT-017",
-        "INT-EXPORT-019",
-        "INT-EXPORT-018"
-      ]
-    },
-    {
-      "path": "apps/desktop/src/settings-screen.tsx",
-      "classification": "cataloged",
-      "interaction_marker_count": 6,
-      "interaction_ids": [
-        "INT-SETTINGS-004",
-        "INT-ONBOARD-001",
-        "INT-SETTINGS-001",
-        "INT-SETTINGS-003",
-        "INT-SETTINGS-002",
-        "INT-SETTINGS-010",
-        "INT-SETTINGS-011",
-        "INT-SETTINGS-012",
-        "INT-SETTINGS-013",
-        "INT-SETTINGS-015",
-        "INT-SETTINGS-016",
-        "INT-SETTINGS-017",
-        "INT-SETTINGS-018"
-      ]
-    },
-    {
-      "path": "apps/desktop/src/onboarding-guide.tsx",
-      "classification": "cataloged",
-      "interaction_marker_count": 6,
-      "interaction_ids": [
-        "INT-ONBOARD-001",
-        "INT-ONBOARD-002"
-      ]
-    },
-    {
-      "path": "components/layout/WebRuntimeProvider.tsx",
-      "classification": "cataloged",
-      "interaction_marker_count": 1,
-      "interaction_ids": [
-        "INT-BEHAVIOR-001",
-        "INT-BEHAVIOR-002"
-      ]
-    },
-    {
-      "path": "apps/desktop/src/desktop-app.tsx",
-      "classification": "cataloged",
-      "interaction_marker_count": 22,
-      "interaction_ids": [
-        "INT-SHELL-001",
-        "INT-SHELL-002",
-        "INT-SHELL-004",
-        "INT-SHELL-005",
-        "INT-SHELL-006",
-        "INT-AUTH-010",
-        "INT-SHELL-003",
-        "INT-CHAT-004"
-      ]
-    },
-    {
-      "path": "apps/desktop/src/behaviors-screen.tsx",
-      "classification": "cataloged",
-      "interaction_marker_count": 2,
-      "interaction_ids": [
-        "INT-BEHAVIOR-001",
-        "INT-BEHAVIOR-002",
-        "INT-BEHAVIOR-003",
-        "INT-BEHAVIOR-004",
-        "INT-BEHAVIOR-005",
-        "INT-BEHAVIOR-006",
-        "INT-BEHAVIOR-007",
-        "INT-BEHAVIOR-019",
-        "INT-BEHAVIOR-020",
-        "INT-BEHAVIOR-022",
-        "INT-BEHAVIOR-023",
-        "INT-BEHAVIOR-008",
-        "INT-BEHAVIOR-009",
-        "INT-BEHAVIOR-010",
-        "INT-BEHAVIOR-011",
-        "INT-BEHAVIOR-012",
-        "INT-BEHAVIOR-013",
-        "INT-BEHAVIOR-014",
-        "INT-BEHAVIOR-015",
-        "INT-BEHAVIOR-016",
-        "INT-BEHAVIOR-018",
-        "INT-BEHAVIOR-021",
-        "INT-BEHAVIOR-024",
-        "INT-BEHAVIOR-025",
-        "INT-BEHAVIOR-026",
-        "INT-BEHAVIOR-027",
-        "INT-BEHAVIOR-028",
-        "INT-BEHAVIOR-030",
-        "INT-BEHAVIOR-031",
-        "INT-TRAVEL-005",
-        "INT-PLACE-006",
-        "INT-PLACE-007",
-        "INT-PLACE-008",
-        "INT-PLACE-009",
-        "INT-PLACE-010",
-        "INT-BEHAVIOR-032",
-        "INT-BEHAVIOR-033",
-        "INT-BEHAVIOR-034",
-        "INT-BEHAVIOR-035",
-        "INT-BEHAVIOR-036",
-        "INT-BEHAVIOR-037",
-        "INT-BEHAVIOR-038",
-        "INT-BEHAVIOR-039",
-        "INT-BEHAVIOR-040",
-        "INT-BEHAVIOR-041",
-        "INT-BEHAVIOR-042",
-        "INT-BEHAVIOR-043",
-        "INT-BEHAVIOR-044",
-        "INT-BEHAVIOR-045",
-        "INT-BEHAVIOR-046",
-        "INT-BEHAVIOR-047",
-        "INT-PERIOD-002",
-        "INT-PERIOD-003",
-        "INT-PERIOD-004"
-      ]
-    },
-    {
-      "path": "apps/desktop/src/product.tsx",
-      "classification": "cataloged",
-      "interaction_marker_count": 2,
-      "interaction_ids": [
-        "INT-DESKTOP-001",
-        "INT-NOTIFICATION-001",
-        "INT-TIMELINE-011",
-        "INT-BEHAVIOR-029",
-        "INT-SETTINGS-018",
-        "INT-CALENDAR-001",
-        "INT-CALENDAR-002",
-        "INT-CALENDAR-003",
-        "INT-CALENDAR-004",
-        "INT-BRIEF-001",
-        "INT-BRIEF-002",
-        "INT-BRIEF-003",
-        "INT-BRIEF-004",
-        "INT-TRAVEL-001",
-        "INT-TRAVEL-002",
-        "INT-TRAVEL-003",
-        "INT-TRAVEL-004",
-        "INT-TRAVEL-008",
-        "INT-TRAVEL-009",
-        "INT-TRAVEL-010",
-        "INT-TRAVEL-006",
-        "INT-TRAVEL-007",
-        "INT-CALENDAR-008",
-        "INT-CALENDAR-009",
-        "INT-CALENDAR-010",
-        "INT-CALENDAR-011",
-        "INT-CONNECTOR-001",
-        "INT-CONNECTOR-002",
-        "INT-CONNECTOR-003",
-        "INT-CALENDAR-012",
-        "INT-CALENDAR-013",
-        "INT-CALENDAR-014",
-        "INT-CALENDAR-015",
-        "INT-PLACE-001",
-        "INT-PLACE-002",
-        "INT-PLACE-003",
-        "INT-PLACE-004",
-        "INT-PLACE-005",
-        "INT-PLACE-006",
-        "INT-PLACE-007",
-        "INT-TRAVEL-011",
-        "INT-TRAVEL-012",
-        "INT-TRAVEL-013",
-        "INT-TRAVEL-014",
-        "INT-SETTINGS-019",
-        "INT-SETTINGS-020",
-        "INT-SETTINGS-021"
-      ]
-    },
-    {
-      "path": "apps/desktop/src/timeline-screen.tsx",
-      "classification": "cataloged",
-      "interaction_marker_count": 4,
-      "interaction_ids": [
-        "INT-TIMELINE-001",
-        "INT-NOTIFICATION-001",
-        "INT-TIMELINE-004",
-        "INT-TIMELINE-005",
-        "INT-TIMELINE-006",
-        "INT-TIMELINE-007",
-        "INT-TIMELINE-008",
-        "INT-TIMELINE-009",
-        "INT-TIMELINE-002",
-        "INT-TIMELINE-003",
-        "INT-CALENDAR-005",
-        "INT-CALENDAR-006",
-        "INT-CALENDAR-007",
-        "INT-SHELL-001",
-        "INT-TIMELINE-010",
-        "INT-BRIEF-001",
-        "INT-BRIEF-002",
-        "INT-BRIEF-003",
-        "INT-BRIEF-005",
-        "INT-WEATHER-001",
-        "INT-TIMELINE-012",
-        "INT-TIMELINE-018",
-        "INT-TIMELINE-019",
-        "INT-TIMELINE-020",
-        "INT-ADVISOR-001",
-        "INT-ADVISOR-002",
-        "INT-ADVISOR-003",
-        "INT-ADVISOR-004",
-        "INT-ADVISOR-005",
-        "INT-TIMELINE-021",
-        "INT-TIMELINE-022",
-        "INT-TIMELINE-023",
-        "INT-TIMELINE-024",
-        "INT-BRIEF-010",
-        "INT-TIMELINE-025",
-        "INT-TIMELINE-026",
-        "INT-TIMELINE-027",
-        "INT-TIMELINE-028",
-        "INT-BRIEF-011",
-        "INT-PERIOD-001",
-        "INT-PERIOD-002",
-        "INT-PERIOD-003",
-        "INT-PERIOD-004",
-        "INT-BEHAVIOR-030"
-      ],
-      "reason": "Product Timeline uses a local show-more callback. Full native workflow verification remains pending."
-    },
-    {
-      "path": "apps/desktop/src/desktop-error-boundary.tsx",
-      "classification": "cataloged",
-      "interaction_marker_count": 2,
-      "interaction_ids": [
-        "INT-DESKTOP-001"
-      ]
-    },
-    {
-      "path": "apps/desktop/src/settings-bench.tsx",
-      "classification": "excluded",
-      "interaction_marker_count": 4,
-      "interaction_ids": [],
-      "reason": "Synthetic developer-only Settings fixtures; no native updates or file mutations."
-    },
-    {
-      "path": "apps/desktop/src/main.tsx",
-      "classification": "excluded",
-      "interaction_marker_count": 28,
-      "interaction_ids": [],
-      "reason": "Ticket 108 developer-only native boundary bench, not a desktop tracking implementation."
-    },
-    {
-      "path": "app/(auth)/login/SignInMethods.tsx",
-      "classification": "cataloged",
-      "interaction_marker_count": 2,
-      "interaction_ids": [
-        "INT-AUTH-001",
-        "INT-AUTH-015",
-        "INT-AUTH-016"
-      ]
-    },
-    {
-      "path": "app/(auth)/login/page.tsx",
-      "classification": "cataloged",
-      "interaction_marker_count": 5,
-      "interaction_ids": [
-        "INT-AUTH-002",
-        "INT-AUTH-003"
-      ]
-    },
-    {
-      "path": "app/(auth)/login/email/EmailSignInSteps.tsx",
-      "classification": "cataloged",
-      "interaction_marker_count": 13,
-      "interaction_ids": [
-        "INT-AUTH-015"
-      ]
-    },
-    {
-      "path": "app/(auth)/login/email/mac/MacEmailCodeRequest.tsx",
-      "classification": "cataloged",
-      "interaction_marker_count": 3,
-      "interaction_ids": [
-        "INT-AUTH-004"
-      ]
-    },
-    {
-      "path": "app/(auth)/login/confirm/page.tsx",
-      "classification": "cataloged",
-      "interaction_marker_count": 3,
-      "interaction_ids": [
-        "INT-AUTH-015"
-      ]
-    },
-    {
-      "path": "app/design-system/DayProgressBench.tsx",
-      "classification": "excluded",
-      "interaction_marker_count": 27,
-      "interaction_ids": [],
-      "reason": "Ticket 132 development-only synthetic comparison bench. No production interaction or provider access."
-    },
-    {
-      "path": "app/design-system/AdvisorPlacementBench.tsx",
-      "classification": "excluded",
-      "interaction_marker_count": 69,
-      "interaction_ids": [],
-      "reason": "Advisor plan 4D development-only placement bench with synthetic tips. Not a product surface; no account or provider access."
-    },
+  "source_exclusions": [
     {
       "path": "app/design-system/AdvisorAvatarBench.tsx",
-      "classification": "excluded",
-      "interaction_marker_count": 4,
-      "interaction_ids": [],
       "reason": "Development-only bench of the advisor avatar's states, gestures and movement trials (Tickets 343 to 346). Its links replay a gesture or a trial movement. Not a product surface; no account or provider access."
     },
     {
-      "path": "app/design-system/HorseAvatarTrial.tsx",
-      "classification": "excluded",
-      "interaction_marker_count": 9,
-      "interaction_ids": [],
-      "reason": "Development-only trial of an animated advisor horse avatar with sample advice. Not a product surface; no account or provider access."
-    },
-    {
-      "path": "app/design-system/AlertNoticeBench.tsx",
-      "classification": "excluded",
-      "interaction_marker_count": 1,
-      "interaction_ids": [],
-      "reason": "Development-only bench for the shared alert notice (advisor plan Phase 1C). Its one sample action button does nothing. No account or provider access."
-    },
-    {
-      "path": "app/design-system/page.tsx",
-      "classification": "excluded",
-      "interaction_marker_count": 30,
-      "interaction_ids": [],
-      "reason": "Local dev-only component bench, not a product surface."
-    },
-    {
-      "path": "apps/marketing/src/layouts/BaseLayout.astro",
-      "classification": "cataloged",
-      "interaction_marker_count": 13,
-      "interaction_ids": [
-        "INT-MKT-001",
-        "INT-MKT-002",
-        "INT-MKT-004",
-        "INT-MKT-005",
-        "INT-MKT-010",
-        "INT-MKT-012"
-      ]
-    },
-    {
-      "path": "apps/marketing/src/pages/about.astro",
-      "classification": "cataloged",
-      "interaction_marker_count": 5,
-      "interaction_ids": [
-        "INT-MKT-007",
-        "INT-MKT-008"
-      ]
-    },
-    {
-      "path": "apps/marketing/src/pages/cadent.astro",
-      "classification": "cataloged",
-      "interaction_marker_count": 2,
-      "interaction_ids": [
-        "INT-MKT-011"
-      ]
-    },
-    {
-      "path": "apps/marketing/src/pages/docs.astro",
-      "classification": "cataloged",
-      "interaction_marker_count": 10,
-      "interaction_ids": [
-        "INT-MKT-007",
-        "INT-MKT-009",
-        "INT-MKT-010",
-        "INT-MKT-011"
-      ]
-    },
-    {
-      "path": "apps/marketing/src/pages/examples.astro",
-      "classification": "cataloged",
-      "interaction_marker_count": 3,
-      "interaction_ids": [
-        "INT-MKT-009",
-        "INT-MKT-011"
-      ]
-    },
-    {
-      "path": "apps/marketing/src/pages/faq.astro",
-      "classification": "cataloged",
-      "interaction_marker_count": 3,
-      "interaction_ids": [
-        "INT-MKT-006",
-        "INT-MKT-008"
-      ]
-    },
-    {
-      "path": "apps/marketing/src/pages/index.astro",
-      "classification": "cataloged",
-      "interaction_marker_count": 6,
-      "interaction_ids": [
-        "INT-MKT-006",
-        "INT-MKT-007",
-        "INT-MKT-008",
-        "INT-MKT-009",
-        "INT-MKT-011"
-      ]
-    },
-    {
-      "path": "components/behaviors/BehaviorCreateSection.tsx",
-      "classification": "cataloged",
-      "interaction_marker_count": 3,
-      "interaction_ids": [
-        "INT-BEHAVIOR-004",
-        "INT-BEHAVIOR-032"
-      ]
-    },
-    {
-      "path": "components/behaviors/BehaviorForm.tsx",
-      "classification": "cataloged",
-      "interaction_marker_count": 55,
-      "interaction_ids": [
-        "INT-BEHAVIOR-007",
-        "INT-BEHAVIOR-019",
-        "INT-BEHAVIOR-020",
-        "INT-BEHAVIOR-021",
-        "INT-BEHAVIOR-030",
-        "INT-BEHAVIOR-031",
-        "INT-TRAVEL-005",
-        "INT-PLACE-006",
-        "INT-BEHAVIOR-036",
-        "INT-BEHAVIOR-037",
-        "INT-BEHAVIOR-038",
-        "INT-BEHAVIOR-039",
-        "INT-BEHAVIOR-040",
-        "INT-BEHAVIOR-046",
-        "INT-BEHAVIOR-047"
-      ]
-    },
-    {
-      "path": "components/behaviors/BehaviorList.tsx",
-      "classification": "cataloged",
-      "interaction_marker_count": 34,
-      "interaction_ids": [
-        "INT-BEHAVIOR-001",
-        "INT-BEHAVIOR-002",
-        "INT-BEHAVIOR-003",
-        "INT-BEHAVIOR-005",
-        "INT-BEHAVIOR-006",
-        "INT-BEHAVIOR-022",
-        "INT-BEHAVIOR-023",
-        "INT-TIMELINE-005",
-        "INT-TIMELINE-006",
-        "INT-TIMELINE-007",
-        "INT-TIMELINE-008",
-        "INT-BEHAVIOR-024",
-        "INT-BEHAVIOR-025",
-        "INT-BEHAVIOR-026",
-        "INT-BEHAVIOR-027",
-        "INT-BEHAVIOR-028",
-        "INT-PLACE-006",
-        "INT-PLACE-008",
-        "INT-PLACE-009",
-        "INT-PLACE-010",
-        "INT-BEHAVIOR-033",
-        "INT-BEHAVIOR-034",
-        "INT-BEHAVIOR-035",
-        "INT-BEHAVIOR-038",
-        "INT-BEHAVIOR-042",
-        "INT-BEHAVIOR-043",
-        "INT-BEHAVIOR-044",
-        "INT-BEHAVIOR-045"
-      ]
-    },
-    {
-      "path": "components/behaviors/SubBehaviorEditor.tsx",
-      "classification": "cataloged",
-      "interaction_marker_count": 43,
-      "interaction_ids": [
-        "INT-BEHAVIOR-040",
-        "INT-BEHAVIOR-041",
-        "INT-BEHAVIOR-042",
-        "INT-BEHAVIOR-043",
-        "INT-BEHAVIOR-044"
-      ]
-    },
-    {
-      "path": "components/behaviors/ScheduleEditor.tsx",
-      "classification": "cataloged",
-      "interaction_marker_count": 37,
-      "interaction_ids": [
-        "INT-BEHAVIOR-008",
-        "INT-BEHAVIOR-009",
-        "INT-BEHAVIOR-010",
-        "INT-BEHAVIOR-011",
-        "INT-BEHAVIOR-012",
-        "INT-BEHAVIOR-013",
-        "INT-BEHAVIOR-014",
-        "INT-BEHAVIOR-015",
-        "INT-BEHAVIOR-040",
-        "INT-BEHAVIOR-041"
-      ]
-    },
-    {
-      "path": "components/behaviors/SharedTimeChoices.tsx",
-      "classification": "cataloged",
-      "interaction_marker_count": 2,
-      "interaction_ids": [
-        "INT-BEHAVIOR-040",
-        "INT-BEHAVIOR-041",
-        "INT-BEHAVIOR-044"
-      ]
-    },
-    {
-      "path": "components/behaviors/BehaviorReviewTimeReset.tsx",
-      "classification": "cataloged",
-      "interaction_marker_count": 3,
-      "interaction_ids": [
-        "INT-TIMELINE-009"
-      ]
-    },
-    {
-      "path": "components/behaviors/ReminderEditor.tsx",
-      "classification": "cataloged",
-      "interaction_marker_count": 5,
-      "interaction_ids": [
-        "INT-BEHAVIOR-016",
-        "INT-BEHAVIOR-017",
-        "INT-BEHAVIOR-018",
-        "INT-BEHAVIOR-038"
-      ]
-    },
-    {
-      "path": "components/export/BehaviorLogImportPanel.tsx",
-      "classification": "cataloged",
-      "interaction_marker_count": 25,
-      "interaction_ids": [
-        "INT-EXPORT-010",
-        "INT-EXPORT-011",
-        "INT-EXPORT-012",
-        "INT-EXPORT-013"
-      ]
-    },
-    {
-      "path": "components/export/BehaviorLogRestorePanel.tsx",
-      "classification": "cataloged",
-      "interaction_marker_count": 26,
-      "interaction_ids": [
-        "INT-EXPORT-014",
-        "INT-EXPORT-015",
-        "INT-EXPORT-016",
-        "INT-EXPORT-017",
-        "INT-EXPORT-018"
-      ]
-    },
-    {
-      "path": "components/export/ExportPanel.tsx",
-      "classification": "cataloged",
-      "interaction_marker_count": 11,
-      "interaction_ids": [
-        "INT-EXPORT-002",
-        "INT-EXPORT-003",
-        "INT-EXPORT-019",
-        "INT-EXPORT-004",
-        "INT-EXPORT-005",
-        "INT-EXPORT-020"
-      ]
-    },
-    {
-      "path": "components/export/ExportRangeSelector.tsx",
-      "classification": "cataloged",
-      "interaction_marker_count": 2,
-      "interaction_ids": [
-        "INT-EXPORT-001"
-      ]
-    },
-    {
-      "path": "components/export/MarkdownSummaryActions.tsx",
-      "classification": "cataloged",
-      "interaction_marker_count": 4,
-      "interaction_ids": [
-        "INT-EXPORT-006",
-        "INT-EXPORT-007"
-      ]
-    },
-    {
-      "path": "components/export/PromptCopyAction.tsx",
-      "classification": "cataloged",
-      "interaction_marker_count": 2,
-      "interaction_ids": [
-        "INT-EXPORT-009"
-      ]
-    },
-    {
-      "path": "components/export/PromptLibraryPanel.tsx",
-      "classification": "cataloged",
-      "interaction_marker_count": 1,
-      "interaction_ids": [
-        "INT-EXPORT-008"
-      ]
-    },
-    {
-      "path": "components/layout/AppShell.tsx",
-      "classification": "cataloged",
-      "interaction_marker_count": 26,
-      "interaction_ids": [
-        "INT-SHELL-001",
-        "INT-SHELL-002",
-        "INT-SHELL-003",
-        "INT-SHELL-004",
-        "INT-SHELL-005",
-        "INT-SHELL-006",
-        "INT-SHELL-007",
-        "INT-SHELL-008",
-        "INT-CHAT-004"
-      ]
-    },
-    {
-      "path": "components/layout/DockableSidebar.tsx",
-      "classification": "cataloged",
-      "interaction_marker_count": 4,
-      "interaction_ids": [
-        "INT-SHELL-004"
-      ]
-    },
-    {
-      "path": "components/onboarding/FirstRunOnboardingPanel.tsx",
-      "classification": "cataloged",
-      "interaction_marker_count": 5,
-      "interaction_ids": [
-        "INT-ONBOARD-001",
-        "INT-ONBOARD-002"
-      ]
-    },
-    {
-      "path": "components/settings/AccountDeletionPanel.tsx",
-      "classification": "cataloged",
-      "interaction_marker_count": 7,
-      "interaction_ids": [
-        "INT-SETTINGS-006",
-        "INT-SETTINGS-007",
-        "INT-SETTINGS-008",
-        "INT-SETTINGS-009"
-      ]
-    },
-    {
-      "path": "components/settings/LegalContent.tsx",
-      "classification": "cataloged",
-      "interaction_marker_count": 5,
-      "interaction_ids": [
-        "INT-LEGAL-001",
-        "INT-LEGAL-002"
-      ]
-    },
-    {
-      "path": "components/trust/TrustEvidencePanel.tsx",
-      "classification": "cataloged",
-      "interaction_marker_count": 6,
-      "interaction_ids": [
-        "INT-LEGAL-003"
-      ]
-    },
-    {
-      "path": "components/settings/NotificationPermissionPanel.tsx",
-      "classification": "cataloged",
-      "interaction_marker_count": 2,
-      "interaction_ids": [
-        "INT-SETTINGS-004"
-      ]
-    },
-    {
-      "path": "components/settings/SettingsSections.tsx",
-      "classification": "cataloged",
-      "interaction_marker_count": 8,
-      "interaction_ids": [
-        "INT-SETTINGS-005",
-        "INT-SETTINGS-015",
-        "INT-SETTINGS-016",
-        "INT-SETTINGS-017"
-      ]
-    },
-    {
-      "path": "components/settings/SettingsPanels.tsx",
-      "classification": "cataloged",
-      "interaction_marker_count": 1,
-      "interaction_ids": [
-        "INT-SETTINGS-005"
-      ]
-    },
-    {
-      "path": "components/settings/SignInMethodsPanel.tsx",
-      "classification": "cataloged",
-      "interaction_marker_count": 19,
-      "interaction_ids": [
-        "INT-SETTINGS-022",
-        "INT-SETTINGS-023",
-        "INT-SETTINGS-024"
-      ]
-    },
-    {
-      "path": "components/settings/TimezonePanel.tsx",
-      "classification": "cataloged",
-      "interaction_marker_count": 8,
-      "interaction_ids": [
-        "INT-SETTINGS-001",
-        "INT-SETTINGS-002",
-        "INT-SETTINGS-003"
-      ]
-    },
-    {
-      "path": "components/timeline/MobileTimelinePullToRefresh.tsx",
-      "classification": "cataloged",
-      "interaction_marker_count": 2,
-      "interaction_ids": [
-        "INT-TIMELINE-010"
-      ]
-    },
-    {
-      "path": "components/timeline/NeedsDecisionDialog.tsx",
-      "classification": "cataloged",
-      "interaction_marker_count": 5,
-      "interaction_ids": [
-        "INT-TIMELINE-002",
-        "INT-TIMELINE-003"
-      ]
-    },
-    {
-      "path": "components/note-shortcuts/NoteShortcutControls.tsx",
-      "classification": "cataloged",
-      "interaction_marker_count": 14,
-      "interaction_ids": [
-        "INT-TIMELINE-011",
-        "INT-BEHAVIOR-029",
-        "INT-SETTINGS-018"
-      ]
-    },
-    {
-      "path": "components/timeline/OccurrenceRow.tsx",
-      "classification": "cataloged",
-      "interaction_marker_count": 1,
-      "interaction_ids": [
-        "INT-TIMELINE-004",
-        "INT-TIMELINE-024"
-      ]
-    },
-    {
-      "path": "components/timeline/OpportunityBasket.tsx",
-      "classification": "cataloged",
-      "interaction_marker_count": 28,
-      "interaction_ids": [
-        "INT-TIMELINE-021",
-        "INT-TIMELINE-022",
-        "INT-TIMELINE-023",
-        "INT-TIMELINE-024"
-      ]
-    },
-    {
-      "path": "components/timeline/MoveConflictNotices.tsx",
-      "classification": "cataloged",
-      "interaction_marker_count": 6,
-      "interaction_ids": [
-        "INT-TIMELINE-017"
-      ]
-    },
-    {
-      "path": "components/feedback/BottomDrawerNotice.tsx",
-      "classification": "cataloged",
-      "interaction_marker_count": 2,
-      "interaction_ids": [
-        "INT-TIMELINE-014"
-      ]
-    },
-    {
-      "path": "components/timeline/OccurrenceMoveMenu.tsx",
-      "classification": "cataloged",
-      "interaction_marker_count": 19,
-      "interaction_ids": [
-        "INT-TIMELINE-014",
-        "INT-TIMELINE-015",
-        "INT-TIMELINE-016"
-      ]
-    },
-    {
-      "path": "components/timeline/OccurrenceMarkDetails.tsx",
-      "classification": "cataloged",
-      "interaction_marker_count": 20,
-      "interaction_ids": [
-        "INT-TIMELINE-018",
-        "INT-TIMELINE-019",
-        "INT-TIMELINE-028"
-      ]
-    },
-    {
-      "path": "components/timeline/OccurrenceMoves.tsx",
-      "classification": "cataloged",
-      "interaction_marker_count": 4,
-      "interaction_ids": [
-        "INT-TIMELINE-015",
-        "INT-TIMELINE-016"
-      ]
-    },
-    {
-      "path": "components/timeline/StatusButtons.tsx",
-      "classification": "cataloged",
-      "interaction_marker_count": 10,
-      "interaction_ids": [
-        "INT-TIMELINE-005",
-        "INT-TIMELINE-006",
-        "INT-TIMELINE-007"
-      ]
-    },
-    {
-      "path": "components/timeline/InlineDurationControl.tsx",
-      "classification": "cataloged",
-      "interaction_marker_count": 9,
-      "interaction_ids": [
-        "INT-BEHAVIOR-030"
-      ]
-    },
-    {
-      "path": "components/timeline/TimeTracker.tsx",
-      "classification": "cataloged",
-      "interaction_marker_count": 8,
-      "interaction_ids": [
-        "INT-TIMELINE-009"
-      ]
-    },
-    {
-      "path": "components/timeline/Timeline.tsx",
-      "classification": "cataloged",
-      "interaction_marker_count": 1,
-      "interaction_ids": [
-        "INT-SHELL-001",
-        "INT-TIMELINE-001",
-        "INT-TIMELINE-020"
-      ]
-    },
-    {
-      "path": "public/push-service-worker.js",
-      "classification": "cataloged",
-      "interaction_marker_count": 1,
-      "interaction_ids": [
-        "INT-NOTIFICATION-001"
-      ]
-    },
-    {
-      "path": "components/settings/CategoryPanel.tsx",
-      "classification": "cataloged",
-      "interaction_ids": [
-        "INT-SETTINGS-010",
-        "INT-SETTINGS-011",
-        "INT-SETTINGS-012",
-        "INT-SETTINGS-013",
-        "INT-BRIEF-004"
-      ],
-      "interaction_marker_count": 22
-    },
-    {
-      "path": "components/settings/GoogleCalendarPanel.tsx",
-      "classification": "cataloged",
-      "interaction_marker_count": 31,
-      "interaction_ids": [
-        "INT-CALENDAR-001",
-        "INT-CALENDAR-002",
-        "INT-CALENDAR-003",
-        "INT-CALENDAR-004"
-      ]
-    },
-    {
-      "path": "components/timeline/DayProgressTimeline.tsx",
-      "classification": "cataloged",
-      "interaction_marker_count": 10,
-      "interaction_ids": [
-        "INT-TIMELINE-001",
-        "INT-CALENDAR-005",
-        "INT-CALENDAR-006",
-        "INT-TRAVEL-004",
-        "INT-TRAVEL-008",
-        "INT-TIMELINE-026",
-        "INT-TIMELINE-027"
-      ]
-    },
-    {
-      "path": "components/timeline/ExternalEventDetails.tsx",
-      "classification": "cataloged",
-      "interaction_marker_count": 23,
-      "interaction_ids": [
-        "INT-CALENDAR-005",
-        "INT-CALENDAR-006",
-        "INT-CALENDAR-007",
-        "INT-TRAVEL-003",
-        "INT-WEATHER-001",
-        "INT-TRAVEL-009"
-      ]
-    },
-    {
-      "path": "components/timeline/TravelNextStep.tsx",
-      "classification": "cataloged",
-      "interaction_marker_count": 5,
-      "interaction_ids": [
-        "INT-TRAVEL-003",
-        "INT-TRAVEL-011",
-        "INT-TRAVEL-012"
-      ]
-    },
-    {
-      "path": "app/design-system/CalendarBench.tsx",
-      "classification": "excluded",
-      "interaction_marker_count": 14,
-      "interaction_ids": [],
-      "reason": "Development-only synthetic Calendar bench; no provider or account access. Ticket 335 adds a Google sign-in select for the four googleSignIn sentences."
-    },
-    {
-      "path": "app/design-system/DailyBriefBench.tsx",
-      "classification": "excluded",
-      "interaction_marker_count": 104,
-      "interaction_ids": [],
-      "reason": "Development-only Daily Brief recipe workbench: Ticket 161 adds overlap, tight-transition, supported-gap, missing-duration, completed-work and uneventful synthetic selections to the existing explicit-run control; recipe/version-bound drafts, independent input exclusions, opt-in historical completion marking times with the shared history window and inspector exclusions, duration source preference/fallback, Synthetic and authenticated My account sources, consent-gated explicit comparison, private Behavior selection, access refresh, cancellation, inspectors and memory-only results. Delivered results survive window focus changes and snapshot expiry with an inspection-only notice; account/consent changes clear private output; retained reviews survive hidden tabs. Save/export stays synthetic-only. Account captures reuse briefing and optional Calendar disclosure without daily admission. Tickets 173–174 add synthetic analysis scenarios, per-configuration lane selection, a one-tip ceiling and cooldown, and a lane/tip-selection summary; comparisons never read or record tip history. Tickets 175–177 replace memory-only results with a Compare-first review workspace: Compare and Saved reviews views, Run new comparison and Rerun candidate on this case (baseline pinned, frozen captured clock), cancellation that keeps completed runs, configuration edits that keep results and mark changed drafts, candidate name and rationale, and locally saved cases, runs, feedback and proposals under .local/briefing-bench/ for Synthetic and My account (account cases save captured inputs for exact reruns after current consent checks). Review fixes keep drafts with their exact case/run pair, preserve unsaved rerun output, ignore stale account/source reads, collapse configuration initially, and validate quotations against rendered option, source, warning and timestamp text. Excluded from product interaction counts. Tickets 182–183 add Days navigation and A/B generation on one saved day; historical selectors and sequence controls live in BriefingDays.tsx. Production tip history stays untouched; sequence evaluation history is isolated. Ticket 213 adds owner-month reserved travel spend to the existing account-access readback without provider calls. Ticket 219 adds travel_day and travel_unknown synthetic selections whose travel facts come from invented places and routes, never Maps content. Tickets 184 and 188 add the advisor-analysis-2 recipe 1.1 preset, a per-configuration description-estimate toggle, a page-session owner confirmation that sends Behavior descriptions for estimates in My account mode, and a duration estimate review that saves the owner's typical minutes to the local case. Ticket 290 adds a per-configuration Generation group (Model, Reasoning effort, Prompt) filled from the server's allowed values, and shows each run's generation, token usage and failure reason."
-    },
-    {
-      "path": "app/design-system/BriefingReview.tsx",
-      "classification": "excluded",
-      "interaction_marker_count": 43,
-      "interaction_ids": [],
-      "reason": "Development-only Daily Brief review components for Tickets 175–177: reading columns with a run selector, plain-language evidence and tip-selection labels, reading-burden review, prose feedback with optional judgment, in-output quotation and replacement wording, review-packet writing, proposal loading and accept/needs-correction/reject decisions, and the Saved reviews list with open and confirmed delete. Ticket 188 adds a duration estimate review per run: typical minutes, an optional comment and Save. Excluded from product interaction counts."
-    },
-    {
-      "path": "components/briefing/BriefMoveLines.tsx",
-      "classification": "cataloged",
-      "interaction_marker_count": 33,
-      "interaction_ids": [
-        "INT-BRIEF-006",
-        "INT-BRIEF-007"
-      ]
-    },
-    {
-      "path": "components/briefing/BriefOpportunityLines.tsx",
-      "classification": "cataloged",
-      "interaction_marker_count": 15,
-      "interaction_ids": [
-        "INT-BRIEF-010"
-      ]
-    },
-    {
-      "path": "components/briefing/BriefAlongsideQuestion.tsx",
-      "classification": "cataloged",
-      "interaction_marker_count": 2,
-      "interaction_ids": [
-        "INT-BRIEF-011"
-      ]
-    },
-    {
-      "path": "components/briefing/DailyBriefLauncher.tsx",
-      "classification": "cataloged",
-      "interaction_marker_count": 4,
-      "interaction_ids": [
-        "INT-BRIEF-009",
-        "INT-ADVISOR-001"
-      ]
-    },
-    {
-      "path": "components/briefing/DailyBriefBubble.tsx",
-      "classification": "cataloged",
-      "interaction_marker_count": 13,
-      "interaction_ids": [
-        "INT-BRIEF-002",
-        "INT-BRIEF-003",
-        "INT-BRIEF-005",
-        "INT-BRIEF-008",
-        "INT-WEATHER-001",
-        "INT-SETTINGS-019",
-        "INT-SETTINGS-020",
-        "INT-BRIEF-011"
-      ]
-    },
-    {
-      "path": "components/briefing/DailyBriefSettingsPanel.tsx",
-      "classification": "cataloged",
-      "interaction_marker_count": 21,
-      "interaction_ids": [
-        "INT-BRIEF-004"
-      ]
-    },
-    {
-      "path": "components/onboarding/AiFeaturesApproval.tsx",
-      "classification": "cataloged",
-      "interaction_marker_count": 4,
-      "interaction_ids": [
-        "INT-BRIEF-004"
-      ]
+      "path": "app/design-system/AdvisorPlacementBench.tsx",
+      "reason": "Advisor plan 4D development-only placement bench with synthetic tips. Not a product surface; no account or provider access."
     },
     {
       "path": "app/design-system/AiFeaturesBench.tsx",
-      "classification": "excluded",
-      "interaction_marker_count": 1,
-      "interaction_ids": [],
       "reason": "Development-only bench for the advisor 4F AI features question and Settings section on a fixture account. Changes stay on the page; no account or provider access."
     },
     {
-      "path": "app/design-system/BriefingWorkbenchGuide.tsx",
-      "classification": "excluded",
-      "interaction_marker_count": 15,
-      "interaction_ids": [],
-      "reason": "Development-only glossary and canonical repository document previews. Search, contract/related-term links, editor links, copy paths, document downloads and original reference links; no account data, generation or filesystem-write API."
-    },
-    {
-      "path": "components/settings/TravelSettingsPanel.tsx",
-      "classification": "cataloged",
-      "interaction_marker_count": 12,
-      "interaction_ids": [
-        "INT-TRAVEL-001",
-        "INT-TRAVEL-002",
-        "INT-PLACE-006",
-        "INT-TRAVEL-006",
-        "INT-TRAVEL-007",
-        "INT-TRAVEL-013",
-        "INT-TRAVEL-014"
-      ]
-    },
-    {
-      "path": "components/settings/HomeCurrentLocation.tsx",
-      "classification": "cataloged",
-      "interaction_marker_count": 2,
-      "interaction_ids": [
-        "INT-TRAVEL-014"
-      ]
-    },
-    {
-      "path": "components/travel/PlaceAutocomplete.tsx",
-      "classification": "cataloged",
-      "interaction_marker_count": 4,
-      "interaction_ids": [
-        "INT-TRAVEL-002",
-        "INT-TRAVEL-005",
-        "INT-PLACE-006"
-      ]
-    },
-    {
-      "path": "components/travel/PlaceLabels.tsx",
-      "classification": "cataloged",
-      "interaction_marker_count": 32,
-      "interaction_ids": [
-        "INT-PLACE-001",
-        "INT-PLACE-002",
-        "INT-PLACE-003",
-        "INT-PLACE-004",
-        "INT-PLACE-005",
-        "INT-PLACE-006",
-        "INT-PLACE-007",
-        "INT-PLACE-008",
-        "INT-PLACE-009",
-        "INT-PLACE-010"
-      ]
-    },
-    {
-      "path": "components/settings/TravelHabitsSection.tsx",
-      "classification": "cataloged",
-      "interaction_marker_count": 6,
-      "interaction_ids": [
-        "INT-TRAVEL-010"
-      ]
-    },
-    {
-      "path": "components/settings/LeaveReminderSetting.tsx",
-      "classification": "cataloged",
-      "interaction_marker_count": 3,
-      "interaction_ids": [
-        "INT-TRAVEL-013"
-      ]
-    },
-    {
-      "path": "components/timeline/TravelLeaveQuestion.tsx",
-      "classification": "cataloged",
-      "interaction_marker_count": 4,
-      "interaction_ids": [
-        "INT-TRAVEL-008"
-      ]
-    },
-    {
-      "path": "components/timeline/TravelModeChoice.tsx",
-      "classification": "cataloged",
-      "interaction_marker_count": 2,
-      "interaction_ids": [
-        "INT-TRAVEL-009"
-      ]
-    },
-    {
-      "path": "components/oauth/ConsentForm.tsx",
-      "classification": "cataloged",
-      "interaction_marker_count": 7,
-      "interaction_ids": [
-        "INT-OAUTH-001",
-        "INT-OAUTH-002",
-        "INT-OAUTH-003"
-      ]
-    },
-    {
-      "path": "components/settings/ConnectedAppsPanel.tsx",
-      "classification": "cataloged",
-      "interaction_marker_count": 5,
-      "interaction_ids": [
-        "INT-OAUTH-004",
-        "INT-OAUTH-005",
-        "INT-MKT-013"
-      ]
-    },
-    {
-      "path": "app/oauth/consent/page.tsx",
-      "classification": "cataloged",
-      "interaction_marker_count": 1,
-      "interaction_ids": [
-        "INT-OAUTH-004"
-      ]
-    },
-    {
-      "path": "apps/marketing/src/layouts/DeveloperLayout.astro",
-      "classification": "cataloged",
-      "interaction_marker_count": 7,
-      "interaction_ids": [
-        "INT-MKT-013",
-        "INT-MKT-014"
-      ]
+      "path": "app/design-system/AlertNoticeBench.tsx",
+      "reason": "Development-only bench for the shared alert notice (advisor plan Phase 1C). Its one sample action button does nothing. No account or provider access."
     },
     {
       "path": "app/design-system/BriefingDays.tsx",
-      "classification": "excluded",
-      "interaction_marker_count": 40,
-      "interaction_ids": [],
       "reason": "Development-only historical exploration and chronological review under Tickets 182–183. Native date/time controls, explicit no-model analysis, per-source evidence limits, selected-day local save, saved-day selection, chronological plan before generation, diagnostic lane previews, provider-call budget, cancellation preserving partial results, saved/unsaved reading and local report. No production interaction or promotion."
     },
     {
-      "path": "components/settings/OutlookCalendarPanel.tsx",
-      "classification": "cataloged",
-      "interaction_marker_count": 9,
-      "interaction_ids": [
-        "INT-CALENDAR-008",
-        "INT-CALENDAR-009",
-        "INT-CALENDAR-010",
-        "INT-CALENDAR-011"
-      ]
+      "path": "app/design-system/BriefingReview.tsx",
+      "reason": "Development-only Daily Brief review components for Tickets 175–177: reading columns with a run selector, plain-language evidence and tip-selection labels, reading-burden review, prose feedback with optional judgment, in-output quotation and replacement wording, review-packet writing, proposal loading and accept/needs-correction/reject decisions, and the Saved reviews list with open and confirmed delete. Ticket 188 adds a duration estimate review per run: typical minutes, an optional comment and Save. Excluded from product interaction counts."
     },
     {
-      "path": "components/settings/HevyPanel.tsx",
-      "classification": "cataloged",
-      "interaction_marker_count": 7,
-      "interaction_ids": [
-        "INT-CONNECTOR-001",
-        "INT-CONNECTOR-002",
-        "INT-CONNECTOR-003"
-      ]
+      "path": "app/design-system/BriefingWorkbenchGuide.tsx",
+      "reason": "Development-only glossary and canonical repository document previews. Search, contract/related-term links, editor links, copy paths, document downloads and original reference links; no account data, generation or filesystem-write API."
     },
     {
-      "path": "components/settings/SettingsDisconnect.tsx",
-      "classification": "cataloged",
-      "interaction_marker_count": 6,
-      "interaction_ids": [
-        "INT-CALENDAR-004",
-        "INT-CALENDAR-011",
-        "INT-CALENDAR-015",
-        "INT-CONNECTOR-003"
-      ]
-    },
-    {
-      "path": "app/design-system/ConnectorBench.tsx",
-      "classification": "excluded",
-      "interaction_marker_count": 2,
-      "interaction_ids": [],
-      "reason": "Ticket 238 development-only synthetic connector bench. No production interaction, provider, account, Keychain, or cache access."
-    },
-    {
-      "path": "components/settings/IcloudCalendarPanel.tsx",
-      "classification": "cataloged",
-      "interaction_marker_count": 14,
-      "interaction_ids": [
-        "INT-CALENDAR-012",
-        "INT-CALENDAR-013",
-        "INT-CALENDAR-014",
-        "INT-CALENDAR-015"
-      ]
-    },
-    {
-      "path": "components/timeline/TravelWeather.tsx",
-      "classification": "cataloged",
-      "interaction_marker_count": 4,
-      "interaction_ids": [
-        "INT-WEATHER-001"
-      ]
-    },
-    {
-      "path": "app/design-system/DepartureStatesBench.tsx",
-      "classification": "excluded",
-      "interaction_marker_count": 8,
-      "interaction_ids": [],
-      "reason": "Ticket 266 development-only travel timing states bench: state and build selects (decision D13 removed Ticket 270's marker and line-size selects), a bench clock slider and Refresh travel that re-checks synthetic routes at the bench clock. Ticket 273 adds a Show the offer again control beside the Travel estimates offer example; the bench's step actions only say where they go or re-plan Dentist. No provider call, account access or product write."
-    },
-    {
-      "path": "app/design-system/SettingsRegroupBench.tsx",
-      "classification": "excluded",
-      "interaction_marker_count": 28,
-      "interaction_ids": [],
-      "reason": "Development-only Settings regroup bench (usability evaluation, 2026-11-09 and 2026-11-10): layout and account-state toggles over the real Ticket 301 Settings groups, index, rows and drawers on synthetic clients, plus non-saving sketches of the Categories list (Ticket 304) and Daily Brief controls (Tickets 306-307). No provider call, account access or product write."
-    },
-    {
-      "path": "app/design-system/TravelBench.tsx",
-      "classification": "excluded",
-      "interaction_marker_count": 1,
-      "interaction_ids": [],
-      "reason": "Development-only travel benches with bench-only habit saves and a caption link to the travel timing states bench. No provider call or account access."
-    },
-    {
-      "path": "components/notes/NoteEditor.tsx",
-      "classification": "cataloged",
-      "interaction_marker_count": 19,
-      "interaction_ids": [
-        "INT-TIMELINE-008",
-        "INT-TIMELINE-011",
-        "INT-TIMELINE-012",
-        "INT-PERIOD-001",
-        "INT-PERIOD-002"
-      ]
-    },
-    {
-      "path": "components/timeline/DayNoteControl.tsx",
-      "classification": "cataloged",
-      "interaction_marker_count": 3,
-      "interaction_ids": [
-        "INT-TIMELINE-012"
-      ]
-    },
-    {
-      "path": "components/periods/PeriodControl.tsx",
-      "classification": "cataloged",
-      "interaction_marker_count": 6,
-      "interaction_ids": [
-        "INT-PERIOD-001",
-        "INT-PERIOD-002",
-        "INT-PERIOD-003",
-        "INT-PERIOD-004"
-      ]
-    },
-    {
-      "path": "components/periods/PeriodEditor.tsx",
-      "classification": "cataloged",
-      "interaction_marker_count": 26,
-      "interaction_ids": [
-        "INT-PERIOD-001",
-        "INT-PERIOD-002",
-        "INT-PERIOD-003",
-        "INT-PERIOD-004"
-      ]
-    },
-    {
-      "path": "components/timeline/OccurrenceNoteForm.tsx",
-      "classification": "cataloged",
-      "interaction_marker_count": 3,
-      "interaction_ids": [
-        "INT-TIMELINE-008",
-        "INT-TIMELINE-011"
-      ]
-    },
-    {
-      "path": "components/behaviors/SourceLinkSettings.tsx",
-      "classification": "cataloged",
-      "interaction_marker_count": 12,
-      "interaction_ids": [
-        "INT-BEHAVIOR-032"
-      ]
-    },
-    {
-      "path": "components/briefing/ChatGptPlanCard.tsx",
-      "classification": "cataloged",
-      "interaction_marker_count": 12,
-      "interaction_ids": [
-        "INT-SETTINGS-019",
-        "INT-SETTINGS-020",
-        "INT-SETTINGS-021"
-      ]
-    },
-    {
-      "path": "components/timeline/CountWorkoutButtons.tsx",
-      "classification": "cataloged",
-      "interaction_marker_count": 2,
-      "interaction_ids": [
-        "INT-TIMELINE-013"
-      ]
-    },
-    {
-      "path": "app/design-system/SourceLinkBench.tsx",
-      "classification": "excluded",
-      "interaction_marker_count": 1,
-      "interaction_ids": [],
-      "reason": "Development-only synthetic Complete from Hevy bench (Tickets 317 and 329); no provider or account access."
-    },
-    {
-      "path": "components/advisor/AdvisorParts.tsx",
-      "classification": "cataloged",
-      "interaction_marker_count": 29,
-      "interaction_ids": [
-        "INT-ADVISOR-001",
-        "INT-ADVISOR-002",
-        "INT-ADVISOR-003",
-        "INT-ADVISOR-004",
-        "INT-ADVISOR-005"
-      ]
-    },
-    {
-      "path": "components/behaviors/BehaviorRunControls.tsx",
-      "classification": "cataloged",
-      "interaction_marker_count": 16,
-      "interaction_ids": [
-        "INT-BEHAVIOR-033",
-        "INT-BEHAVIOR-034"
-      ]
-    },
-    {
-      "path": "components/behaviors/PauseRangePicker.tsx",
-      "classification": "cataloged",
-      "interaction_marker_count": 6,
-      "interaction_ids": [
-        "INT-BEHAVIOR-034"
-      ]
-    },
-    {
-      "path": "components/timeline/BehaviorRunNotices.tsx",
-      "classification": "cataloged",
-      "interaction_marker_count": 7,
-      "interaction_ids": [
-        "INT-TIMELINE-020"
-      ]
-    },
-    {
-      "path": "components/chat/ChatPage.tsx",
-      "classification": "cataloged",
-      "interaction_marker_count": 24,
-      "interaction_ids": [
-        "INT-CHAT-001",
-        "INT-CHAT-004"
-      ]
-    },
-    {
-      "path": "components/layout/ChatNavRecents.tsx",
-      "classification": "cataloged",
-      "interaction_marker_count": 2,
-      "interaction_ids": [
-        "INT-CHAT-004"
-      ]
-    },
-    {
-      "path": "components/chat/ChatRecents.tsx",
-      "classification": "cataloged",
-      "interaction_marker_count": 2,
-      "interaction_ids": [
-        "INT-CHAT-004"
-      ]
-    },
-    {
-      "path": "apps/desktop/src/chat-screen.tsx",
-      "classification": "cataloged",
-      "interaction_marker_count": 2,
-      "interaction_ids": [
-        "INT-CHAT-001",
-        "INT-CHAT-002",
-        "INT-CHAT-003",
-        "INT-CHAT-004",
-        "INT-CHAT-005"
-      ]
-    },
-    {
-      "path": "app/(app)/chat/page.tsx",
-      "classification": "cataloged",
-      "interaction_marker_count": 1,
-      "interaction_ids": [
-        "INT-CHAT-001"
-      ]
-    },
-    {
-      "path": "components/chat/ChatMessages.tsx",
-      "classification": "cataloged",
-      "interaction_marker_count": 10,
-      "interaction_ids": [
-        "INT-CHAT-001",
-        "INT-CHAT-002",
-        "INT-CHAT-003",
-        "INT-CHAT-005"
-      ]
+      "path": "app/design-system/CalendarBench.tsx",
+      "reason": "Development-only synthetic Calendar bench; no provider or account access. Ticket 335 adds a Google sign-in select for the four googleSignIn sentences."
     },
     {
       "path": "app/design-system/ChatBench.tsx",
-      "classification": "excluded",
-      "interaction_marker_count": 1,
-      "interaction_ids": [],
       "reason": "Development-only Chat page bench (advisor plan Phase 5B): synthetic conversations in the app shell with a state switcher; sending, Yes · No and Undo answer in memory. Excluded from product interaction counts."
     },
     {
-      "path": "app/design-system/TimelineSubBehaviorsBench.tsx",
-      "classification": "excluded",
-      "interaction_marker_count": 5,
-      "interaction_ids": [],
-      "reason": "Developer-only sub-behaviors Timeline bench with synthetic routines; marks are held in memory and nothing is saved."
+      "path": "app/design-system/ConnectorBench.tsx",
+      "reason": "Ticket 238 development-only synthetic connector bench. No production interaction, provider, account, Keychain, or cache access."
     },
     {
-      "path": "components/timeline/ParentOccurrenceRow.tsx",
-      "classification": "cataloged",
-      "interaction_marker_count": 10,
-      "interaction_ids": [
-        "INT-TIMELINE-025",
-        "INT-TIMELINE-026"
-      ]
+      "path": "app/design-system/DailyBriefBench.tsx",
+      "reason": "Development-only Daily Brief recipe workbench: Ticket 161 adds overlap, tight-transition, supported-gap, missing-duration, completed-work and uneventful synthetic selections to the existing explicit-run control; recipe/version-bound drafts, independent input exclusions, opt-in historical completion marking times with the shared history window and inspector exclusions, duration source preference/fallback, Synthetic and authenticated My account sources, consent-gated explicit comparison, private Behavior selection, access refresh, cancellation, inspectors and memory-only results. Delivered results survive window focus changes and snapshot expiry with an inspection-only notice; account/consent changes clear private output; retained reviews survive hidden tabs. Save/export stays synthetic-only. Account captures reuse briefing and optional Calendar disclosure without daily admission. Tickets 173–174 add synthetic analysis scenarios, per-configuration lane selection, a one-tip ceiling and cooldown, and a lane/tip-selection summary; comparisons never read or record tip history. Tickets 175–177 replace memory-only results with a Compare-first review workspace: Compare and Saved reviews views, Run new comparison and Rerun candidate on this case (baseline pinned, frozen captured clock), cancellation that keeps completed runs, configuration edits that keep results and mark changed drafts, candidate name and rationale, and locally saved cases, runs, feedback and proposals under .local/briefing-bench/ for Synthetic and My account (account cases save captured inputs for exact reruns after current consent checks). Review fixes keep drafts with their exact case/run pair, preserve unsaved rerun output, ignore stale account/source reads, collapse configuration initially, and validate quotations against rendered option, source, warning and timestamp text. Excluded from product interaction counts. Tickets 182–183 add Days navigation and A/B generation on one saved day; historical selectors and sequence controls live in BriefingDays.tsx. Production tip history stays untouched; sequence evaluation history is isolated. Ticket 213 adds owner-month reserved travel spend to the existing account-access readback without provider calls. Ticket 219 adds travel_day and travel_unknown synthetic selections whose travel facts come from invented places and routes, never Maps content. Tickets 184 and 188 add the advisor-analysis-2 recipe 1.1 preset, a per-configuration description-estimate toggle, a page-session owner confirmation that sends Behavior descriptions for estimates in My account mode, and a duration estimate review that saves the owner's typical minutes to the local case. Ticket 290 adds a per-configuration Generation group (Model, Reasoning effort, Prompt) filled from the server's allowed values, and shows each run's generation, token usage and failure reason."
     },
     {
-      "path": "components/timeline/SemanticZoomToggle.tsx",
-      "classification": "cataloged",
-      "interaction_marker_count": 2,
-      "interaction_ids": [
-        "INT-TIMELINE-027"
-      ]
+      "path": "app/design-system/DayProgressBench.tsx",
+      "reason": "Ticket 132 development-only synthetic comparison bench. No production interaction or provider access."
+    },
+    {
+      "path": "app/design-system/DepartureStatesBench.tsx",
+      "reason": "Ticket 266 development-only travel timing states bench: state and build selects (decision D13 removed Ticket 270's marker and line-size selects), a bench clock slider and Refresh travel that re-checks synthetic routes at the bench clock. Ticket 273 adds a Show the offer again control beside the Travel estimates offer example; the bench's step actions only say where they go or re-plan Dentist. No provider call, account access or product write."
+    },
+    {
+      "path": "app/design-system/HorseAvatarTrial.tsx",
+      "reason": "Development-only trial of an animated advisor horse avatar with sample advice. Not a product surface; no account or provider access."
     },
     {
       "path": "app/design-system/McpDayViewBench.tsx",
-      "classification": "excluded",
-      "interaction_marker_count": 10,
-      "interaction_ids": [],
       "reason": "Ticket 377 development-only bench for the Cadence day view: the shipped bundle in a sandboxed frame with a mock host and fixture days. Its links and buttons pick a fixture, theme and width. No account or provider access."
     },
     {
-      "path": "packages/mcp-views/src/DayView.tsx",
-      "classification": "cataloged",
-      "interaction_marker_count": 13,
-      "interaction_ids": [
-        "INT-DAYVIEW-001",
-        "INT-DAYVIEW-002",
-        "INT-DAYVIEW-003",
-        "INT-DAYVIEW-004"
-      ]
+      "path": "app/design-system/SettingsRegroupBench.tsx",
+      "reason": "Development-only Settings regroup bench (usability evaluation, 2026-11-09 and 2026-11-10): layout and account-state toggles over the real Ticket 301 Settings groups, index, rows and drawers on synthetic clients, plus non-saving sketches of the Categories list (Ticket 304) and Daily Brief controls (Tickets 306-307). No provider call, account access or product write."
+    },
+    {
+      "path": "app/design-system/SourceLinkBench.tsx",
+      "reason": "Development-only synthetic Complete from Hevy bench (Tickets 317 and 329); no provider or account access."
+    },
+    {
+      "path": "app/design-system/TimelineSubBehaviorsBench.tsx",
+      "reason": "Developer-only sub-behaviors Timeline bench with synthetic routines; marks are held in memory and nothing is saved."
+    },
+    {
+      "path": "app/design-system/TravelBench.tsx",
+      "reason": "Development-only travel benches with bench-only habit saves and a caption link to the travel timing states bench. No provider call or account access."
+    },
+    {
+      "path": "app/design-system/page.tsx",
+      "reason": "Local dev-only component bench, not a product surface."
+    },
+    {
+      "path": "apps/desktop/src/main.tsx",
+      "reason": "Ticket 108 developer-only native boundary bench, not a desktop tracking implementation."
+    },
+    {
+      "path": "apps/desktop/src/settings-bench.tsx",
+      "reason": "Synthetic developer-only Settings fixtures; no native updates or file mutations."
     }
   ],
   "features": [
@@ -4998,7 +3598,8 @@
         "app/(app)/behaviors/actions.ts#markBehaviorReviewOccurrenceStatusAction",
         "apps/desktop/src/local-actions.ts",
         "apps/desktop/src/timeline-screen.tsx",
-        "components/travel/PlaceLabels.tsx#PlaceLabelProvider"
+        "components/travel/PlaceLabels.tsx#PlaceLabelProvider",
+        "components/behaviors/BehaviorList.tsx"
       ],
       "test_coverage": {
         "level": "direct",
@@ -5099,7 +3700,8 @@
         "app/(app)/timeline/actions.ts#markOccurrenceStatusAction",
         "app/(app)/behaviors/actions.ts#markBehaviorReviewOccurrenceStatusAction",
         "apps/desktop/src/local-actions.ts",
-        "apps/desktop/src/timeline-screen.tsx"
+        "apps/desktop/src/timeline-screen.tsx",
+        "components/behaviors/BehaviorList.tsx"
       ],
       "test_coverage": {
         "level": "direct",
@@ -5199,7 +3801,8 @@
         "app/(app)/timeline/actions.ts#markOccurrenceStatusAction",
         "app/(app)/behaviors/actions.ts#markBehaviorReviewOccurrenceStatusAction",
         "apps/desktop/src/local-actions.ts",
-        "apps/desktop/src/timeline-screen.tsx"
+        "apps/desktop/src/timeline-screen.tsx",
+        "components/behaviors/BehaviorList.tsx"
       ],
       "test_coverage": {
         "level": "direct",
@@ -5305,7 +3908,8 @@
         "app/(app)/timeline/actions.ts#updateOccurrenceNoteAction",
         "app/(app)/behaviors/actions.ts#updateBehaviorReviewOccurrenceNoteAction",
         "apps/desktop/src/local-actions.ts",
-        "apps/desktop/src/timeline-screen.tsx"
+        "apps/desktop/src/timeline-screen.tsx",
+        "components/behaviors/BehaviorList.tsx"
       ],
       "effect_checks": [
         {
@@ -5670,7 +4274,8 @@
       "confirmation": "none",
       "implementation": [
         "components/behaviors/BehaviorList.tsx",
-        "lib/resolvers/analytics.resolver.ts"
+        "lib/resolvers/analytics.resolver.ts",
+        "components/layout/WebRuntimeProvider.tsx"
       ],
       "test_coverage": {
         "level": "direct",
@@ -5756,7 +4361,8 @@
       "implementation": [
         "components/behaviors/BehaviorList.tsx",
         "lib/resolvers/analytics.resolver.ts",
-        "apps/desktop/src/behaviors-screen.tsx"
+        "apps/desktop/src/behaviors-screen.tsx",
+        "components/layout/WebRuntimeProvider.tsx"
       ],
       "test_coverage": {
         "level": "direct",
@@ -11579,7 +10185,9 @@
         "app/auth/sign-in/[method]/route.ts#POST",
         "app/auth/email/verify/route.ts#POST",
         "app/auth/confirm/route.ts#POST",
-        "lib/auth/email-sign-in-server.ts#requestEmailSignIn"
+        "lib/auth/email-sign-in-server.ts#requestEmailSignIn",
+        "app/(auth)/login/SignInMethods.tsx",
+        "app/(auth)/login/confirm/page.tsx"
       ],
       "test_coverage": {
         "level": "direct",
@@ -12609,7 +11217,8 @@
         "components/timeline/OccurrenceNoteForm.tsx#OccurrenceNoteForm",
         "components/notes/NoteEditor.tsx#NoteEditor",
         "components/behaviors/BehaviorList.tsx#BehaviorDateReview",
-        "apps/desktop/src/timeline-screen.tsx#TimelineScreen"
+        "apps/desktop/src/timeline-screen.tsx#TimelineScreen",
+        "components/note-shortcuts/NoteShortcutControls.tsx"
       ],
       "test_coverage": {
         "level": "direct",
@@ -13424,7 +12033,8 @@
         "components/briefing/ChatGptPlanCard.tsx#ChatGptPlanCard",
         "components/briefing/DailyBriefLauncher.tsx#DailyBriefLauncher",
         "apps/desktop/src-tauri/src/chatgpt/mod.rs",
-        "apps/desktop/src/chatgpt/chatgpt-plan-settings.tsx"
+        "apps/desktop/src/chatgpt/chatgpt-plan-settings.tsx",
+        "components/briefing/DailyBriefBubble.tsx"
       ],
       "test_coverage": {
         "level": "direct",
@@ -14355,7 +12965,8 @@
       "risk": "low",
       "confirmation": "none",
       "implementation": [
-        "components/timeline/ExternalEventDetails.tsx"
+        "components/timeline/ExternalEventDetails.tsx",
+        "components/timeline/DayProgressTimeline.tsx"
       ],
       "test_coverage": {
         "level": "direct",
@@ -14439,7 +13050,8 @@
       "risk": "low",
       "confirmation": "none",
       "implementation": [
-        "components/timeline/DayProgressTimeline.tsx"
+        "components/timeline/DayProgressTimeline.tsx",
+        "components/timeline/ExternalEventDetails.tsx"
       ],
       "test_coverage": {
         "level": "direct",
@@ -15439,7 +14051,8 @@
       "confirmation": "none",
       "implementation": [
         "components/briefing/DailyBriefLauncher.tsx#DailyBriefLauncher",
-        "apps/desktop/src/timeline-screen.tsx#TimelineScreen"
+        "apps/desktop/src/timeline-screen.tsx#TimelineScreen",
+        "apps/desktop/src/product.tsx"
       ],
       "test_coverage": {
         "level": "direct",
@@ -15525,7 +14138,8 @@
       "confirmation": "none",
       "implementation": [
         "components/briefing/DailyBriefBubble.tsx#DailyBriefBubble",
-        "apps/desktop/src/timeline-screen.tsx#TimelineScreen"
+        "apps/desktop/src/timeline-screen.tsx#TimelineScreen",
+        "apps/desktop/src/product.tsx"
       ],
       "test_coverage": {
         "level": "direct",
@@ -15624,7 +14238,8 @@
       "confirmation": "none",
       "implementation": [
         "components/briefing/DailyBriefBubble.tsx#DailyBriefBubble",
-        "apps/desktop/src/timeline-screen.tsx#TimelineScreen"
+        "apps/desktop/src/timeline-screen.tsx#TimelineScreen",
+        "apps/desktop/src/product.tsx"
       ],
       "test_coverage": {
         "level": "direct",
@@ -15738,7 +14353,8 @@
       "implementation": [
         "components/briefing/DailyBriefSettingsPanel.tsx#DailyBriefSettingsPanel",
         "components/onboarding/AiFeaturesApproval.tsx#AiFeaturesApproval",
-        "apps/desktop/src/product.tsx#Product"
+        "apps/desktop/src/product.tsx#Product",
+        "components/settings/CategoryPanel.tsx"
       ],
       "test_coverage": {
         "level": "direct",
@@ -16005,7 +14621,8 @@
       "confirmation": "none",
       "implementation": [
         "components/settings/TravelSettingsPanel.tsx",
-        "components/settings/settings-result.tsx"
+        "components/settings/settings-result.tsx",
+        "components/travel/PlaceAutocomplete.tsx"
       ],
       "test_coverage": {
         "level": "direct",
@@ -16290,7 +14907,8 @@
       "implementation": [
         "components/behaviors/BehaviorForm.tsx",
         "lib/services/behavior-form.ts",
-        "packages/core/src/services/behavior-where.ts"
+        "packages/core/src/services/behavior-where.ts",
+        "components/travel/PlaceAutocomplete.tsx"
       ],
       "test_coverage": {
         "level": "direct",
@@ -17538,7 +16156,8 @@
         "components/settings/ConnectedAppsPanel.tsx",
         "app/(app)/settings/actions.ts",
         "lib/services/oauth-ui.service.ts",
-        "components/settings/settings-result.tsx"
+        "components/settings/settings-result.tsx",
+        "app/oauth/consent/page.tsx"
       ],
       "user_guidance": {
         "audience": "user",
@@ -18721,7 +17340,8 @@
         "components/travel/PlaceLabels.tsx#PlaceMarkerControl",
         "components/settings/TravelSettingsPanel.tsx",
         "components/behaviors/BehaviorForm.tsx",
-        "components/behaviors/BehaviorList.tsx"
+        "components/behaviors/BehaviorList.tsx",
+        "components/travel/PlaceAutocomplete.tsx"
       ],
       "test_coverage": {
         "level": "direct",
@@ -19006,7 +17626,8 @@
       "confirmation": "none",
       "implementation": [
         "components/travel/PlaceLabels.tsx#BehaviorPlaceAssist",
-        "lib/services/place-labels.service.ts"
+        "lib/services/place-labels.service.ts",
+        "components/behaviors/BehaviorList.tsx"
       ],
       "test_coverage": {
         "level": "direct",
@@ -19099,7 +17720,8 @@
       "risk": "low",
       "confirmation": "none",
       "implementation": [
-        "components/travel/PlaceLabels.tsx#BehaviorPlaceAssist"
+        "components/travel/PlaceLabels.tsx#BehaviorPlaceAssist",
+        "components/behaviors/BehaviorList.tsx"
       ],
       "test_coverage": {
         "level": "direct",
@@ -21575,7 +20197,8 @@
       "implementation": [
         "components/behaviors/SubBehaviorEditor.tsx#SubBehaviorManager",
         "components/behaviors/sub-behavior-form-data.ts#behaviorViewFormData",
-        "apps/desktop/src/behaviors-screen.tsx"
+        "apps/desktop/src/behaviors-screen.tsx",
+        "components/behaviors/BehaviorList.tsx"
       ],
       "test_coverage": {
         "level": "direct",
@@ -21668,7 +20291,8 @@
         "components/behaviors/behavior-list-state.ts#attachCandidates",
         "components/behaviors/sub-behavior-form-data.ts#newSubBehaviorFormData",
         "apps/desktop/src/behaviors-screen.tsx",
-        "components/behaviors/SharedTimeChoices.tsx"
+        "components/behaviors/SharedTimeChoices.tsx",
+        "components/behaviors/BehaviorList.tsx"
       ],
       "test_coverage": {
         "level": "direct",
@@ -22223,7 +20847,8 @@
         "packages/core/src/services/behavior.service.ts#storedRecurrence",
         "apps/desktop/src/behaviors-screen.tsx",
         "apps/desktop/src/local-behavior.service.ts",
-        "apps/desktop/src-tauri/src/local_store/behavior.rs"
+        "apps/desktop/src-tauri/src/local_store/behavior.rs",
+        "components/behaviors/ReminderEditor.tsx"
       ],
       "test_coverage": {
         "level": "direct",
@@ -23001,7 +21626,8 @@
         "components/chat/ChatPage.tsx",
         "lib/services/chat/chat-starters.ts",
         "lib/ui/chat.ts",
-        "packages/core/src/resolvers/chat-starters.resolver.ts"
+        "packages/core/src/resolvers/chat-starters.resolver.ts",
+        "app/(app)/chat/page.tsx"
       ],
       "test_coverage": {
         "level": "direct",
