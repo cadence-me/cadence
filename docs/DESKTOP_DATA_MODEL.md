@@ -1041,3 +1041,21 @@ call it. Three rules close two defects the sync chaos simulator found
    the deletion again and retries by itself. Once the access token has expired, a deleted account cannot
    be told apart from an expired session, and the Mac shows the existing revoked state
    ("Reconnect account").
+
+## Account sync merge fixes (Ticket 405)
+
+The shared merge (`resolveAccountSync`, `packages/core`) changed for the multi-device sync
+defects in `docs/qa/2026-12-09-sync-chaos-simulator.md`; its rules are in
+`docs/DATA_MODEL.md` ("Account sync merge rules (Ticket 405)"). The Mac plans with the same
+resolver, so the rules reach Cadence for Mac with its next release. No SQLite schema change.
+Two changes in `sync_apply.rs`:
+
+1. **Time session deletes (B21).** "Reset tracked time" deletes an Occurrence's sessions;
+   sync apply now accepts a `time_session` delete, as Postgres does after migration
+   `20261210180833_account_sync_time_session_deletes.sql`. An Occurrence with a time
+   session still refuses deletion.
+2. **Intervention after its Occurrence (B6).** When a plan deletes an Occurrence and updates
+   a passive imported intervention that pointed at it, the Occurrence delete (which runs
+   first) already set the intervention's `occurrence_id` to null (`ON DELETE SET NULL`).
+   The intervention's compare-and-set now expects that null instead of refusing with "A
+   local record changed after sync planning."

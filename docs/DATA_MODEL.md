@@ -1484,7 +1484,9 @@ and results do not depend on input, key or locale order. `ACCOUNT_SYNC_CONTRACT`
   removed time entry leaves its Occurrences with a null time entry and no captured
   lineage (`ON DELETE SET NULL`), a removed schedule takes its time entries, a removed
   Occurrence takes its status events and time sessions, and an imported intervention
-  loses a removed Occurrence or Behavior. A missing parent no longer stops a sync.
+  loses a removed Occurrence or Behavior. A missing parent no longer stops a sync. The
+  Mac's apply expects the null its own foreign key leaves on an imported intervention
+  whose Occurrence the same plan deletes.
 - **Protected Occurrences (B25, B30).** An Occurrence with a Note, a mark, tracked time,
   or (for an opportunity Occurrence) status history that one side removed stays, with
   no review, because neither store deletes it. Status history alone does not protect
@@ -1507,7 +1509,10 @@ and results do not depend on input, key or locale order. `ACCOUNT_SYNC_CONTRACT`
   merges its status, its Note, its generated schedule with lineage, and each other
   field. A group changed on one side takes that side's values; a group changed on both
   sides to different values is a review, and its answer decides only that group. An
-  Occurrence's lineage alone follows the configuration the Behavior's merge keeps.
+  Occurrence's lineage alone follows the configuration the Behavior's merge keeps, and
+  an Unresolved Occurrence pointing at a configuration event one side made since the
+  baseline moves to the configuration the merged Behavior keeps, so no Occurrence
+  points at the losing configuration.
 - **History events the merge writes (B11, B14, B16, B17, B18).** The account accepts a
   Behavior's definition or configuration change only with its history event. When the
   merged Behavior differs from the account's copy (or, for a Behavior new to the
@@ -1522,9 +1527,12 @@ and results do not depend on input, key or locale order. `ACCOUNT_SYNC_CONTRACT`
   keep their zone.
 - **Groups (B18, B27, B28).** A Behavior the merge leaves both under a parent and leading
   a group, and a routine whose followers no longer mirror the parent times they follow
-  (or whose parent names a time it lacks), is a review on that Behavior or parent. The
-  answer takes the Behavior's whole group (its sub-behaviors, and their schedules and
-  times) from the chosen side, which its own store kept consistent.
+  (or whose parent names a time it lacks), is a review on that Behavior or parent. So is
+  an archived parent with an active sub-behavior the merge newly pairs with it (one side
+  archived the parent while the other linked the step). The answer takes the Behavior's
+  whole group (its sub-behaviors, their schedules and times, and their clean generated
+  Occurrences: Unresolved, no Note, nothing referring to them) from the chosen side,
+  which its own store kept consistent, with any row those reference.
 - **Times and positions (B19, B35, B36).** The same time added to one schedule on both
   sides is one time: the copy the baseline held stays, else the account's, else the
   lowest id, and Occurrences of a dropped copy move to the kept one. Times of one
