@@ -1,6 +1,6 @@
+import { isCliEntry } from "./acceptance/cli-entry.mjs";
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
 import {
   catalogedSourcePaths,
@@ -806,12 +806,6 @@ function main() {
   process.exitCode = status;
 }
 
-function invokedAsCommand() {
-  try {
-    return process.argv[1] !== undefined && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url);
-  } catch {
-    return false;
-  }
-}
-
-if (invokedAsCommand()) main();
+// Run only as the command; tests import checkInteractions(). Fails loudly when Node
+// says this is the entry point but the paths disagree, so the gate never exits 0 unrun.
+if (isCliEntry(import.meta)) main();
