@@ -3,8 +3,9 @@
 -- including older contracts. Each column outside the frozen contract 3 list must be
 -- registered in cadence_private.account_sync_contract_additions with a later contract.
 -- To add a synced column: register it (field and default), raise ACCOUNT_SYNC_CONTRACT
--- in packages/core/src/resolvers/account-sync.resolver.ts, then extend this file only
--- when the contract number moves.
+-- in packages/core/src/sync-contract/account-sync.contract.ts, then extend this file only
+-- when the contract number moves. npm run codegen:check reads the frozen list and the
+-- kinds map below and fails when a schema column would not pass this smoke.
 begin;
 
 do $$

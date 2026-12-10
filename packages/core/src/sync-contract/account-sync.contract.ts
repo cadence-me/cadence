@@ -9,8 +9,10 @@
 // 1. Add the field below with `since: <new contract>` and `default: <value an older row reads as>`.
 // 2. Raise ACCOUNT_SYNC_CONTRACT to that contract (take the number from `npm run ids:next`).
 // 3. Write the hosted migration (ALTER TABLE plus the registry row that
-//    `node scripts/codegen.mjs --only sync-contract --check` prints) and the SQLite migration.
-// 4. Run `npm run codegen` and commit the generated files.
+//    `node scripts/codegen.mjs --only sync-contract --check` prints) and the SQLite migration,
+//    then regenerate lib/db/database.types.ts. Codegen writes nothing while the schema and the
+//    hosted types disagree.
+// 4. Run `npm run codegen` and commit the generated Rust and the new shapes/contract-<n>.json.
 // The migrations, validators and merge rules stay hand-written; this module holds no rules.
 //
 // No runtime imports: scripts load this file on its own.
