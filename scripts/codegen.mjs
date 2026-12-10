@@ -388,7 +388,18 @@ async function main() {
     process.exitCode = 1;
     return;
   }
-  const result = await runCodegen({ root: process.cwd(), ...options });
+  const root = process.cwd();
+  // A run from a subdirectory would discover no generator and pass on nothing.
+  if (!fs.existsSync(path.join(root, GENERATOR_DIRECTORY))) {
+    console.error(
+      `codegen: ${root} has no ${GENERATOR_DIRECTORY} directory.\n` +
+        "Rule: codegen runs from the repository root, so that every generator is found.\n" +
+        'Fix: run "npm run codegen" or "npm run codegen:check" (npm uses the root), or cd to the repository root first.',
+    );
+    process.exitCode = 1;
+    return;
+  }
+  const result = await runCodegen({ root, ...options });
   if (result.stdout) console.log(result.stdout);
   if (result.stderr) console.error(result.stderr);
   process.exitCode = result.exitCode;

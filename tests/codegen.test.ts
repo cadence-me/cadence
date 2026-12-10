@@ -345,6 +345,14 @@ describe("codegen discovery, context and command line", () => {
     expect(result.stale.map((item) => item.generator)).toEqual(["alpha", "beta"]);
   });
 
+  it("refuses to run from a directory without scripts/codegen instead of passing on zero generators", () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "codegen-subdir-"));
+    const result = spawnSync(process.execPath, [SCRIPT, "--check"], { cwd: root, encoding: "utf8" });
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("has no scripts/codegen directory");
+    expect(result.stdout).not.toContain("passed");
+  });
+
   it("runs the command line: --check, --only, --list, and an unknown argument", () => {
     const root = discoveryRoot();
     const run = (...args: string[]) => spawnSync(process.execPath, [SCRIPT, ...args], { cwd: root, encoding: "utf8" });
