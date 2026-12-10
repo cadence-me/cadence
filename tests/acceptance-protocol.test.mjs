@@ -217,8 +217,9 @@ afterAll(async () => { if (sharedRun) rmSync((await sharedRun).root, { recursive
 const failed = (checks) => checks.filter((c) => !c.ok && !c.skipped).map((c) => `${c.scenario}/${c.check}`);
 
 describe('Ticket 249 protocol acceptance suite', () => {
-  it('splits the generated registry into read tools and write scopes', () => {
-    // The names come from scripts/acceptance/registry.generated.json; tests/mcp-contract-codegen.test.mjs keeps it fresh.
+  it('protocol.mjs splits the manifest by access into read tools and write scopes', () => {
+    // This checks only protocol.mjs's split of scripts/acceptance/registry.generated.json, not parity with
+    // the registry: npm run codegen:check keeps the manifest equal to it.
     expect([...READ_TOOLS, ...Object.keys(WRITE_SCOPE)].sort()).toEqual([...REGISTRY_TOOLS].sort());
     for (const name of READ_TOOLS) expect(WRITE_SCOPE[name]).toBeUndefined();
   });

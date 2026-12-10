@@ -98,8 +98,13 @@ the transport (Ticket 228), and OAuth (Ticket 226) consume this contract.
    file is stale, when the contract changed under a version that is already on
    `origin/main`, when the bump is smaller than the change needs (a new tool needs
    a minor bump and `since` equal to the new version; a removed or renamed tool a
-   major bump), and when the alongside edition is not numbered above the published
-   contract. Lock entries on `origin/main` never change.
+   major bump), when the version moved with no contract change, when existing tools
+   change their order in tools/list (a new tool may go anywhere; a deliberate
+   reorder is listed in `DELIBERATE_REORDERS` in
+   `scripts/codegen/mcp-contract.generator.mjs`), and when the alongside edition
+   is not numbered above the published contract. Lock entries on `origin/main`
+   never change. The bump rules set a floor only: a removed field or a lowered
+   limit is a major change under the table below, but the lock asks for a minor.
 
 <!-- BEGIN GENERATED: integration contract reference. Do not edit by hand. -->
 

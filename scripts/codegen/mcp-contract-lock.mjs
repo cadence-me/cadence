@@ -3,18 +3,25 @@
 // ".generator.mjs" suffix, so the orchestrator does not load it as a generator.
 //
 // An entry records what a client of that version sees: the ordered tool names
-// with their `since`, the sha256 of the published tools/list payload, a wider
-// sha256 over the whole contract (tools, errors, limits, scopes, data policy),
-// and short per-tool and per-section digests so a failure can name what changed.
+// with their `since`, the sha256 of the tools/list payload it serves, a wider
+// sha256 over the whole contract apart from version numbers (tools, errors,
+// limits, scopes, data policy), and short per-tool and per-section digests so a
+// failure can name what changed.
 //
 // Rules (pure functions below; tests/mcp-contract-codegen.test.mjs):
-//   R1 the current contract hashes to the entry for its version.
+//   R1 the current contract computes exactly the entry for its version.
 //   R2 every entry present at merge-base(HEAD, origin/main) is unchanged.
 //   R3 against the previous entry: a removed tool needs a major bump, an added
 //      tool a minor bump and `since` equal to the new version, a changed schema
 //      or annotation a minor bump, any other change a patch bump; an existing
-//      tool keeps its `since`.
+//      tool keeps its `since`; a version never moves without a change.
 //   R4 the flag-gated alongside edition is numbered above the published one.
+//   R5 existing tools keep their order in tools/list, unless the new version is
+//      listed as a deliberate reorder. A new tool may go anywhere.
+//
+// Each entry names the recipe that computed it (`recipe`). A change to what an
+// entry records or how it hashes adds a recipe to RECIPES and keeps the old one,
+// so merged entries are always recomputed the way they were made.
 import { createHash } from "node:crypto";
 
 export const LOCK_PATH = "packages/core/src/integration/contract-lock.json";
@@ -24,19 +31,24 @@ const SEMVER = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 
 const sha256 = (value) => createHash("sha256").update(typeof value === "string" ? value : JSON.stringify(value)).digest("hex");
 const digest = (value) => sha256(value).slice(0, 16);
+const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 /**
- * A digest that ignores a string value equal to one of the two current versions (the
- * `contract_version` const of get_account_context and of the error envelope), so a
- * bump alone changes no part digest. Versions inside longer text are kept: the
- * published descriptions name past versions ("contract 1.8.0") that must not move
- * with the next bump. The alongside notes "(contract x.y.z)" therefore count as a
- * wording change when that edition is renumbered, which its bump already covers.
+ * JSON text with this entry's version numbers made neutral, so a bump alone changes
+ * no digest:
+ * - A string value equal to one of the two current versions (the `contract_version`
+ *   const of get_account_context and of the error envelope) becomes "$VERSION". One
+ *   token serves both editions, so the digests still compare when the two versions
+ *   meet (an R4 failure). Versions inside longer text stay: published descriptions
+ *   name past versions ("contract 1.8.0") that must not move with the next bump.
+ * - In the alongside edition only, the notes "contract <alongside version>" that
+ *   editions.ts writes become "contract $ALONGSIDE". Published text names only
+ *   versions up to the published one, which R4 keeps below the alongside one.
  */
-function partDigest(value, versions) {
+function neutral(value, { versions, alongsideVersion }) {
   let text = JSON.stringify(value);
-  // One token for both editions, so the digests still compare when the two versions meet (an R4 failure).
   for (const version of versions) text = text.replaceAll(JSON.stringify(version), '"$VERSION"');
-  return digest(text);
+  if (alongsideVersion) text = text.replace(new RegExp(`contract ${escapeRegExp(alongsideVersion)}(?!\\.?\\d)`, "g"), "contract $ALONGSIDE");
+  return text;
 }
 
 /** [major, minor, patch], or null when the text is not a plain x.y.z version. */
@@ -72,11 +84,14 @@ export function nextVersion(version, bump) {
 const atLeast = (left, right) => BUMPS.indexOf(left) >= BUMPS.indexOf(right);
 const maxBump = (bumps) => bumps.reduce((best, bump) => (atLeast(bump, best) ? bump : best), "none");
 
-/** Removes every `description` key from a JSON Schema, so wording and shape hash apart. */
+/**
+ * Removes every `description` text from a JSON Schema, so wording and shape hash apart.
+ * Only string values go: a property named "description" is a schema object and stays.
+ */
 function withoutDescriptions(value) {
   if (Array.isArray(value)) return value.map(withoutDescriptions);
   if (value === null || typeof value !== "object") return value;
-  return Object.fromEntries(Object.entries(value).filter(([key]) => key !== "description").map(([key, child]) => [key, withoutDescriptions(child)]));
+  return Object.fromEntries(Object.entries(value).filter(([key, child]) => !(key === "description" && typeof child === "string")).map(([key, child]) => [key, withoutDescriptions(child)]));
 }
 
 /** Every `description` text inside a JSON Schema, in document order. */
@@ -105,18 +120,26 @@ export function mcpToolsPayload(descriptors, scopeOf) {
 }
 
 /**
- * The lock entry for one edition of the loaded contract (the namespace of
- * packages/core/src/integration/index.ts). `alongside` selects the 1.9.0-style
- * flag-gated edition.
+ * Recipe 1. An entry holds:
+ * - version and recipe;
+ * - contractSha256: sha256 of the whole contract apart from version numbers and
+ *   `since` (tools in order with title, description, access, scope, schemas,
+ *   annotations, rationale and errors; the errors, limits, scopes and data sections);
+ * - toolsListSha256: sha256 of the tools/list payload this edition serves;
+ * - sections and tools[].shape / tools[].text: 16-hex part digests that name what changed;
+ * - tools[].name and tools[].since in tools/list order.
  */
-export function lockEntry(contract, { alongside = false } = {}) {
+function entryRecipe1(contract, alongside) {
   const options = alongside ? { alongside: true } : {};
   const version = contract.integrationContractVersion(options);
-  const versions = [contract.integrationContractVersion({}), contract.integrationContractVersion({ alongside: true })];
+  const neutralOptions = {
+    versions: [contract.integrationContractVersion({}), contract.integrationContractVersion({ alongside: true })],
+    alongsideVersion: alongside ? version : null,
+  };
+  const neutralDigest = (value) => digest(neutral(value, neutralOptions));
   const operations = contract.INTEGRATION_OPERATION_NAMES.map((name) => contract.integrationOperationFor(name, options));
   const canonicalTools = operations.map((operation) => ({
     name: operation.name,
-    since: operation.since,
     title: operation.title,
     description: operation.description,
     access: operation.access,
@@ -136,25 +159,47 @@ export function lockEntry(contract, { alongside = false } = {}) {
   const payload = mcpToolsPayload(contract.listIntegrationToolDescriptors(options), (name) => contract.getIntegrationOperation(name).scope);
   return {
     version,
-    contractSha256: sha256({ version, tools: canonicalTools, sections }),
+    recipe: 1,
+    contractSha256: sha256(neutral({ tools: canonicalTools, sections }, neutralOptions)),
     toolsListSha256: sha256(payload),
-    sections: Object.fromEntries(Object.entries(sections).map(([name, value]) => [name, partDigest(value, versions)])),
-    tools: canonicalTools.map((tool) => ({
+    sections: Object.fromEntries(Object.entries(sections).map(([name, value]) => [name, neutralDigest(value)])),
+    tools: canonicalTools.map((tool, index) => ({
       name: tool.name,
-      since: tool.since,
-      shape: partDigest({
+      since: operations[index].since,
+      shape: neutralDigest({
         access: tool.access, scope: tool.scope, inputSchema: withoutDescriptions(tool.inputSchema), outputSchema: withoutDescriptions(tool.outputSchema),
         annotations: { ...tool.annotations, title: undefined }, errors: tool.errors,
-      }, versions),
-      text: partDigest({ title: tool.title, description: tool.description, annotationRationale: tool.annotationRationale, schemaText: descriptions([tool.inputSchema, tool.outputSchema]) }, versions),
+      }),
+      text: neutralDigest({
+        title: tool.title, annotationTitle: tool.annotations?.title, description: tool.description,
+        annotationRationale: tool.annotationRationale, schemaText: descriptions([tool.inputSchema, tool.outputSchema]),
+      }),
     })),
   };
 }
 
+/** Every recipe a lock entry may name. Keep old recipes: merged entries are recomputed with their own. */
+export const RECIPES = Object.freeze({ 1: entryRecipe1 });
+/** The recipe new entries use. */
+export const LOCK_RECIPE = 1;
+
 /**
- * What changed from `previous` to `current` (two entries), and the smallest bump
- * the change needs. `problems` are `since` values that break the rule; `checkSince`
- * is false for the alongside edition, whose tools carry the published `since`.
+ * The lock entry for one edition of the loaded contract (the namespace of
+ * packages/core/src/integration/index.ts). `alongside` selects the flag-gated
+ * edition; `recipe` an older recipe, to recompute a merged entry.
+ */
+export function lockEntry(contract, { alongside = false, recipe = LOCK_RECIPE } = {}) {
+  const build = RECIPES[recipe];
+  if (!build) throw new Error(`lock recipe ${JSON.stringify(recipe)} is not in RECIPES (scripts/codegen/mcp-contract-lock.mjs)`);
+  return build(contract, alongside);
+}
+
+/**
+ * What changed from `previous` to `current` (two entries of one recipe), and the
+ * smallest bump the change needs. `problems` are `since` values that break the rule;
+ * `checkSince` is false for the alongside edition, whose tools carry the published
+ * `since`. `reordered` names the first existing tool that moved, or null.
+ * `unchanged` is true when only the version differs.
  */
 export function contractChanges(previous, current, { checkSince = true } = {}) {
   const before = new Map(previous.tools.map((tool) => [tool.name, tool]));
@@ -163,6 +208,7 @@ export function contractChanges(previous, current, { checkSince = true } = {}) {
   const problems = [];
   const add = (bump, text) => changes.push({ bump, text });
   for (const tool of previous.tools) if (!after.has(tool.name)) add("major", `removed tool ${tool.name}`);
+  let sinceMoved = false;
   for (const tool of current.tools) {
     const old = before.get(tool.name);
     if (!old) {
@@ -172,20 +218,30 @@ export function contractChanges(previous, current, { checkSince = true } = {}) {
       }
       continue;
     }
-    if (checkSince && old.since !== tool.since) {
-      problems.push(`${tool.name} changed its since from "${old.since}" to "${tool.since}". Rule: since records the version that added the tool and never changes. Fix: set since: "${old.since}" again.`);
+    if (old.since !== tool.since) {
+      sinceMoved = true;
+      if (checkSince) problems.push(`${tool.name} changed its since from "${old.since}" to "${tool.since}". Rule: since records the version that added the tool and never changes. Fix: set since: "${old.since}" again.`);
     }
     if (old.shape !== tool.shape) add("minor", `schema, annotations, scope or errors of ${tool.name} changed`);
     if (old.text !== tool.text) add("patch", `title or description wording of ${tool.name} changed`);
   }
-  const kept = (tools) => tools.filter((tool) => before.has(tool.name) && after.has(tool.name)).map((tool) => tool.name).join(",");
-  if (kept(previous.tools) !== kept(current.tools)) add("patch", "tools/list order changed");
+  const kept = (tools) => tools.filter((tool) => before.has(tool.name) && after.has(tool.name)).map((tool) => tool.name);
+  const [keptBefore, keptAfter] = [kept(previous.tools), kept(current.tools)];
+  const moved = keptBefore.findIndex((name, index) => name !== keptAfter[index]);
+  const reordered = moved === -1 ? null : `${keptAfter[moved]} now comes before ${keptBefore[moved]}`;
+  if (reordered) add("patch", `tools/list order changed (${reordered})`);
   const sectionBump = { errors: "patch", limits: "minor", scopes: "patch", data: "patch" };
   for (const [section, value] of Object.entries(current.sections)) {
     if (previous.sections[section] !== value) add(sectionBump[section] ?? "patch", `${section} section changed`);
   }
   if (changes.length === 0 && previous.contractSha256 !== current.contractSha256) add("patch", "contract text changed");
-  return { bump: maxBump(changes.map((change) => change.bump)), changes: changes.map((change) => change.text), problems };
+  return {
+    bump: maxBump(changes.map((change) => change.bump)),
+    changes: changes.map((change) => change.text),
+    problems,
+    reordered,
+    unchanged: changes.length === 0 && !sinceMoved,
+  };
 }
 
 /** The changes as one clause: the first five, then a count of the rest. */
@@ -220,13 +276,19 @@ export function frozenEntries({ base, committed }) {
 }
 
 /**
- * R1 to R4. `frozen` is frozenEntries(); `committed` the lock file in the working
- * tree (or null); `base` the lock at the merge base (null when absent there,
- * undefined when Git cannot say). Returns failure strings that state rule and fix.
+ * R1 to R5. `committed` is the lock file in the working tree (or null); `base` the
+ * lock at the merge base (null when absent there, undefined when Git cannot say;
+ * without Git every committed entry counts as merged). `current` holds this
+ * checkout's entries at LOCK_RECIPE, and `entryFor(sequence, recipe)` recomputes one
+ * with an older recipe. `deliberateReorders` lists published versions that reorder
+ * existing tools on purpose; `baseRef` names the merge base in fix text. Returns
+ * failure strings that state the rule and the fix.
  */
-export function checkLock({ committed, base, current }) {
+export function checkLock({ committed, base, current, entryFor, deliberateReorders = [], baseRef = "origin/main" }) {
+  const recompute = entryFor ?? ((sequence, recipe) => (recipe === current[sequence].recipe ? current[sequence] : null));
   const failures = [];
   const frozen = frozenEntries({ base, committed });
+  const newestOf = (items) => items.reduce((best, item) => (best && compareVersions(best.version, item.version) >= 0 ? best : item), null);
   for (const sequence of SEQUENCES) {
     const entry = current[sequence];
     const label = sequence === "published" ? "contract" : "alongside edition";
@@ -236,45 +298,65 @@ export function checkLock({ committed, base, current }) {
     }
     const entries = frozen[sequence];
     const frozenEntry = entries.find((item) => item.version === entry.version);
-    const newest = entries.reduce((best, item) => (best && compareVersions(best.version, item.version) >= 0 ? best : item), null);
-    const previous = entries.filter((item) => compareVersions(item.version, entry.version) < 0)
-      .reduce((best, item) => (best && compareVersions(best.version, item.version) >= 0 ? best : item), null);
+    const newest = newestOf(entries);
+    const previous = newestOf(entries.filter((item) => compareVersions(item.version, entry.version) < 0));
+    const recomputed = (item) => {
+      const value = recompute(sequence, item.recipe);
+      if (!value) failures.push(`the ${sequence} entry for ${item.version} in ${LOCK_PATH} uses lock recipe ${JSON.stringify(item.recipe)}, which scripts/codegen/mcp-contract-lock.mjs does not have. Rule: RECIPES keeps every recipe a merged entry uses. Fix: restore that recipe.`);
+      return value;
+    };
 
-    // R1: a frozen version describes exactly one contract.
-    if (frozenEntry && frozenEntry.contractSha256 !== entry.contractSha256) {
-      const { bump, changes } = contractChanges(frozenEntry, entry, { checkSince: false });
-      const needed = bump === "none" ? "patch" : bump;
-      const suggestion = nextVersion(newest.version, needed);
-      failures.push(`${label} ${entry.version} is frozen (its lock entry is on origin/main) but the ${label} changed: ${listed(changes) || "contract text changed"}. ` +
-        `Rule R1: a merged contract version never changes; a change takes a new version, here at least a ${needed} bump (${POLICY}). ` +
-        `Fix: set ${SOURCE[sequence]} to ${suggestion} or higher${sequence === "published" && changes.some((text) => text.startsWith("added tool")) ? `, give each added tool since: "${suggestion}"` : ""}, then run "npm run codegen".`);
-      continue;
-    }
-    if (frozenEntry) continue;
-
-    // A new version: it moves forward from every frozen entry (R3 needs an order).
-    if (newest && compareVersions(entry.version, newest.version) <= 0) {
+    if (frozenEntry) {
+      // R1: a frozen version describes exactly one contract.
+      const now = recomputed(frozenEntry);
+      if (!now) continue;
+      if (JSON.stringify(now) !== JSON.stringify(frozenEntry)) {
+        const { bump, changes } = contractChanges(frozenEntry, now, { checkSince: false });
+        const needed = bump === "none" ? "patch" : bump;
+        const suggestion = nextVersion(newest.version, needed);
+        const fallback = now.toolsListSha256 !== frozenEntry.toolsListSha256 ? "the served tools/list bytes changed" : "the entry computes differently";
+        failures.push(`${label} ${entry.version} is frozen (its lock entry is on origin/main) but the ${label} changed: ${listed(changes) || fallback}. ` +
+          `Rule R1: a merged contract version never changes; a change takes a new version, here at least a ${needed} bump (${POLICY}). ` +
+          `Fix: set ${SOURCE[sequence]} to ${suggestion} or higher${sequence === "published" && changes.some((text) => text.startsWith("added tool")) ? `, give each added tool since: "${suggestion}"` : ""}, then run "npm run codegen".`);
+        continue;
+      }
+    } else if (newest && compareVersions(entry.version, newest.version) <= 0) {
+      // A new version moves forward from every frozen entry (R3 needs an order).
       failures.push(`${label} version ${entry.version} is not above ${newest.version}, the newest version in ${LOCK_PATH}. Rule: versions only move forward. Fix: set ${SOURCE[sequence]} above ${newest.version}.`);
       continue;
     }
-    // R3: the bump matches the change since the previous version.
-    if (previous) {
-      const { bump, changes, problems } = contractChanges(previous, entry, { checkSince: sequence === "published" });
-      failures.push(...problems.map((problem) => `${label} ${entry.version}: ${problem}`));
-      const made = bumpBetween(previous.version, entry.version);
-      if (!atLeast(made, bump)) {
-        failures.push(`${label} ${previous.version} -> ${entry.version} is a ${made} bump, but ${listed(changes)} needs at least a ${bump} bump. ` +
-          `Rule R3: ${POLICY}. Fix: set ${SOURCE[sequence]} to ${nextVersion(previous.version, bump)} or higher, then run "npm run codegen".`);
-      }
+
+    // R3 and R5 against the previous version. They also run when the current version is
+    // frozen: without Git every committed entry counts as frozen, and the rules still hold.
+    if (!previous) continue;
+    const now = recomputed(previous);
+    if (!now) continue;
+    const { bump, changes, problems, reordered, unchanged } = contractChanges(previous, now, { checkSince: sequence === "published" });
+    failures.push(...problems.map((problem) => `${label} ${entry.version}: ${problem}`));
+    const made = bumpBetween(previous.version, entry.version);
+    // R4 may force the alongside edition up although nothing in it changed.
+    const forcedByR4 = sequence === "alongside" && compareVersions(previous.version, current.published.version) <= 0;
+    if (unchanged && !forcedByR4) {
+      failures.push(`${label} ${entry.version} has no change from ${previous.version}. Rule R3: a version moves only with a contract change, so each version names one contract. ` +
+        `Fix: set ${SOURCE[sequence]} back to ${previous.version}, then run "npm run codegen".`);
+    } else if (!atLeast(made, bump)) {
+      failures.push(`${label} ${previous.version} -> ${entry.version} is a ${made} bump, but ${listed(changes)} needs at least a ${bump} bump. ` +
+        `Rule R3: ${POLICY}. Fix: set ${SOURCE[sequence]} to ${nextVersion(previous.version, bump)} or higher, then run "npm run codegen".`);
+    }
+    // R5: existing tools keep their place. The alongside edition lists tools in the same order.
+    if (sequence === "published" && reordered && !deliberateReorders.includes(entry.version)) {
+      failures.push(`contract ${entry.version} changes the tools/list order of existing tools: ${reordered}. Rule R5: existing tools keep their order; a new tool may go anywhere. ` +
+        `Fix: restore the order in INTEGRATION_OPERATIONS (packages/core/src/integration/operations.ts). If the reorder is deliberate, add "${entry.version}" to DELIBERATE_REORDERS in scripts/codegen/mcp-contract.generator.mjs.`);
     }
   }
   // R2: entries at the merge base are immutable.
   if (base) {
+    const restore = `run "git checkout ${baseRef} -- ${LOCK_PATH}" to restore the merged entries, then "npm run codegen", which appends the current version again`;
     for (const sequence of SEQUENCES) {
       for (const entry of base[sequence] ?? []) {
         const now = committed?.[sequence]?.find((item) => item.version === entry.version);
-        if (!now) failures.push(`${LOCK_PATH} lost the ${sequence} entry for ${entry.version}, which is on origin/main. Rule R2: merged lock entries are append-only. Fix: restore it ("npm run codegen" rewrites it from origin/main).`);
-        else if (JSON.stringify(now) !== JSON.stringify(entry)) failures.push(`${LOCK_PATH} changed the ${sequence} entry for ${entry.version}, which is on origin/main. Rule R2: merged lock entries never change. Fix: run "npm run codegen", which restores it, and give the changed contract a new version.`);
+        if (!now) failures.push(`${LOCK_PATH} lost the ${sequence} entry for ${entry.version}, which is on origin/main. Rule R2: merged lock entries are append-only. Fix: ${restore}.`);
+        else if (JSON.stringify(now) !== JSON.stringify(entry)) failures.push(`${LOCK_PATH} changed the ${sequence} entry for ${entry.version}, which is on origin/main. Rule R2: merged lock entries never change. Fix: ${restore}. A changed contract takes a new version.`);
       }
     }
   }
@@ -284,6 +366,14 @@ export function checkLock({ committed, base, current }) {
     failures.push(`the alongside edition is ${alongside} but the published contract is ${published}. Rule R4: the flag-gated edition adds to the published contract, so its version is higher. Fix: set ${SOURCE.alongside} to ${nextVersion(published, "minor")} or higher, then run "npm run codegen".`);
   }
   return failures;
+}
+
+/** Entries in `committed` that the merge base lacks, other than the current versions: a stale origin/main, or a version this branch dropped. */
+export function unmergedExtras({ committed, base, current }) {
+  if (!base || !committed) return [];
+  return SEQUENCES.flatMap((sequence) => (committed[sequence] ?? [])
+    .filter((entry) => entry.version !== current[sequence].version && !(base[sequence] ?? []).some((item) => item.version === entry.version))
+    .map((entry) => `${sequence} ${entry.version}`));
 }
 
 /**

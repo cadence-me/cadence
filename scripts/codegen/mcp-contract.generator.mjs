@@ -13,7 +13,7 @@
 import process from "node:process";
 
 import { buildDeveloperReference } from "../../apps/marketing/scripts/developer-reference.mjs";
-import { LOCK_PATH, checkLock, formatJson, frozenEntries, lockEntry, nextLock } from "./mcp-contract-lock.mjs";
+import { LOCK_PATH, LOCK_RECIPE, checkLock, formatJson, frozenEntries, lockEntry, nextLock, unmergedExtras } from "./mcp-contract-lock.mjs";
 
 export const MANIFEST_PATH = "scripts/acceptance/registry.generated.json";
 export const CONTRACT_DOC_PATH = "docs/MCP_CONTRACT.md";
@@ -22,6 +22,12 @@ export const DEVELOPER_REFERENCE_PATH = "apps/marketing/src/data/developer-refer
 export const FIXTURE_DIRECTORY = "tests/fixtures/integration/operations";
 /** Fixtures write the contract version as this string, so a bump does not edit them. */
 export const CONTRACT_VERSION_TOKEN = "$INTEGRATION_CONTRACT_VERSION";
+/**
+ * Published contract versions that change the tools/list order of existing tools on
+ * purpose (rule R5). Adding a version here is the reviewed acknowledgement that the
+ * old pinned name list in tests/integration-contract.test.ts used to force.
+ */
+export const DELIBERATE_REORDERS = Object.freeze([]);
 
 const CONTRACT_ENTRY = "packages/core/src/integration/index.ts";
 const APPS_CONFIG = "lib/mcp/apps/config.ts";
@@ -46,16 +52,22 @@ function readLock(text, where) {
   }
 }
 
-/** The lock at merge-base(HEAD, origin/main): an object, null when the file is absent there, undefined when Git cannot say. */
+/**
+ * The lock at merge-base(HEAD, origin/main) and that commit: lock is an object, null
+ * when the file is absent there, undefined when Git cannot say.
+ */
 function lockAtBase(ctx) {
   const git = ctx.git;
-  const base = git?.mergeBase();
-  if (!base) return undefined;
-  return readLock(git.show(base, LOCK_PATH), `${LOCK_PATH} at ${base.slice(0, 8)}`);
+  const commit = git?.mergeBase();
+  if (!commit) return { lock: undefined, commit: null };
+  return { lock: readLock(git.show(commit, LOCK_PATH), `${LOCK_PATH} at ${commit.slice(0, 8)}`), commit };
 }
 
+const entryFor = (contract) => (sequence, recipe) => lockEntry(contract, { alongside: sequence === "alongside", recipe });
+
 function currentEntries(contract) {
-  return { published: lockEntry(contract), alongside: lockEntry(contract, { alongside: true }) };
+  const entry = entryFor(contract);
+  return { published: entry("published", LOCK_RECIPE), alongside: entry("alongside", LOCK_RECIPE) };
 }
 
 /** The manifest the plain-node acceptance scripts import (protocol.mjs, watch.mjs). */
@@ -93,7 +105,7 @@ export const generator = {
   async generate(ctx) {
     const { contract, apps } = await load(ctx);
     const committed = readLock(ctx.read(LOCK_PATH), LOCK_PATH);
-    const frozen = frozenEntries({ base: lockAtBase(ctx), committed });
+    const frozen = frozenEntries({ base: lockAtBase(ctx).lock, committed });
     const lock = nextLock({
       frozen,
       current: currentEntries(contract),
@@ -115,10 +127,18 @@ export const generator = {
   },
   async verify(ctx) {
     const { contract } = await load(ctx);
-    const base = lockAtBase(ctx);
+    const { lock: base, commit } = lockAtBase(ctx);
+    const committed = readLock(ctx.read(LOCK_PATH), LOCK_PATH);
+    const current = currentEntries(contract);
     if (base === undefined && ctx.check) {
-      process.stderr.write(`mcp-contract: rule R2 skipped: no merge base with origin/main here, so every entry in ${LOCK_PATH} counts as frozen.\n`);
+      process.stderr.write(`mcp-contract: no merge base with origin/main here, so rule R2 is skipped and rules R1, R3 and R5 treat every entry in ${LOCK_PATH} as merged.\n`);
     }
-    return checkLock({ committed: readLock(ctx.read(LOCK_PATH), LOCK_PATH), base, current: currentEntries(contract) });
+    const extras = unmergedExtras({ committed, base, current });
+    if (extras.length > 0) {
+      process.stderr.write(`mcp-contract: ${LOCK_PATH} holds ${extras.join(", ")}, which merge base ${commit.slice(0, 8)} lacks; "npm run codegen" drops entries that were never merged. If they are on origin/main, your origin/main is stale: run "git fetch origin" first.\n`);
+    }
+    return checkLock({
+      committed, base, current, entryFor: entryFor(contract), deliberateReorders: DELIBERATE_REORDERS, baseRef: commit ? commit.slice(0, 12) : "origin/main",
+    });
   },
 };
