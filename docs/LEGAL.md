@@ -781,10 +781,16 @@ part of L-002.
     also revoke and delete the kept token.
 - **Risk level:** low.
 - **Owner decision or risk acceptance:** none.
-- **Status:** open.
+- **Status:** open. Ticket 404 (December 10, 2026) added the hosted deletion API a native
+  app needs (`POST /api/account/delete`, typed `DELETE`, sign-in within 15 minutes): it
+  revokes the kept token, or exchanges a fresh authorization code from a native client when
+  none is kept, and reports the Apple outcome to the client. It also added the
+  server-to-server notification endpoint (off until configured); forgetting a token on
+  `consent-revoked` or `account-delete` waits on a pending database function. Ticket 334
+  already revokes when the Apple method is removed.
 - **Next action:** Ticket 337's production run confirms the refresh token and a 200 from
-  Apple on deletion, then this entry can close. Ticket 334 adds revocation when the Apple
-  method is removed.
+  Apple on deletion, then this entry can close. Before an iPhone release: set the native
+  client secret, register the notification URL with Apple, and ship the pending function.
 
 ## L-026: Google Calendar Limited Use for derived daily busy-load rollups and past live drill-down
 

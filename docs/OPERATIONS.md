@@ -1381,6 +1381,48 @@ token), `apple_sign_in_token_not_kept` (connector key unset), `apple_sign_in_tok
 `account_deletion_apple_revocation_failed` (with `reason`: `not_configured`,
 `unreadable_token`, `provider_refused` or `provider_unavailable`).
 
+**Account deletion API (Ticket 404).** `POST /api/account/delete` lets a signed-in native
+client (Cadence for Mac, the future iPhone app) delete the account through the same service
+as Settings on the web. Bearer token only, native-origin CORS as on the Calendar routes. Body
+(at most 8 KB): `{"confirmation":"DELETE","appleAuthorizationCode"?:"…","appleClientId"?:"…"}`. The token's newest
+sign-in (`amr`) must be at most 15 minutes old, as for changing sign-in methods. Order: the
+service role confirms the user, the Sequenzy subscriber is deleted by external ID (the account
+ID; `DELETE /api/v1/subscribers/external`; 404 counts as done; any other failure stops with the
+account unchanged), the Auth user is deleted, then Google Calendar and Apple are revoked, best
+effort. For an Apple account with no kept refresh token, a fresh authorization code is
+exchanged at Apple after the deletion succeeds and its refresh token revoked at once, so a
+failed deletion leaves no new Apple token behind; the code's `sub` must be one of the
+account's Apple identities. A code is bound to the client it was issued to: with no
+`appleClientId` it is exchanged with the Services ID (the web flow the Mac uses), and a native
+app sends its bundle ID, which must equal `APPLE_SIGN_IN_NATIVE_CLIENT_ID` (or the Services
+ID); any other value gives `apple: "failed"`. Answers (JSON, `no-store`): `200 {"result":"deleted","apple":
+"not_apple"|"revoked"|"no_token"|"failed","emailSubscriber":"deleted"|"not_found"|"not_configured"}`;
+`200 {"result":"already_deleted"}` for a genuine, unexpired token whose account is gone (a
+retry after a lost reply, or another device; once the token expires the answer is `401
+unauthenticated`, and signing in again shows the account is gone); `400 confirmation_required|invalid_request`; `401
+unauthenticated`; `403 reauth_required`; `429 rate_limited` (5 failed bearer checks a minute per
+address, 5 attempts per 10 minutes per account; in memory per instance); `503
+unavailable|deletion_failed` (account unchanged). Kill switch: `CADENCE_DISABLE_ACCOUNT_DELETION_API=1`
+(503 after authentication; Settings on the web is unaffected). Monitoring events, none with a
+token, code, address or Apple ID: `account_deletion_api_completed` (`result`, `apple`,
+`email_subscriber`), `account_deletion_api_failed`, `account_deletion_email_subscriber_failed`
+(`status`). Since Ticket 404 Settings on the web also deletes the Sequenzy subscriber first.
+
+**Sign in with Apple server-to-server notifications (Ticket 404).** `POST
+/api/auth/apple-notifications` is off (404) unless `APPLE_SIGN_IN_NOTIFICATION_AUDIENCES` lists
+the client IDs Apple signs for (the Services ID, later the iPhone bundle ID). Register the URL
+in the Apple Developer portal under the primary App ID's Sign in with Apple configuration (an
+owner step; not done). Apple posts `{"payload":"<JWT>"}`; Cadence verifies the RS256 signature
+against `https://appleid.apple.com/auth/keys` (cached an hour, refetched for an unknown key at
+most once a minute), the issuer, the audience, `exp` and an age of at most an hour, before it
+reads the event. `consent-revoked` and `account-delete` forget the kept Apple refresh token;
+the Apple sign-in method and the account stay (open question in Ticket 404). `email-disabled`
+and `email-enabled` record nothing. Until the pending database function
+`apple_sign_in_forget_subject_tokens` ships, a verified notification is answered 200 and
+reported as `apple_notification_received` with `action: pending_schema`, and nothing is
+forgotten. Other events: `apple_notification_rejected` (`reason`), `apple_notification_unavailable`
+(503, so Apple may send it again). 20 rejected payloads a minute per address answer 429.
+
 **Client-secret rotation (every 5 months).** Apple rejects a client secret after its
 `exp`, at most 15,777,000 seconds (about 182 days) after it was made. Rotate 30 days before
 that. `STATUS.md` "Open work" holds the dated row with the current secret's expiry. The

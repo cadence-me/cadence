@@ -22,7 +22,8 @@ How to use it:
 Coverage: the length rules from Ticket 366 and the rules beside them, the Daily Brief's
 day-note rules from Ticket 367, the Period rules from Tickets 368 to 371, the Daily Brief
 analysis thresholds, coach signals, schedule-change proposals, the free-time rule for a
-move, travel timing and leave reminders, and connector completion matching. The sets in
+move, travel timing and leave reminders, connector completion matching, and the recent
+sign-in bound. The sets in
 "Not yet listed" still live only in code.
 
 ## Behavior length
@@ -229,6 +230,14 @@ Which recorded activity can complete an Occurrence (D28).
 | CON-01 | Shortest Hevy activity that can match | 5 minutes | `RECORDED_ACTIVITY_MIN_MATCH_SECONDS.hevy`, `packages/core/src/types/recorded-activity.ts` | D28.8, owner | Workouts under 5 minutes; workouts of 5 to 10 minutes that completed an Occurrence |
 | CON-02 | Selector keys on one activity | at most 32 | `RECORDED_ACTIVITY_MAX_SELECTOR_KEYS` | Implementation default | Activities that reach 32 |
 | CON-03 | Days of recorded activity one read covers | today and the 30 local days before it | `RECORDED_ACTIVITY_MAX_RANGE_DAYS` | Implementation default | Workouts older than 30 days with an Unresolved Occurrence on their day |
+
+## Account changes that need a recent sign-in
+
+How old a person's newest sign-in may be before Cadence asks them to sign in again.
+
+| ID | Rule | Value | Where | Decided | What to look at |
+|---|---|---|---|---|---|
+| AUTH-01 | Newest sign-in allowed for adding, removing or changing a sign-in method, and for deleting the account through `POST /api/account/delete` | at most 15 minutes old, and not more than 60 seconds in the future | `RECENT_SIGN_IN_SECONDS` in `lib/auth/account-sign-in-methods.ts`; `ACCOUNT_DELETION_RECENT_SIGN_IN_SECONDS` and `CLOCK_SKEW_SECONDS` in `packages/core/src/resolvers/account-deletion.resolver.ts` | Coordinator decision, November 13, 2026 (Ticket 334); Ticket 404 reuses it; the owner can change it | `reauth_required` answers that follow a sign-in a little over 15 minutes old |
 
 ## Not yet listed
 

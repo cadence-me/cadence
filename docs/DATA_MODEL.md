@@ -276,7 +276,8 @@ and revokes after. A third, `apple_sign_in_forget_token(owner_id, apple_subject_
 only, owner's yes November 13, 18:18Z), deletes one row: removing Apple as a sign-in
 method reads that identity's token before the unlink, revokes it at Apple after, and
 forgets the row even when Apple refuses or is unreachable. Local check:
-`tests/apple-sign-in.local-integration.test.ts`.
+`tests/apple-sign-in.local-integration.test.ts`. The bearer deletion API (Ticket 404,
+`POST /api/account/delete`) reads and revokes these rows through the same path as Settings.
 
 **At least one Auth identity per user (Ticket 334, D31.3).** Trigger `keep_one_auth_identity`
 (`before delete on auth.identities`, function `cadence_private.keep_one_auth_identity()`,
