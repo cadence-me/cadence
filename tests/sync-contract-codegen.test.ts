@@ -12,6 +12,7 @@ import {
   RUST_GENERATED,
   RUST_IMPORT,
   RUST_SYNC_APPLY,
+  SHAPES_BASELINE,
   SHAPES_DIRECTORY,
   SUPABASE_MIGRATIONS,
   checkDatabaseTypes,
@@ -305,7 +306,8 @@ describe("add-only shape files (the versioning guard)", () => {
     await withRoot(root, async () => {
       addHostedCopies(root, next);
       const result = await runCodegen({ root, check: false, generators: [generator], git: publishedGit });
-      expect(result.failures.join("\n")).toContain(`the schema changes what contract ${original.contract} published (field behavior.default_duration_minutes changed)`);
+      // default_duration_minutes came with its kind, so the first shape file published it.
+      expect(result.failures.join("\n")).toContain(`the schema changes what contract ${SHAPES_BASELINE} published (field behavior.default_duration_minutes changed)`);
       expect(result.written).toEqual([]);
     });
   });
@@ -331,7 +333,7 @@ describe("add-only shape files (the versioning guard)", () => {
     const sources = (working: string | null, extra: string[] = []) => ({ files: [...files, ...extra], baseText: (contract: number) => (contract === original.contract ? published : null), workingText: () => working });
     expect(checkPublishedShapes(schema(), sources(published))).toEqual({ failures: [], skipped: null });
     expect(checkPublishedShapes(schema(), sources(null)).failures).toEqual([expect.stringContaining(`${shapePath(original.contract)} differs from origin/main or is missing`)]);
-    expect(checkPublishedShapes(schema(), sources(published.replace('"default":false', '"default":true'))).failures).toEqual([expect.stringContaining("Rule: shape files are add-only")]);
+    expect(checkPublishedShapes(schema(), sources(published.replace(`"contract": ${original.contract},`, '"contract": 0,'))).failures).toEqual([expect.stringContaining("Rule: shape files are add-only")]);
     const stray = checkPublishedShapes(schema(), sources(published, [shapePath(original.contract + 2), `${SHAPES_DIRECTORY}/notes.json`])).failures;
     expect(stray).toEqual([expect.stringContaining(`${shapePath(original.contract + 2)}: not a shape file`), expect.stringContaining(`${SHAPES_DIRECTORY}/notes.json: not a shape file`)]);
   });
