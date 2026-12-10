@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -104,16 +105,39 @@ describe("interaction-markers generator", () => {
     expect(outputs[0].content.endsWith("}\n")).toBe(true);
   });
 
-  it("leaves self-linked controls out, so a fully annotated file has no lines", () => {
+  it("leaves a fully self-linked file out, and a new unnamed control there fails even after regeneration", async () => {
+    const file = "components/export/Copy.tsx";
     const annotated = `const a = (<><button data-interaction="INT-EXPORT-009" onClick={copy}>Copy</button><a data-interaction="INT-EXPORT-009" href="/">Help</a></>);`;
-    const files: ScannedFile[] = [{ path: "components/export/Copy.tsx", controls: scanSource("components/export/Copy.tsx", annotated).controls }];
-    expect(lockLines(files)).toEqual([]);
-    const added = annotated.replace("</>", `<button type="button" onClick={clear}>Clear</button></>`);
-    const after: ScannedFile[] = [{ path: "components/export/Copy.tsx", controls: scanSource("components/export/Copy.tsx", added).controls }];
-    expect(lockLines(after)).toEqual(["components/export/Copy.tsx button[onClick]"]);
-    const drift = describeLockDrift({ lock: parseLock(renderLock(files))!, files: after, interactions: [interaction("INT-EXPORT-009", ["components/export/Copy.tsx"])], exclusions: [] });
-    expect(drift).toHaveLength(1);
-    expect(drift[0]).toContain("components/export/Copy.tsx interaction marker count changed: lock=0, source=2. Added: button[onClick]. Removed: none.");
+    const before = scanSource(file, annotated);
+    expect(before.problems).toEqual([]);
+    expect(lockLines([{ path: file, controls: before.controls }])).toEqual([]);
+
+    const unnamed = scanSource(file, annotated.replace("</>", `<button type="button" onClick={clear}>Clear</button></>`));
+    expect(unnamed.problems).toEqual([expect.stringContaining(`${file} names its interaction in source on 2 of 3 controls. Rule:`)]);
+    const drift = describeLockDrift({
+      lock: parseLock(renderLock([{ path: file, controls: before.controls }]))!,
+      files: [{ path: file, controls: unnamed.controls }],
+      interactions: [interaction("INT-EXPORT-009", [file])],
+      exclusions: [],
+    });
+    expect(drift[0]).toContain(`${file} interaction marker count changed: lock=0, source=2. Added: button[onClick]. Removed: none.`);
+
+    // The generator's verify() reports the same problem, so "npm run codegen" refuses to write a lock for it.
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "cadence-interaction-markers-"));
+    try {
+      fs.mkdirSync(path.join(root, "components/export"), { recursive: true });
+      fs.writeFileSync(path.join(root, file), annotated.replace("</>", `<button type="button" onClick={clear}>Clear</button></>`));
+      const result = await runCodegen({ root, check: false, git: null, generators: [generator] });
+      expect(result.exitCode).toBe(1);
+      expect(result.written).toEqual([]);
+      expect(result.stderr).toContain("names its interaction in source on 2 of 3 controls");
+
+      const named = scanSource(file, annotated.replace("</>", `<button type="button" data-interaction="INT-EXPORT-009" onClick={clear}>Clear</button></>`));
+      expect(named.problems).toEqual([]);
+      expect(lockLines([{ path: file, controls: named.controls }])).toEqual([]);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
   });
 });
 
