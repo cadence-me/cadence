@@ -44,7 +44,7 @@ export const ACCOUNT_SYNC_ENTITY_KINDS = ACCOUNT_SYNC_KIND_NAMES;
  */
 /** Contract 13 adds named shared times, explicit followers and empty parent containers. */
 export { ACCOUNT_SYNC_CONTRACT };
-export { accountSyncSnapshotKey } from "../sync-contract/account-sync.contract";
+export { accountSyncSnapshotKey, type AccountSyncSnapshotKey } from "../sync-contract/account-sync.contract";
 export const ACCOUNT_SYNC_ROW_LIMIT = ACCOUNT_SYNC_SCHEMA.limits.rows;
 export const ACCOUNT_SYNC_BYTE_LIMIT = ACCOUNT_SYNC_SCHEMA.limits.bytes;
 export const ACCOUNT_SYNC_TIME_LIMIT_MS = 30_000;
