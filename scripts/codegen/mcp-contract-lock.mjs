@@ -371,9 +371,9 @@ export function checkLock({ committed, base, current, entryFor, deliberateReorde
 
 /** Entries in `committed` that the merge base lacks, other than the current versions: a stale origin/main, or a version this branch dropped. */
 export function unmergedExtras({ committed, base, current }) {
-  if (!base || !committed) return [];
+  if (base === undefined || !committed) return [];
   return SEQUENCES.flatMap((sequence) => (committed[sequence] ?? [])
-    .filter((entry) => entry.version !== current[sequence].version && !(base[sequence] ?? []).some((item) => item.version === entry.version))
+    .filter((entry) => entry.version !== current[sequence].version && !(base?.[sequence] ?? []).some((item) => item.version === entry.version))
     .map((entry) => `${sequence} ${entry.version}`));
 }
 

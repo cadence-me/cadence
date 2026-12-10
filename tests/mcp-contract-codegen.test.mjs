@@ -339,7 +339,9 @@ describe('rule R2: merged lock entries are append-only', () => {
       ...committedLock.published.map((entry) => `published ${entry.version}`),
       ...committedLock.alongside.map((entry) => `alongside ${entry.version}`),
     ]);
+    expect(unmergedExtras({ committed, base: null, current })).toEqual(unmergedExtras({ committed, base, current }));
     expect(unmergedExtras({ committed, base: committed, current })).toEqual([]);
+    expect(unmergedExtras({ committed, base: undefined, current })).toEqual([]);
   });
 
   it('runs without Git data and skips only R2', async () => {
