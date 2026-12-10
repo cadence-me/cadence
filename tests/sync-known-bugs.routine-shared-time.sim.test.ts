@@ -21,7 +21,8 @@ const config = process.env.CADENCE_SYNC_CHAOS === "1" ? readHostedConfig() : nul
 
 const failed = (message: string) => ({ state: "failed", message });
 const FOLLOWERS_TOGETHER = "The shared time and its followers must be updated together.";
-const NEEDS_SHARED_TIME = "A following sub-behavior needs a shared time on its parent schedule.";
+const SELECTED_TIME_CHANGED = "A selected shared time changed before this child was saved.";
+const SHARED_TIME_MISSING = "A shared time must belong to the parent schedule.";
 const PROTECTED_OCCURRENCE = "An Occurrence with a Note, status history, tracked time, or resolved status cannot be deleted during synchronization.";
 
 /** The Behavior editor on one device: open the stored Behavior, change the form, save. */
@@ -68,23 +69,19 @@ describe.skipIf(!config)("known sync bugs: routine shared times changed on two d
   // Correct: the merge keeps the group consistent, for example by mirroring the new follower
   // from the merged parent (Floss at 08:00), or it opens a review. Today the plan has no
   // conflict and sends the Mac's retime to the account, whose deferred routine check raises
-  // "The shared time and its followers must be updated together." with SQLSTATE 40001.
-  // PostgREST retries a 40001 transaction, so the request never answers: the Mac's sync waits
-  // for the gateway (locally Kong answers "The upstream server is timing out" after 60 s) and
-  // the retry loop keeps a database connection busy. Every retry plans the same writes.
-  it("known bug: retiming a shared time on the Mac while the web adds a follower to it makes every sync hang", async () => {
+  // "The shared time and its followers must be updated together." Before Ticket 402 (B29) it
+  // used SQLSTATE 40001, which PostgREST retried until the gateway gave up, so the sync hung;
+  // it is now a permanent refusal (P0001) that answers at once. Every retry plans the same writes.
+  it("known bug: retiming a shared time on the Mac while the web adds a follower to it fails every sync", async () => {
     await withScript(config!, "known-routine-retime-follow", "2026-12-01T15:00:00Z", async (script) => {
       const { world, macA, a, web, sync } = script;
       const { parent, floss, morning } = await routine(script);
       await edit(a, parent.id, retime(morning, "08:00"));
       await edit(web, floss.id, follow(parent.id, [morning]));
       const before = (await world.hostedEnvelope()).fingerprint;
-      const pending = Symbol("pending");
-      const outcome = await Promise.race([sync(macA), new Promise((resolve) => setTimeout(() => resolve(pending), 5_000))]);
-      expect(outcome).toBe(pending);
+      expect(await sync(macA)).toEqual(failed(FOLLOWERS_TOGETHER));
+      expect(await sync(macA)).toEqual(failed(FOLLOWERS_TOGETHER));
       expect((await world.hostedEnvelope()).fingerprint).toBe(before);
-      // The teardown deletes the account, which ends the server's retry loop (HostedAccount.destroy
-      // retries a delete that deadlocks with that loop).
     });
   }, 60_000);
 
@@ -136,10 +133,10 @@ describe.skipIf(!config)("known sync bugs: routine shared times changed on two d
   // or reviews the removal. Today "Use account version" is refused (the Occurrence has a
   // status), and "Use this Mac version" carries the follower's deleted 19:00 slot back to the
   // account (`carryParents`) while the parent's Evening time and Stretch's selection stay
-  // removed. The account accepts it, because its routine check is a trigger on Behavior rows
-  // and only slot and Occurrence rows were written; the Mac's own apply then refuses it, so
-  // the review fails after the account changed, and Mac B can no longer sync. A web save of
-  // the parent mirrors Stretch again and frees Mac B; Mac A reopens the same review.
+  // removed. Before Ticket 402 (B27) the account accepted it, because its routine check was a
+  // trigger on Behavior rows and only slot and Occurrence rows were written, and Mac B could no
+  // longer sync. The account now checks schedule rows too and refuses it, so the account and
+  // Mac B are unharmed, but neither answer applies and Mac A keeps the same review.
   it("known bug: keeping the Mac's Occurrence after the web removed its shared time stops every Mac", async () => {
     await withScript(config!, "known-routine-carried-slot", "2026-12-01T15:00:00Z", async (script) => {
       const { world, macA, macB, a, web, sync } = script;
@@ -152,13 +149,12 @@ describe.skipIf(!config)("known sync bugs: routine shared times changed on two d
       expect(await sync(macA)).toEqual({ state: "conflict", count: 1 });
       expect(macA.review!.conflicts.map(({ kind, id, reason }) => [kind, id, reason])).toEqual([["occurrence", evenings[0]!.id, "delete_vs_update"]]);
       expect(await world.resolveReview(macA, world.rng, "hosted")).toEqual(failed(PROTECTED_OCCURRENCE));
-      expect(await world.resolveReview(macA, world.rng, "local")).toEqual(failed(FOLLOWERS_TOGETHER));
-      const onWeb = (await web.behaviors()).find((row) => row.id === stretch.id)!;
-      expect(onWeb.routine_schedule).toEqual({ kind: "follow", slotIds: [expect.any(String)] });
-      expect(await startTimes(web, stretch.id)).toEqual(["07:00:00", "19:00:00"]);
+      const before = (await world.hostedEnvelope()).fingerprint;
+      expect(await world.resolveReview(macA, world.rng, "local")).toEqual(failed(SELECTED_TIME_CHANGED));
+      expect((await world.hostedEnvelope()).fingerprint).toBe(before);
+      expect(await startTimes(web, stretch.id)).toEqual(["07:00:00"]);
       expect(await startTimes(web, parent.id)).toEqual(["07:00:00"]);
-      expect(await sync(macB)).toEqual(failed(FOLLOWERS_TOGETHER));
-      expect(await sync(macB)).toEqual(failed(FOLLOWERS_TOGETHER));
+      expect(await sync(macB)).toMatchObject({ state: "current" });
     });
   }, 60_000);
 
@@ -167,9 +163,10 @@ describe.skipIf(!config)("known sync bugs: routine shared times changed on two d
   // groups Journal under Call, so Call becomes a parent with times named after its own slots.
   // Correct: one review answer applies and leaves a consistent group. Today "Use this Mac
   // version" throws the depth error (no write), and "Use account version" keeps the web's
-  // Call row but the Mac's slot rows: the account accepts a parent whose 18:00 time names a
-  // deleted slot (no Behavior row was written, so its trigger never ran), the Mac's apply
-  // refuses it, and Mac B can no longer sync.
+  // Call row but the Mac's slot rows. Before Ticket 402 (B27) the account accepted a parent
+  // whose 18:00 time names a deleted slot (no Behavior row was written, so its trigger never
+  // ran) and Mac B could no longer sync. The account now checks schedule rows and refuses it,
+  // so Mac B is unharmed, but neither answer applies.
   it("known bug: Use account version after the Mac and web regroup around a routine stops every Mac", async () => {
     await withScript(config!, "known-routine-parent-slots", "2026-12-01T15:00:00Z", async (script) => {
       const { world, macA, macB, a, web, sync } = script;
@@ -184,12 +181,13 @@ describe.skipIf(!config)("known sync bugs: routine shared times changed on two d
       expect(macA.review!.conflicts.map(({ kind, id }) => [kind, id])).toEqual([["behavior", call.id]]);
       expect(await world.resolveReview(macA, world.rng, "local")).toEqual(failed(
         `The account behavior ${journal.id} nests sub-behaviors more than one level deep; review the Behavior groups before synchronizing.`));
-      expect(await world.resolveReview(macA, world.rng, "hosted")).toEqual(failed(NEEDS_SHARED_TIME));
+      const before = (await world.hostedEnvelope()).fingerprint;
+      expect(await world.resolveReview(macA, world.rng, "hosted")).toEqual(failed(SHARED_TIME_MISSING));
+      expect((await world.hostedEnvelope()).fingerprint).toBe(before);
       const onWeb = (await web.behaviors()).find((row) => row.id === call.id)!;
       expect(onWeb.routine_schedule).toMatchObject({ kind: "parent", times: [{ name: "09:00" }, { name: "18:00" }] });
-      expect(await startTimes(web, call.id)).toEqual(["07:00:00"]);
-      expect(await sync(macB)).toEqual(failed(NEEDS_SHARED_TIME));
-      expect(await sync(macB)).toEqual(failed(NEEDS_SHARED_TIME));
+      expect(await startTimes(web, call.id)).toEqual(["09:00:00", "18:00:00"]);
+      expect(await sync(macB)).toMatchObject({ state: "current" });
     });
   }, 60_000);
 

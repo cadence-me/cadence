@@ -11,7 +11,6 @@ vi.mock("next/cache", () => ({ revalidatePath: vi.fn(), revalidateTag: vi.fn(), 
 
 const config = process.env.CADENCE_SYNC_CHAOS === "1" ? readHostedConfig() : null;
 
-const IDENTITY_KEY = 'duplicate key value violates unique constraint "occurrences_schedule_identity_key"';
 const DUPLICATE = "Duplicate scheduled Occurrences contain existing data; review is required before synchronization.";
 const PROTECTED = "An Occurrence with a Note, status history, tracked time, or resolved status cannot be deleted during synchronization.";
 
@@ -20,11 +19,11 @@ describe.skipIf(!config)("known sync bugs: occurrence identity", () => {
   // on the Mac before its next sync deletes every future Unresolved Occurrence and makes
   // a new one with a new id for the same slot. The plan correctly deletes the old rows and
   // inserts the new ones, but the hosted writer (cadence_private.apply_account_sync_plan)
-  // runs every upsert before any delete, and occurrences_schedule_identity_key is a plain
-  // partial unique index, so the insert collides with the row it replaces.
-  // Correct: the hosted apply removes the replaced Occurrences first (as the SQLite apply
-  // does), sync finishes and Postgres holds the Mac's new rows.
-  it("known bug: ending and starting a Behavior again on the Mac before sync fails every hosted apply on the schedule identity index", async () => {
+  // ran every upsert before any delete, and occurrences_schedule_identity_key is a plain
+  // partial unique index, so the insert collided with the row it replaces.
+  // Fixed by Ticket 402 (B4): the hosted apply removes the replaced Occurrences first (as the
+  // SQLite apply does), sync finishes and Postgres holds the Mac's new rows.
+  it("ending and starting a Behavior again on the Mac before sync reaches the account", async () => {
     await withScript(config!, "occid-end-start-mac", "2026-12-01T12:00:00Z", async ({ macA, a, web, wait, sync }) => {
       await web.createBehavior(dailyBehavior("water", ["09:00"]));
       expect(await sync(macA)).toMatchObject({ state: "current" });
@@ -39,11 +38,10 @@ describe.skipIf(!config)("known sync bugs: occurrence identity", () => {
       expect(mine!.id).not.toBe(hostedBefore!.id);
       expect(mine!.schedule_start_time).toBe(hostedBefore!.schedule_start_time);
       wait({ minutes: 5 });
-      expect(await sync(macA)).toEqual({ state: "failed", message: IDENTITY_KEY });
+      expect(await sync(macA)).toMatchObject({ state: "current" });
       wait({ minutes: 5 });
-      // Permanent: every later attempt builds the same plan.
-      expect(await sync(macA)).toEqual({ state: "failed", message: IDENTITY_KEY });
-      expect((await web.occurrences("2026-12-02", "2026-12-02")).map((row) => row.id)).toEqual([hostedBefore!.id]);
+      expect(await sync(macA)).toMatchObject({ state: "current" });
+      expect((await web.occurrences("2026-12-02", "2026-12-02")).map((row) => row.id)).toEqual([mine!.id]);
     });
   }, 120_000);
 

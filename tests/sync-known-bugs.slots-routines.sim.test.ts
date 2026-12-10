@@ -35,18 +35,23 @@ const addTime = (startTime: string) => (values: BehaviorInput) => {
 };
 
 describe.skipIf(!config)("known sync bugs: schedule slot uniqueness", () => {
-  // Correct: the account applies the Mac's swap, which is a valid final state. Today
-  // apply_account_sync_plan upserts slot rows one at a time against the non-deferrable
-  // unique index (behavior_schedule_id, start_time), so the first row collides with the
-  // second's old time and the Mac can never sync again. The same happens for "remove 10:00
-  // and move 09:00 to 10:00" and "remove 10:00 and add 10:00 again" (upserts run before deletes).
-  it("known bug: swapping two times on the Mac fails the account apply on every sync", async () => {
-    await withScript(config!, "known-slots-mac-swap", "2026-12-01T15:00:00Z", async ({ macA, a, sync }) => {
+  // Fixed by Ticket 402 (B4): the account applies the Mac's swap, which is a valid final
+  // state. apply_account_sync_plan deletes planned times first and parks every moved time
+  // before its upserts, so no row passes through the other's old time (the non-deferrable
+  // unique index (behavior_schedule_id, start_time) stays).
+  it("swapping two times on the Mac reaches the account", async () => {
+    await withScript(config!, "known-slots-mac-swap", "2026-12-01T15:00:00Z", async ({ macA, a, web, sync }) => {
       const walk = await a.createBehavior(dailyBehavior("Walk", ["09:00", "10:00"]));
       expect(await sync(macA)).toMatchObject({ state: "current" });
+      const slots = async (surface: Surface) => (await surface.behaviors()).find((row) => row.id === walk.id)!
+        .schedules!.flatMap((schedule) => schedule.schedule_slots.map((slot) => [slot.id, slot.start_time])).sort();
+      const before = await slots(a);
       await edit(a, walk.id, swapTimes);
-      expect(await sync(macA)).toEqual(failed(SLOT_UNIQUE));
-      expect(await sync(macA)).toEqual(failed(SLOT_UNIQUE));
+      const swapped = await slots(a);
+      expect(swapped).not.toEqual(before);
+      expect(await sync(macA)).toMatchObject({ state: "current" });
+      expect(await sync(macA)).toMatchObject({ state: "current" });
+      expect(await slots(web)).toEqual(swapped);
     });
   }, 120_000);
 

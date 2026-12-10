@@ -82,8 +82,9 @@ describe.skipIf(!config)("known sync bugs: status history and time tracking", ()
     });
   }, 120_000);
 
-  it("known bug: a Mac that marks and then corrects one Occurrence offline fails to sync when the correction's id sorts first", async () => {
-    await withScript(config!, "sth-fk-1", "2026-12-01T15:00:00Z", async ({ macA, a, wait, sync }) => {
+  // Fixed by Ticket 402 (B7): the account writes a correction after the event it revises.
+  it("a Mac that marks and then corrects one Occurrence offline syncs when the correction's id sorts first", async () => {
+    await withScript(config!, "sth-fk-1", "2026-12-01T15:00:00Z", async ({ macA, a, web, wait, sync }) => {
       await a.createBehavior(dailyBehavior("Walk", ["09:00"]));
       expect((await sync(macA)).state).toBe("current");
       macA.actor.offline = true;
@@ -94,14 +95,14 @@ describe.skipIf(!config)("known sync bugs: status history and time tracking", ()
       const correction = await a.mark(second!, "not_completed") as Marked;
       expect((await sync(macA)).state).toBe("failed");
       macA.actor.offline = false;
-      // The account applies inserts in kind-then-id order; here the correction's UUID sorts
-      // before the event it revises (true for about half of all such pairs).
+      // The correction's UUID sorts before the event it revises (true for about half of all
+      // such pairs); both events reach the account in predecessor order.
       expect(correction.statusEvent.id < mark.statusEvent.id).toBe(true);
-      // Correct: both events reach the account in predecessor order. Today every attempt fails.
-      const failed = { state: "failed", message: "insert or update on table \"occurrence_status_events\" violates foreign key constraint \"occurrence_status_events_revises_event_owner_fkey\"" };
-      expect(await sync(macA)).toEqual(failed);
+      expect(await sync(macA)).toMatchObject({ state: "current" });
       wait({ hours: 1 });
-      expect(await sync(macA)).toEqual(failed);
+      expect(await sync(macA)).toMatchObject({ state: "current" });
+      const [onWeb] = await web.occurrences(today, today);
+      expect(onWeb!.status).toBe("not_completed");
     });
   }, 120_000);
 
