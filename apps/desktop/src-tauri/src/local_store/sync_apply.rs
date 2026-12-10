@@ -159,6 +159,7 @@ fn apply_mode(
             write.id.as_str(),
         )
     });
+    let parked = park_moving_identities(db, profile, writes, replacement)?;
     for write in ordered {
         match write.kind {
             AccountSyncEntityKind::Profile => profile_write(db, profile, write)?,
@@ -169,17 +170,21 @@ fn apply_mode(
             AccountSyncEntityKind::Schedule => {
                 row_write::<BehaviorSchedule>(db, profile, write, false, false)?
             }
-            AccountSyncEntityKind::ScheduleSlot => {
-                row_write::<BehaviorScheduleSlot>(db, profile, write, false, false)?
-            }
+            AccountSyncEntityKind::ScheduleSlot => row_write_parked::<BehaviorScheduleSlot>(
+                db, profile, write, false, false, parked.contains(&(write.kind, write.id.as_str())),
+            )?,
             AccountSyncEntityKind::DefinitionEvent => {
                 row_write::<BehaviorDefinitionEvent>(db, profile, write, !replacement, false)?
             }
             AccountSyncEntityKind::ConfigurationEvent => {
                 row_write::<BehaviorConfigurationEvent>(db, profile, write, !replacement, false)?
             }
-            AccountSyncEntityKind::Occurrence => {
-                row_write::<Occurrence>(db, profile, write, false, !replacement)?
+            AccountSyncEntityKind::Occurrence => row_write_parked::<Occurrence>(
+                db, profile, write, false, !replacement, parked.contains(&(write.kind, write.id.as_str())),
+            )?,
+            // Ticket 403 (D39): append-only history leaves only with its deleted Occurrence.
+            AccountSyncEntityKind::StatusEvent if !replacement && deletes_with_occurrence(write, &occurrence_deletes) => {
+                row_write::<OccurrenceStatusEvent>(db, profile, write, false, false)?
             }
             AccountSyncEntityKind::StatusEvent => {
                 row_write::<OccurrenceStatusEvent>(db, profile, write, !replacement, false)?
@@ -465,6 +470,10 @@ fn validate_write(
             }
             Ok(())
         }
+        // Ticket 403 (D39): append-only history leaves only with its deleted Occurrence.
+        AccountSyncEntityKind::StatusEvent if !replacement && deletes_with_occurrence(write, occurrence_deletes) => {
+            validate_row_write::<OccurrenceStatusEvent>(db, profile, write, false, false)
+        }
         AccountSyncEntityKind::StatusEvent => {
             validate_row_write::<OccurrenceStatusEvent>(db, profile, write, !replacement, false)
         }
@@ -593,12 +602,14 @@ fn validate_occurrence_delete(
         || occurrence
             .get("note")
             .and_then(Value::as_str)
-            .is_some_and(|note| !note.trim().is_empty())
+            // Spaces only, as Postgres `btrim` and local generation trim a Note.
+            .is_some_and(|note| !note.trim_matches(' ').is_empty())
         || db.query_row(
-            "SELECT EXISTS(SELECT 1 FROM occurrence_status_events WHERE user_id=?1 AND occurrence_id=?2) OR EXISTS(SELECT 1 FROM occurrence_time_sessions WHERE user_id=?1 AND occurrence_id=?2)",
+            "SELECT EXISTS(SELECT 1 FROM occurrence_time_sessions WHERE user_id=?1 AND occurrence_id=?2)",
             params![profile, write.id],
             |row| row.get::<_, bool>(0),
-        ).map_err(db::error)?;
+        ).map_err(db::error)?
+        || !status_history_may_leave(db, profile, write, occurrence, writes)?;
     if protected {
         return Err("Account sync cannot delete an Occurrence with a Note, status history, tracked time, or resolved status.".into());
     }
@@ -619,6 +630,112 @@ fn validate_occurrence_delete(
         }
     }
     Ok(())
+}
+
+/// Ticket 403 (D39, the scheduler wins): a scheduled, Unresolved Occurrence's tap and undo
+/// history leaves with it when the plan deletes every one of its status events. Without
+/// status history nothing more is required; an opportunity Occurrence keeps its history,
+/// as removing one by hand does.
+///
+/// The guard reads no clock. Generation decides that a row is still in the future when it
+/// removes it; sync carries that decision later, often after the row's time has passed, so
+/// a time check here would refuse a delete that was right when it was made and every later
+/// sync with it. Postgres `apply_account_sync_plan` applies the same rule.
+fn status_history_may_leave(
+    db: &Connection,
+    profile: &str,
+    write: &AccountSyncWrite,
+    occurrence: &Value,
+    writes: &[AccountSyncWrite],
+) -> db::Result<bool> {
+    let mut statement = db
+        .prepare("SELECT id FROM occurrence_status_events WHERE user_id=?1 AND occurrence_id=?2")
+        .map_err(db::error)?;
+    let events = statement
+        .query_map(params![profile, write.id], |row| row.get::<_, String>(0))
+        .map_err(db::error)?
+        .collect::<std::result::Result<Vec<_>, _>>()
+        .map_err(db::error)?;
+    if events.is_empty() {
+        return Ok(true);
+    }
+    if occurrence.get("origin").and_then(Value::as_str) != Some("scheduled") {
+        return Ok(false);
+    }
+    Ok(events.iter().all(|id| {
+        writes.iter().any(|candidate| {
+            candidate.kind == AccountSyncEntityKind::StatusEvent
+                && candidate.operation == AccountSyncOperation::Delete
+                && candidate.id == *id
+        })
+    }))
+}
+
+/// A status event deletion whose Occurrence the same plan deletes.
+fn deletes_with_occurrence(write: &AccountSyncWrite, occurrence_deletes: &HashSet<String>) -> bool {
+    write.operation == AccountSyncOperation::Delete
+        && write
+            .expected
+            .as_ref()
+            .and_then(|value| value.get("occurrence_id"))
+            .and_then(Value::as_str)
+            .is_some_and(|occurrence_id| occurrence_deletes.contains(occurrence_id))
+}
+
+/// Ticket 403 (B5): rows are written one at a time against non-deferrable unique indexes,
+/// so a valid final state (two times swapped, every time shifted, a time removed and
+/// another moved onto it) would pass through a duplicate. As the Behavior editor does,
+/// park every existing time entry the plan moves or deletes, and every scheduled
+/// Occurrence the plan gives a new identity, on a transaction-local value that cannot
+/// match a real wall time. Each parked row is then rewritten or deleted by the plan;
+/// validation already compared it with the planned expected row in this transaction.
+fn park_moving_identities<'a>(
+    db: &Connection,
+    profile: &str,
+    writes: &'a [AccountSyncWrite],
+    replacement: bool,
+) -> db::Result<HashSet<(AccountSyncEntityKind, &'a str)>> {
+    let mut parked = HashSet::new();
+    if replacement {
+        return Ok(parked);
+    }
+    let differs = |write: &AccountSyncWrite, fields: &[&str]| {
+        let (Some(expected), Some(value)) = (write.expected.as_ref(), write.value.as_ref()) else {
+            return false;
+        };
+        fields.iter().any(|field| expected.get(*field) != value.get(*field))
+    };
+    for write in writes {
+        if write.expected.is_none() {
+            continue;
+        }
+        let (table, column) = match write.kind {
+            AccountSyncEntityKind::ScheduleSlot
+                if write.operation == AccountSyncOperation::Delete
+                    || differs(write, &["behavior_id", "behavior_schedule_id", "start_time"]) =>
+            {
+                ("behavior_schedule_slots", "start_time")
+            }
+            AccountSyncEntityKind::Occurrence
+                if write.operation == AccountSyncOperation::Upsert
+                    && differs(write, &["behavior_id", "local_date", "schedule_start_time", "schedule_end_time", "schedule_kind", "origin"]) =>
+            {
+                ("occurrences", "schedule_start_time")
+            }
+            _ => continue,
+        };
+        let changed = db
+            .execute(
+                &format!("UPDATE {table} SET {column}='reserved:'||id WHERE user_id=?1 AND id=?2"),
+                params![profile, write.id],
+            )
+            .map_err(db::error)?;
+        if changed != 1 {
+            return Err("A local record changed after sync planning.".into());
+        }
+        parked.insert((write.kind, write.id.as_str()));
+    }
+    Ok(parked)
 }
 
 fn validate_profile_write(db: &Connection, write: &AccountSyncWrite) -> db::Result<()> {
@@ -740,8 +857,10 @@ fn mutation_order(write: &AccountSyncWrite, replacement: bool) -> (u8, u8) {
         } else if write.operation == AccountSyncOperation::Delete
             && matches!(write.kind, AccountSyncEntityKind::Occurrence | AccountSyncEntityKind::ReminderDelivery | AccountSyncEntityKind::DayNote
                 | AccountSyncEntityKind::BehaviorSourceLink | AccountSyncEntityKind::OccurrenceSourceMatch
-                | AccountSyncEntityKind::OccurrenceMove)
+                | AccountSyncEntityKind::OccurrenceMove | AccountSyncEntityKind::StatusEvent)
         {
+            // Ticket 403: status events (validated to leave only with their Occurrence) go
+            // first, revisions before what they revise, so no cascade rewrites history.
             // A merged same-date day note also leaves its unique date before the replacement row arrives.
             // Connector rows leave before the Occurrence or Behavior whose cascade would remove them.
             // Validated disposable rows must leave their unique schedule slot before replacement.
@@ -861,6 +980,21 @@ fn row_write<T>(
 where
     T: StoredRow + PartialEq + DeserializeOwned,
 {
+    row_write_parked::<T>(db, profile, write, history, protected_occurrence, false)
+}
+
+/// `parked`: the row was validated against `expected` and then parked in this transaction.
+fn row_write_parked<T>(
+    db: &Connection,
+    profile: &str,
+    write: &AccountSyncWrite,
+    history: bool,
+    protected_occurrence: bool,
+    parked: bool,
+) -> db::Result<()>
+where
+    T: StoredRow + PartialEq + DeserializeOwned,
+{
     let current = db::read::<T>(
         db,
         &format!("SELECT * FROM {} WHERE user_id=?1 AND id=?2", T::TABLE),
@@ -868,7 +1002,14 @@ where
     )?
     .into_iter()
     .next();
-    let current_json = current.as_ref().map(normalized).transpose()?;
+    let current_json = if parked {
+        if current.is_none() {
+            return Err("A local record changed after sync planning.".into());
+        }
+        write.expected.clone()
+    } else {
+        current.as_ref().map(normalized).transpose()?
+    };
     if current_json.as_ref() != write.expected.as_ref() {
         return Err("A local record changed after sync planning.".into());
     }
@@ -928,7 +1069,7 @@ fn owned_value(profile: &str, value: &Value) -> db::Result<Value> {
     Ok(Value::Object(object))
 }
 
-fn normalized<T: Serialize>(row: &T) -> db::Result<Value> {
+pub(super) fn normalized<T: Serialize>(row: &T) -> db::Result<Value> {
     let mut value =
         serde_json::to_value(row).map_err(|_| "A local row could not be encoded.".to_string())?;
     let object = value

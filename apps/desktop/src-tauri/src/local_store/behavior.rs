@@ -108,12 +108,14 @@ pub(super) fn validate_routine_members(db: &Connection, profile: &str) -> Result
     if invalid { return Err("A following sub-behavior needs a shared time on its parent schedule.".into()); }
 
     // Compare the multisets of scheduled times. Mirrored slots have independent IDs.
+    // Ticket 403 (B37): a timezone change moves only active Behaviors, so an archived step
+    // keeps its old zone; it is checked again when it is restored.
     let differs: bool = db.query_row(
         "WITH selected AS (
             SELECT c.id AS child, c.parent_behavior_id AS parent, c.routine_schedule AS selection,
               c.timezone AS child_zone, p.timezone AS parent_zone, p.created_at AS parent_created
             FROM behaviors c JOIN behaviors p ON p.id=c.parent_behavior_id
-            WHERE c.user_id=?1 AND json_extract(c.routine_schedule,'$.kind')='follow'
+            WHERE c.user_id=?1 AND c.active AND json_extract(c.routine_schedule,'$.kind')='follow'
           ), members AS (
             SELECT child, s.id AS slot, 1 AS side, child_zone AS zone, parent_created, parent_zone FROM selected
               JOIN behavior_schedule_slots s ON s.behavior_id=child

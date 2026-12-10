@@ -124,27 +124,88 @@ pub(super) fn run_stops_whole_day(behavior: &Behavior, local_date: &str) -> bool
     ended || paused
 }
 
-/// Ended and Paused Behaviors (rule T4): true when the end or pause may remove some
-/// Occurrence planned on this local day, so a delete of an elapsed unresolved row there
-/// is allowed. The day before each stop counts too: a time range planned overnight is
-/// still open when the stop arrives. Marked, noted and timed rows stay protected.
-fn run_may_stop_day(behavior: &Behavior, local_date: &str) -> bool {
-    let day_before = |day: &str| {
-        chrono::NaiveDate::parse_from_str(day, "%Y-%m-%d")
-            .ok()
-            .and_then(|date| date.pred_opt())
-            .map(|date| date.format("%Y-%m-%d").to_string())
-            .unwrap_or_else(|| day.to_string())
+/// Ended and Paused Behaviors (rule T4): true when the Behavior's end or pause removes this
+/// Occurrence, so a delete of the elapsed unresolved row is allowed. Ticket 403 (B38): as
+/// the planner (isStoppedByRunFields) and Postgres (`behavior_stops_occurrence`) do, compare
+/// instants in the Behavior's current timezone, not the stored local date, which keeps the
+/// zone the row was planned in. An exact time is stopped when it starts at or after the end,
+/// or inside the pause; a time range when it is still open at the end, or overlaps the
+/// pause. Marked, noted and timed rows stay protected.
+/// The planner judges a moved row by its effective time, so a move's window counts too.
+fn run_stops_occurrence(db: &Connection, profile_id: &str, behavior: &Behavior, row: &Occurrence) -> Result<bool> {
+    if planned_window(row, &behavior.timezone).and_then(|(starts_at, ends_at)| run_stops_window(behavior, starts_at, ends_at)) == Some(true) {
+        return Ok(true);
+    }
+    let mut statement = db
+        .prepare("SELECT to_start_at,to_end_at FROM occurrence_moves WHERE user_id=?1 AND occurrence_id=?2")
+        .map_err(error)?;
+    let moves = statement
+        .query_map(params![profile_id, row.id], |move_row| Ok((move_row.get::<_, String>(0)?, move_row.get::<_, String>(1)?)))
+        .map_err(error)?
+        .collect::<std::result::Result<Vec<_>, _>>()
+        .map_err(error)?;
+    Ok(moves.iter().any(|(start, end)| {
+        let window = (|| {
+            let starts_at: jiff::Timestamp = start.parse().ok()?;
+            let ends_at: jiff::Timestamp = end.parse().ok()?;
+            Some((starts_at, row.schedule_end_time.is_some().then_some(ends_at)))
+        })();
+        window.and_then(|(starts_at, ends_at)| run_stops_window(behavior, starts_at, ends_at)) == Some(true)
+    }))
+}
+
+/// The planned instants of a row: its start, and for a time range its end, as core's
+/// `plannedRangeEnd` and Postgres `behavior_planned_range_end` derive it: the end time on
+/// the stored local day (the next day when it is at or before the start) in the zone.
+fn planned_window(row: &Occurrence, zone: &str) -> Option<(jiff::Timestamp, Option<jiff::Timestamp>)> {
+    let starts_at: jiff::Timestamp = row.scheduled_for.parse().ok()?;
+    let ends_at = match row.schedule_end_time.as_deref() {
+        Some(end) => {
+            let start: jiff::civil::Time = row.schedule_start_time.parse().ok()?;
+            let end_time: jiff::civil::Time = end.parse().ok()?;
+            let mut day: jiff::civil::Date = row.local_date.parse().ok()?;
+            if end_time <= start {
+                day = day.tomorrow().ok()?;
+            }
+            Some(behavior_local_instant(&day.to_string(), end, zone)?)
+        }
+        None => None,
     };
-    let ended = behavior
-        .end_on
-        .as_deref()
-        .is_some_and(|end| local_date >= day_before(end).as_str());
-    let paused = match (behavior.pause_from_on.as_deref(), behavior.pause_back_on.as_deref()) {
-        (Some(from), Some(back)) => local_date >= day_before(from).as_str() && local_date < back,
-        _ => false,
+    Some((starts_at, ends_at))
+}
+
+fn run_stops_window(behavior: &Behavior, starts_at: jiff::Timestamp, ends_at: Option<jiff::Timestamp>) -> Option<bool> {
+    let zone = behavior.timezone.as_str();
+    let end_at = match (behavior.end_on.as_deref(), behavior.end_time.as_deref()) {
+        (Some(on), Some(time)) => Some(behavior_local_instant(on, time, zone)?),
+        (Some(on), None) => {
+            let next: jiff::civil::Date = on.parse::<jiff::civil::Date>().ok()?.tomorrow().ok()?;
+            Some(behavior_local_instant(&next.to_string(), "00:00", zone)?)
+        }
+        _ => None,
     };
-    ended || paused
+    if let Some(end_at) = end_at {
+        if match ends_at { Some(ends_at) => ends_at > end_at, None => starts_at >= end_at } {
+            return Some(true);
+        }
+    }
+    let (Some(from_on), Some(back_on)) = (behavior.pause_from_on.as_deref(), behavior.pause_back_on.as_deref()) else {
+        return Some(false);
+    };
+    let pause_start = behavior_local_instant(from_on, behavior.pause_from_time.as_deref().unwrap_or("00:00"), zone)?;
+    let pause_back = behavior_local_instant(back_on, "00:00", zone)?;
+    if starts_at >= pause_back {
+        return Some(false);
+    }
+    Some(match ends_at { Some(ends_at) => ends_at > pause_start, None => starts_at >= pause_start })
+}
+
+/// A wall time on a local day in a zone: the earlier instant in a repeated hour, the later
+/// wall time in a skipped one (Temporal's "compatible").
+fn behavior_local_instant(day: &str, time: &str, zone: &str) -> Option<jiff::Timestamp> {
+    let date: jiff::civil::Date = day.parse().ok()?;
+    let time: jiff::civil::Time = time.parse().ok()?;
+    date.to_datetime(time).in_tz(zone).ok().map(|zoned| zoned.timestamp())
 }
 
 fn protected(
@@ -275,7 +336,7 @@ pub fn generate(db: &Connection, request: &Request) -> Result<Value> {
                 profile_id,
                 &before,
                 now,
-                run_may_stop_day(&behavior, &before.local_date),
+                run_stops_occurrence(db, profile_id, &behavior, &before)?,
             )?
         {
             return Err("An occurrence delete target changed or is protected.".into());

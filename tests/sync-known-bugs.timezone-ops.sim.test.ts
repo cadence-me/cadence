@@ -17,7 +17,6 @@ const config = process.env.CADENCE_SYNC_CHAOS === "1" ? readHostedConfig() : nul
 
 /** The message a person sees when an action fails, or "ok". */
 const outcome = async (run: () => Promise<unknown>) => { try { await run(); return "ok"; } catch (error) { return errorMessage(error); } };
-const GUARD = "An occurrence delete target changed or is protected.";
 
 describe.skipIf(!config)("known sync bugs: timezone operations", () => {
   // Chaos seeds 352 and 431 ("op timezone.change: An occurrence delete target changed or is
@@ -32,7 +31,9 @@ describe.skipIf(!config)("known sync bugs: timezone operations", () => {
   // occurrence.rs `run_may_stop_day`, called from `generate`) instead compares the row's stored
   // `local_date`, written in the old zone, with the pause days in the new zone, finds the row
   // after the back-on day, treats it as protected and refuses the whole plan.
-  it("known bug: changing the Mac timezone west the day a pause ended reports an error, and every later Mac screen load fails", async () => {
+  // B38, fixed by Ticket 403: the guard (`run_stops_occurrence`) now judges the row by its
+  // instants in the Behavior's current zone, like the planner and Postgres.
+  it("changing the Mac timezone west the day a pause ended saves, and later Mac screen loads work", async () => {
     await withScript(config!, "tz-ops-pause-west", "2026-12-01T00:00:00Z", async ({ world, macA, a, wait }) => {
       await a.setTimezone("Asia/Tokyo");
       // 1 December, 09:00 in Tokyo. Walk pauses now and is back on 2 December.
@@ -47,22 +48,20 @@ describe.skipIf(!config)("known sync bugs: timezone operations", () => {
         ["2026-12-02", "06:30:00", "unresolved"], ["2026-12-02", "10:30:00", "unresolved"],
       ]);
 
-      // Settings > Timezone on the Mac: Los Angeles, where it is still 1 December, 18:00.
-      // Correct: the timezone saves with "Timezone saved." and generation either keeps the two
-      // passed rows or removes them, as the web and Postgres would. Today the save commits the
-      // timezone, then reports the guard's message.
-      expect(await outcome(() => a.setTimezone("America/Los_Angeles"))).toBe(GUARD);
+      // Settings > Timezone on the Mac: Los Angeles, where it is still 1 December, 18:00. The
+      // timezone saves, and generation removes the two passed rows the pause now covers, as the
+      // web and Postgres would.
+      expect(await outcome(() => a.setTimezone("America/Los_Angeles"))).toBe("ok");
       expect((await a.profile()).timezone).toBe("America/Los_Angeles");
+      expect((await a.occurrences("2026-12-02", "2026-12-02")).map((row) => row.id).filter((id) => back.some((row) => row.id === id))).toEqual([]);
 
-      // The rows stay inside the generation window (it reads from the pause start), so every
-      // later refresh plans the same delete: the Timeline fails now, the next day, and after a
-      // restart. Correct: the Timeline loads.
+      // The Timeline loads now, the next day, and after a restart.
       world.use(macA);
-      expect(await outcome(() => loadLocalTimeline(7, world.now))).toBe(GUARD);
+      expect(await outcome(() => loadLocalTimeline(7, world.now))).toBe("ok");
       wait({ hours: 24 });
       await world.restart(macA);
       world.use(macA);
-      expect(await outcome(() => loadLocalTimeline(7, world.now))).toBe(GUARD);
+      expect(await outcome(() => loadLocalTimeline(7, world.now))).toBe("ok");
     });
   }, 120_000);
 

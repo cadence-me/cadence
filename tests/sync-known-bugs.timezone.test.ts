@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { resolveAccountSync, type AccountSyncEntity, type AccountSyncSnapshot } from "@cadence/core/resolvers/account-sync.resolver";
 import { resolveGenerationWindow, type OccurrenceGenerationPlan } from "@cadence/core/resolvers/occurrence.resolver";
 import { summarizeOccurrenceSyncPlans } from "@cadence/core/services/occurrence-sync";
+import { localGenerationCoverageWindows } from "../apps/desktop/src/local-generation.service";
 
 // Pure halves of the timezone bugs the sync chaos simulator found. The end-to-end
 // repros, on real SQLite stores and a loopback Supabase stack, are in
@@ -15,20 +16,21 @@ const planIn = (timezone: string): OccurrenceGenerationPlan => ({
 } as unknown as OccurrenceGenerationPlan);
 
 describe("known sync bugs: timezone (pure)", () => {
-  it("known bug: the Mac sums an archived Behavior's old timezone into its Occurrence coverage", () => {
-    // After a timezone change the active Behavior is in Madrid and the archived one keeps
-    // New York (docs/DESKTOP_DATA_MODEL.md: "Archived Behaviors and historical Occurrences
-    // remain unchanged"). apps/desktop/src/local-generation.service.ts passes every plan,
-    // archived ones included, and no coverageWindows, so the summary zone is "multiple";
-    // the Rust commitSyncState then refuses any zone other than the profile's.
+  it("the Mac takes Occurrence coverage from active Behaviors only, so an archived Behavior's old timezone stays out", () => {
+    // B1, fixed by Ticket 403. After a timezone change the active Behavior is in Madrid and the
+    // archived one keeps New York (docs/DESKTOP_DATA_MODEL.md: "Archived Behaviors and historical
+    // Occurrences remain unchanged"). apps/desktop/src/local-generation.service.ts passes
+    // coverage windows from active Behaviors only, as the web does
+    // (lib/services/occurrence.service.ts), so the summary keeps the profile zone and the Rust
+    // commitSyncState accepts it. Archived plans still count.
     const plans = [planIn("Europe/Madrid"), planIn("America/New_York")];
+    const graphs = [{ behavior: { active: true } }, { behavior: { active: false } }] as unknown as Parameters<typeof localGenerationCoverageWindows>[0];
     const fallbackWindow = resolveGenerationWindow({ now, timezone: "Europe/Madrid", horizonDays: 30 });
-    const asTheMacCallsIt = summarizeOccurrenceSyncPlans({ plans, fallbackWindow, timezone: "Europe/Madrid" });
-    expect(asTheMacCallsIt.timezone).toBe("multiple");
-    // Correct: coverage comes from active Behaviors only, as the web passes it
-    // (lib/services/occurrence.service.ts coverageWindows), giving the profile zone.
-    const asTheWebCallsIt = summarizeOccurrenceSyncPlans({ plans, coverageWindows: [plans[0]!.generationWindow], fallbackWindow, timezone: "Europe/Madrid" });
-    expect(asTheWebCallsIt.timezone).toBe("Europe/Madrid");
+    const coverageWindows = localGenerationCoverageWindows(graphs, plans);
+    expect(coverageWindows).toEqual([plans[0]!.generationWindow]);
+    const asTheMacCallsIt = summarizeOccurrenceSyncPlans({ plans, coverageWindows, fallbackWindow, timezone: "Europe/Madrid" });
+    expect(asTheMacCallsIt.timezone).toBe("Europe/Madrid");
+    expect(asTheMacCallsIt.behaviorCount).toBe(2);
   });
 
   const profile = (timezone: string): AccountSyncEntity => ({ kind: "profile", id: "profile", value: { timezone } });

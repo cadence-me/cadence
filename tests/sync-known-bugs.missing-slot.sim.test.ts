@@ -193,9 +193,10 @@ describe.skipIf(!config)("known sync bugs: a synced graph that references a miss
       expect(status).toEqual({ state: "failed", message: expect.stringMatching(missing("occurrence", children, "schedule_slot", removed)) });
       expect((await world.hostedEnvelope()).fingerprint).toBe(hosted.fingerprint);
 
-      // The review stays open, and the other answer fails too, by a separate defect (the
-      // hosted result differs from the accepted merge), so this person has no way forward.
-      expect(await world.resolveReview(macA, world.rng, "hosted")).toEqual({ state: "failed", message: "The hosted synchronization result differs from the accepted merge." });
+      // The review stays open. The other answer used to fail too ("The hosted synchronization
+      // result differs from the accepted merge.", B3: the Mac kept the removed time's lineage);
+      // since Ticket 403 it applies, so "Use account version" is this person's way forward.
+      expect(await world.resolveReview(macA, world.rng, "hosted")).toMatchObject({ state: "current" });
     });
   }, 120_000);
 

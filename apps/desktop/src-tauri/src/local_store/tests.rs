@@ -164,6 +164,8 @@ const RUN_COLUMNS: [&str; 5] = ["end_on", "end_time", "pause_from_on", "pause_fr
 
 #[path = "tests/routine_schedules.rs"]
 mod routine_schedules;
+#[path = "tests/sync_defects.rs"]
+mod sync_defects;
 
 struct Fixture {
     directory: std::path::PathBuf,
@@ -586,18 +588,29 @@ fn rows_on_the_last_day_or_a_timed_pause_start_day_are_left_to_the_planner() {
 
 #[test]
 fn end_or_pause_cleanup_can_delete_elapsed_bare_rows_but_preserves_notes() {
-    for (end_on, pause) in [
-        (Some("2026-08-28"), None),
-        // An overnight range planned the day before the last day may still be open.
-        (Some("2026-08-30"), None),
-        (None, Some(("2026-08-29", "2026-09-01"))),
-        (None, Some(("2026-08-30", "2026-09-01"))),
+    // (end_on, pause, overnight range): an exact 09:00 New York row on 29 August, or a
+    // 22:00-02:00 range planned on 28 August that is still open when the stop arrives.
+    for (end_on, pause, overnight) in [
+        (Some("2026-08-28"), None, false),
+        (Some("2026-08-28"), None, true),
+        (None, Some(("2026-08-29", "2026-09-01")), false),
+        (None, Some(("2026-08-29", "2026-09-01")), true),
     ] {
         let mut fixture = Fixture::new();
         fixture.create();
         let mut row = fixture.occurrence();
-        row.local_date = "2026-08-29".into();
-        row.scheduled_for = "2026-08-29T13:00:00Z".into();
+        if overnight {
+            row = occurrence_row(&fixture.profile, 11, "range", Some("02:00:00"));
+            row.schedule_start_time = "22:00:00".into();
+            row.local_date = "2026-08-28".into();
+            row.scheduled_for = "2026-08-29T02:00:00Z".into();
+            fixture.db.execute("DELETE FROM occurrences", []).unwrap();
+            db::insert(&fixture.db, &fixture.profile, &row).unwrap();
+            row = db::by_id(&fixture.db, &fixture.profile, &row.id).unwrap();
+        } else {
+            row.local_date = "2026-08-29".into();
+            row.scheduled_for = "2026-08-29T13:00:00Z".into();
+        }
         row.note = Some("Keep this note".into());
         db::update(&fixture.db, &fixture.profile, &row.id, &row).unwrap();
         let mut behavior: Behavior = db::by_id(&fixture.db, &fixture.profile, &id(1)).unwrap();
@@ -622,6 +635,10 @@ fn elapsed_rows_outside_the_end_and_pause_stay_protected() {
         (Some("2026-08-31"), None),
         (None, Some(("2026-08-31", "2026-09-02"))),
         (None, Some(("2026-08-20", "2026-08-29"))),
+        // Ticket 403: the old whole-day leniency is gone. An exact row the day before the
+        // last day, or the day before the pause, is not stopped and stays protected.
+        (Some("2026-08-30"), None),
+        (None, Some(("2026-08-30", "2026-09-01"))),
     ] {
         let mut fixture = Fixture::new();
         fixture.create();
@@ -2650,7 +2667,7 @@ fn migration_0030_keeps_dismissals_and_relaxes_only_guess_keys() {
     fixture.db.execute("INSERT INTO place_label_settings(user_id,enabled,retention,enabled_at,updated_at) VALUES(?1,1,'90_days',?2,?2)", params![profile, NOW]).unwrap();
     insert(&fixture.db, "home").unwrap();
     db::migrate(&mut fixture.db, db::MIGRATIONS).unwrap();
-    assert_eq!(db::schema_version(&fixture.db).unwrap(), 32);
+    assert_eq!(db::schema_version(&fixture.db).unwrap(), 33);
     assert_eq!(fixture.count("where_suggestion_dismissals"), 1);
     fixture.db.execute("UPDATE place_label_settings SET enabled=0,enabled_at=NULL", []).unwrap();
     fixture.db.execute("UPDATE where_suggestion_dismissals SET suggestion='anywhere'", []).unwrap();
@@ -2906,7 +2923,7 @@ fn opportunity_migration_rebuilds_tables_and_keeps_every_row_and_child() {
     let before = ["behaviors", "behavior_schedules", "behavior_schedule_slots", "occurrences", "occurrence_status_events", "mutation_outbox", "behavior_configuration_events"]
         .map(|table| (table, fixture.count(table)));
     db::migrate(&mut fixture.db, db::MIGRATIONS).unwrap();
-    assert_eq!(db::schema_version(&fixture.db).unwrap(), 32);
+    assert_eq!(db::schema_version(&fixture.db).unwrap(), 33);
     for (table, count) in before {
         assert_eq!(fixture.count(table), count, "{table}");
     }
@@ -3123,7 +3140,7 @@ fn migration_0029_leaves_every_schema_28_behavior_unanswered() {
     let profile = fixture.profile.clone();
     fixture.db.execute("INSERT INTO behaviors(id,user_id,category_id,title,description,recurrence_rule,scheduled_time,timezone,browser_reminder_enabled,email_reminder_enabled,reminder_offset_minutes,active,created_at,updated_at,archived_at,current_configuration_event_id) VALUES(?1,?2,NULL,'Helmet',NULL,'{\"type\":\"daily\",\"interval\":1}','09:00:00','America/New_York',1,0,0,1,?3,?3,NULL,NULL)", params![id(1), profile, NOW]).unwrap();
     db::migrate(&mut fixture.db, db::MIGRATIONS).unwrap();
-    assert_eq!(db::schema_version(&fixture.db).unwrap(), 32);
+    assert_eq!(db::schema_version(&fixture.db).unwrap(), 33);
     let rows = db::owned::<Behavior>(&fixture.db, &profile).unwrap();
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].alongside, None);
@@ -3464,7 +3481,7 @@ fn periods_create_edit_delete_with_cap_revision_and_tombstone() {
     use super::sync_apply::{AccountSyncEntityKind as Kind, AccountSyncOperation as Op};
     let mut fixture = Fixture::new();
     let profile = fixture.profile.clone();
-    assert_eq!(db::schema_version(&fixture.db).unwrap(), 32);
+    assert_eq!(db::schema_version(&fixture.db).unwrap(), 33);
     let create = |operation: &str, new_id: u32, label: &str, start: &str, end: Option<&str>| {
         json!({"operation":operation,"newId":id(new_id),"label":label,"startOn":start,"endOn":end,"note":null})
     };
@@ -3565,7 +3582,7 @@ fn periods_migration_keeps_existing_rows_and_starts_empty() {
     assert!(fixture.db.prepare("SELECT 1 FROM periods").is_err());
     let behaviors = fixture.count("behaviors");
     db::migrate(&mut fixture.db, db::MIGRATIONS).unwrap();
-    assert_eq!(db::schema_version(&fixture.db).unwrap(), 32);
+    assert_eq!(db::schema_version(&fixture.db).unwrap(), 33);
     assert_eq!(fixture.count("behaviors"), behaviors);
     assert_eq!(fixture.count("periods"), 0);
 }

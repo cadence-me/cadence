@@ -572,8 +572,12 @@ The configuration snapshot carries `end` and `pause` like core's
 operation may re-express an end or pause start that already happened (rule T1),
 naming `end` or `pause` in its changed fields; the back-on day never moves.
 Generation refuses a stale plan that creates a row on a day the end or pause stops
-entirely, and lets an end or pause delete elapsed bare rows from the day before the
-stop onward; marked, noted and timed rows stay. The local archive job is removed.
+entirely, and lets an end or pause delete an elapsed bare row it stops; marked, noted
+and timed rows stay. Ticket 403 (B38): the guard judges the row as the planner and
+Postgres (`behavior_stops_occurrence`) do, by its instants (planned, or a move's) in the
+Behavior's current timezone, not by its stored local date, which keeps the zone it was
+planned in. A range ends at its end time on its stored local day in that zone, as core's
+`plannedRangeEnd` derives it. The local archive job is removed.
 
 ## Behaviors of Opportunity (Task 8)
 
@@ -656,7 +660,10 @@ stays 8, so Cadence for Mac 0.1.14 (contract 8) keeps syncing. A Behavior row wi
 SQLite schema 32 stores `routine_schedule` with the same named times and selected
 parent slot IDs as web. Migration promotes existing parents and keeps their slot IDs.
 Contract 13 syncs this metadata with the Behavior and its schedule graph. Empty
-parents remain in the list and generate no Occurrences or native reminders.
+parents remain in the list and generate no Occurrences or native reminders. The
+check that a follower's times match its parent's skips archived steps (Ticket 403,
+B37): a timezone change moves active Behaviors only, so an archived step keeps its old
+zone until it is restored, when the check applies again.
 
 Daily Brief routine moves need no local write: the hosted brief moves a routine's steps
 together (`docs/PRODUCT_SPEC.md`, "Sub-behaviors and routines"), and their
@@ -940,3 +947,40 @@ hold no ChatGPT credential. After a rejected refresh, the session keeps only the
 email, subject, scopes and the needs-reconnect flag, so the app can name the account
 to reconnect. The sign-in `state`, `nonce` and PKCE verifier live only in process
 memory while the callback listener runs.
+
+## Multi-device sync fixes (Ticket 403)
+
+SQLite schema 33 (`0033_slot_retirement_clears_lineage.sql`) and the store commands
+close the Mac's half of seven defects the sync chaos simulator found
+(`docs/qa/2026-12-09-sync-chaos-simulator.md`).
+
+1. **Retired times clear lineage (B3).** Postgres clears an Occurrence's captured
+   configuration lineage on any update that names a schedule-snapshot column, including
+   the `ON DELETE SET NULL` that retires its time entry (`docs/DATA_MODEL.md`). A
+   `BEFORE DELETE` trigger on `behavior_schedule_slots` does the same in every local
+   path (editor, account sync, restore). Existing rows are not rewritten.
+2. **Sync apply passes no duplicate (B5).** Account sync writes rows one at a time
+   against non-deferrable unique indexes. Before writing, it parks every existing time
+   entry the plan moves or deletes, and every scheduled Occurrence the plan gives a new
+   identity, on a transaction-local `reserved:<id>` value, as the Behavior editor does;
+   every parked row is rewritten or deleted before commit. Occurrence deletions still go
+   first. A constraint refusal now names the constraint SQLite reports ("UNIQUE constraint
+   failed: table.column", a CHECK expression or a trigger's message); these carry schema
+   names and migration text only, never a person's text.
+3. **The scheduler wins (B30, D39).** A future, currently Unresolved Occurrence with no
+   Note and no time session may be deleted when its Behavior is rescheduled, with its
+   earlier tap and undo status history. Generation decides that, with the clock: it
+   removes only rows still in the future. Account sync apply carries the decision and
+   reads no clock, because the delete often arrives after the row's time has passed and a
+   time check would then refuse it on every sync. It accepts the delete of a scheduled,
+   Unresolved Occurrence with no Note and no time session when the plan deletes every one
+   of its status events, the same rule as Postgres `apply_account_sync_plan`. Status
+   events leave first, revisions before what they revise. A status event delete without
+   its Occurrence is still refused. Completed and Not Completed rows, rows with a Note or
+   a time session, and opportunity Occurrences with status history stay protected. A Note
+   is trimmed of spaces only, as in Postgres.
+4. **Local Occurrence coverage (B1).** Local generation passes coverage windows from active
+   Behaviors only, as the web does, so an archived Behavior's old timezone no longer makes
+   the summary zone "multiple" and `commitSyncState` accepts the commit.
+
+B37 and B38 are recorded with the routine and the end-and-pause rules above.

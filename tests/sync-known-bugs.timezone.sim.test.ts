@@ -20,25 +20,26 @@ const MAC_COVERAGE = "The sync plan has a different creation instant or profile 
 const zones = (rows: { title: string; active: boolean; timezone: string }[]) => rows.map((row) => [row.title, row.active, row.timezone]).sort();
 
 describe.skipIf(!config)("known sync bugs: timezone", () => {
-  it("known bug: changing the Mac timezone with an archived Behavior makes every Mac screen load fail", async () => {
+  // B1, fixed by Ticket 403: local generation (apps/desktop/src/local-generation.service.ts)
+  // takes Occurrence coverage from active Behaviors only, as the web does, so an archived
+  // Behavior's old timezone no longer makes the coverage zone "multiple".
+  it("changing the Mac timezone with an archived Behavior saves and the Mac keeps loading", async () => {
     await withScript(config!, "tz-known-archived-local", "2026-12-01T15:00:00Z", async ({ world, macA, a }) => {
       await a.createBehavior(dailyBehavior("Read", ["09:00"]));
       const walk = await a.createBehavior(dailyBehavior("Walk", ["18:00"]));
       await a.setActive(walk, false);
-      // Correct: the timezone saves, Read moves to Madrid, archived Walk keeps New York
-      // (docs/DESKTOP_DATA_MODEL.md), and the Timeline loads. Today the save commits but
-      // reports the coverage error, and every later Timeline load fails with it, also after
-      // a restart (when the app has no screen to fall back on).
-      expect(await outcome(() => a.setTimezone("Europe/Madrid"))).toBe(MAC_COVERAGE);
+      // The timezone saves, Read moves to Madrid, archived Walk keeps New York
+      // (docs/DESKTOP_DATA_MODEL.md), and the Timeline loads, also after a restart.
+      expect(await outcome(() => a.setTimezone("Europe/Madrid"))).toBe("ok");
       expect((await a.profile()).timezone).toBe("Europe/Madrid");
       expect(zones(await a.behaviors())).toEqual([["Read", true, "Europe/Madrid"], ["Walk", false, "America/New_York"]]);
       await world.restart(macA);
       world.use(macA);
-      expect(await outcome(() => loadLocalTimeline(7, world.now))).toBe(MAC_COVERAGE);
+      expect(await outcome(() => loadLocalTimeline(7, world.now))).toBe("ok");
     });
   }, 60_000);
 
-  it("known bug: a web timezone change on an account with an archived Behavior breaks the Timeline on every Mac that syncs", async () => {
+  it("a web timezone change on an account with an archived Behavior keeps every Mac's Timeline loading", async () => {
     await withScript(config!, "tz-known-archived-web", "2026-12-01T15:00:00Z", async ({ world, macA, macB, a, web, wait, sync }) => {
       await a.createBehavior(dailyBehavior("Read", ["09:00"]));
       await a.createBehavior(dailyBehavior("Walk", ["18:00"]));
@@ -46,20 +47,18 @@ describe.skipIf(!config)("known sync bugs: timezone", () => {
       wait({ minutes: 5 });
       await web.setActive((await web.behaviors()).find((row) => row.title === "Walk")!, false);
       await web.setTimezone("Europe/Madrid");
-      // The web itself is fine: it computes coverage from active Behaviors only.
       expect(await outcome(() => web.open())).toBe("ok");
       wait({ minutes: 5 });
-      // Correct: both Macs take the new timezone and load their Timeline. Today the sync is
-      // "current" but each Mac's Timeline then fails for good.
+      // Both Macs take the new timezone and load their Timeline.
       for (const mac of [macA, macB]) {
         expect((await sync(mac)).state).toBe("current");
         world.use(mac);
-        expect(await outcome(() => loadLocalTimeline(7, world.now))).toBe(MAC_COVERAGE);
+        expect(await outcome(() => loadLocalTimeline(7, world.now))).toBe("ok");
       }
     });
   }, 60_000);
 
-  it("known bug: signing in on a new Mac to a web account that changed timezone with an archived Behavior leaves the Mac unable to load", async () => {
+  it("signing in on a new Mac to a web account that changed timezone with an archived Behavior loads the Mac", async () => {
     const world = await World.create(config!, "tz-known-archived-link", Temporal.Instant.from("2026-12-01T15:00:00Z"));
     try {
       const web = new WebSurface(world);
@@ -70,13 +69,12 @@ describe.skipIf(!config)("known sync bugs: timezone", () => {
       expect(zones(await web.behaviors())).toEqual([["Read", true, "Europe/Madrid"], ["Walk", false, "America/New_York"]]);
       world.advance({ minutes: 5 });
       const mac = world.macs[0]!;
-      // Correct: the first link hydrates the account and the Timeline loads. Today the link
-      // completes and its first screen load, and every one after, fails.
+      // The first link hydrates the account and the Timeline loads.
       await world.link(mac);
       expect(mac.linked).toBe(true);
-      expect(world.trace.filter((entry) => entry.op === "refresh-after-link").map((entry) => entry.detail)).toEqual([MAC_COVERAGE]);
+      expect(world.trace.filter((entry) => entry.op === "refresh-after-link").map((entry) => entry.detail)).toEqual([]);
       world.use(mac);
-      expect(await outcome(() => loadLocalTimeline(7, world.now))).toBe(MAC_COVERAGE);
+      expect(await outcome(() => loadLocalTimeline(7, world.now))).toBe("ok");
     } finally {
       await world.destroy();
     }

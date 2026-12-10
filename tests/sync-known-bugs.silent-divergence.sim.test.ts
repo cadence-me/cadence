@@ -21,11 +21,12 @@ const config = process.env.CADENCE_SYNC_CHAOS === "1" ? readHostedConfig() : nul
 // even when it has status history, and deletes its status events with it. The account
 // merge treats status history as protection (protectedOccurrenceIds), so it never sends
 // that deletion and silently writes the rows back to the Mac. Normally the refresh after
-// a sync skips generation (coverage is current) and the restored rows stay. With the
-// known coverage bug (an archived Behavior keeps an older timezone, so commitSyncState
-// fails), generation runs at every refresh, so each "current" sync restores the rows and
-// the refresh right after deletes them again.
-const MAC_COVERAGE = "The sync plan has a different creation instant or profile timezone.";
+// a sync skips generation (coverage is current) and the restored rows stay. The coverage
+// bug (B1: an archived Behavior kept an older timezone, so commitSyncState failed and
+// generation ran at every refresh) is fixed by Ticket 403, so the divergence now lasts one
+// round: the first refresh deletes the rows (D39: the scheduler wins) and the next sync
+// writes them back. The account still keeps them; carrying generation's deletion in the
+// merge is the remaining fix (packages/core/src/resolvers/account-sync.resolver.ts).
 
 const kindsHeld = (entities: readonly { kind: string; id: string; value: unknown }[], occurrenceId: string) =>
   entities.filter((entity) => entity.id === occurrenceId || ((entity.kind === "status_event" || entity.kind === "reminder_delivery")
@@ -63,7 +64,7 @@ describe.skipIf(!config)("known sync bugs: silent divergence", () => {
       expect(kindsHeld((await world.hostedEnvelope()).entities, x.id)).toEqual(held);
 
       for (const mac of [macA, macB]) {
-        for (let round = 0; round < 3; round += 1) {
+        for (let round = 0; round < 2; round += 1) {
           wait({ minutes: 3 });
           // The sync itself brings the rows in, and the Mac's stored baseline is the hosted snapshot.
           world.use(mac);
@@ -73,11 +74,12 @@ describe.skipIf(!config)("known sync bugs: silent divergence", () => {
           world.use(mac);
           const context = await tauriBridge.invoke("auth_account_sync_context", {}) as { baselineFingerprint: string };
           expect(context.baselineFingerprint).toBe(hosted.fingerprint);
-          // The screen load after the sync runs generation, which deletes the row and its
-          // history locally, then fails on the coverage bug.
-          expect(await refreshOutcome(world, mac)).toBe(MAC_COVERAGE);
-          expect(kindsHeld(await world.macEntities(mac), x.id)).toEqual([]);
+          // The first screen load after the sync runs generation, which deletes the row and its
+          // history locally. Its coverage then commits, so later loads skip generation.
+          expect(await refreshOutcome(world, mac)).toBe("ok");
+          expect(kindsHeld(await world.macEntities(mac), x.id)).toEqual(round === 0 ? [] : held);
           expect(kindsHeld((await world.hostedEnvelope()).entities, x.id)).toEqual(held);
+          if (round > 0) continue;
           // The next merge sees the rows in the baseline and the account, not on the Mac, and
           // plans to write them back without a conflict or a hosted deletion.
           const { inputs, plan } = await planAccountSync(mac.profileId, mac.client);
@@ -89,16 +91,15 @@ describe.skipIf(!config)("known sync bugs: silent divergence", () => {
         }
       }
 
-      // Correct: the Macs and the account agree on this row after a sync that reports
-      // "current" (generation keeps an Occurrence with status history, as the account merge
-      // and the sync delete guard do, or the merge sends the deletion). Today, after the
-      // app's own sync-then-refresh, both Macs lack the row and its history on every round.
+      // Correct (D39, the scheduler wins): the merge carries generation's deletion, so the
+      // Macs and the account all lose the row and its history after the first round. Today
+      // the account keeps them and every Mac holds them again after its next sync.
       for (const mac of [macA, macB]) {
         expect((await sync(mac)).state).toBe("current");
-        expect(kindsHeld(await world.macEntities(mac), x.id)).toEqual([]);
+        expect(kindsHeld(await world.macEntities(mac), x.id)).toEqual(held);
       }
       expect(kindsHeld((await world.hostedEnvelope()).entities, x.id)).toEqual(held);
-      expect(world.trace.filter((entry) => entry.op === "refresh-after-sync").map((entry) => entry.detail)).toEqual([MAC_COVERAGE, MAC_COVERAGE]);
+      expect(world.trace.filter((entry) => entry.op === "refresh-after-sync").map((entry) => entry.detail)).toEqual([]);
     });
   }, 120_000);
 });

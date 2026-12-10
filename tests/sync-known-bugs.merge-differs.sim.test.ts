@@ -28,10 +28,11 @@ const occurrences = (entities: readonly { kind: string; value: unknown }[]) =>
  * removal (B3) keeps an older event, which the account still clears.
  */
 describe.skipIf(!config)("known sync bugs: hosted result differs from the accepted merge", () => {
-  // Correct: the Mac syncs; the past 11:00 Occurrence loses its time on both sides and ends with
-  // the same lineage on both (null, as the hosted rule in docs/DATA_MODEL.md says: "Any update
-  // that names an Occurrence identity or schedule-snapshot column clears captured lineage").
-  it("known bug: removing a time on the Mac from a Behavior with a past Occurrence stops sync for good", async () => {
+  // B3, fixed by Ticket 403: the Mac syncs; the past 11:00 Occurrence loses its time on both
+  // sides and ends with the same lineage on both (null, as the hosted rule in docs/DATA_MODEL.md
+  // says: "Any update that names an Occurrence identity or schedule-snapshot column clears
+  // captured lineage"). SQLite migration 0033 clears it when the Mac retires the time.
+  it("removing a time on the Mac from a Behavior with a past Occurrence syncs with the lineage cleared on both sides", async () => {
     await withScript(config!, "merge-differs-slot-delete", "2026-12-01T15:00:00Z", async ({ world, macA, a, wait, sync }) => {
       const created = await a.createBehavior(dailyBehavior("Walk", ["11:00", "20:00"]));
       expect(await sync(macA)).toEqual({ state: "current", completedAt: "2026-12-01T15:00:00Z" });
@@ -44,18 +45,17 @@ describe.skipIf(!config)("known sync bugs: hosted result differs from the accept
         .filter((entry) => entry.startTime !== "11:00").map((entry, sortOrder) => ({ ...entry, sortOrder }));
       await a.updateBehavior(current, values);
 
-      expect(await sync(macA)).toEqual({ state: "failed", message: DIFFERS });
-      wait({ minutes: 5 });
-      expect(await sync(macA)).toEqual({ state: "failed", message: DIFFERS });
-
-      // The Mac nulled the slot (SQLite ON DELETE SET NULL) and kept the lineage.
+      // The Mac nulled the slot and, like Postgres, the lineage.
       const local = occurrences(await world.macEntities(macA)).find((row) => row.local_date === "2026-12-01" && row.schedule_start_time === "11:00:00")!;
       expect(local.behavior_schedule_slot_id).toBeNull();
-      expect(local.behavior_configuration_event_id).toEqual(expect.any(String));
-      // Nothing reached the account: the hosted row still points at the removed time.
+      expect(local.behavior_configuration_event_id).toBeNull();
+
+      expect(await sync(macA)).toMatchObject({ state: "current" });
+      wait({ minutes: 5 });
+      expect(await sync(macA)).toMatchObject({ state: "current" });
       const hosted = occurrences((await world.hostedEnvelope()).entities).find((row) => row.id === local.id)!;
-      expect(hosted.behavior_schedule_slot_id).toEqual(expect.any(String));
-      expect(hosted.behavior_configuration_event_id).toBe(local.behavior_configuration_event_id);
+      expect(hosted.behavior_schedule_slot_id).toBeNull();
+      expect(hosted.behavior_configuration_event_id).toBeNull();
     });
   }, 120_000);
 
