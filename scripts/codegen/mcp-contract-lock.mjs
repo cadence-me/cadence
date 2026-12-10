@@ -24,18 +24,18 @@ const SEMVER = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 
 const sha256 = (value) => createHash("sha256").update(typeof value === "string" ? value : JSON.stringify(value)).digest("hex");
 const digest = (value) => sha256(value).slice(0, 16);
-const escape = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-
 /**
- * A digest that ignores the contract versions written inside the value (the
- * `contract_version` const of get_account_context and of the error envelope, the
- * "(contract x.y.z)" notes of the alongside edition), so a bump alone changes no
- * part digest and the parts show only real changes.
+ * A digest that ignores a string value equal to one of the two current versions (the
+ * `contract_version` const of get_account_context and of the error envelope), so a
+ * bump alone changes no part digest. Versions inside longer text are kept: the
+ * published descriptions name past versions ("contract 1.8.0") that must not move
+ * with the next bump. The alongside notes "(contract x.y.z)" therefore count as a
+ * wording change when that edition is renumbered, which its bump already covers.
  */
 function partDigest(value, versions) {
   let text = JSON.stringify(value);
   versions.forEach((version, index) => {
-    text = text.replace(new RegExp(`(?<![0-9.])${escape(version)}(?![0-9.])`, "g"), `$VERSION${index}`);
+    text = text.replaceAll(JSON.stringify(version), `"$VERSION${index}"`);
   });
   return digest(text);
 }

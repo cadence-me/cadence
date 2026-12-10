@@ -35,12 +35,13 @@ const lockFor = (lock, sequence, version) => lock[sequence].find((item) => item.
  * edition; the alongside edition gets the same change), and the versions can move.
  */
 function variant({ edit = (operations) => operations, version = PUBLISHED, alongsideVersion = ALONGSIDE } = {}) {
-  // A bump rewrites the version inside schemas and notes, as version.ts and editions.ts do; `since` stays.
-  const marks = [[PUBLISHED, '\u0000P', version], [ALONGSIDE, '\u0000A', alongsideVersion]];
-  const boundary = (text) => new RegExp(`(?<![0-9.])${text.replaceAll('.', '\\.')}(?![0-9.])`, 'g');
+  // A bump rewrites the version consts and the alongside notes, as version.ts and editions.ts do;
+  // `since` and past versions named in descriptions stay.
+  const marks = [[`"${PUBLISHED}"`, '\u0000P', `"${version}"`], [`"${ALONGSIDE}"`, '\u0000A', `"${alongsideVersion}"`],
+    [`(contract ${ALONGSIDE})`, '\u0000N', `(contract ${alongsideVersion})`]];
   const swap = (value) => {
     let text = JSON.stringify(value);
-    for (const [from, mark] of marks) text = text.replace(boundary(from), mark);
+    for (const [from, mark] of marks) text = text.replaceAll(from, mark);
     for (const [, mark, to] of marks) text = text.replaceAll(mark, to);
     return JSON.parse(text);
   };
