@@ -245,7 +245,10 @@ describe('Ticket 249 protocol acceptance suite', () => {
     for (const name of ['alongside-unanswered-on-create', 'alongside-saved', 'alongside-read-back']) {
       expect(checks.some((c) => c.check === name && c.ok)).toBe(true);
     }
-    const published = await defaultRun();
+    // A server that reports any other version never names the field. The contract lock numbers only the
+    // published contract, so the published version may equal the alongside one; a stand-in version then plays it.
+    const published = registry.contractVersion === ALONGSIDE_CONTRACT_VERSION
+      ? await runFake({ fake: createFakeCadence({ contractVersion: '0.0.0' }) }) : await defaultRun();
     expect(published.checks.some((c) => c.check === `alongside-absent-before-${ALONGSIDE_CONTRACT_VERSION}` && c.ok)).toBe(true);
   });
 

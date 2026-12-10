@@ -40,7 +40,7 @@ function publishedToolsSha256(): string {
  */
 
 // sha256 of JSON.stringify(mcpTools()) with CADENCE_ALONGSIDE off, as the contract lock records
-// it for the published version. The lock entry is immutable once merged (scripts/codegen/mcp-contract-lock.mjs).
+// it for the published version. The lock entry never changes once it is on origin/main (scripts/codegen/mcp-contract-lock.mjs).
 const PUBLISHED_TOOLS_SHA256 = publishedToolsSha256();
 const ON = { alongside: true } as const;
 const PUBLISHED = INTEGRATION_CONTRACT_VERSION;
@@ -99,7 +99,6 @@ describe("contract editions (Ticket 364)", () => {
     vi.stubEnv("CADENCE_ALONGSIDE", "on");
     expect(integrationContractOptions()).toEqual(ON);
     expect(integrationContractVersion(ON)).toBe(ALONGSIDE);
-    expect(ALONGSIDE).not.toBe(PUBLISHED);
     const tools = mcpTools();
     expect(tools.map((tool) => tool.name)).toEqual(INTEGRATION_OPERATION_NAMES);
     const create = tools.find((tool) => tool.name === "create_behavior")!;
@@ -172,7 +171,11 @@ describe("contract editions (Ticket 364)", () => {
     }
     const context = { ...fixture("get_account_context").valid_outputs[0]!.value };
     expect(validateOperationOutput("get_account_context", { ...context, contract_version: ALONGSIDE }, ON).ok).toBe(true);
-    expect(validateOperationOutput("get_account_context", { ...context, contract_version: PUBLISHED }, ON).ok).toBe(false);
+    // The alongside edition accepts only its own version. The lock numbers only the published
+    // contract, so PUBLISHED may equal ALONGSIDE; every other version is refused.
+    for (const other of [PUBLISHED, "0.0.0"].filter((version) => version !== ALONGSIDE)) {
+      expect(validateOperationOutput("get_account_context", { ...context, contract_version: other }, ON).ok, other).toBe(false);
+    }
   });
 
   it("drops alongside from a replayed result when the flag is off", () => {
