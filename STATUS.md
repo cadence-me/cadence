@@ -48,7 +48,7 @@ Check the cited entry before acting on a row.
 
 | Ticket or area | State | Next action or blocker | Source |
 | --- | --- | --- | --- |
-| Ticket 395: sync chaos simulator | Complete; 39 bugs found. The pre-iOS foundation program is fixing 38 of them (all but B39): Tickets 399, 402 and 403 are done, the merge resolver ticket is next | The owner approves pushing migration `20261210165213_hosted_account_sync_fixes.sql` to the hosted database, after the two read-only queries in Ticket 402 | TICKETS; `docs/qa/2026-12-09-sync-chaos-simulator.md` |
+| Ticket 395: sync chaos simulator | Complete; 39 bugs found. The pre-iOS foundation program is fixing 38 of them (all but B39): Tickets 399, 402, 403 and 406 are done, the merge resolver ticket (405) is in progress | The owner approves pushing migration `20261210165213_hosted_account_sync_fixes.sql` to the hosted database, after the two read-only queries in Ticket 402 | TICKETS; `docs/qa/2026-12-09-sync-chaos-simulator.md` |
 | Ticket 392 | In review (PR #487) | Owner decides the merge | TICKETS |
 | Ticket 390 | Complete | Dependency audit fixes verified | TICKETS |
 | Tickets 383–386: alongside follow-ups after the audit (D37) | 383 (web + Mac, SQLite schema 30, account sync contract 11), 384, 385 (`do-it-during-something-else` reviewed and active, 2026-11-28) and 386 complete in PR #407; hosted migrations `20261126200000`–`20261126260000` pushed November 28, 2026; PR #407 merged November 28, 2026 | Finish Ticket 365 acceptance | TICKETS, Tickets 383–386; DECISIONS, 2026-11-25 (D37) |
@@ -105,6 +105,10 @@ Check the cited entry before acting on a row.
 | Operations (grouped): Tickets 091, 104, 105, 128 | 091 and 105 in progress; 104 and 128 blocked; reconciled October 27 | 104: operator diagnostics or an authorized route test; 105: verify deployed browser-push delivery after the reviewed web-push 4.0.0 upgrade; 128: a revised candidate needs a new measured gate | TICKETS, Tickets 091, 104, 105, 128 |
 
 ## Recent entries
+
+## Ticket 406 complete: the Mac's sync loop recovers from stale reviews and lost replies, and stops for a deleted account — December 10, 2026
+
+Pre-iOS foundation program, Wave 2. Cadence for Mac only (`apps/desktop/src/sync-engine.ts`, `account/account-sync.ts`, `product.tsx`); contract 13, the merge and the hosted layer are unchanged. B15: an open account review is planned again on every sync, and a stale answer is planned again (same questions take the same answers; changed questions reopen the review). B24: a lost `apply_account_sync_plan` reply is recovered from the plan's receipt for every kind, within one app session (a persisted journal is left to the delta-sync ticket). A Mac whose account was deleted elsewhere stops syncing for good, drops the link and keeps its data. An independent review found no data-loss path; its fixes (an answer and a sync round never overlap) are included. Two new texts on the Mac await the owner's wording (P-107). Checks: desktop loop and review tests pass, `npm run desktop:build` passes; not verified on a real Mac. The fixes reach people with the next Mac release. Platform impact: Ticket 406 table. Messaging impact: P-107.
 
 ## Ticket 403 complete: Mac fixes for six sync defects, SQLite schema 33 — December 10, 2026
 

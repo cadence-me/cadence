@@ -84,7 +84,7 @@ const openChatGptUsage = () => { void openCalendarSourceUrl(CHATGPT_USAGE_URL).c
 import { AccountConflictReview, AccountDisconnectPanel, AccountPanel, AccountSyncPanel, FirstAccountLinkChoice } from "./account/account-panel";
 import { DesktopAuth, readDesktopAuthConfig, type DesktopAccountState } from "./account/auth";
 import { fetchDesktopSignInMethods, GOOGLE_ONLY_SIGN_IN, type DesktopSignInMethods } from "./account/sign-in-methods";
-import { planAccountSync, synchronizeAccount, synchronizeReviewedAccount, type AccountSyncInputs } from "./account/account-sync";
+import { forgetPendingAccountSyncApply, planAccountSync, synchronizeAccount, synchronizeReviewedAccount, type AccountSyncInputs } from "./account/account-sync";
 import { ACCOUNT_DELETED_MESSAGE, accountSyncReviewKey, answerAccountSyncReview, runAccountSyncRound, shouldRetryAccountSync, type AccountSyncLoopOperations, type SyncStatus } from "./sync-engine";
 import type { AccountSyncConflict, AccountSyncConflictDecision } from "@cadence/core/resolvers/account-sync.resolver";
 import { hasRecognizedLocalData } from "@cadence/core/services/first-account-link";
@@ -136,6 +136,10 @@ export function Product() {
   const [syncRequest, setSyncRequest] = useState(0);
   const syncRunning = useRef(false);
   const syncPending = useRef(false);
+  // Ticket 406: a sync round and an answer to the account review never overlap. A sync asked
+  // for while an answer is being applied waits for it; an answer waits for the running round.
+  const reviewAnswering = useRef(false);
+  const syncRound = useRef<Promise<void> | null>(null);
   const syncWaiters = useRef<Array<(completion: SyncCompletion) => void>>([]);
   const syncRetry = useRef(0);
   const syncRetryTimer = useRef<number | null>(null);
@@ -598,6 +602,7 @@ export function Product() {
     syncRetry.current = 0;
     setSyncReady(false); setConflictReview(null); setSyncStatus({ state: "offline" });
     const service = auth.current;
+    if (service) forgetPendingAccountSyncApply(service.accountClient());
     const finish = () => {
       chatGptAccountScope.setAccount(null);
       setAccount({ status: "error", message: ACCOUNT_DELETED_MESSAGE });
@@ -617,14 +622,14 @@ export function Product() {
     // review is its own flow and still waits for its answer.
     if (firstLinkReviewCount) return Promise.resolve({ status: { state: "conflict", count: firstLinkReviewCount }, localCurrent: false });
     const completion = new Promise<SyncCompletion>((resolve) => syncWaiters.current.push(resolve));
-    if (syncRunning.current) { syncPending.current = true; return completion; }
+    if (syncRunning.current || reviewAnswering.current) { syncPending.current = true; return completion; }
     syncRunning.current = true;
     syncPending.current = false;
     if (syncRetryTimer.current !== null) { window.clearTimeout(syncRetryTimer.current); syncRetryTimer.current = null; }
     setSyncStatus({ state: "syncing" });
     let completedStatus: SyncStatus = { state: "failed", message: "Synchronization did not complete." };
     let localCurrent = false;
-    void runAccountSyncRound(accountSyncLoop(profileId, auth.current.accountClient())).then(async ({ status, review }) => {
+    syncRound.current = runAccountSyncRound(accountSyncLoop(profileId, auth.current.accountClient())).then(async ({ status, review }) => {
       completedStatus = status;
       if (!mounted.current) return;
       setSyncStatus(status);
@@ -759,13 +764,29 @@ export function Product() {
     const firstLinkReview = conflictReview.firstLink;
     if (!firstLinkReview) {
       // Ticket 406: a stale answer is planned again (answerAccountSyncReview); the review shows what is current.
-      void answerAccountSyncReview(accountSyncLoop(profile.id, auth.current.accountClient()), conflictReview, decisions).then(({ status, review }) => {
+      // The answer waits for a running sync round and holds back new ones, so a background
+      // round never records the answer's result first or puts an answered review back.
+      const loop = accountSyncLoop(profile.id, auth.current.accountClient());
+      const answering = conflictReview;
+      let answered: SyncStatus = { state: "failed", message: "Synchronization did not complete." };
+      reviewAnswering.current = true;
+      void (syncRound.current ?? Promise.resolve()).then(() => answerAccountSyncReview(loop, answering, decisions)).then(({ status, review }) => {
+        answered = status;
+        if (!mounted.current) return;
         setSyncStatus(status);
         if (review !== undefined) setConflictReview(review);
         if (status.state === "current") refreshScreen();
         else if (status.state === "deleted") accountDeleted();
-      }).catch((failure) => setConflictReview((value) => value ? { ...value, error: localErrorMessage(failure) } : value))
-        .finally(() => setAccountBusy(false));
+      }).catch((failure) => { if (mounted.current) setConflictReview((value) => value ? { ...value, error: localErrorMessage(failure) } : value); })
+        .finally(() => {
+          reviewAnswering.current = false;
+          const waiting = syncPending.current || syncWaiters.current.length > 0;
+          syncPending.current = false;
+          if (mounted.current) setAccountBusy(false);
+          // A sync asked for meanwhile runs now; when the answer did not finish, its callers get the answer's result.
+          if (answered.state === "current" && waiting && mounted.current) setSyncRequest((value) => value + 1);
+          else syncWaiters.current.splice(0).forEach((resolve) => resolve({ status: answered, localCurrent: false }));
+        });
       return;
     }
     const reviewed = finishReviewedFirstAccountLink({ client: auth.current.accountClient(), profileId: profile.id, reviewed: firstLinkReview, decisions })
@@ -787,6 +808,8 @@ export function Product() {
   const disconnect = (mode: "keep" | "remove") => {
     if (!auth.current || !chatGptAccountScope.beginTransition()) return;
     setAccountBusy(true); setDisconnectError(""); setDisconnectResult("");
+    // Ticket 406: a plan remembered for this account is never looked up after the link is dropped.
+    forgetPendingAccountSyncApply(auth.current.accountClient());
     void auth.current.disconnect(mode).then((result) => {
       setSyncReady(false); setConflictReview(null); setSyncStatus({ state: "offline" });
       setDisconnectResult(mode === "keep" ? `Local copy kept at ${result.databasePath}` : `Account data removed. Safety backup: ${result.backupPath}. Fresh local database: ${result.databasePath}`);

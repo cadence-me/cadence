@@ -28,7 +28,7 @@ vi.mock("../apps/desktop/src/account/auth", () => ({
   },
 }));
 vi.mock("../apps/desktop/src/account/account-sync", () => ({
-  synchronizeAccount: mocks.sync, planAccountSync: vi.fn(), synchronizeReviewedAccount: vi.fn(),
+  synchronizeAccount: mocks.sync, planAccountSync: vi.fn(), synchronizeReviewedAccount: vi.fn(), forgetPendingAccountSyncApply: vi.fn(),
 }));
 vi.mock("../apps/desktop/src/native-spike", () => ({ readNativeEvents: mocks.events }));
 vi.mock("../apps/desktop/src/local-timeline.service", () => ({ loadLocalTimeline: mocks.timeline }));

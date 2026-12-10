@@ -1002,7 +1002,10 @@ call it. Three rules close two defects the sync chaos simulator found
    applied to the current data; when the questions changed, the review shows them with that
    message, and earlier answers are not applied. The review keeps the answers being chosen
    while its questions stay the same; new questions start unanswered. The first-link review
-   keeps its own flow.
+   keeps its own flow. An answer and a sync round never overlap: an answer waits for the
+   round that is running, and a sync asked for while an answer is being applied runs after
+   it. Otherwise a background round could record the answer's result first (the answer would
+   then fail on a stale baseline although it was applied) or show an answered review again.
 2. **A lost apply reply is recovered (B24).** Before `apply_account_sync_plan` is sent, the
    Mac remembers the plan; it forgets it once it records the result. While it remembers one,
    the next sync first reads that plan's receipt (`account_sync_apply_receipts`, by
@@ -1017,7 +1020,9 @@ call it. Three rules close two defects the sync chaos simulator found
    between the lost reply and the next sync forgets it (the next edit of a row the lost
    plan wrote can then still show a conflict, as before); and a plan that merged day notes
    keeps the persisted day-note checkpoint recovery instead. A durable journal of the
-   attempted plan, which a restart would keep, is left to the delta-sync ticket.
+   attempted plan, which a restart would keep, is left to the delta-sync ticket. The
+   remembered plan is also forgotten when the link is dropped (Disconnect, or the deleted
+   state below), so it is never looked up after another account is linked.
 3. **A deleted account is terminal.** After the account is deleted elsewhere (Ticket 404),
    its access token stays valid until it expires and `read_account_sync_snapshot` answers a
    snapshot with no rows at all, not even the profile. The Mac never plans against a
@@ -1029,6 +1034,8 @@ call it. Three rules close two defects the sync chaos simulator found
    (`disconnect_keep_local_copy`), keeps every local row, and the account panel says once:
    "Your Cadence account was deleted. This Mac stopped syncing and keeps all its data." The
    closed account drawer reads "Account deleted". The person may sign in again; that is a
-   first link like any other. Once the access token has expired, a deleted account cannot
+   first link like any other. If dropping the link fails, the message is still shown and sync
+   stays stopped for the session; the next launch sees the deletion again and drops the link
+   then. Once the access token has expired, a deleted account cannot
    be told apart from an expired session, and the Mac shows the existing revoked state
    ("Reconnect account").
