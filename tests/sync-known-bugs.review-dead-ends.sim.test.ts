@@ -149,10 +149,12 @@ describe.skipIf(!config)("known sync bugs: the conflict review itself", () => {
     });
   }, 120_000);
 
-  // Correct: one timezone wins and both copies move to it. Today the review lists the profile,
-  // the Behavior and every future Occurrence (32 rows); neither "all account" nor "all Mac"
-  // applies, and reopening the app plans the same review again, so this Mac never syncs again.
-  it("known bug: a timezone changed on the Mac and on the web gives a review neither answer can apply", async () => {
+  // Correct: one timezone wins and both copies move to it, whichever answer is given. The
+  // review lists the profile, the Behavior and every future Occurrence (32 rows). Before
+  // Ticket 402 (B2) neither "all account" nor "all Mac" applied and the Mac never synced
+  // again. "All Mac" now applies and both copies move to Tokyo; "all account" still differs
+  // from the accepted merge.
+  it("known bug: a timezone changed on the Mac and on the web gives a review whose account answer cannot apply", async () => {
     await withScript(config!, "review-dead-ends-timezone", "2026-12-01T15:00:00Z", async ({ world, macA, a, web, wait, sync }) => {
       await a.createBehavior(dailyBehavior("Walk", ["09:00"]));
       expect(await sync(macA)).toMatchObject({ state: "current" });
@@ -166,12 +168,11 @@ describe.skipIf(!config)("known sync bugs: the conflict review itself", () => {
       const differs = failed("The hosted synchronization result differs from the accepted merge.");
       expect(await world.resolveReview(macA, world.rng, "hosted")).toEqual(differs);
       macA.review = review;
-      expect(await world.resolveReview(macA, world.rng, "local")).toEqual(differs);
+      expect(await world.resolveReview(macA, world.rng, "local")).toMatchObject({ state: "current" });
+      expect([(await a.profile()).timezone, (await web.profile()).timezone]).toEqual(["Asia/Tokyo", "Asia/Tokyo"]);
 
       await world.restart(macA);
-      expect(await sync(macA)).toEqual({ state: "conflict", count: 32 });
-      expect(await world.resolveReview(macA, world.rng, "hosted")).toEqual(differs);
-      expect([(await a.profile()).timezone, (await web.profile()).timezone]).toEqual(["Asia/Tokyo", "Europe/Berlin"]);
+      expect(await sync(macA)).toMatchObject({ state: "current" });
     });
   }, 120_000);
 

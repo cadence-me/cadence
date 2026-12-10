@@ -23,7 +23,9 @@ const occurrences = (entities: readonly { kind: string; value: unknown }[]) =>
  * (supabase/migrations/20260901200000_preserve_occurrence_lineage_on_sync_upsert.sql) then sets
  * `behavior_configuration_event_id` to null. The Mac's merge keeps the lineage the Mac holds, so
  * the hosted fingerprint never equals `plan.mergedFingerprint`; the apply is rolled back and the
- * same plan is rebuilt on every retry.
+ * same plan is rebuilt on every retry. Ticket 402 (B2) restores the event the plan wrote when it
+ * is the Behavior's current configuration event, so the timezone case below syncs; the slot
+ * removal (B3) keeps an older event, which the account still clears.
  */
 describe.skipIf(!config)("known sync bugs: hosted result differs from the accepted merge", () => {
   // Correct: the Mac syncs; the past 11:00 Occurrence loses its time on both sides and ends with
@@ -57,34 +59,38 @@ describe.skipIf(!config)("known sync bugs: hosted result differs from the accept
     });
   }, 120_000);
 
-  // Correct: the Mac syncs the new timezone; the rescheduled future Occurrences keep the new
-  // configuration event on both sides, as the web's generation boundary does (it restores the
-  // verified event in a lineage-only update after the snapshot update, docs/DATA_MODEL.md).
-  it("known bug: changing the timezone on a linked Mac stops sync for good", async () => {
+  // Fixed by Ticket 402 (B2): the Mac syncs the new timezone; the rescheduled future
+  // Occurrences keep the new configuration event on both sides, as the web's generation
+  // boundary does (it restores the verified event in a lineage-only update after the snapshot
+  // update, docs/DATA_MODEL.md). The account apply now does the same.
+  it("changing the timezone on a linked Mac reaches the account with the new lineage", async () => {
     await withScript(config!, "merge-differs-timezone", "2026-12-01T15:00:00Z", async ({ world, macA, a, sync }) => {
       await a.createBehavior(dailyBehavior("Walk", ["08:00", "20:00"]));
       expect(await sync(macA)).toEqual({ state: "current", completedAt: "2026-12-01T15:00:00Z" });
 
+      const hostedBefore = new Map(occurrences((await world.hostedEnvelope()).entities).map((row) => [row.id as string, row]));
       await a.setTimezone("Asia/Tokyo");
 
-      expect(await sync(macA)).toEqual({ state: "failed", message: DIFFERS });
-      expect(await sync(macA)).toEqual({ state: "failed", message: DIFFERS });
+      expect(await sync(macA)).toMatchObject({ state: "current" });
+      expect(await sync(macA)).toMatchObject({ state: "current" });
 
-      // The Mac moved its future Occurrences in place and advanced their lineage.
+      // The Mac moved its future Occurrences in place and advanced their lineage; the account
+      // holds the same rows.
       const hostedRows = new Map(occurrences((await world.hostedEnvelope()).entities).map((row) => [row.id as string, row]));
       const moved = occurrences(await world.macEntities(macA)).filter((row) => {
-        const hosted = hostedRows.get(row.id as string);
-        return hosted && Date.parse(String(hosted.scheduled_for)) !== Date.parse(String(row.scheduled_for));
+        const before = hostedBefore.get(row.id as string);
+        return before && Date.parse(String(before.scheduled_for)) !== Date.parse(String(row.scheduled_for));
       });
       // Every future 08:00 and 20:00 New York Occurrence through 2027-01-01 moved to Tokyo time.
       expect(moved.length).toBeGreaterThan(50);
       for (const row of moved) {
         const hosted = hostedRows.get(row.id as string)!;
         expect(row.behavior_configuration_event_id).toEqual(expect.any(String));
-        expect(row.behavior_configuration_event_id).not.toBe(hosted.behavior_configuration_event_id);
+        expect(row.behavior_configuration_event_id).not.toBe(hostedBefore.get(row.id as string)!.behavior_configuration_event_id);
+        expect(hosted.behavior_configuration_event_id).toBe(row.behavior_configuration_event_id);
+        expect(Date.parse(String(hosted.scheduled_for))).toBe(Date.parse(String(row.scheduled_for)));
       }
-      // The account still holds the old timezone.
-      expect((await world.hostedEnvelope()).entities.find((entity) => entity.kind === "profile")!.value).toMatchObject({ timezone: "America/New_York" });
+      expect((await world.hostedEnvelope()).entities.find((entity) => entity.kind === "profile")!.value).toMatchObject({ timezone: "Asia/Tokyo" });
     });
   }, 120_000);
 });

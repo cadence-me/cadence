@@ -52,13 +52,12 @@ async function restore(world: World, mac: Mac, bytes: Uint8Array, previewRunId =
 }
 
 describe.skipIf(!config)("known sync bugs: BehaviorLog restore on a Mac", () => {
-  // Correct behavior: a restore's preview and apply runs reach the account in one sync and
-  // the hosted apply inserts the preview run before the apply run that references it (or the
-  // foreign key is deferred, as the Mac's SQLite apply already does). Today
-  // cadence_private.apply_account_sync_plan inserts import runs ordered by id, so whenever
-  // the random apply-run id sorts below the random preview-run id (about half of all
-  // restores, and the same for BehaviorLog imports) every later sync of this Mac fails.
-  it("known bug: after a restore whose apply run id sorts first, every sync fails on the import-run foreign key", async () => {
+  // Fixed by Ticket 402 (B7): a restore's preview and apply runs reach the account in one
+  // sync, and the hosted apply inserts the preview run before the apply run that references
+  // it. cadence_private.apply_account_sync_plan inserted import runs ordered by id, so
+  // whenever the random apply-run id sorted below the random preview-run id (about half of
+  // all restores, and the same for BehaviorLog imports) every later sync of this Mac failed.
+  it("after a restore whose apply run id sorts first, the preview and apply runs reach the account", async () => {
     await withScript(config!, "known-restore-fk-order", "2026-12-01T15:00:00Z", async ({ world, macA, a, sync }) => {
       await a.createBehavior(dailyBehavior("water", ["09:00"]));
       expect((await sync(macA)).state).toBe("current");
@@ -70,12 +69,11 @@ describe.skipIf(!config)("known sync bugs: BehaviorLog restore on a Mac", () => 
       const applyRun = runs.find((run) => run.mode === "restore_apply")!;
       expect(applyRun.accepted).toBe("ffffffff-ffff-4fff-bfff-ffffffffffff");
       expect(applyRun.id < "ffffffff-ffff-4fff-bfff-ffffffffffff").toBe(true);
-      const failure = { state: "failed", message: "insert or update on table \"behaviorlog_import_runs\" violates foreign key constraint \"behaviorlog_import_runs_accepted_preview_owner_fkey\"" };
-      expect(await sync(macA)).toEqual(failure);
-      expect(await sync(macA)).toEqual(failure);
+      expect(await sync(macA)).toMatchObject({ state: "current" });
       await world.restart(macA);
-      expect(await sync(macA)).toEqual(failure);
-      expect((await world.hostedEnvelope()).entities.filter((row) => row.kind === "import_run")).toEqual([]);
+      expect(await sync(macA)).toMatchObject({ state: "current" });
+      const hostedRuns = (await world.hostedEnvelope()).entities.filter((row) => row.kind === "import_run").map((row) => row.id).sort();
+      expect(hostedRuns).toEqual(runs.map((run) => run.id).sort());
     });
   }, 120_000);
 

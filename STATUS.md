@@ -48,7 +48,7 @@ Check the cited entry before acting on a row.
 
 | Ticket or area | State | Next action or blocker | Source |
 | --- | --- | --- | --- |
-| Ticket 395: sync chaos simulator | Complete; 39 bugs found, none fixed | Owner decides which fixes to schedule; the five critical ones (B1–B5) stop a linked Mac's sync for good | TICKETS; `docs/qa/2026-12-09-sync-chaos-simulator.md` |
+| Ticket 395: sync chaos simulator | Complete; 39 bugs found. The pre-iOS foundation program is fixing 38 of them (all but B39): Tickets 399, 402 and 403 are done, the merge resolver ticket is next | The owner approves pushing migration `20261210165213_hosted_account_sync_fixes.sql` to the hosted database, after the two read-only queries in Ticket 402 | TICKETS; `docs/qa/2026-12-09-sync-chaos-simulator.md` |
 | Ticket 392 | In review (PR #487) | Owner decides the merge | TICKETS |
 | Ticket 390 | Complete | Dependency audit fixes verified | TICKETS |
 | Tickets 383–386: alongside follow-ups after the audit (D37) | 383 (web + Mac, SQLite schema 30, account sync contract 11), 384, 385 (`do-it-during-something-else` reviewed and active, 2026-11-28) and 386 complete in PR #407; hosted migrations `20261126200000`–`20261126260000` pushed November 28, 2026; PR #407 merged November 28, 2026 | Finish Ticket 365 acceptance | TICKETS, Tickets 383–386; DECISIONS, 2026-11-25 (D37) |
@@ -105,6 +105,10 @@ Check the cited entry before acting on a row.
 | Operations (grouped): Tickets 091, 104, 105, 128 | 091 and 105 in progress; 104 and 128 blocked; reconciled October 27 | 104: operator diagnostics or an authorized route test; 105: verify deployed browser-push delivery after the reviewed web-push 4.0.0 upgrade; 128: a revised candidate needs a new measured gate | TICKETS, Tickets 091, 104, 105, 128 |
 
 ## Recent entries
+
+## Ticket 402 complete: hosted fixes for seven sync defects, D39 recorded — December 10, 2026
+
+Pre-iOS foundation program, Wave 1. One migration, `20261210165213_hosted_account_sync_fixes.sql`, fixes the Postgres half of B2, B4, B7, B27, B29, B30 and B37, with no contract, snapshot or signature change. D39 (the owner's decision: the scheduler wins) is recorded; the sync delete guard reads no clock, because generation judges "future" and a device's delete can arrive later. An independent SQL review found one blocker (a parked Occurrence kept its temporary start time), fixed with three new fixture cases. `npm run local -- rehearse` passed; all 63 simulator repro tests passed. **Not pushed to the hosted database: the owner approves that.** Platform impact: Ticket 402 table. Messaging impact: none.
 
 ## Ticket 397 complete: generated registries replace three section 9 rituals — December 10, 2026
 

@@ -711,7 +711,12 @@ captured lineage, even when the value is unchanged. This prevents destructive
 restore conflict updates from retaining a now-false event reference. Status and
 note-only updates preserve lineage. The generation-plan boundary performs its
 guarded snapshot update first, then restores the verified current event in a
-separate lineage-only update within the same transaction.
+separate lineage-only update within the same transaction. Account sync apply does
+the same (Ticket 402, B2): after an Occurrence upsert that names a schedule column,
+a lineage-only update restores the event the plan wrote when that event is the
+Behavior's current configuration event once the plan's Behavior writes are applied.
+Any other captured lineage is still cleared, so a plan that moves a row and keeps an
+older event differs from its merge.
 
 ### Per-day moves (advisor Phase 2A)
 
@@ -1338,6 +1343,13 @@ When a behavior changes:
 - An unresolved occurrence with a non-empty note or any time session is
   preserved, even when it is scheduled in the future and the new schedule no
   longer produces it.
+- Status history alone does not preserve one (D39, the scheduler wins). A future
+  scheduled Occurrence that was marked and then set back to Unresolved, with no Note
+  and no time session, is removed with its status events when the new schedule no
+  longer produces it. Generation decides this with the clock, on the web and on the Mac,
+  and removes only rows still in the future. Account sync carries the decision and reads
+  no clock (see "Account sync apply" below and D39); status history still protects
+  resolved and opportunity Occurrences everywhere, and past Occurrences from generation.
 - Unresolved occurrences scheduled at or before the injected current instant
   are preserved. Same-day preserved occurrences remain Unresolved until the
   user decides them.
@@ -1408,6 +1420,43 @@ and 2. The product writes and immutable receipt share one transaction. Public,
 anonymous, and service-role execution remain revoked; only `authenticated` may
 execute it. This narrow `SECURITY DEFINER` boundary avoids granting direct
 authenticated writes to protected history and graph tables.
+
+### Account sync apply order and routine checks (Ticket 402)
+
+Migration `20261210165213_hosted_account_sync_fixes.sql` fixes the hosted side of the
+sync chaos simulator bugs B2, B4, B7, B27, B29, B30 and B37
+(`docs/qa/2026-12-09-sync-chaos-simulator.md`). No contract, snapshot shape or
+signature changes; contracts 8 to 13 keep their plans.
+
+- **Final states only (B4).** `behavior_schedule_slots_schedule_start_time_key` and
+  `occurrences_schedule_identity_key` stay non-deferrable unique indexes, because
+  Occurrence generation names the second one in `on conflict`. The apply instead
+  deletes the planned reminders, Occurrences and schedule times before its first
+  upsert (every guard has already run), then parks each existing time or Occurrence
+  whose identity the plan moves at a distinct sub-second start time no whole-minute
+  schedule uses, then upserts the final values. Swapping two times, shifting every
+  time, or End now then Start again offline no longer passes through a duplicate.
+- **Dependency order inside a kind (B7).** Within one kind the upserts run by their
+  depth in the plan's own reference chain, then by id
+  (`cadence_private.account_sync_upsert_depths`): a status correction after the event
+  it revises (`revises_event_id`), an applied import run after the preview it accepted
+  (`accepted_preview_run_id`). Both foreign keys stay non-deferrable.
+- **Routine checks on schedule rows (B27).** The routine check is
+  `cadence_private.verify_behavior_routine(user, behavior)`. Besides the Behavior
+  trigger, deferred constraint triggers on `behavior_schedule_slots` (Behavior,
+  schedule, kind, preset, start and end) and `behavior_schedules` (Behavior,
+  recurrence) run it for the owning Behavior on the committed state, so a plan that
+  changes only times cannot leave a follower and its shared time apart. The Behavior
+  trigger also watches `active` and `timezone`.
+- **Permanent conflicts (B29).** "A selected shared time changed before this child was
+  saved." and "The shared time and its followers must be updated together." raise
+  `P0001`, never `40001`, which PostgREST retries until the gateway times out.
+- **Archived steps (B37).** `selected_schedule_matches` treats an archived step as
+  matching: a timezone change moves active Behaviors only, so an archived step keeps
+  its historical zone. Restoring it checks it again.
+
+Fixture: `tests/sql/ticket-402-hosted-sync-fixes.sql`. Hosted state (2026-12-10): not
+pushed to the hosted database; awaiting the owner.
 
 ### Account sync contracts (October 27, 2026)
 
@@ -1762,7 +1811,8 @@ returns the stored row with `created: false`; a different row with that ID is re
 `remove_opportunity_occurrence` deletes the caller's opportunity row only when it is
 Unresolved, has no Note, no tracked time, no status history and no active source match.
 Status history makes it permanent because removing it would delete append-only events;
-the account sync delete guard applies the same rule. Pending reminders are cancelled,
+the account sync delete guard applies the same rule to opportunity rows. A scheduled
+Occurrence follows D39 instead (see "Behavior edits and occurrence preservation"). Pending reminders are cancelled,
 then the row is deleted with its reminders. Account sync has no hosted tombstone: the
 row leaves the next hosted snapshot and linked devices remove it on apply.
 
@@ -1874,6 +1924,11 @@ changes and refuses either case ("An opportunity Behavior can't be part of a rou
 migration `20261122020000`).
 
 Migration: `20261122010000_sub_behaviors.sql`. Smoke: `tests/sql/sub-behaviors-smoke.sql`.
+
+Shared times are checked on the committed state whenever a routine member's Behavior
+row, schedule or times change; an archived step is not compared, and the refusals are
+permanent conflicts (`P0001`). See "Account sync apply order and routine checks
+(Ticket 402)".
 
 ### Portability and connector completion on routines
 
@@ -2133,7 +2188,13 @@ Migration `20260908174627_guard_dependency_safe_account_sync.sql` strengthens
 `cadence_private.apply_account_sync_plan(jsonb)` without adding tables. It permits
 reminder deletion only with the parent Occurrence deletion, requires every attached
 reminder deletion, and rejects retained reminders for a deleted parent. Notes,
-status history, tracked time, and resolved Occurrences prevent deletion. The
+tracked time, and resolved Occurrences prevent deletion. Status history prevents it
+too, except on an Unresolved, scheduled Occurrence (D39, Ticket 402). That row leaves
+with its earlier tap-and-undo status history (the events cascade). The guard does not
+compare the row's time with the clock: generation removed the row while it was still in
+the future, and the device's plan can arrive after that time has passed, so a time check
+would refuse the same delete on every later sync. The Mac's sync apply follows the same
+rule (`docs/DESKTOP_DATA_MODEL.md`). The
 existing JWT ownership, RLS, expected-row, transaction, and receipt checks remain.
 
 

@@ -3516,3 +3516,38 @@ applicable, because Cadence for Mac renders no MCP view; marketing waits for the
 overhaul (Ticket 246), and each new view logs its own listing entry; future mobile has
 no Cadence code, and host mobile apps render each view. Messaging impact: none from this
 decision; each view ticket logs its own entries.
+
+## 2026-12-10: A rescheduled future Occurrence leaves with its tap-and-undo history (D39)
+
+The owner decided on December 10, 2026, between the two rules the sync chaos simulator
+found in conflict (bug B30, `docs/qa/2026-12-09-sync-chaos-simulator.md`). Generation
+removed a future Unresolved Occurrence that the new schedule no longer produces unless it
+had a Note or a time session; account sync refused to delete any Occurrence with status
+history. The owner chose Option B: the scheduler wins.
+
+- **The rule.** When a Behavior is rescheduled, a future, currently Unresolved, scheduled
+  Occurrence with no Note and no time session may be deleted together with its earlier
+  status history (a mark and its undo). Generation, the Mac and account sync apply the
+  same rule, so a device that removes the row no longer gets it written back.
+- **Still strictly protected.** Completed and Not Completed Occurrences, past Occurrences,
+  Occurrences with a Note or a time session, and opportunity Occurrences with status
+  history (`remove_opportunity_occurrence`'s rule) are never deleted this way.
+- **Where "future" is judged.** By generation, on the web or the Mac, at the moment it
+  reschedules: it removes only rows that are still in the future then. Account sync
+  carries that removal to the other store later, sometimes days later, after the row's
+  time has passed. So the sync guards (Postgres `apply_account_sync_plan`, the Mac's sync
+  apply) and the account merge read no clock: they accept the delete of an Unresolved,
+  scheduled Occurrence with no Note and no time session together with all of its status
+  events. A clock in those guards refused a delete that was right when it was made, and
+  the device then failed every later sync (found by the independent reviews of Tickets
+  402 and 403). This is the program's reading of the owner's rule, recorded here so the
+  owner can change it.
+- **Why.** The Unresolved row records no outcome; its history records only a tap that was
+  undone. Keeping it would leave a time the schedule no longer has, and the two rules
+  disagreeing kept devices apart without a review.
+
+Platform impact: web through the hosted account sync guard (Ticket 402) and generation,
+which already follows the rule; desktop through the account sync merge resolver, a later
+ticket, while its local generation already follows the rule; marketing not applicable;
+future mobile inherits the shared resolvers. Messaging impact: none, the product shows no
+message about it.

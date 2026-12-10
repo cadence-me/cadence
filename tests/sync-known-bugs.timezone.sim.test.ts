@@ -118,7 +118,7 @@ describe.skipIf(!config)("known sync bugs: timezone", () => {
     });
   }, 60_000);
 
-  it("known bug: a Mac timezone change never syncs once the account holds its future Occurrences", async () => {
+  it("a Mac timezone change syncs once the account holds its future Occurrences", async () => {
     await withScript(config!, "tz-known-lineage", "2026-12-01T15:00:00Z", async ({ world, macA, a, web, wait, sync }) => {
       await a.createBehavior(dailyBehavior("Read", ["09:00"]));
       expect((await sync(macA)).state).toBe("current");
@@ -127,15 +127,14 @@ describe.skipIf(!config)("known sync bugs: timezone", () => {
       wait({ minutes: 5 });
       // The Mac re-times its future Unresolved Occurrences and stamps them with the new
       // configuration event. apply_account_sync_plan updates scheduled_for and the lineage
-      // in one UPDATE, the clear_occurrence_configuration_lineage trigger nulls the lineage,
-      // and the result fingerprint no longer matches the merge. Correct: the sync completes
-      // and the web shows Madrid. Today it fails on every attempt and after a restart.
-      const stuck = { state: "failed", message: "The hosted synchronization result differs from the accepted merge." };
-      expect(await sync(macA)).toEqual(stuck);
+      // in one UPDATE, and the clear_occurrence_configuration_lineage trigger nulls the
+      // lineage. Fixed by Ticket 402 (B2): a lineage-only update then restores the current
+      // event the plan wrote, so the sync completes and the web shows Madrid.
+      expect(await sync(macA)).toMatchObject({ state: "current" });
       await world.restart(macA);
       wait({ hours: 1 });
-      expect(await sync(macA)).toEqual(stuck);
-      expect((await web.profile()).timezone).toBe("America/New_York");
+      expect(await sync(macA)).toMatchObject({ state: "current" });
+      expect((await web.profile()).timezone).toBe("Europe/Madrid");
     });
   }, 60_000);
 
