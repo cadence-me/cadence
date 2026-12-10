@@ -18,13 +18,14 @@ do $smoke$
 declare
   shape jsonb := $shape$
 {
-  "contract": 13,
+  "contract": 14,
   "partialTables": ["profiles"],
   "profileOwnerColumns": ["travel_settings.user_id"],
   "rowRules": [
     {"contract":4,"kind":"note_shortcut_state","rule":"day_notes","registry":"rows"},
     {"contract":10,"kind":"configuration_event","rule":"alongside_history","registry":"row_rules"},
-    {"contract":11,"kind":"where_suggestion_dismissal","rule":"guess_dismissal_without_labels","registry":"row_rules"}
+    {"contract":11,"kind":"where_suggestion_dismissal","rule":"guess_dismissal_without_labels","registry":"row_rules"},
+    {"contract":14,"kind":"status_event","rule":"branched_history","registry":"row_rules"}
   ],
   "kinds": [
     {"kind":"profile","since":1,"table":null,"hostedOnly":["travel_settings.created_at","travel_settings.preparation_changed_at"], "fields": [

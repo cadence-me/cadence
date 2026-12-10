@@ -4,8 +4,9 @@ import { createClient } from "@supabase/supabase-js";
 import { FILES as CONTRACT_FILES, parseAccountSyncContract } from "./check-contract-numbers.mjs";
 import { buildSmokePassword, cleanupTemporaryUsers, readLocalSmokeConfig, readSmokeConfig } from "./supabase-rls-smoke.mjs";
 
-// Contract 8 (Behaviors of Opportunity) is also the writer floor: contracts 1-7 read but cannot write.
-const CURRENT_CONTRACT = 8;
+// Contract 14 (Ticket 405: branched status history, time session deletes) is the writer
+// floor: contracts 1-13 read but cannot write.
+const CURRENT_CONTRACT = 14;
 // The first contract the server does not know. Read from ACCOUNT_SYNC_CONTRACT so it cannot lag a contract bump.
 const UNKNOWN_CONTRACT = parseAccountSyncContract(readFileSync(new URL(`../${CONTRACT_FILES.contract}`, import.meta.url), "utf8")) + 1;
 const config = process.argv.includes("--local") ? readLocalSmokeConfig() : readSmokeConfig();
@@ -143,6 +144,8 @@ try {
   assert(c6Refused.error?.message.includes("Update Cadence"), "contract 6 writes are refused below the writer floor");
   const c7Refused = await clients[0].rpc("apply_account_sync_plan", { sync_payload: { ...payload(c7, [], c7.fingerprint, "c7c7".repeat(16)), contract: 7 } });
   assert(c7Refused.error?.message.includes("Update Cadence"), "contract 7 writes are refused below the writer floor");
+  const c13Refused = await clients[0].rpc("apply_account_sync_plan", { sync_payload: { ...payload(c9, [], c9.fingerprint, "c13c".repeat(16)), contract: 13 } });
+  assert(c13Refused.error?.message.includes("Update Cadence"), "contract 13 writes are refused below the writer floor");
   const afterContracts = await readSnapshot(clients[0]);
   first.snapshot = afterContracts;
   first.fingerprint = afterContracts.fingerprint;

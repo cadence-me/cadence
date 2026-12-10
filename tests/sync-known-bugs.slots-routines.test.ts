@@ -18,7 +18,7 @@ const schedule = (id: string, behaviorId: string): AccountSyncEntity => ({ kind:
 const slot = (id: string, behaviorId: string, scheduleId: string, startTime: string, order: number): AccountSyncEntity => ({
   kind: "schedule_slot", id, value: { id, behavior_id: behaviorId, behavior_schedule_id: scheduleId, kind: "exact", preset: null, start_time: startTime, end_time: null, sort_order: order },
 });
-const event = (kind: "definition_event" | "configuration_event", id: string, behaviorId: string): AccountSyncEntity => ({ kind, id, value: { id, behavior_id: behaviorId } });
+const event = (kind: "definition_event" | "configuration_event", id: string, behaviorId: string, extra: Value = {}): AccountSyncEntity => ({ kind, id, value: { id, behavior_id: behaviorId, ...extra } });
 const plan = (baseline: AccountSyncSnapshot, local: AccountSyncSnapshot, hosted: AccountSyncSnapshot) => resolveAccountSync({ accountLinkId: "link", baseline, local, hosted });
 const review = (baseline: AccountSyncSnapshot, local: AccountSyncSnapshot, hosted: AccountSyncSnapshot, choice: "local" | "hosted") => {
   const first = plan(baseline, local, hosted);
@@ -61,7 +61,7 @@ describe("sync bugs fixed: append-only Behavior history in conflict review (pure
   // keeps both changes, each with the history event its own side wrote, and asks nothing.
   it("a Mac description edit and a web settings edit merge with both histories", () => {
     const baseline = snap(behavior("b", { description: "before", current_configuration_event_id: "c0" }), event("configuration_event", "c0", "b"));
-    const local = snap(behavior("b", { description: "mac", current_configuration_event_id: "c0" }), event("configuration_event", "c0", "b"), event("definition_event", "d-mac", "b"));
+    const local = snap(behavior("b", { description: "mac", current_configuration_event_id: "c0" }), event("configuration_event", "c0", "b"), event("definition_event", "d-mac", "b", { next_title: "b", next_description: "mac" }));
     const hosted = snap(behavior("b", { description: "before", reminder_offset_minutes: 15, current_configuration_event_id: "c-web" }),
       event("configuration_event", "c0", "b"), event("configuration_event", "c-web", "b"));
     const result = plan(baseline, local, hosted);
@@ -74,7 +74,7 @@ describe("sync bugs fixed: append-only Behavior history in conflict review (pure
     const baseline = snap(behavior("b", { description: "before", current_configuration_event_id: "c0" }), event("configuration_event", "c0", "b"));
     const local = snap(behavior("b", { description: "before", reminder_offset_minutes: 15, current_configuration_event_id: "c-mac" }),
       event("configuration_event", "c0", "b"), event("configuration_event", "c-mac", "b"));
-    const hosted = snap(behavior("b", { description: "web", current_configuration_event_id: "c0" }), event("configuration_event", "c0", "b"), event("definition_event", "d-web", "b"));
+    const hosted = snap(behavior("b", { description: "web", current_configuration_event_id: "c0" }), event("configuration_event", "c0", "b"), event("definition_event", "d-web", "b", { next_title: "b", next_description: "web" }));
     const result = plan(baseline, local, hosted);
     expect(result.conflicts).toEqual([]);
     expect(hostedWrite(result, "behavior", "b")).toMatchObject({ value: { description: "web", reminder_offset_minutes: 15, current_configuration_event_id: "c-mac" } });

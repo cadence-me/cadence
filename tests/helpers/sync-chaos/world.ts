@@ -1,7 +1,7 @@
 import { Temporal } from "@js-temporal/polyfill";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { vi } from "vitest";
-import type { AccountSyncConflict, AccountSyncEntity } from "@cadence/core/resolvers/account-sync.resolver";
+import { ACCOUNT_SYNC_CONTRACT, type AccountSyncConflict, type AccountSyncEntity } from "@cadence/core/resolvers/account-sync.resolver";
 import {
   forgetPendingAccountSyncApply, planAccountSync, portabilityEntities, synchronizeAccount, synchronizeReviewedAccount, type AccountSyncInputs,
 } from "../../../apps/desktop/src/account/account-sync";
@@ -201,7 +201,7 @@ export class World {
   }
 
   async hostedEnvelope(): Promise<{ fingerprint: string; entities: AccountSyncEntity[] }> {
-    const { data, error } = await this.web.client.rpc("read_account_sync_snapshot", { contract: 13 } as never);
+    const { data, error } = await this.web.client.rpc("read_account_sync_snapshot", { contract: ACCOUNT_SYNC_CONTRACT } as never);
     if (error) throw new Error(`Hosted snapshot read failed: ${errorMessage(error)}`);
     return data as unknown as { fingerprint: string; entities: AccountSyncEntity[] };
   }

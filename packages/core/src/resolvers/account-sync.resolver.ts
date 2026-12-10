@@ -173,22 +173,26 @@ export function resolveAccountSync(input: Readonly<{ accountLinkId?: string; bas
       conflicts.push(conflict(baseline.get(key) ?? null, local.get(key) ?? null, hosted.get(key) ?? null, "history_branch"));
     }
   }
+  // B8: duplicate scheduled Occurrences coalesce; two copies that both hold data stop the sync.
+  const coalesced = coalesceGeneratedOccurrences(mergedEntities, baseline, local, hosted);
+  // The graph-wide rules run before the group checks, so the checks see the graph the plan writes.
+  const finished = finishMergedGraph(coalesced.rows, baseline, local, hosted, readCopies);
   // B18: a Behavior the merge leaves both in a group and leading one (regrouped on each
   // side) is reviewed; its answer takes its sub-behaviors along (resolveReviewedAccountSync).
   // B27: an active sub-behavior joined to a parent the other side archived is reviewed too.
-  for (const behaviorId of [...nestedGroupLeaders(mergedEntities), ...unmirroredRoutines(mergedEntities), ...archivedParentsWithNewSteps(mergedEntities, baseline)]) {
+  // B19: one time added on both sides with a different kind, end or preset is reviewed on its Behavior.
+  for (const behaviorId of [...nestedGroupLeaders(finished.rows), ...unmirroredRoutines(finished.rows), ...archivedParentsWithNewSteps(finished.rows, baseline), ...finished.differingTimes]) {
     const key = `behavior:${behaviorId}`;
     if (!conflicts.some((item) => item.kind === "behavior" && item.id === behaviorId)) {
       conflicts.push(conflict(baseline.get(key) ?? null, local.get(key) ?? null, hosted.get(key) ?? null, "concurrent_update"));
     }
   }
-  // B8: a duplicate scheduled Occurrence that holds data on both sides is a reviewable conflict.
-  const coalesced = coalesceGeneratedOccurrences(mergedEntities, baseline, local, hosted, conflicts);
+  if (!conflicts.length && coalesced.bothHoldData) throw new Error("Duplicate scheduled Occurrences contain existing data; review is required before synchronization.");
   if (conflicts.length) return { localWrites: [], hostedWrites: [], conflicts: uniqueConflicts(conflicts), mergedEntities: [], fingerprints: { ...fingerprints, merged: null }, idempotencyKey: null };
   const retained = retainPlaceLabelInvariants(reconcileOccurrenceReminders(
-    retainReminderProcessingClaims(retainNoteShortcutExclusions(finishMergedGraph(coalesced, baseline, local, hosted, readCopies), exclusionSources(input.noteShortcutExclusionPolicy, baseline, local, hosted), dayNoteAliases), baseline, local, hosted),
+    retainReminderProcessingClaims(retainNoteShortcutExclusions(finished.rows, exclusionSources(input.noteShortcutExclusionPolicy, baseline, local, hosted), dayNoteAliases), baseline, local, hosted),
   ), local, hosted);
-  const merged = prepare({ entities: withBehaviorHistory(withoutOrphanReadOnlyRows(retained), hosted, actualLocal) }), mergedRows = [...merged.values()].sort(compareEntity), mergedFingerprint = fingerprint(mergedRows);
+  const merged = prepare({ entities: clearedMovedLineage(withBehaviorHistory(withoutOrphanReadOnlyRows(retained), hosted, actualLocal), hosted) }), mergedRows = [...merged.values()].sort(compareEntity), mergedFingerprint = fingerprint(mergedRows);
   validateInputGraphs(false, merged);
   return { localWrites: writesBetween(actualLocal, merged), hostedWrites: hostedPlanWrites(writesBetween(hosted, merged)), conflicts: [], mergedEntities: mergedRows, fingerprints: { ...fingerprints, merged: mergedFingerprint }, idempotencyKey: sha256(`contract:${ACCOUNT_SYNC_CONTRACT}:${accountLinkId}:${fingerprints.baseline}:${fingerprints.local}:${fingerprints.hosted}:${mergedFingerprint}`),
     ...dayNoteCheckpointFor(collisions, actualLocal, merged) };
@@ -359,8 +363,10 @@ export function resolveReviewedAccountSync(input: Readonly<{
     const structural = base && mine && theirs ? mergeFieldGroups(base, local.get(key)!, hosted.get(key)!, new Map()) !== null : false;
     let fieldwise = base && mine && theirs && !structural ? mergeFieldGroups(base, local.get(key)!, hosted.get(key)!, new Map(), decision.choice as "local" | "hosted") : null;
     // A Behavior's place in a group travels with its schedule (the answer takes the chosen
-    // group's times): an answer that would keep the other side's link takes the whole row.
-    if (fieldwise && conflict.kind === "behavior" && groupValue(fieldwise.value as Record<string, Json>, GROUPING_FIELDS) !== groupValue(mine!.value as Record<string, Json>, GROUPING_FIELDS)) fieldwise = null;
+    // group's times): an answer that would keep the other side's link takes the chosen link.
+    if (fieldwise && conflict.kind === "behavior" && groupValue(fieldwise.value as Record<string, Json>, GROUPING_FIELDS) !== groupValue(mine!.value as Record<string, Json>, GROUPING_FIELDS)) {
+      fieldwise = { ...fieldwise, value: { ...(fieldwise.value as Record<string, Json>), ...Object.fromEntries(GROUPING_FIELDS.map((name) => [name, (mine!.value as Record<string, Json>)[name] ?? null])) } };
+    }
     if (fieldwise) {
       // B16, B17: the chosen side wins only the groups both sides changed; a group the other
       // side alone changed (with its own history event) stays, so no tracked field reverts.
@@ -385,7 +391,7 @@ export function resolveReviewedAccountSync(input: Readonly<{
     retainNoteShortcutExclusions(resolved.mergedEntities, exclusionSources(input.noteShortcutExclusionPolicy, actualBaseline, actualLocal, actualHosted), recoveredAliases),
     actualBaseline, actualLocal, actualHosted,
   ), actualLocal, actualHosted);
-  const merged = prepare({ entities: withBehaviorHistory(retained, actualHosted, actualLocal) }), mergedEntities = [...merged.values()].sort(compareEntity);
+  const merged = prepare({ entities: clearedMovedLineage(withBehaviorHistory(retained, actualHosted, actualLocal), actualHosted) }), mergedEntities = [...merged.values()].sort(compareEntity);
   validateInputGraphs(false, merged);
   const fingerprints = { baseline: initial.fingerprints.baseline, local: initial.fingerprints.local, hosted: initial.fingerprints.hosted, merged: fingerprint(merged.values()) };
   return { ...resolved, ...dayNoteCheckpointFor(resolved.dayNoteCheckpoint?.merges ?? [], actualLocal, merged), mergedEntities, localWrites: writesBetween(actualLocal, merged), hostedWrites: hostedPlanWrites(writesBetween(actualHosted, merged)), fingerprints,
@@ -394,10 +400,11 @@ export function resolveReviewedAccountSync(input: Readonly<{
 
 /**
  * Independently generated Occurrences that share one schedule identity become one row
- * (B8). The copy that holds data stays; with none, the hosted copy stays. Two copies that
+ * (B8). The copy that holds data stays, then a copy edited since the last sync; with
+ * neither, the hosted copy stays. Two copies that
  * both hold data cannot both stay and neither store deletes one, so the merge stops.
  */
-function coalesceGeneratedOccurrences(rows: readonly AccountSyncEntity[], baseline: Map<string, AccountSyncEntity>, local: Map<string, AccountSyncEntity>, hosted: Map<string, AccountSyncEntity>, conflicts: readonly AccountSyncConflict[]): AccountSyncEntity[] {
+function coalesceGeneratedOccurrences(rows: readonly AccountSyncEntity[], baseline: Map<string, AccountSyncEntity>, local: Map<string, AccountSyncEntity>, hosted: Map<string, AccountSyncEntity>): { rows: AccountSyncEntity[]; bothHoldData: boolean } {
   const protectedIds = referencedOrProtectedOccurrenceIds(baseline, local, hosted);
   const groups = new Map<string, AccountSyncEntity[]>();
   for (const entity of rows) {
@@ -405,18 +412,18 @@ function coalesceGeneratedOccurrences(rows: readonly AccountSyncEntity[], baseli
     if (identity) groups.set(identity, [...(groups.get(identity) ?? []), entity]);
   }
   const dropped = new Set<string>();
+  let bothHoldData = false;
   for (const members of groups.values()) {
     if (members.length < 2) continue;
     const holders = members.filter(({ id }) => protectedIds.has(id));
-    if (holders.length > 1) {
-      if (conflicts.length) continue;
-      throw new Error("Duplicate scheduled Occurrences contain existing data; review is required before synchronization.");
-    }
-    const keeper = holders[0] ?? members.find((entity) => hosted.has(entityKey(entity)))
+    if (holders.length > 1) { bothHoldData = true; continue; }
+    // A copy edited since the last sync (with no Note, mark or session) still beats a clean twin.
+    const edited = members.filter((entity) => { const before = baseline.get(entityKey(entity)); return before !== undefined && !same(before, entity); });
+    const keeper = holders[0] ?? (edited.length === 1 ? edited[0] : undefined) ?? members.find((entity) => hosted.has(entityKey(entity)))
       ?? [...members].sort(compareEntity)[0]!;
     for (const entity of members) if (entity !== keeper) dropped.add(entityKey(entity));
   }
-  return rows.filter((entity) => !dropped.has(entityKey(entity)));
+  return { rows: rows.filter((entity) => !dropped.has(entityKey(entity))), bothHoldData };
 }
 
 /** Occurrences that hold data, or that another row in any copy points to. A pending reminder is not data (B6). */
@@ -489,16 +496,34 @@ function applyDeleteSemantics(rows: Map<string, AccountSyncEntity>): void {
 }
 
 /** Rules that hold for the whole merged graph once each row is merged. */
-function finishMergedGraph(rows: readonly AccountSyncEntity[], baseline: Map<string, AccountSyncEntity>, local: Map<string, AccountSyncEntity>, hosted: Map<string, AccountSyncEntity>, readCopies?: Readonly<{ local: Map<string, AccountSyncEntity>; hosted: Map<string, AccountSyncEntity> }>): AccountSyncEntity[] {
+function finishMergedGraph(rows: readonly AccountSyncEntity[], baseline: Map<string, AccountSyncEntity>, local: Map<string, AccountSyncEntity>, hosted: Map<string, AccountSyncEntity>, readCopies?: Readonly<{ local: Map<string, AccountSyncEntity>; hosted: Map<string, AccountSyncEntity> }>): { rows: AccountSyncEntity[]; differingTimes: string[] } {
   const kept = withoutGeneratedOccurrencesOfRemovedSchedules(rows, baseline, referencedOrProtectedOccurrenceIds(baseline, local, hosted));
   const graph = new Map(kept.map((entity) => [entityKey(entity), entity]));
-  oneSlotPerStartTime(graph, baseline, hosted);
-  followProfileTimezone(graph, baseline);
+  const differingTimes = oneSlotPerStartTime(graph, baseline, hosted);
+  detachedLikeTheAccount(graph, readCopies?.hosted ?? hosted);
+  followProfileTimezone(graph, baseline, readCopies?.local ?? local, readCopies?.hosted ?? hosted);
   applyDeleteSemantics(graph);
   uniqueSortOrders(graph, readCopies?.local ?? local, readCopies?.hosted ?? hosted);
   oneRunningSessionPerOccurrence(graph);
   followKeptConfiguration(graph, baseline, readCopies?.local ?? local, readCopies?.hosted ?? hosted);
-  return [...graph.values()].sort(compareEntity);
+  return { rows: [...graph.values()].sort(compareEntity), differingTimes };
+}
+
+/**
+ * A Behavior the merge detaches from the parent the account's copy has drops its place in
+ * the group, as the account does on that update (normalize_behavior_parent_link): no
+ * inheritance, position 0, and no selection of the parent's times. A position or selection
+ * the other side kept for it would otherwise differ from the account's result.
+ */
+function detachedLikeTheAccount(graph: Map<string, AccountSyncEntity>, hosted: Map<string, AccountSyncEntity>): void {
+  for (const [key, entity] of graph) {
+    if (entity.kind !== "behavior" || !isObject(entity.value) || field(entity.value, "parent_behavior_id") !== null) continue;
+    if (field(hosted.get(key)?.value ?? null, "parent_behavior_id") === null) continue;
+    const routine = entity.value.routine_schedule ?? null;
+    const value: Record<string, Json> = { ...entity.value, inherit_parent_schedule: false, sub_behavior_sort_order: 0,
+      ...(isObject(routine) && routine.kind === "follow" ? { routine_schedule: null } : {}) };
+    if (canonical(value) !== canonical(entity.value)) graph.set(key, { ...entity, value });
+  }
 }
 
 /**
@@ -519,15 +544,19 @@ function followKeptConfiguration(graph: Map<string, AccountSyncEntity>, baseline
 }
 
 /**
- * B11: a profile timezone change moves every active Behavior to the new zone. A Behavior
- * the other copy added meanwhile, still in the old profile zone, moves with them; its
- * configuration event comes from withBehaviorHistory. Archived Behaviors keep their zone.
+ * B11: a profile timezone change moves every active Behavior to the new zone
+ * (docs/DATETIME_STRATEGY.md: an active Behavior's zone is the profile's, not its own
+ * choice), and the account refuses a plan that leaves one behind. Whatever the merge or an
+ * answer took for an active Behavior (a row the other copy added or edited in the old zone,
+ * a step restored there), it ends in the merged profile zone; its configuration event comes
+ * from withBehaviorHistory. Archived Behaviors keep their zone.
  */
-function followProfileTimezone(graph: Map<string, AccountSyncEntity>, baseline: Map<string, AccountSyncEntity>): void {
-  const before = field(baseline.get("profile:profile")?.value ?? null, "timezone"), after = field(graph.get("profile:profile")?.value ?? null, "timezone");
-  if (!before || !after || before === after) return;
+function followProfileTimezone(graph: Map<string, AccountSyncEntity>, ...copies: readonly Map<string, AccountSyncEntity>[]): void {
+  const zone = (rows: Map<string, AccountSyncEntity>) => field(rows.get("profile:profile")?.value ?? null, "timezone");
+  const after = zone(graph);
+  if (!after || copies.every((copy) => { const before = zone(copy); return !before || before === after; })) return;
   for (const [key, entity] of graph) {
-    if (entity.kind !== "behavior" || baseline.has(key) || !isObject(entity.value) || entity.value.active === false || entity.value.timezone !== before) continue;
+    if (entity.kind !== "behavior" || !isObject(entity.value) || entity.value.active === false || typeof entity.value.timezone !== "string" || entity.value.timezone === after) continue;
     graph.set(key, { ...entity, value: { ...entity.value, timezone: after } });
   }
 }
@@ -535,9 +564,11 @@ function followProfileTimezone(graph: Map<string, AccountSyncEntity>, baseline: 
 /**
  * B19: both stores hold one time per schedule and start time. The same time added (or
  * moved there) on both sides is one time: the copy the baseline held stays, else the
- * account's, else the lowest id. Occurrences of a dropped copy move to the kept one.
+ * account's, else the lowest id. Occurrences of a dropped copy, and routine references to
+ * it (a parent's named times, a follower's selection), move to the kept one. Copies that
+ * differ in kind, end or preset are not the same time: their Behaviors are returned for review.
  */
-function oneSlotPerStartTime(graph: Map<string, AccountSyncEntity>, baseline: Map<string, AccountSyncEntity>, hosted: Map<string, AccountSyncEntity>): void {
+function oneSlotPerStartTime(graph: Map<string, AccountSyncEntity>, baseline: Map<string, AccountSyncEntity>, hosted: Map<string, AccountSyncEntity>): string[] {
   const groups = new Map<string, AccountSyncEntity[]>();
   for (const entity of graph.values()) {
     if (entity.kind !== "schedule_slot") continue;
@@ -545,19 +576,39 @@ function oneSlotPerStartTime(graph: Map<string, AccountSyncEntity>, baseline: Ma
     const identity = `${owner}\u0000${field(entity.value, "start_time") ?? ""}`;
     groups.set(identity, [...(groups.get(identity) ?? []), entity]);
   }
-  const movedTo = new Map<string, string>();
+  const movedTo = new Map<string, string>(), review = new Set<string>();
+  const shape = (entity: AccountSyncEntity) => canonical(["kind", "end_time", "preset"].map((name) => (entity.value as Record<string, Json>)[name] ?? null));
   for (const members of groups.values()) {
     if (members.length < 2) continue;
+    if (new Set(members.map(shape)).size > 1) {
+      for (const member of members) review.add(field(member.value, "behavior_id") ?? "");
+      continue;
+    }
     const ranked = [...members].sort((left, right) => Number(!baseline.has(entityKey(left))) - Number(!baseline.has(entityKey(right)))
       || Number(!hosted.has(entityKey(left))) - Number(!hosted.has(entityKey(right))) || compareText(left.id, right.id));
     for (const dropped of ranked.slice(1)) { graph.delete(entityKey(dropped)); movedTo.set(dropped.id, ranked[0]!.id); }
   }
-  if (!movedTo.size) return;
-  for (const [key, entity] of graph) {
-    const slotId = entity.kind === "occurrence" ? field(entity.value, "behavior_schedule_slot_id") : null;
-    const target = slotId ? movedTo.get(slotId) : undefined;
-    if (target) graph.set(key, { ...entity, value: { ...(entity.value as Record<string, Json>), behavior_schedule_slot_id: target } });
+  if (movedTo.size) for (const [key, entity] of graph) {
+    if (!isObject(entity.value)) continue;
+    if (entity.kind === "occurrence") {
+      const target = movedTo.get(field(entity.value, "behavior_schedule_slot_id") ?? "");
+      if (target) graph.set(key, { ...entity, value: { ...entity.value, behavior_schedule_slot_id: target } });
+      continue;
+    }
+    const routine = entity.kind === "behavior" && isObject(entity.value.routine_schedule ?? null) ? entity.value.routine_schedule as Record<string, Json> : null;
+    if (!routine) continue;
+    const moved = (id: Json) => typeof id === "string" ? movedTo.get(id) ?? id : id;
+    let next: Record<string, Json> | null = null;
+    if (Array.isArray(routine.times) && routine.times.some((time) => isObject(time) && movedTo.has(String(time.slotId)))) {
+      const seen = new Set<string>();
+      next = { ...routine, times: routine.times.map((time) => isObject(time) ? { ...time, slotId: moved(time.slotId ?? null) } : time)
+        .filter((time) => !isObject(time) || (seen.has(String(time.slotId)) ? false : (seen.add(String(time.slotId)), true))) };
+    } else if (Array.isArray(routine.slotIds) && routine.slotIds.some((id) => movedTo.has(String(id)))) {
+      next = { ...routine, slotIds: [...new Set(routine.slotIds.map(moved))] as Json[] };
+    }
+    if (next) graph.set(key, { ...entity, value: { ...entity.value, routine_schedule: next } });
   }
+  return [...review].filter(Boolean).sort(compareText);
 }
 
 /**
@@ -611,7 +662,7 @@ function oneRunningSessionPerOccurrence(graph: Map<string, AccountSyncEntity>): 
       const stop = Temporal.Instant.compare(Temporal.Instant.from(keptStart), Temporal.Instant.from(start)) > 0 ? keptStart : start;
       const updated = field(session.value, "updated_at");
       graph.set(entityKey(session), { ...session, value: { ...(session.value as Record<string, Json>), stopped_at: stop,
-        ...(updated !== null ? { updated_at: compareText(updated, stop) < 0 ? stop : updated } : {}) } });
+        ...(updated !== null ? { updated_at: Temporal.Instant.compare(Temporal.Instant.from(updated), Temporal.Instant.from(stop)) < 0 ? stop : updated } : {}) } });
     }
   }
 }
@@ -704,7 +755,14 @@ function sameStrings(left: readonly string[], right: readonly string[]): boolean
  * and times derive from the history itself: the merge reads no clock.
  */
 function reconcileBranchedHistory(occurrenceId: string, choice: "local" | "hosted", baseline: Map<string, AccountSyncEntity>, local: Map<string, AccountSyncEntity>, hosted: Map<string, AccountSyncEntity>): void {
-  const key = `occurrence:${occurrenceId}`, row = (choice === "local" ? local : hosted).get(key)!;
+  const key = `occurrence:${occurrenceId}`, chosen = (choice === "local" ? local : hosted).get(key)!;
+  // The answer decides the status; every other group only one side changed stays (a Note
+  // the other side alone added is kept, as in B17).
+  const base = baseline.get(key), mine = local.get(key), theirs = hosted.get(key);
+  const fieldwise = base && mine && theirs ? mergeFieldGroups(base, mine, theirs, new Map(), choice) : null;
+  const row: AccountSyncEntity = fieldwise && isObject(fieldwise.value) && isObject(chosen.value)
+    ? { ...chosen, value: { ...fieldwise.value, ...Object.fromEntries(OCCURRENCE_STATUS_FIELDS.map((name) => [name, (chosen.value as Record<string, Json>)[name] ?? null])) } }
+    : chosen;
   const status = field(row.value, "status");
   const events = new Map<string, AccountSyncEntity>();
   for (const graph of [baseline, local, hosted]) for (const entity of graph.values()) {
@@ -723,7 +781,8 @@ function reconcileBranchedHistory(occurrenceId: string, choice: "local" | "hoste
     const id = deterministicUuid(`account-sync-branch:${occurrenceId}:${leaf.id}:${status}`);
     const correction: AccountSyncEntity = { kind: "status_event", id, value: { ...(leaf.value as Record<string, Json>), id,
       revises_event_id: leaf.id, previous_status: field(leaf.value, "status"), status, status_semantics: "explicit_user_correction",
-      source_capture_method: "manual_tap", source_confidence: "high", reason_code: null,
+      // The status is the person's answer; the row itself is written by the merge.
+      source_capture_method: "system_generated", source_confidence: "high", reason_code: "account_sync_merge",
       recorded_at: at, effective_at: chosenEffective ?? at, created_at: at, updated_at: at } };
     events.set(entityKey(correction), correction);
   }
@@ -747,7 +806,7 @@ function takeChosenGroup(behaviorId: string, winner: Map<string, AccountSyncEnti
   for (const graph of [winner, loser]) for (const entity of graph.values()) {
     if (entity.kind === "behavior" && field(entity.value, "parent_behavior_id") === behaviorId) children.add(entity.id);
   }
-  if (children.size === 1 && grouping(chosen) === grouping(other)) return;
+  if (children.size === 1 && grouping(chosen) === grouping(other) && !collidingTimes(behaviorId, winner, loser)) return;
   // A sub-behavior the chosen side has never held (created on the other side) is not the
   // chosen group's to remove: it stays, on its own, with its own times.
   for (const id of [...children]) {
@@ -775,8 +834,29 @@ function takeChosenGroup(behaviorId: string, winner: Map<string, AccountSyncEnti
   for (const graph of [winner, loser]) for (const [key, entity] of graph) {
     if (entity.kind === "occurrence" && children.has(field(entity.value, "behavior_id") ?? "") && clean(winner.get(key)) && clean(loser.get(key))) keys.add(key);
   }
-  for (const key of [...keys].sort()) replace(loser, key, winner.get(key) ?? null);
+  for (const key of [...keys].sort()) {
+    const chosenRow = winner.get(key), otherRow = loser.get(key);
+    // A step both sides hold takes only its place in the group from the answer; the rest of
+    // the row merges by group (a rename or reminder only the other side made stays, and a
+    // group both sides changed is that step's own review).
+    if (key.startsWith("behavior:") && chosenRow && otherRow && isObject(chosenRow.value) && isObject(otherRow.value)) {
+      loser.set(key, { ...otherRow, value: { ...otherRow.value, ...Object.fromEntries(GROUPING_FIELDS.map((name) => [name, (chosenRow.value as Record<string, Json>)[name] ?? null])) } });
+    } else replace(loser, key, chosenRow ?? null);
+  }
   for (const key of [...keys].sort()) carryParents(loser, winner, key, taken);
+}
+
+/** B19: the two sides hold different times of one Behavior at one schedule and start time. */
+function collidingTimes(behaviorId: string, winner: Map<string, AccountSyncEntity>, loser: Map<string, AccountSyncEntity>): boolean {
+  const seen = new Map<string, string>();
+  for (const graph of [winner, loser]) for (const entity of graph.values()) {
+    if (entity.kind !== "schedule_slot" || field(entity.value, "behavior_id") !== behaviorId) continue;
+    const identity = `${field(entity.value, "behavior_schedule_id") ?? ""}\u0000${field(entity.value, "start_time") ?? ""}`;
+    const id = seen.get(identity);
+    if (id !== undefined && id !== entity.id) return true;
+    seen.set(identity, entity.id);
+  }
+  return false;
 }
 
 /**
@@ -856,10 +936,25 @@ function withBehaviorHistory(rows: readonly AccountSyncEntity[], hosted: Map<str
     const stored = reference.get(entityKey(entity));
     if (!stored || !isObject(stored.value) || same(stored, entity)) continue;
     const before = stored.value, value: Record<string, Json> = { ...entity.value };
-    const brought = (kind: AccountSyncEntityKind) => [...graph.values()].some((row) => row.kind === kind && field(row.value, "behavior_id") === entity.id && !reference.has(entityKey(row)));
+    const broughtRows = (kind: AccountSyncEntityKind) => [...graph.values()].filter((row) => row.kind === kind && field(row.value, "behavior_id") === entity.id && !reference.has(entityKey(row)));
+    // A copy's own event covers the change only when it describes the merged row: an answer
+    // or a graph rule may have changed the row after the copy wrote its event.
+    const broughtDefinition = () => {
+      const latest = broughtRows("definition_event").sort((left, right) => compareText(field(left.value, "recorded_at") ?? "", field(right.value, "recorded_at") ?? "") || compareEntity(left, right)).at(-1);
+      return latest !== undefined && (field(latest.value, "next_title") ?? null) === (value.title ?? null) && (field(latest.value, "next_description") ?? null) === (value.description ?? null);
+    };
+    const broughtConfiguration = () => {
+      const current = value.current_configuration_event_id ?? null;
+      if (!broughtRows("configuration_event").some(({ id }) => id === current)) return false;
+      // The copy that wrote the current event describes the Behavior as merged.
+      const writer = [local, hosted].find((copy) => copy !== reference && copy.has(`configuration_event:${String(current)}`));
+      if (!writer?.has(entityKey(entity))) return true;
+      try { return canonical(configurationSnapshotOf(writer, entity.id) as unknown as Json) === canonical(configurationSnapshotOf(graph, entity.id) as unknown as Json); }
+      catch { return true; }
+    };
     const stamp = historyStamp(graph, entity.id, [before, value]);
     const titleChanged = (before.title ?? null) !== (value.title ?? null), descriptionChanged = (before.description ?? null) !== (value.description ?? null);
-    if ((titleChanged || descriptionChanged) && !brought("definition_event")) {
+    if ((titleChanged || descriptionChanged) && !broughtDefinition()) {
       const id = deterministicUuid(`account-sync-definition:${entity.id}:${canonical(before)}:${canonical(value)}`);
       graph.set(`definition_event:${id}`, { kind: "definition_event", id, value: { id, behavior_id: entity.id,
         previous_title: (before.title ?? null) as Json, next_title: (value.title ?? null) as Json,
@@ -868,7 +963,7 @@ function withBehaviorHistory(rows: readonly AccountSyncEntity[], hosted: Map<str
         recorded_at: stamp, source: "system", reason: "account_sync_merge", created_at: stamp, updated_at: stamp } });
     }
     const configuration = (row: Record<string, Json>) => canonical(Object.fromEntries(Object.entries(row).filter(([name]) => !(OUTSIDE_CONFIGURATION as readonly string[]).includes(name))));
-    if (configuration(before) !== configuration(value) && !brought("configuration_event")) {
+    if (configuration(before) !== configuration(value) && !broughtConfiguration()) {
       const plan = configurationChange(reference, graph, entity.id, stamp);
       if (plan) {
         const id = deterministicUuid(`account-sync-configuration:${entity.id}:${canonical(plan)}`);
@@ -882,6 +977,28 @@ function withBehaviorHistory(rows: readonly AccountSyncEntity[], hosted: Map<str
     graph.set(entityKey(entity), { ...entity, value });
   }
   return [...graph.values()].sort(compareEntity);
+}
+
+/**
+ * The account clears an Occurrence's captured lineage whenever an update names one of its
+ * schedule columns (clear_occurrence_configuration_lineage), and the sync apply names a
+ * column exactly when the plan changes it. It then restores the lineage the plan wrote
+ * only when that event is the Behavior's current configuration event (Ticket 402, B2).
+ * The plan predicts the same row, so the account's result matches the accepted merge and
+ * both copies agree: a moved Occurrence keeps only the current configuration's lineage.
+ */
+function clearedMovedLineage(rows: readonly AccountSyncEntity[], hosted: Map<string, AccountSyncEntity>): AccountSyncEntity[] {
+  const behaviors = new Map(rows.filter(({ kind }) => kind === "behavior").map((entity) => [entity.id, entity]));
+  return rows.map((entity) => {
+    if (entity.kind !== "occurrence" || !isObject(entity.value)) return entity;
+    const stored = hosted.get(entityKey(entity))?.value ?? null;
+    const lineage = field(entity.value, "behavior_configuration_event_id");
+    if (!isObject(stored) || lineage === null) return entity;
+    const value = entity.value;
+    if (!["behavior_id", ...OCCURRENCE_GENERATION_FIELDS].some((name) => canonical(stored[name] ?? null) !== canonical(value[name] ?? null))) return entity;
+    const current = field(behaviors.get(field(value, "behavior_id") ?? "")?.value ?? null, "current_configuration_event_id");
+    return lineage === current ? entity : { ...entity, value: { ...value, behavior_configuration_event_id: null } };
+  });
 }
 
 /** A system configuration revision from the account's copy of a Behavior to the merged one, or null. */

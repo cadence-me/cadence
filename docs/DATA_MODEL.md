@@ -1477,8 +1477,15 @@ pushed to the hosted database; awaiting the owner.
 `resolveAccountSync` (`packages/core/src/resolvers/account-sync.resolver.ts`) closes the
 merge half of the remaining sync chaos simulator bugs
 (`docs/qa/2026-12-09-sync-chaos-simulator.md`). The merge stays pure: no I/O, no clock,
-and results do not depend on input, key or locale order. `ACCOUNT_SYNC_CONTRACT` stays
-13 and no synced field or kind changes, so Macs on contracts 8 to 13 keep syncing.
+and results do not depend on input, key or locale order. No synced field or kind changes,
+but the meaning does: a reviewed answer may leave both branches of one Occurrence's
+status history on the account, and a time session deletion syncs. A contract 13 Mac
+refuses the first and writes a reset session back, so this is a breaking change
+(`docs/DESKTOP_DATA_MODEL.md`, "Sync contract"): `ACCOUNT_SYNC_CONTRACT` is 14 and the
+migration raises `account_sync_min_writer_contract()` to 14 (row rule
+`status_event`/`branched_history`, which hides nothing). Once the owner pushes the
+migration, Mac builds below contract 14 show "Update Cadence", so the contract 14 Mac
+release must be available first.
 
 - **Delete semantics (B6).** The merge and a reviewed answer follow the databases: a
   removed time entry leaves its Occurrences with a null time entry and no captured
@@ -1496,15 +1503,20 @@ and results do not depend on input, key or locale order. `ACCOUNT_SYNC_CONTRACT`
   carries only the Occurrence delete (Postgres cascades its events); the Mac's plan
   lists every status event too.
 - **Duplicate scheduled Occurrences (B8).** Copies of one schedule identity become one:
-  the copy that holds data stays, else the account's, else the lowest id. A copy edited
+  the copy that holds data stays, else a copy edited since the last sync, else the
+  account's, else the lowest id. A copy edited
   on one side that the other side regenerated under a new id (End now, Start again)
   stays. Two copies that both hold data still stop the sync: neither store deletes either
   one and the schedule identity index admits one (an open question for the owner).
 - **Status history (B9, B10).** A branch the account already holds and the Mac adds
   nothing to is taken as it is, so a pair of equal marks one Mac merged never stops
   another Mac. Divergent marks or corrections are a review on the Occurrence. The
-  answer keeps every event (history is append-only) and appends a system correction to
-  the chosen status at each branch that ends elsewhere, with a deterministic id.
+  answer decides the status only: every other group of the row one side alone changed
+  (a Note the other side added) stays. It keeps every event (history is append-only) and
+  appends a correction to the chosen status at each branch that ends elsewhere, with a
+  deterministic id: `explicit_user_correction` (the status is the person's answer),
+  `system_generated` capture, `reason_code` `account_sync_merge`. A connector match counts
+  only a manual Completed mark, so it does not attach to a Completed the review chose.
 - **Field groups (B16, B17, B26).** A Behavior merges by group: definition (title and
   description), its place in a group (parent, inheritance and routine schedule), its
   sub-behavior position, and every other configuration field together. An Occurrence
@@ -1518,30 +1530,39 @@ and results do not depend on input, key or locale order. `ACCOUNT_SYNC_CONTRACT`
 - **History events the merge writes (B11, B14, B16, B17, B18).** The account accepts a
   Behavior's definition or configuration change only with its history event. When the
   merged Behavior differs from the account's copy (or, for a Behavior new to the
-  account, from the Mac's) and no copy brought the event, the merge writes it: a
+  account, from the Mac's) and no copy brought an event that describes the merged row
+  (the latest definition event's next title and description; the current configuration
+  event, written by a copy whose configuration equals the merged one), the merge writes it: a
   `system` definition event, or a `system` configuration revision built by the same
   snapshot rules the web and the Mac use, with `reason_code` `account_sync_merge`. Its
   id and recorded time derive from the rows (one microsecond after the latest time the
   Behavior or its history records), so every device plans the same event.
-- **Profile timezone (B11).** When the merged profile timezone differs from the
-  baseline's, an active Behavior that is new since the baseline and still in the old
-  profile zone moves to the new zone, with its configuration event. Archived Behaviors
-  keep their zone.
+- **Profile timezone (B11).** When the merged profile timezone differs from any copy's
+  (baseline, Mac or account), every active merged Behavior ends in the merged profile
+  zone, with its configuration event, whatever the merge or an answer took for it (a row
+  the other side added or edited in the old zone, a step restored there). An active
+  Behavior's zone is the profile's (`docs/DATETIME_STRATEGY.md`), and the account refuses
+  a plan that leaves one behind. Archived Behaviors keep their zone.
 - **Groups (B18, B27, B28).** A Behavior the merge leaves both under a parent and leading
   a group, and a routine whose followers no longer mirror the parent times they follow
   (or whose parent names a time it lacks), is a review on that Behavior or parent. So is
   an archived parent with an active sub-behavior the merge newly pairs with it (one side
   archived the parent while the other linked the step). The answer takes the Behavior's
-  whole group (its sub-behaviors, their schedules and times, and their clean generated
-  Occurrences: Unresolved, no Note, nothing but reminders referring to them) from the
-  chosen side, which its own store kept consistent, with any row those reference. An
-  answer that would keep the other side's link while taking the chosen side's times
-  takes the chosen side's whole row. A sub-behavior the chosen side never held stays,
+  group (its sub-behaviors' places in it, the schedules and times of the Behavior and its
+  sub-behaviors, and their clean generated Occurrences: Unresolved, no Note, nothing but
+  reminders referring to them) from the chosen side, which its own store kept
+  consistent, with any row those reference. Every other group of a sub-behavior merges as
+  usual: a rename or reminder only the other side made stays, and a group both sides
+  changed is that sub-behavior's own review. An answer that would keep the other side's
+  link while taking the chosen side's times takes the chosen side's link. A sub-behavior the chosen side never held stays,
   unlinked, with its own times. A later answer never carries back a time or schedule of
   a group an answer took, or of a follower; the row that named it loses the reference.
 - **Times and positions (B19, B35, B36).** The same time added to one schedule on both
   sides is one time: the copy the baseline held stays, else the account's, else the
-  lowest id, and Occurrences of a dropped copy move to the kept one. Times of one
+  lowest id, and Occurrences of a dropped copy, a parent's named time and a follower's
+  selection move to the kept one. Two copies at one start time that differ in kind, end
+  or preset are a review on the Behavior, whose answer takes the chosen side's times. The
+  group checks run on the graph after these rules. Times of one
   schedule and schedules of one Behavior keep unique positions: where two merged rows
   share one, a row both copies hold keeps it and the other moves to the next free
   position. Following a parent whose stored times still share a position numbers the

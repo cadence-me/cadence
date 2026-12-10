@@ -335,8 +335,8 @@ begin
   if entity -> 'value' ->> 'parent_behavior_id' <> '14100000-0000-4000-8000-0000000000a0' then
     raise exception 'Contract 9 did not see the sub-behavior link.';
   end if;
-  if cadence_private.account_sync_min_writer_contract() <> 8 then
-    raise exception 'Contract-8 writers must keep syncing.';
+  if cadence_private.account_sync_min_writer_contract() < 8 then
+    raise exception 'The minimum writer contract fell below 8 (contract 14 raised it, Ticket 405).';
   end if;
 end;
 $$;

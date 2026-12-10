@@ -1898,3 +1898,92 @@ describe("generated Occurrences of a removed schedule slot", () => {
     expect(() => plan(baseline, rawSnapshot(completeRows([schedule, slot("old"), generated("late", "never")])), hosted)).toThrow(/references missing schedule_slot never/u);
   });
 });
+
+describe("review answers keep what only the other side changed (Ticket 405, round 2)", () => {
+  const review = (baseline: AccountSyncSnapshot, local: AccountSyncSnapshot, hosted: AccountSyncSnapshot, decide: (conflict: { kind: string; id: string }) => "local" | "hosted") => {
+    const first = plan(baseline, local, hosted);
+    return resolveReviewedAccountSync({ accountLinkId: "link", baseline, local, hosted, reviewedFingerprints: first.fingerprints,
+      decisions: first.conflicts.map((conflict) => ({ kind: conflict.kind, id: conflict.id, choice: decide(conflict) })) });
+  };
+  const behavior = (id: string, title: string, parent: string | null, extra: Record<string, Json> = {}): AccountSyncEntity =>
+    ({ kind: "behavior", id, value: { id, title, user_id: "owner", parent_behavior_id: parent, sub_behavior_sort_order: 0, inherit_parent_schedule: parent !== null, ...extra } });
+
+  it("an answer on a group's parent keeps a step's rename only the other side made (finding 1)", () => {
+    const baseline = snapshot([behavior("p", "Routine", null), behavior("c", "Floss", "p", { reminder_offset_minutes: 0 })]);
+    const local = snapshot([behavior("p", "Routine AM", null), behavior("c", "Floss daily", "p", { reminder_offset_minutes: 10 })]);
+    const hosted = snapshot([behavior("p", "Routine PM", null), behavior("c", "Floss", "p", { reminder_offset_minutes: 0 })]);
+    expect(plan(baseline, local, hosted).conflicts.map(({ kind, id }) => `${kind}:${id}`)).toEqual(["behavior:p"]);
+    const merged = review(baseline, local, hosted, () => "hosted").mergedEntities;
+    expect(merged.find(({ kind, id }) => kind === "behavior" && id === "p")!.value).toMatchObject({ title: "Routine PM" });
+    expect(merged.find(({ kind, id }) => kind === "behavior" && id === "c")!.value).toMatchObject({ title: "Floss daily", reminder_offset_minutes: 10, parent_behavior_id: "p" });
+  });
+
+  it("an answer on a marked Occurrence keeps a Note only the other side added (finding 3)", () => {
+    const row = (status: string, note: string | null): AccountSyncEntity => ({ kind: "occurrence", id: "occ", value: { id: "occ", behavior_id: "b", status, note, origin: "scheduled", scheduled_for: "2026-09-01T12:00:00Z" } });
+    const prior = history("prior", "occ", null, "unresolved");
+    const baseline = snapshot([row("unresolved", null), prior]);
+    const local = snapshot([row("completed", "felt good"), prior, { ...history("mac", "occ", "prior", "completed"), value: { ...(history("mac", "occ", "prior", "completed").value as Record<string, Json>), behavior_id: "b" } }]);
+    const hosted = snapshot([row("not_completed", null), prior, { ...history("web", "occ", "prior", "not_completed"), value: { ...(history("web", "occ", "prior", "not_completed").value as Record<string, Json>), behavior_id: "b" } }]);
+    expect(plan(baseline, local, hosted).conflicts.map(({ kind, id }) => `${kind}:${id}`)).toEqual(["occurrence:occ"]);
+    const merged = review(baseline, local, hosted, () => "hosted").mergedEntities.find(({ kind, id }) => kind === "occurrence" && id === "occ")!.value;
+    expect(merged).toMatchObject({ status: "not_completed", note: "felt good" });
+  });
+
+  it("keeps a copy edited since the last sync over the account's regenerated clean twin (B8)", () => {
+    const generated = (id: string, extra: Record<string, Json> = {}): AccountSyncEntity => ({ kind: "occurrence", id, value: { id, behavior_id: "b", status: "unresolved", note: null, origin: "scheduled",
+      local_date: "2026-12-12", schedule_kind: "exact", schedule_start_time: "09:00:00", schedule_end_time: null, scheduled_for: "2026-12-12T09:00:00Z", ...extra } });
+    const result = plan(snapshot([generated("old")]), snapshot([generated("old", { scheduled_for: "2026-12-12T09:30:00Z" })]), snapshot([generated("new")]));
+    expect(result.conflicts).toEqual([]);
+    expect(result.mergedEntities.filter(({ kind }) => kind === "occurrence").map(({ id }) => id)).toEqual(["old"]);
+  });
+
+  it("plans the lineage the account keeps when an update moves an Occurrence (chaos: differs)", () => {
+    const behavior: AccountSyncEntity = { kind: "behavior", id: "b", value: { id: "b", title: "Walk", user_id: "owner", current_configuration_event_id: "e-now" } };
+    const events = ["e-old", "e-now"].map((id): AccountSyncEntity => ({ kind: "configuration_event", id, value: { id, behavior_id: "b" } }));
+    const row = (lineage: string, at: string): AccountSyncEntity => ({ kind: "occurrence", id: "o", value: { id: "o", behavior_id: "b", status: "unresolved", note: null, origin: "scheduled",
+      behavior_configuration_event_id: lineage, scheduled_for: at, local_date: "2026-12-12" } });
+    const lineage = (kept: string) => {
+      const base = snapshot([behavior, ...events, row(kept, "2026-12-12T09:00:00Z")]);
+      const result = plan(base, snapshot([behavior, ...events, row(kept, "2026-12-12T10:00:00Z")]), base);
+      return (result.mergedEntities.find(({ kind }) => kind === "occurrence")!.value as { behavior_configuration_event_id: string | null }).behavior_configuration_event_id;
+    };
+    expect(lineage("e-old")).toBeNull();
+    expect(lineage("e-now")).toBe("e-now");
+  });
+
+  it("plans a detached step the way the account stores it (chaos: differs)", () => {
+    const baseline = snapshot([behavior("p", "Routine", null), behavior("c", "Floss", "p")]);
+    const local = snapshot([behavior("p", "Routine", null), behavior("c", "Floss", null, { inherit_parent_schedule: false })]);
+    const hosted = snapshot([behavior("p", "Routine", null), behavior("c", "Floss", "p", { sub_behavior_sort_order: 1 })]);
+    const result = plan(baseline, local, hosted);
+    expect(result.conflicts).toEqual([]);
+    expect(result.mergedEntities.find(({ kind, id }) => kind === "behavior" && id === "c")!.value).toMatchObject({ parent_behavior_id: null, inherit_parent_schedule: false, sub_behavior_sort_order: 0 });
+  });
+
+  describe("the same time added on both sides (finding 2)", () => {
+    const schedule: AccountSyncEntity = { kind: "schedule", id: "s", value: { id: "s", behavior_id: "b", sort_order: 0 } };
+    const slot = (id: string, fields: Record<string, Json>): AccountSyncEntity => ({ kind: "schedule_slot", id, value: { id, behavior_id: "b", behavior_schedule_id: "s", sort_order: 0, start_time: "09:00:00", kind: "exact", end_time: null, preset: null, ...fields } });
+
+    it("reviews a time added as a range on one side and exact on the other, and keeps the chosen one", () => {
+      const baseline = snapshot([behavior("b", "Walk", null), schedule]);
+      const local = snapshot([behavior("b", "Walk", null), schedule, slot("mac", { kind: "range", end_time: "10:00:00" })]);
+      const hosted = snapshot([behavior("b", "Walk", null), schedule, slot("web", {})]);
+      expect(plan(baseline, local, hosted).conflicts.map(({ kind, id }) => `${kind}:${id}`)).toEqual(["behavior:b"]);
+      const slots = (choice: "local" | "hosted") => review(baseline, local, hosted, () => choice).mergedEntities.filter(({ kind }) => kind === "schedule_slot").map(({ id }) => id);
+      expect(slots("local")).toEqual(["mac"]);
+      expect(slots("hosted")).toEqual(["web"]);
+    });
+
+    it("rewrites a routine's reference to the copy it drops", () => {
+      const parent = (times: string[]) => behavior("b", "Walk", null, { routine_schedule: { kind: "parent", times: times.map((slotId) => ({ slotId, name: "Morning" })) } });
+      const baseline = snapshot([parent([]), schedule]);
+      const local = snapshot([parent(["mac"]), schedule, slot("mac", {})]);
+      const hosted = snapshot([parent([]), schedule, slot("web", {})]);
+      const result = plan(baseline, local, hosted);
+      expect(result.conflicts).toEqual([]);
+      expect(result.mergedEntities.filter(({ kind }) => kind === "schedule_slot").map(({ id }) => id)).toEqual(["web"]);
+      expect((result.mergedEntities.find(({ kind, id }) => kind === "behavior" && id === "b")!.value as { routine_schedule: unknown }).routine_schedule)
+        .toEqual({ kind: "parent", times: [{ slotId: "web", name: "Morning" }] });
+    });
+  });
+});
