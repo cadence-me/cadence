@@ -1,7 +1,10 @@
 // The account sync contract (packages/core/src/sync-contract/account-sync.contract.ts)
 // against every copy that stays hand-written: the hosted registry rows in the
 // migrations, the frozen column list in the contract smoke, the generated database
-// types, and the Rust enum, row structs and upsert key lists.
+// types, and the Rust enum, row structs and upsert key lists. TypeScript imports the
+// contract module directly (the resolver, first-account-link.ts and the Mac adapter
+// derive their kind lists, kind sets, field arrays and defaults from it), so no
+// TypeScript copy is compared here.
 import {
   CONTRACT_MODULE,
   CONTRACT_SMOKE,
@@ -24,10 +27,7 @@ import {
   parseRustStructs,
   parseRustUpsertLists,
   parseStoredRows,
-  syncKeys,
 } from "./sync-contract-lib.mjs";
-
-const RESOLVER = "packages/core/src/resolvers/account-sync.resolver.ts";
 
 /** The schema object, loaded from TypeScript. */
 export async function loadSchema(ctx) {
@@ -35,35 +35,9 @@ export async function loadSchema(ctx) {
   return contract.ACCOUNT_SYNC_SCHEMA;
 }
 
-const literalList = (text) => [...text.matchAll(/"(\w+)"/g)].map((match) => match[1]);
-const sameSet = (left, right) => left.length === right.length && [...left].sort().join(",") === [...right].sort().join(",");
-
-/** The resolver's hand-written kind list, kind sets and exact-shape field arrays. */
-function checkResolver(schema, text) {
-  const failures = [];
-  const fix = `Fix: make ${RESOLVER} agree with ${CONTRACT_MODULE}.`;
-  const kinds = /export const ACCOUNT_SYNC_ENTITY_KINDS = \[([^\]]*)\]/.exec(text);
-  if (!kinds || literalList(kinds[1]).join(",") !== schema.kinds.map((kind) => kind.kind).join(",")) failures.push(`${RESOLVER}: ACCOUNT_SYNC_ENTITY_KINDS differs from the schema's kinds (order included). ${fix}`);
-  for (const [name, flag] of [["HISTORY", "appendOnly"], ["READ_ONLY_KINDS", "readOnly"], ["PROTECTED_DELETE", "protectedDelete"]]) {
-    const set = new RegExp(`const ${name} = new Set<AccountSyncEntityKind>\\(\\[([^\\]]*)\\]\\)`).exec(text);
-    const want = schema.kinds.filter((kind) => kind[flag]).map((kind) => kind.kind);
-    if (!set || !sameSet(literalList(set[1]), want)) failures.push(`${RESOLVER}: ${name} is not the set of kinds with ${flag} [${want.join(", ")}]. ${fix}`);
-  }
-  const arrays = {};
-  for (const match of text.matchAll(/^\s+(\w+): \[([^\]]*)\],?$/gm)) arrays[match[1]] = literalList(match[2]);
-  for (const [kind, pattern] of [["day_note", /const DAY_NOTE_FIELDS = \[([^\]]*)\]/], ["occurrence_move", /export const OCCURRENCE_MOVE_SYNC_FIELDS = \[([^\]]*)\]/], ["period", /const PERIOD_FIELDS = \[([^\]]*)\]/]]) {
-    const match = pattern.exec(text);
-    if (match) arrays[kind] = literalList(match[1]);
-  }
-  for (const kind of schema.kinds.filter((entry) => entry.exactShape)) {
-    if (!arrays[kind.kind] || !sameSet(arrays[kind.kind], syncKeys(kind))) failures.push(`${RESOLVER}: the exact-shape field list for "${kind.kind}" is [${(arrays[kind.kind] ?? []).join(", ")}], the schema's synced keys are [${syncKeys(kind).join(", ")}]. ${fix}`);
-  }
-  return failures;
-}
-
 export const generator = {
   name: "sync-contract",
-  description: "Account sync contract: checks the hosted registry, SQL smoke, database types, resolver and Rust copies against the schema",
+  description: "Account sync contract: checks the hosted registry, SQL smoke, database types and Rust copies against the schema",
   sources: [CONTRACT_MODULE],
   async generate() {
     return { outputs: [] };
@@ -75,7 +49,6 @@ export const generator = {
     failures.push(...checkRegistry(schema, parseRegistry(migrations)));
     failures.push(...checkFrozenSmoke(schema, parseFrozenSmoke(ctx.read(CONTRACT_SMOKE) ?? "")));
     failures.push(...checkDatabaseTypes(schema, parseDatabaseTables(ctx.read(DATABASE_TYPES) ?? "")));
-    failures.push(...checkResolver(schema, ctx.read(RESOLVER) ?? ""));
     const rows = ctx.read(RUST_ROWS) ?? "";
     const syncApply = ctx.read(RUST_SYNC_APPLY) ?? "";
     failures.push(...compareRust(schema, { variants: parseRustEnum(syncApply), structs: parseRustStructs(rows), stored: parseStoredRows(rows) }, { enum: RUST_SYNC_APPLY, rows: RUST_ROWS }));

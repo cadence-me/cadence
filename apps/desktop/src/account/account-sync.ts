@@ -1,7 +1,7 @@
 import { Temporal } from "@js-temporal/polyfill";
 import { invoke } from "@tauri-apps/api/core";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { ACCOUNT_SYNC_CONTRACT, ACCOUNT_SYNC_ENTITY_KINDS, ACCOUNT_SYNC_TIME_LIMIT_MS, accountSyncBaselineFingerprint, accountSyncFingerprint, resolveAccountSync, resolveReviewedAccountSync, type AccountSyncConflictDecision, type AccountSyncDayNoteCheckpoint, type AccountSyncEntity, type AccountSyncPlan, type AccountSyncSnapshot } from "@cadence/core/resolvers/account-sync.resolver";
+import { ACCOUNT_SYNC_CONTRACT, ACCOUNT_SYNC_ENTITY_KINDS, ACCOUNT_SYNC_TIME_LIMIT_MS, accountSyncBaselineFingerprint, accountSyncSnapshotKey, accountSyncFingerprint, resolveAccountSync, resolveReviewedAccountSync, type AccountSyncConflictDecision, type AccountSyncDayNoteCheckpoint, type AccountSyncEntity, type AccountSyncPlan, type AccountSyncSnapshot } from "@cadence/core/resolvers/account-sync.resolver";
 import { sha256 } from "@cadence/core/hash";
 import { travelHabitSyncJson } from "@cadence/core/services/travel-habits";
 import type { Json } from "@cadence/core/types/json";
@@ -223,28 +223,21 @@ export function portabilityEntities(snapshot: AccountSyncPortabilitySnapshot): A
     add(entities, "schedule", graph.schedules);
     add(entities, "schedule_slot", graph.slots);
   }
-  add(entities, "definition_event", snapshot.definitionEvents);
-  add(entities, "configuration_event", snapshot.configurationEvents);
-  add(entities, "occurrence", snapshot.occurrences);
-  add(entities, "status_event", snapshot.statusEvents);
-  add(entities, "time_session", snapshot.timeSessions);
-  add(entities, "import_run", snapshot.importRuns);
-  add(entities, "mapping", snapshot.mappings);
-  add(entities, "imported_note", snapshot.importedNotes);
-  add(entities, "imported_intervention", snapshot.importedInterventions);
-  add(entities, "reminder_delivery", snapshot.reminderDeliveries ?? []);
-  add(entities, "note_shortcut_state", snapshot.noteShortcutStates ?? []);
-  add(entities, "place_label_settings", snapshot.placeLabelSettings ?? []);
-  add(entities, "place_marker", snapshot.placeMarkers ?? []);
-  add(entities, "completion_place_label", snapshot.completionPlaceLabels ?? []);
-  add(entities, "where_suggestion_dismissal", snapshot.whereSuggestionDismissals ?? []);
-  add(entities, "day_note", snapshot.dayNotes ?? []);
-  add(entities, "period", snapshot.periods ?? []);
-  add(entities, "behavior_source_link", snapshot.sourceLinks ?? []);
-  add(entities, "occurrence_source_match", snapshot.sourceMatches ?? []);
-  add(entities, "occurrence_move", snapshot.occurrenceMoves ?? []);
+  // The snapshot key of each kind comes from the account sync contract; tsc fails when it is
+  // not a key of the snapshot. The order is kept as it was, because the saved baseline JSON keeps it.
+  for (const kind of FLAT_KINDS_IN_BASELINE_ORDER) add(entities, kind, snapshot[accountSyncSnapshotKey(kind)] ?? []);
   return entities;
 }
+
+// Every kind outside the profile and the Behavior graphs. tsc fails when a kind is missing here.
+const FLAT_KINDS_IN_BASELINE_ORDER = [
+  "definition_event", "configuration_event", "occurrence", "status_event", "time_session", "import_run", "mapping",
+  "imported_note", "imported_intervention", "reminder_delivery", "note_shortcut_state", "place_label_settings",
+  "place_marker", "completion_place_label", "where_suggestion_dismissal", "day_note", "period",
+  "behavior_source_link", "occurrence_source_match", "occurrence_move",
+] as const satisfies readonly AccountSyncEntity["kind"][];
+type UnlistedKind = Exclude<AccountSyncEntity["kind"], "profile" | "category" | "behavior" | "schedule" | "schedule_slot" | (typeof FLAT_KINDS_IN_BASELINE_ORDER)[number]>;
+export const everyKindReachesThePlanner: [UnlistedKind] extends [never] ? true : UnlistedKind = true;
 
 export function normalizeAccountSyncBaseline(snapshot: AccountSyncSnapshot | AccountSyncPortabilitySnapshot): AccountSyncSnapshot {
   return "entities" in snapshot ? { entities: snapshot.entities.map(entity) } : { entities: portabilityEntities(snapshot) };

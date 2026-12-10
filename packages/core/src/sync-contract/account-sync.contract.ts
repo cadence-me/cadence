@@ -613,3 +613,45 @@ export const ACCOUNT_SYNC_SCHEMA = {
     },
   ],
 } as const satisfies AccountSyncSchemaSpec;
+
+// Derived views for TypeScript consumers. They read the schema above and hold no data of their own.
+type AccountSyncKindEntry = (typeof ACCOUNT_SYNC_SCHEMA.kinds)[number];
+export type AccountSyncKindName = AccountSyncKindEntry["kind"];
+/** The portability snapshot key of one kind, as a literal type. */
+export type AccountSyncSnapshotKey<K extends AccountSyncKindName> = Extract<AccountSyncKindEntry, { kind: K }>["snapshotKey"];
+type AccountSyncKindFlag = "appendOnly" | "readOnly" | "protectedDelete" | "privateFirstLink" | "exactShape";
+
+const KIND_SPECS: readonly AccountSyncKindSpec[] = ACCOUNT_SYNC_SCHEMA.kinds;
+const specOf = (kind: AccountSyncKindName): AccountSyncKindSpec => KIND_SPECS.find((entry) => entry.kind === kind)!;
+
+/** Every kind, in contract order (the Rust enum and the hosted lists use the same order). */
+export const ACCOUNT_SYNC_KIND_NAMES = KIND_SPECS.map((entry) => entry.kind) as readonly AccountSyncKindName[];
+
+/** The kinds that carry a flag, in contract order. */
+export function accountSyncKindsWith(flag: AccountSyncKindFlag): AccountSyncKindName[] {
+  return KIND_SPECS.filter((entry) => entry[flag] === true).map((entry) => entry.kind as AccountSyncKindName);
+}
+
+/** Keys of a synced value of the kind: every field but the owner and local-only columns. */
+export function accountSyncFieldNames(kind: AccountSyncKindName): readonly string[] {
+  return specOf(kind).fields.filter((field) => !field.owner && !field.localOnly).map((field) => field.name);
+}
+
+/** What a row saved before each later field reads as, in field order. Each call returns new arrays. */
+export function accountSyncFieldDefaults(kind: AccountSyncKindName): Record<string, null | boolean | number | string | unknown[]> {
+  return Object.fromEntries(specOf(kind).fields.flatMap((field) => {
+    if (field.default === undefined) return [];
+    const value: null | boolean | number | string | unknown[] = Array.isArray(field.default) ? [...field.default] : field.default as null | boolean | number | string;
+    return [[field.name, value]];
+  }));
+}
+
+/** Parent references of the kind as [field, parent kind, optional]. */
+export function accountSyncParents(kind: AccountSyncKindName): readonly (readonly [string, AccountSyncKindName, boolean])[] {
+  return specOf(kind).parents.map((parent) => [parent.field, parent.kind as AccountSyncKindName, parent.optional === true] as const);
+}
+
+/** The portability snapshot key of the kind. */
+export function accountSyncSnapshotKey<K extends AccountSyncKindName>(kind: K): AccountSyncSnapshotKey<K> {
+  return specOf(kind).snapshotKey as AccountSyncSnapshotKey<K>;
+}
