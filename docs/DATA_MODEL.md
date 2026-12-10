@@ -1486,7 +1486,8 @@ and results do not depend on input, key or locale order. `ACCOUNT_SYNC_CONTRACT`
   Occurrence takes its status events and time sessions, and an imported intervention
   loses a removed Occurrence or Behavior. A missing parent no longer stops a sync. The
   Mac's apply expects the null its own foreign key leaves on an imported intervention
-  whose Occurrence the same plan deletes.
+  whose Occurrence the same plan deletes. When both copies cleared an Occurrence's
+  removed time and only one also moved it, the moved copy holds both changes.
 - **Protected Occurrences (B25, B30).** An Occurrence with a Note, a mark, tracked time,
   or (for an opportunity Occurrence) status history that one side removed stays, with
   no review, because neither store deletes it. Status history alone does not protect
@@ -1497,7 +1498,8 @@ and results do not depend on input, key or locale order. `ACCOUNT_SYNC_CONTRACT`
 - **Duplicate scheduled Occurrences (B8).** Copies of one schedule identity become one:
   the copy that holds data stays, else the account's, else the lowest id. A copy edited
   on one side that the other side regenerated under a new id (End now, Start again)
-  stays. Two copies that both hold data still stop the sync for review.
+  stays. Two copies that both hold data still stop the sync: neither store deletes either
+  one and the schedule identity index admits one (an open question for the owner).
 - **Status history (B9, B10).** A branch the account already holds and the Mac adds
   nothing to is taken as it is, so a pair of equal marks one Mac merged never stops
   another Mac. Divergent marks or corrections are a review on the Occurrence. The
@@ -1531,8 +1533,12 @@ and results do not depend on input, key or locale order. `ACCOUNT_SYNC_CONTRACT`
   an archived parent with an active sub-behavior the merge newly pairs with it (one side
   archived the parent while the other linked the step). The answer takes the Behavior's
   whole group (its sub-behaviors, their schedules and times, and their clean generated
-  Occurrences: Unresolved, no Note, nothing referring to them) from the chosen side,
-  which its own store kept consistent, with any row those reference.
+  Occurrences: Unresolved, no Note, nothing but reminders referring to them) from the
+  chosen side, which its own store kept consistent, with any row those reference. An
+  answer that would keep the other side's link while taking the chosen side's times
+  takes the chosen side's whole row. A sub-behavior the chosen side never held stays,
+  unlinked, with its own times. A later answer never carries back a time or schedule of
+  a group an answer took, or of a follower; the row that named it loses the reference.
 - **Times and positions (B19, B35, B36).** The same time added to one schedule on both
   sides is one time: the copy the baseline held stays, else the account's, else the
   lowest id, and Occurrences of a dropped copy move to the kept one. Times of one
