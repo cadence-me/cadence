@@ -379,6 +379,25 @@ export function catalogedSourcePaths(files, exclusions) {
   return new Set(files.map((file) => file.path).filter((file) => !excluded.has(file)));
 }
 
+/** Source ranges of the import and export declarations the compiler erases. */
+function typeOnlyRanges(file, content) {
+  const kind = /\.tsx$/.test(file) ? ts.ScriptKind.TSX : /\.jsx$/.test(file) ? ts.ScriptKind.JSX : /\.m?js$/.test(file) ? ts.ScriptKind.JS : ts.ScriptKind.TS;
+  const source = ts.createSourceFile(file, content, ts.ScriptTarget.Latest, false, kind);
+  const allTypes = (elements) => elements.length > 0 && elements.every((element) => element.isTypeOnly);
+  const ranges = [];
+  for (const statement of source.statements) {
+    let erased = false;
+    if (ts.isImportDeclaration(statement) && statement.importClause) {
+      const clause = statement.importClause;
+      erased = clause.isTypeOnly || (!clause.name && clause.namedBindings !== undefined && ts.isNamedImports(clause.namedBindings) && allTypes(clause.namedBindings.elements));
+    } else if (ts.isExportDeclaration(statement) && statement.moduleSpecifier) {
+      erased = statement.isTypeOnly || (statement.exportClause !== undefined && ts.isNamedExports(statement.exportClause) && allTypes(statement.exportClause.elements));
+    }
+    if (erased) ranges.push([statement.pos, statement.end]);
+  }
+  return ranges;
+}
+
 const IMPORT_SUFFIXES = ["", ".ts", ".tsx", ".js", ".mjs", ".jsx", "/index.ts", "/index.tsx", "/index.js"];
 
 /**
@@ -386,7 +405,9 @@ const IMPORT_SUFFIXES = ["", ".ts", ".tsx", ".js", ".mjs", ".jsx", "/index.ts", 
  * It resolves relative specifiers, "@/" (the repository root, as in
  * apps/desktop/tsconfig.json and vite.config.ts) and "@cadence/<package>/..."
  * (packages/<package>/src or packages/<package>); bare package names are not
- * followed. Dynamic import() and type-only imports count as imports.
+ * followed. Dynamic import() counts as an import. A type-only import or
+ * export ("import type", "export type", or a list whose every name is marked
+ * "type") does not: the compiler erases it, so it renders nothing on the Mac.
  */
 export function importGraph({ read, isFile }) {
   const importsOf = new Map();
@@ -412,7 +433,13 @@ export function importGraph({ read, isFile }) {
     if (!importsOf.has(file)) {
       let found = [];
       try {
-        found = ts.preProcessFile(read(file) ?? "", true, true).importedFiles.map((entry) => resolve(file, entry.fileName)).filter(Boolean);
+        const content = read(file) ?? "";
+        const erased = typeOnlyRanges(file, content);
+        found = ts
+          .preProcessFile(content, true, true)
+          .importedFiles.filter((entry) => !erased.some(([start, end]) => entry.pos >= start && entry.pos < end))
+          .map((entry) => resolve(file, entry.fileName))
+          .filter(Boolean);
       } catch {
         found = [];
       }
@@ -444,11 +471,19 @@ export function importGraph({ read, isFile }) {
  * apps/desktop files; through their imports the Mac must reach (a) at least
  * one interactive file that the interaction's top-level implementation cites
  * and (b) every interactive file outside apps/desktop that the desktop record
- * cites. "Interactive" means scanned and not in source_exclusions. The
- * top-level list and the import graph are written independently of the
- * desktop record, so citing an unrelated desktop screen fails. There is no
- * exception list: a claim the imports cannot show is corrected or taken to
- * the owner.
+ * cites. "Interactive" means scanned and not in source_exclusions. Type-only
+ * imports do not count (importGraph).
+ *
+ * The witness is only as independent as the top-level list. When the record
+ * reaches a shared file (components/...), the import graph confirms that the
+ * Mac renders it, so citing an unrelated desktop screen fails. When the only
+ * top-level file the record reaches is an apps/desktop file that the desktop
+ * record also cites (a Mac-only control, such as the account row in
+ * desktop-app.tsx), that file reaches itself: the check then confirms only
+ * that the file exists and holds controls, and the claim rests on the
+ * citation being true. tests/desktop-parity.test.ts records this as a known
+ * pass. There is no exception list: a claim the imports cannot show is
+ * corrected or taken to the owner.
  */
 export function inspectDesktopReach({ interactions, files, exclusions, graph, registryPath = "interaction-registry.json" }) {
   const failures = [];
@@ -470,7 +505,7 @@ export function inspectDesktopReach({ interactions, files, exclusions, graph, re
     if (unreached.length > 0) gaps.push(`they do not import the desktop record's shared files ${unreached.join(", ")}`);
     if (gaps.length > 0) {
       failures.push(
-        `${interaction.id} desktop needs its cited apps/desktop files (${starts.join(", ")}) to reach the control: ${gaps.join("; ")}. Rule: an implemented desktop record cites the apps/desktop files whose imports, direct or through other files, reach the interaction's control: at least one interactive file of its top-level implementation, and every interactive shared file the desktop record cites. Fix: find the apps/desktop file that renders or wires the control (follow the imports from apps/desktop/src/main.tsx through product.tsx to the screen) and cite it in platforms.desktop.implementation in ${registryPath}; when the Mac control lives only in an apps/desktop file, also add that file to the top-level "implementation"; drop a shared file from the desktop record when the Mac does not render it. If no apps/desktop file reaches the control, the desktop claim is wrong: do not cite an unrelated file and do not change the desktop status yourself; report the evidence to the owner.`,
+        `${interaction.id} desktop needs its cited apps/desktop files (${starts.join(", ")}) to reach the control: ${gaps.join("; ")}. Rule: an implemented desktop record cites the apps/desktop files whose imports, direct or through other files, reach the interaction's control: at least one interactive file of its top-level implementation, and every interactive shared file the desktop record cites. Fix: find the apps/desktop file that renders or wires the control (follow the imports from apps/desktop/src/main.tsx through product.tsx to the screen) and cite it in platforms.desktop.implementation in ${registryPath}; add an apps/desktop file to the top-level "implementation" only when that file itself renders or wires the control (the file then witnesses itself, so the check cannot catch a wrong citation there: read the file before citing it); drop a shared file from the desktop record when the Mac does not render it. If no apps/desktop file reaches the control, the desktop claim is wrong: do not cite an unrelated file and do not change the desktop status yourself; report the evidence to the owner.`,
       );
     }
   }
