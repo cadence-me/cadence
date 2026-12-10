@@ -29,6 +29,10 @@ const gitEnv: NodeJS.ProcessEnv = {
   GIT_COMMITTER_NAME: "Test",
   GIT_COMMITTER_EMAIL: "test@example.invalid",
   GIT_TERMINAL_PROMPT: "0",
+  // Commits, merges and fetches otherwise each spawn `git maintenance run --auto`.
+  GIT_CONFIG_COUNT: "1",
+  GIT_CONFIG_KEY_0: "maintenance.auto",
+  GIT_CONFIG_VALUE_0: "false",
 };
 delete gitEnv.CADENCE_ALLOW_STALE_BRANCH;
 delete gitEnv.CLAUDE_CODE_REMOTE;
@@ -55,14 +59,21 @@ function gitSync(cwd: string, ...args: string[]): void {
   if (result.status !== 0) throw new Error(`git ${args.join(" ")} failed: ${result.stderr}`);
 }
 
+/** Writes commits and refs from a `git fast-import` stream in one process. */
+function fastImport(cwd: string, stream: string[]): void {
+  const result = spawnSync("git", ["fast-import", "--quiet"], { cwd, encoding: "utf8", env: gitEnv, input: stream.join("\n") });
+  if (result.status !== 0) throw new Error(`git fast-import failed: ${result.stderr}`);
+}
+
 let freshness: FreshnessModule;
 let tmp: string;
-const templates: Record<"behind" | "status", string> = { behind: "", status: "" };
+const templates: Record<"behind" | "status" | "gone", string> = { behind: "", status: "", gone: "" };
 
 /**
  * behind: origin with two empty commits on main; the `work` clone is one commit behind
  *   and `other` is level with origin.
  * status: origin plus a `work` clone whose main has a 10-byte STATUS.md.
+ * gone: see buildGoneTemplate.
  */
 beforeAll(async () => {
   // @ts-expect-error The command is a plain Node ESM script.
@@ -89,7 +100,61 @@ beforeAll(async () => {
     gitSync(work, "fetch", "--quiet", "origin");
     templates[name] = dir;
   }
+  templates.gone = buildGoneTemplate(path.join(tmp, "template-gone"));
 });
+
+/**
+ * The state `git:fresh` cleans up after merges, written with one `git fast-import` per
+ * repository instead of a clone, five pushes and two fetches. Both streams write the same
+ * commits, so the hashes match. Origin's main is base, ahead, done and a merge of done;
+ * origin has no `done` or `wip` branch any more. The `work` clone last fetched before the
+ * merge: main is at base, origin/main at ahead, and the stale origin/done is still there.
+ * `done` (merged) and `wip` (unmerged, never on origin/main) both track remote branches
+ * that are gone.
+ */
+function buildGoneTemplate(dir: string): string {
+  const work = path.join(dir, "work");
+  fs.mkdirSync(dir);
+  gitSync(dir, "init", "--quiet", "--bare", "-b", "main", "origin.git");
+  gitSync(dir, "init", "--quiet", "-b", "main", "work");
+  // Current dates, so `wip` is not reported as a branch with no commit for 14+ days.
+  const date = `${Math.floor(Date.now() / 1000)} +0000`;
+  const commit = (ref: string, mark: number, message: string, ...parents: string[]) =>
+    [
+      `commit ${ref}`,
+      `mark :${mark}`,
+      `committer Test <test@example.invalid> ${date}`,
+      `data ${message.length}`,
+      message,
+      ...parents.map((parent, index) => `${index === 0 ? "from" : "merge"} ${parent}`),
+      "",
+    ].join("\n");
+  const base = commit("refs/heads/main", 1, "base");
+  fastImport(path.join(dir, "origin.git"), [
+    base,
+    commit("refs/heads/main", 2, "ahead", ":1"),
+    commit("refs/heads/main", 3, "done", ":2"),
+    commit("refs/heads/main", 4, "merge done", ":2", ":3"),
+  ]);
+  fastImport(work, [
+    base,
+    commit("refs/remotes/origin/main", 2, "ahead", ":1"),
+    commit("refs/heads/done", 3, "done", ":2"),
+    "reset refs/remotes/origin/done\nfrom :3\n",
+    commit("refs/heads/wip", 4, "wip", ":1"),
+  ]);
+  fs.appendFileSync(
+    path.join(work, ".git", "config"),
+    [
+      '[remote "origin"]',
+      "\turl = ../origin.git",
+      "\tfetch = +refs/heads/*:refs/remotes/origin/*",
+      ...["done", "wip"].flatMap((branch) => [`[branch "${branch}"]`, "\tremote = origin", `\tmerge = refs/heads/${branch}`]),
+      "",
+    ].join("\n"),
+  );
+  return dir;
+}
 
 afterAll(() => {
   fs.rmSync(tmp, { recursive: true, force: true });
@@ -215,22 +280,8 @@ describe("branch guard Git hook", () => {
 
 describe("git:fresh command", () => {
   it.concurrent("fast-forwards main, deletes merged gone branches and keeps unmerged work", async () => {
-    const { work, other } = await makeRepos("behind");
-    // A merged branch whose remote branch was deleted after the merge.
-    await git(other, "switch", "--quiet", "-c", "done");
-    await git(other, "commit", "--quiet", "--allow-empty", "-m", "done");
-    await git(other, "push", "--quiet", "origin", "done");
-    await git(work, "fetch", "--quiet", "origin");
-    await git(work, "branch", "--quiet", "--track", "done", "origin/done");
-    await git(other, "switch", "--quiet", "main");
-    await git(other, "merge", "--quiet", "--no-ff", "done", "-m", "merge done");
-    await git(other, "push", "--quiet", "origin", "main", ":done");
-    // Unmerged work whose remote branch is also gone must survive.
-    await git(work, "switch", "--quiet", "-c", "wip");
-    await git(work, "commit", "--quiet", "--allow-empty", "-m", "wip");
-    await git(work, "push", "--quiet", "-u", "origin", "wip");
-    await git(work, "push", "--quiet", "origin", ":wip");
-    await git(work, "switch", "--quiet", "main");
+    // `done` was merged and its remote branch deleted; unmerged `wip` lost its remote branch too.
+    const { work } = await makeRepos("gone");
 
     const result = await run(work, "node", [script]);
     expect(result.status).toBe(0);
