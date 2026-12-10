@@ -428,9 +428,9 @@ Dagger checks (`.dagger/modules/cadence/main.dang`): `agents`, `interactions`,
 | A Supabase migration | `docs/DATA_MODEL.md`, `lib/db/database.types.ts`, the RLS smoke lists for a new table or function, and a `tests/sql` smoke where useful |
 | The account sync contract | `ACCOUNT_SYNC_CONTRACT`, the hosted contract registry migration, the Rust `AccountSyncEntityKind` enum and row structs, `scripts/account-sync-rpc-smoke.mjs`, and the contract literals in `tests/sql/account-sync-contract-*.sql` |
 | A desktop SQLite migration | The file, the `MIGRATIONS` entry in `db.rs`, and `schema_version` in `local_store/tests.rs` |
-| An MCP tool | `operations.ts`, a handler in `read/index.ts` or `write/index.ts`, `tests/fixtures/integration/operations/<name>.json`, the name list in `tests/integration-contract.test.ts`, `REGISTRY_TOOLS` in `scripts/acceptance/protocol.mjs`, `OPERATION_ACCESS` in `scripts/acceptance/watch.mjs`, `INTEGRATION_CONTRACT_VERSION`, then regenerate the two files below |
-| The MCP contract | `UPDATE_MCP_CONTRACT_DOC=1 npm run test -- tests/integration-contract.test.ts` and `npm run developers:check -- --write` |
-| An MCP transport tool or its activity label (MCP Apps trial, outside the registry) | `lib/mcp/apps/`, `TRANSPORT_TOOLS` in `scripts/acceptance/protocol.mjs`, `TRANSPORT_OPERATION_ACCESS` in `scripts/acceptance/watch.mjs`, the frozen schema in `docs/qa/2026-11-26-mcp-apps-spike.md`, and `docs/MCP_CONTRACT.md`, "MCP Apps trial" |
+| An MCP tool | `operations.ts` (definition, `since` = the new version), a handler in `read/index.ts` or `write/index.ts` and its service function, `tests/fixtures/integration/operations/<name>.json`, the live call in `scripts/acceptance/protocol.mjs` (a write tool also needs its `writes` entry), a fake in `lib/services/chat-eval/fake-tools.ts`, `INTEGRATION_CONTRACT_VERSION` in `version.ts` and `INTEGRATION_ALONGSIDE_CONTRACT_VERSION` in `editions.ts`, then `npm run codegen`. A read tool also needs its input in `tests/integration-read.test.ts` and `tests/integration-read.local-integration.test.ts`. A write tool also needs the scope and destructive lists in `tests/integration-contract.test.ts`, the chat classification in `lib/services/chat/chat-tools.ts`, and a migration when `integration_lock_write` must know it |
+| The MCP contract | `npm run codegen`. A contract version on `origin/main` never changes. `codegen:check` names the bump a change needs and the alongside version to move to. It refuses a version that moves with no change, and a reorder of existing tools unless the version is in `DELIBERATE_REORDERS` (`scripts/codegen/mcp-contract.generator.mjs`) |
+| An MCP transport tool or its activity label (MCP Apps trial, outside the registry) | `lib/mcp/apps/` then `npm run codegen`, the frozen schema in `docs/qa/2026-11-26-mcp-apps-spike.md`, and `docs/MCP_CONTRACT.md`, "MCP Apps trial" |
 | A plugin skill | Edit `integrations/skills/`, then copy the file to both plugin folders |
 | A protected page | The `proxy.ts` matcher and `lib/navigation.ts` |
 | `STATUS.md` | Stay under 40,000 bytes. Archive only on branch `chore/status-archive`, as its own docs-only PR |
@@ -439,14 +439,15 @@ Dagger checks (`.dagger/modules/cadence/main.dang`): `agents`, `interactions`,
 | Code that reads `localStorage` or `sessionStorage` | Use `lib/ui/browser-storage.ts`; ESLint rejects direct access |
 | A select that embeds a table linked by more than one foreign key | A `!<foreign_key>` hint; `npm run resolvers:check` fails without it (`node scripts/check-postgrest-embeds.mjs --list` prints the pairs) |
 
-Generated files. Do not edit them by hand:
+Generated files. Do not edit them by hand. `npm run codegen` runs every generator in
+`scripts/codegen/` (one `<name>.generator.mjs` each; the file name registers it), and
+`npm run codegen:check`, the first `verify` step, fails on a stale output:
 
 | File | Regenerate with |
 |---|---|
+| The marked block in `docs/MCP_CONTRACT.md`, `apps/marketing/src/data/developer-reference.json`, `scripts/acceptance/registry.generated.json`, `packages/core/src/integration/contract-lock.json` (append-only once merged) | `npm run codegen` |
 | `docs/NOTICES.md`, `product-map.json`, `docs/PRODUCT_MAP.md` | `npm run map:build` |
 | `lib/db/database.types.ts` | The `gen types` command in section 4 |
-| The marked block in `docs/MCP_CONTRACT.md` | `UPDATE_MCP_CONTRACT_DOC=1 npm run test -- tests/integration-contract.test.ts` |
-| `apps/marketing/src/data/developer-reference.json` | `npm run developers:check -- --write` |
 | The index block in `docs/status/README.md` | `npm run status:archive -- --index` |
 | Avatar `.webp` renditions | `npm run avatar:build` |
 

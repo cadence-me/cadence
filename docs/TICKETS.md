@@ -21356,3 +21356,53 @@ An audit asked what stops an agent from working for two hours or more and checki
 Messaging impact: none.
 
 Verification: each subcommand run for real from a cold stack: `up` (cold 23 s, warm 0.2 s), stale-container and drift recovery, lock contention and kill -9 recovery, the 5 smokes and the contract test through `exec`, `rehearse` 12/12 phases in 75 s, `local:see` on desktop and mobile, the example script, an unknown route (exit 1), `local:mcp smoke` through executor and route, and a deliberately broken handler (caught, exit 1, then restored). Three independent reviews (cold path, safety, code) and a re-verification were run; every blocker and major finding was fixed. `npx vitest run tests/local-*.test.mjs tests/governance-*.test.ts` passes (228 tests). `npm run verify` passed every step after rebasing on PR #501. An earlier run timed out once in `tests/advisor-coach-eval.test.ts` under load; that test also fails that way on a clean main, and it passes on its own.
+
+## Ticket 397: Generate three manual registries from one source with `npm run codegen`
+
+Status: in progress. December 10, 2026. Ships as three pull requests: the MCP contract
+generator first, then the interaction marker lock and the account sync contract.
+
+Section 9 of `docs/ARCHITECTURE_MAP.md` lists edits that must happen together. In a
+repository where agents write all code, each such list is a place where an agent can
+update one copy and miss another. This ticket replaces three of them with generation
+from one source, and keeps the RLS, parity and contract-versioning guarantees. One
+orchestrator, `scripts/codegen.mjs`, discovers `scripts/codegen/<name>.generator.mjs`,
+writes committed outputs (`npm run codegen`) and byte-compares them
+(`npm run codegen:check`: the first `verify` step, CI, pre-push and Dagger).
+
+- **MCP tools (first pull request).** The generator writes the `docs/MCP_CONTRACT.md`
+  block, `developer-reference.json`, `scripts/acceptance/registry.generated.json` and an
+  append-only `packages/core/src/integration/contract-lock.json`. A contract version is
+  published when it merges to `main`. Lock rules: a contract change needs a version bump
+  of the right size; a merged entry never changes; a version never moves without a
+  change; existing tools keep their order. Adding a read tool: 21 files (19 hand-edited,
+  10 ritual) before, 14 (10 hand-edited, 1 ritual) after.
+- **Interaction markers.** A generated `interaction-markers.lock.json` replaces the
+  hand-typed `source_inventory` counts. An implemented desktop record must cite
+  `apps/desktop` files whose imports reach the control. Opt-in `data-interaction`
+  attributes stay available as stable control ids.
+- **Account sync contract.** `packages/core/src/sync-contract/account-sync.contract.ts`
+  is the source for the TypeScript kinds and fields, the generated Rust
+  (`sync_contract.generated.rs`, the pattern a future Swift generator follows) and
+  add-only shape files per contract. Adding a synced column: 12 files before, 13 after;
+  the gain is that drift between TypeScript, Rust and hosted SQL fails a check.
+
+Owner decisions (December 10, 2026):
+
+1. Fix the 8 desktop records that failed the import rule so they cite the real Mac
+   files, and remove `desktop_import_exceptions`.
+2. Keep the opt-in `data-interaction` support.
+3. "Published" means merged to `main`. Drop the alongside-edition lock sequence.
+4. Keep the generated Rust. Add `occurrence_moves` to the frozen-list smoke. Keep
+   `archive_notes` and `routine_schedule` optional in Mac Behavior upserts.
+5. Build the generated SQL shape smoke and run it on Local Supabase.
+
+| Platform | Impact |
+| --- | --- |
+| Web | No run-time change. Tooling and checks only. |
+| Desktop | No run-time change. Rust row types are generated from the sync schema. |
+| Marketing | `developer-reference.json` is written by `npm run codegen`. |
+| Future mobile | A Swift generator can read the same sync schema. |
+
+Messaging impact: none. `apps/marketing/src/data/developers.ts:171` ("All 16 Cadence MCP
+tools") is already stale; it belongs to the messaging track.

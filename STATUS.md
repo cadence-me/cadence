@@ -106,6 +106,15 @@ Check the cited entry before acting on a row.
 
 ## Recent entries
 
+## Ticket 397 started: generated registries replace three section 9 rituals — December 10, 2026
+
+`npm run codegen` and `codegen:check` generate the MCP contract outputs and lock, the
+interaction marker lock, and the account sync Rust types and shape files, each from one
+source. Three pull requests, MCP first. Adding an MCP read tool goes from 21 files to
+14; the other two changes keep their file count but lose their hand-typed copies.
+
+Platform impact: Ticket 397 table (no run-time change). Messaging impact: none.
+
 ## Ticket 396 complete: local self-verification tools for agents — December 9, 2026
 
 - Three new tools let an agent verify its work end to end on its own machine. `npm run local` runs a safe, seeded local Supabase with drift checks, an ES256 signing key, a proven app environment, a `psql` shim and a ~75 s local `rehearse`. `npm run local:see -- <route>` renders a signed-in page as png, text, aria tree and report. `npm run local:mcp -- smoke` runs every MCP tool on the working tree with real OAuth. All of it lives in `scripts/local/`; no product code changed.
