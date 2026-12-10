@@ -1655,9 +1655,12 @@ describe("shared times (contract 13)", () => {
     const emptyParent: AccountSyncEntity = { kind: "behavior", id: "empty", value: { id: "empty", title: "Empty",
       scheduled_time: null, recurrence_rule: null, routine_schedule: { kind: "parent", times: [] } } };
     const base = snapshot([parent("Morning"), child, ...graph]);
-    const result = plan(base, snapshot([parent("Morning"), following, emptyParent, ...graph]), base);
+    // A follower mirrors the time it follows (Ticket 405 reviews a group that does not).
+    const mirror: AccountSyncEntity[] = [{ kind: "schedule", id: "cs", value: { id: "cs", behavior_id: "c", sort_order: 0 } },
+      { kind: "schedule_slot", id: "c-first", value: { id: "c-first", behavior_id: "c", behavior_schedule_id: "cs", sort_order: 0, start_time: "08:00:00" } }];
+    const result = plan(base, snapshot([parent("Morning"), following, emptyParent, ...graph, ...mirror]), base);
     expect(result.conflicts).toEqual([]);
-    expect(result.hostedWrites).toMatchObject([
+    expect(result.hostedWrites.filter(({ kind }) => kind === "behavior")).toMatchObject([
       { id: "c", value: { routine_schedule: following.value.routine_schedule } },
       { id: "empty", value: { scheduled_time: null, recurrence_rule: null, routine_schedule: { kind: "parent", times: [] } } },
     ]);

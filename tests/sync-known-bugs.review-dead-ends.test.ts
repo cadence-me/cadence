@@ -3,7 +3,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Temporal } from "@js-temporal/polyfill";
-import { resolveAccountSync, resolveReviewedAccountSync, type AccountSyncEntity, type AccountSyncSnapshot } from "@cadence/core/resolvers/account-sync.resolver";
+import { resolveAccountSync, type AccountSyncEntity, type AccountSyncSnapshot } from "@cadence/core/resolvers/account-sync.resolver";
 import { resolveTimeline } from "@cadence/core/resolvers/timeline.resolver";
 import { resolveAnalytics } from "@cadence/core/resolvers/analytics.resolver";
 import { Product } from "../apps/desktop/src/product";
@@ -55,39 +55,31 @@ const definitionEvent = (id: string): AccountSyncEntity => ({ kind: "definition_
 const occurrence = (note: string | null): AccountSyncEntity => ({ kind: "occurrence", id: "o", value: { id: "o", behavior_id: "b", user_id: "owner", status: "unresolved", note, scheduled_for: "2026-12-02T01:00:00Z" } });
 const review = (baseline: AccountSyncSnapshot, local: AccountSyncSnapshot, hosted: AccountSyncSnapshot) => resolveAccountSync({ accountLinkId: "link", baseline, local, hosted });
 
-describe("known sync bugs: the conflict review itself (pure resolver)", () => {
-  // Correct: a "Use this Mac version" decision either yields a plan the account can apply (it
-  // carries a definition event for the description it reverts) or is not offered. Today the
-  // resolver accepts it and plans a Behavior write that reverts the web's description with no
-  // definition_event, which apply_account_sync_plan rejects with "A Behavior definition change
-  // requires append-only definition history." (supabase/migrations/20261027221625_…sql:458-468).
-  it("known bug: a reviewed 'Use this Mac version' plans a description revert without definition history", () => {
+describe("sync bugs fixed: the conflict review itself (pure resolver)", () => {
+  // Ticket 405 (B16): the Mac archived the Behavior (configuration history) while the web
+  // changed its description (definition history). The changes are in different groups, so
+  // the merge keeps both, each with its own event, and offers no answer that reverts one.
+  it("a Mac configuration edit and a web description edit merge with no review", () => {
     const baseline = snap([configEvent("config-0"), behavior({})]);
     const local = snap([configEvent("config-0"), configEvent("config-mac"), behavior({ active: false, current_configuration_event_id: "config-mac" })]);
     const hosted = snap([configEvent("config-0"), definitionEvent("definition-web"), behavior({ description: "With the dog" })]);
-    const offered = review(baseline, local, hosted);
-    expect(offered.conflicts.map(({ kind, id, reason }) => `${kind}:${id}:${reason}`)).toEqual(["behavior:b:concurrent_update"]);
-
-    const plan = resolveReviewedAccountSync({ accountLinkId: "link", baseline, local, hosted, reviewedFingerprints: offered.fingerprints,
-      decisions: [{ kind: "behavior", id: "b", choice: "local" }] });
+    const plan = review(baseline, local, hosted);
+    expect(plan.conflicts).toEqual([]);
     expect(plan.hostedWrites.map(({ kind, id, operation }) => `${kind}:${id}:${operation}`).sort()).toEqual(["behavior:b:upsert", "configuration_event:config-mac:upsert"]);
-    expect(plan.hostedWrites.find(({ kind }) => kind === "behavior")?.value).toMatchObject({ description: null, active: false });
-    // The account's definition event stays in the merged history while the row it describes is reverted.
-    expect(plan.mergedEntities.some(({ kind, id }) => kind === "definition_event" && id === "definition-web")).toBe(true);
+    expect(plan.hostedWrites.find(({ kind }) => kind === "behavior")?.value).toMatchObject({ description: "With the dog", active: false, current_configuration_event_id: "config-mac" });
+    expect(plan.localWrites.map(({ kind, id }) => `${kind}:${id}`).sort()).toEqual(["behavior:b", "definition_event:definition-web"]);
   });
 
-  // Correct: an Occurrence that holds a Note is kept automatically, or its "Deleted" side is not
-  // offered. Today the review offers both sides and the deleting one always throws.
-  it("known bug: the review offers deleting an Occurrence with a Note and then refuses that choice", () => {
+  // Ticket 405 (B25): an Occurrence that holds a Note is kept automatically; the review
+  // never offers deleting it.
+  it("an Occurrence with a Note that one side deleted is kept with no review", () => {
     const baseline = snap([configEvent("config-0"), behavior({}), occurrence(null)]);
     const local = snap([configEvent("config-0"), behavior({})]);
     const hosted = snap([configEvent("config-0"), behavior({}), occurrence("Take the long route")]);
-    const offered = review(baseline, local, hosted);
-    expect(offered.conflicts).toMatchObject([{ kind: "occurrence", id: "o", reason: "delete_vs_update", local: null }]);
-
-    expect(() => resolveReviewedAccountSync({ accountLinkId: "link", baseline, local, hosted, reviewedFingerprints: offered.fingerprints,
-      decisions: [{ kind: "occurrence", id: "o", choice: "local" }] }))
-      .toThrow("An Occurrence with a Note, status history, tracked time, or resolved status cannot be deleted during synchronization.");
+    const plan = review(baseline, local, hosted);
+    expect(plan.conflicts).toEqual([]);
+    expect(plan.hostedWrites).toEqual([]);
+    expect(plan.localWrites.map(({ kind, id, operation }) => `${operation}:${kind}:${id}`)).toEqual(["upsert:occurrence:o"]);
   });
 });
 

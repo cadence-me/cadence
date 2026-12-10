@@ -1,8 +1,7 @@
 import { Temporal } from "@js-temporal/polyfill";
 import { describe, expect, it } from "vitest";
-import { planBehaviorConfigurationChangeEvent } from "@cadence/core/resolvers/behavior-configuration.resolver";
+import { resolveAccountSync, resolveReviewedAccountSync, type AccountSyncEntity, type AccountSyncSnapshot } from "@cadence/core/resolvers/account-sync.resolver";
 import { planOccurrenceGeneration } from "@cadence/core/resolvers/occurrence.resolver";
-import type { BehaviorConfigurationSnapshot } from "@cadence/core/types/behavior-configuration-event";
 
 // Pure halves of two operation failures the sync chaos simulator found. The end-to-end
 // repros, on real SQLite stores and a loopback Supabase stack, are in
@@ -21,7 +20,7 @@ const macGuardAllowsElapsedDelete = (scheduledFor: string, zone: string, pauseFr
   return Temporal.Instant.compare(at, start) >= 0 && Temporal.Instant.compare(at, back) < 0;
 };
 
-describe("known sync bugs: timezone operations (pure)", () => {
+describe("sync bugs fixed: timezone operations (pure)", () => {
   it("after a westward timezone change the Mac's guard allows the passed row the planner deletes", () => {
     // Walk was paused in Tokyo and is back on 2 December. At 11:00 on 2 December in Tokyo the
     // person moves to Los Angeles (still 1 December, 18:00). The pause start, already past, is
@@ -54,35 +53,27 @@ describe("known sync bugs: timezone operations (pure)", () => {
     expect(macGuardAllowsElapsedDelete("2026-12-01T21:30:00Z", "America/Los_Angeles", "2026-11-30", "16:00:00", "2026-12-02")).toBe(true);
   });
 
-  it("known bug: two schedules at one position are ordered by content on the web but by id in Postgres", () => {
-    // A reviewed sync can bring back a schedule the web removed, at its old position, beside the
-    // schedule the web form renumbered to that position (carryParents in
-    // packages/core/src/resolvers/account-sync.resolver.ts). Postgres builds the current
-    // configuration with `order by schedule.sort_order, schedule.id`
-    // (cadence_private.current_behavior_configuration_snapshot): here the daily schedule's id
-    // is lower, so it comes first.
-    const entry = (startTime: string) => [{ kind: "exact" as const, preset: null, startTime, endTime: null, sortOrder: 0 }];
-    const asPostgresOrdersIt: BehaviorConfigurationSnapshot = {
-      categoryId: null, browserReminderEnabled: true, emailReminderEnabled: false, reminderOffsetMinutes: 0,
-      active: true, timezone: "America/New_York",
-      scheduleGraph: [
-        { recurrenceRule: { frequency: "daily", interval: 1 }, sortOrder: 0, timeEntries: entry("21:30:00") },
-        { recurrenceRule: { frequency: "weekly", interval: 1, daysOfWeek: ["monday", "tuesday", "wednesday", "thursday"] }, sortOrder: 0, timeEntries: entry("10:30:00") },
-      ],
-    };
-    const plan = planBehaviorConfigurationChangeEvent({
-      previousConfiguration: asPostgresOrdersIt,
-      nextConfiguration: { ...asPostgresOrdersIt, reminderOffsetMinutes: 15 },
-      recordedAt: "2026-12-05T19:43:07Z", effectiveAt: "2026-12-05T19:43:07Z", source: "manual", reasonCode: "behavior_edited",
-    });
-    // `compareSchedules` (packages/core/src/resolvers/behavior-configuration.resolver.ts) breaks
-    // the tie by content, so the web's previous configuration lists the weekly schedule first and
-    // `insert_behavior_configuration_event` refuses it ("Configuration event plan does not match
-    // behavior state."). Correct: schedule positions stay unique (the merge renumbers what it
-    // restores), or both sides break ties the same way.
-    const rules = (snapshot: BehaviorConfigurationSnapshot | null | undefined) =>
-      snapshot?.scheduleGraph.map((schedule) => (schedule.recurrenceRule as { frequency: string }).frequency);
-    expect(rules(plan?.previousConfiguration)).toEqual(["weekly", "daily"]);
-    expect(rules(asPostgresOrdersIt)).toEqual(["daily", "weekly"]);
+  it("a schedule a review brings back never shares a position with the one that stayed (B36)", () => {
+    // The web removed the daily schedule and renumbered the weekly one to 0; the Mac, not yet
+    // synced, edited the daily one. "Use this Mac version" brings the daily schedule back at
+    // its old position 0. Postgres orders schedules by `sort_order, id` and the web's
+    // `compareSchedules` breaks a tie by content, so a shared position made every later web
+    // edit fail ("Configuration event plan does not match behavior state."). Ticket 405 keeps
+    // positions unique: the schedule both copies hold keeps 0, the returning one moves on.
+    const profile: AccountSyncEntity = { kind: "profile", id: "profile", value: { timezone: "UTC" } };
+    const behavior: AccountSyncEntity = { kind: "behavior", id: "b", value: { id: "b", title: "Walk" } };
+    const schedule = (id: string, frequency: string, sortOrder: number): AccountSyncEntity => ({ kind: "schedule", id, value: { id, behavior_id: "b", recurrence_rule: { frequency, interval: 1 }, sort_order: sortOrder } });
+    const snap = (...rows: AccountSyncEntity[]): AccountSyncSnapshot => ({ entities: [profile, behavior, ...rows] });
+    const baseline = snap(schedule("a-daily", "daily", 0), schedule("b-weekly", "weekly", 1));
+    const local = snap({ ...schedule("a-daily", "daily", 0), value: { ...(schedule("a-daily", "daily", 0).value as object), recurrence_rule: { frequency: "daily", interval: 2 } } } as AccountSyncEntity, schedule("b-weekly", "weekly", 1));
+    const hosted = snap(schedule("b-weekly", "weekly", 0));
+    const first = resolveAccountSync({ accountLinkId: "link", baseline, local, hosted });
+    expect(first.conflicts.map(({ kind, id, reason }) => [kind, id, reason])).toEqual([["schedule", "a-daily", "delete_vs_update"]]);
+    const answered = resolveReviewedAccountSync({ accountLinkId: "link", baseline, local, hosted, reviewedFingerprints: first.fingerprints,
+      decisions: [{ kind: "schedule", id: "a-daily", choice: "local" }] });
+    const positions = Object.fromEntries(answered.mergedEntities.filter(({ kind }) => kind === "schedule").map(({ id, value }) => [id, (value as { sort_order: number }).sort_order]));
+    expect(positions).toEqual({ "a-daily": 1, "b-weekly": 0 });
+    // The tie the web and Postgres break differently never reaches them.
+    expect(new Set(Object.values(positions)).size).toBe(2);
   });
 });

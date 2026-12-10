@@ -99,7 +99,9 @@ export function resolveFirstLinkReplacement(input: Readonly<{ accountLinkId: str
     fingerprints: { ...fingerprints, merged }, idempotencyKey: sha256(`contract:${ACCOUNT_SYNC_CONTRACT}:${input.accountLinkId}:${fingerprints.baseline}:${fingerprints.local}:${fingerprints.hosted}:${merged}:first-link-replacement`) };
 }
 
-export function resolveAccountSync(input: Readonly<{ accountLinkId?: string; baseline: AccountSyncSnapshot; local: AccountSyncSnapshot; hosted: AccountSyncSnapshot; firstLink?: boolean; firstHostedHydration?: boolean; noteShortcutExclusionPolicy?: NoteShortcutExclusionPolicy; committedDayNoteCheckpoints?: readonly AccountSyncDayNoteCheckpoint[] }>): AccountSyncPlan {
+export function resolveAccountSync(input: Readonly<{ accountLinkId?: string; baseline: AccountSyncSnapshot; local: AccountSyncSnapshot; hosted: AccountSyncSnapshot; firstLink?: boolean; firstHostedHydration?: boolean; noteShortcutExclusionPolicy?: NoteShortcutExclusionPolicy; committedDayNoteCheckpoints?: readonly AccountSyncDayNoteCheckpoint[] }>,
+  /** Internal: the copies as read, when a reviewed answer has rewritten `local` and `hosted`. */
+  readCopies?: Readonly<{ local: Map<string, AccountSyncEntity>; hosted: Map<string, AccountSyncEntity> }>): AccountSyncPlan {
   const accountLinkId = input.accountLinkId ?? "account-link";
   const baseline = prepare(upgradeRoutineBaseline(input.baseline)), local = prepare(input.local), hosted = prepare(input.hosted);
   validateInputGraphs(input.firstLink === true, baseline, local, hosted);
@@ -173,7 +175,7 @@ export function resolveAccountSync(input: Readonly<{ accountLinkId?: string; bas
   }
   // B18: a Behavior the merge leaves both in a group and leading one (regrouped on each
   // side) is reviewed; its answer takes its sub-behaviors along (resolveReviewedAccountSync).
-  for (const behaviorId of nestedGroupLeaders(mergedEntities)) {
+  for (const behaviorId of [...nestedGroupLeaders(mergedEntities), ...unmirroredRoutines(mergedEntities)]) {
     const key = `behavior:${behaviorId}`;
     if (!conflicts.some((item) => item.kind === "behavior" && item.id === behaviorId)) {
       conflicts.push(conflict(baseline.get(key) ?? null, local.get(key) ?? null, hosted.get(key) ?? null, "concurrent_update"));
@@ -183,9 +185,9 @@ export function resolveAccountSync(input: Readonly<{ accountLinkId?: string; bas
   const coalesced = coalesceGeneratedOccurrences(mergedEntities, baseline, local, hosted, conflicts);
   if (conflicts.length) return { localWrites: [], hostedWrites: [], conflicts: uniqueConflicts(conflicts), mergedEntities: [], fingerprints: { ...fingerprints, merged: null }, idempotencyKey: null };
   const retained = retainPlaceLabelInvariants(reconcileOccurrenceReminders(
-    retainReminderProcessingClaims(retainNoteShortcutExclusions(finishMergedGraph(coalesced, baseline, local, hosted), exclusionSources(input.noteShortcutExclusionPolicy, baseline, local, hosted), dayNoteAliases), baseline, local, hosted),
+    retainReminderProcessingClaims(retainNoteShortcutExclusions(finishMergedGraph(coalesced, baseline, local, hosted, readCopies), exclusionSources(input.noteShortcutExclusionPolicy, baseline, local, hosted), dayNoteAliases), baseline, local, hosted),
   ), local, hosted);
-  const merged = prepare({ entities: withBehaviorHistory(withoutOrphanReadOnlyRows(retained), hosted) }), mergedRows = [...merged.values()].sort(compareEntity), mergedFingerprint = fingerprint(mergedRows);
+  const merged = prepare({ entities: withBehaviorHistory(withoutOrphanReadOnlyRows(retained), hosted, actualLocal) }), mergedRows = [...merged.values()].sort(compareEntity), mergedFingerprint = fingerprint(mergedRows);
   validateInputGraphs(false, merged);
   return { localWrites: writesBetween(actualLocal, merged), hostedWrites: hostedPlanWrites(writesBetween(hosted, merged)), conflicts: [], mergedEntities: mergedRows, fingerprints: { ...fingerprints, merged: mergedFingerprint }, idempotencyKey: sha256(`contract:${ACCOUNT_SYNC_CONTRACT}:${accountLinkId}:${fingerprints.baseline}:${fingerprints.local}:${fingerprints.hosted}:${mergedFingerprint}`),
     ...dayNoteCheckpointFor(collisions, actualLocal, merged) };
@@ -201,7 +203,8 @@ function hostedPlanWrites(writes: readonly AccountSyncWrite[]): AccountSyncWrite
     && !(kind === "status_event" && operation === "delete" && occurrenceDeletes.has(field(expected, "occurrence_id") ?? "")));
 }
 
-const BEHAVIOR_FIELD_GROUPS: readonly (readonly string[])[] = [["title", "description"], ["routine_schedule"], ["sub_behavior_sort_order"]];
+// A Behavior's place in a group (its parent link, inheritance and routine schedule) merges as one.
+const BEHAVIOR_FIELD_GROUPS: readonly (readonly string[])[] = [["title", "description"], ["routine_schedule", "parent_behavior_id", "inherit_parent_schedule"], ["sub_behavior_sort_order"]];
 const OCCURRENCE_STATUS_FIELDS = ["status", "completed_at", "status_marked_at"] as const;
 const OCCURRENCE_GENERATION_FIELDS = ["behavior_schedule_slot_id", "scheduled_for", "local_date", "schedule_kind", "schedule_preset", "schedule_start_time", "schedule_end_time"] as const;
 const OCCURRENCE_FIELD_GROUPS: readonly (readonly string[])[] = [OCCURRENCE_STATUS_FIELDS, ["note"], [...OCCURRENCE_GENERATION_FIELDS, "behavior_configuration_event_id"]];
@@ -335,24 +338,26 @@ export function resolveReviewedAccountSync(input: Readonly<{
       // side alone changed (with its own history event) stays, so no tracked field reverts.
       local.set(key, fieldwise); hosted.set(key, fieldwise);
       carryParents(local, hosted, key); carryParents(hosted, local, key);
+      if (conflict.kind === "behavior") takeChosenGroup(conflict.id, winner, loser);
       continue;
     }
     replace(loser, key, mine ?? null); carryParents(loser, winner, key);
-    if (conflict.kind === "behavior") followChosenGroup(conflict.id, winner, loser);
+    if (conflict.kind === "behavior") takeChosenGroup(conflict.id, winner, loser);
   }
   // B6: a decision that removes a time entry or a schedule follows the databases' delete semantics.
   applyDeleteSemantics(local);
   applyDeleteSemantics(hosted);
   removeOrphanReminders(local);
   removeOrphanReminders(hosted);
-  const resolved = resolveAccountSync({ ...input, committedDayNoteCheckpoints: undefined, baseline: { entities: [...baseline.values()] }, local: { entities: [...local.values()] }, hosted: { entities: [...hosted.values()] } });
+  const resolved = resolveAccountSync({ ...input, committedDayNoteCheckpoints: undefined, baseline: { entities: [...baseline.values()] }, local: { entities: [...local.values()] }, hosted: { entities: [...hosted.values()] } },
+    { local: prepare(input.local), hosted: prepare(input.hosted) });
   if (resolved.conflicts.length) throw new Error("The synchronization conflict decisions do not produce a valid account state.");
   const actualBaseline = prepare(upgradeRoutineBaseline(input.baseline)), actualLocal = prepare(input.local), actualHosted = prepare(input.hosted);
   const retained = retainPlaceLabelInvariants(retainReminderProcessingClaims(
     retainNoteShortcutExclusions(resolved.mergedEntities, exclusionSources(input.noteShortcutExclusionPolicy, actualBaseline, actualLocal, actualHosted), recoveredAliases),
     actualBaseline, actualLocal, actualHosted,
   ), actualLocal, actualHosted);
-  const merged = prepare({ entities: withBehaviorHistory(retained, actualHosted) }), mergedEntities = [...merged.values()].sort(compareEntity);
+  const merged = prepare({ entities: withBehaviorHistory(retained, actualHosted, actualLocal) }), mergedEntities = [...merged.values()].sort(compareEntity);
   validateInputGraphs(false, merged);
   const fingerprints = { baseline: initial.fingerprints.baseline, local: initial.fingerprints.local, hosted: initial.fingerprints.hosted, merged: fingerprint(merged.values()) };
   return { ...resolved, ...dayNoteCheckpointFor(resolved.dayNoteCheckpoint?.merges ?? [], actualLocal, merged), mergedEntities, localWrites: writesBetween(actualLocal, merged), hostedWrites: hostedPlanWrites(writesBetween(actualHosted, merged)), fingerprints,
@@ -456,14 +461,29 @@ function applyDeleteSemantics(rows: Map<string, AccountSyncEntity>): void {
 }
 
 /** Rules that hold for the whole merged graph once each row is merged. */
-function finishMergedGraph(rows: readonly AccountSyncEntity[], baseline: Map<string, AccountSyncEntity>, local: Map<string, AccountSyncEntity>, hosted: Map<string, AccountSyncEntity>): AccountSyncEntity[] {
+function finishMergedGraph(rows: readonly AccountSyncEntity[], baseline: Map<string, AccountSyncEntity>, local: Map<string, AccountSyncEntity>, hosted: Map<string, AccountSyncEntity>, readCopies?: Readonly<{ local: Map<string, AccountSyncEntity>; hosted: Map<string, AccountSyncEntity> }>): AccountSyncEntity[] {
   const kept = withoutGeneratedOccurrencesOfRemovedSchedules(rows, baseline, referencedOrProtectedOccurrenceIds(baseline, local, hosted));
   const graph = new Map(kept.map((entity) => [entityKey(entity), entity]));
   oneSlotPerStartTime(graph, baseline, hosted);
+  followProfileTimezone(graph, baseline);
   applyDeleteSemantics(graph);
-  uniqueSortOrders(graph, local, hosted);
+  uniqueSortOrders(graph, readCopies?.local ?? local, readCopies?.hosted ?? hosted);
   oneRunningSessionPerOccurrence(graph);
   return [...graph.values()].sort(compareEntity);
+}
+
+/**
+ * B11: a profile timezone change moves every active Behavior to the new zone. A Behavior
+ * the other copy added meanwhile, still in the old profile zone, moves with them; its
+ * configuration event comes from withBehaviorHistory. Archived Behaviors keep their zone.
+ */
+function followProfileTimezone(graph: Map<string, AccountSyncEntity>, baseline: Map<string, AccountSyncEntity>): void {
+  const before = field(baseline.get("profile:profile")?.value ?? null, "timezone"), after = field(graph.get("profile:profile")?.value ?? null, "timezone");
+  if (!before || !after || before === after) return;
+  for (const [key, entity] of graph) {
+    if (entity.kind !== "behavior" || baseline.has(key) || !isObject(entity.value) || entity.value.active === false || entity.value.timezone !== before) continue;
+    graph.set(key, { ...entity, value: { ...entity.value, timezone: after } });
+  }
 }
 
 /**
@@ -668,16 +688,54 @@ function reconcileBranchedHistory(occurrenceId: string, choice: "local" | "hoste
 }
 
 /**
- * B18: after a Behavior's answer, a sub-behavior the other side put under it follows the
- * chosen side too, so the answer never leaves a group two levels deep.
+ * B18, B27, B28: a Behavior's answer decides its group. Its sub-behaviors (on either side)
+ * and the schedules and times of the Behavior and of those sub-behaviors come from the
+ * chosen side, which its own store kept consistent, so the answer never leaves a group two
+ * levels deep or a follower out of step with the parent times it mirrors. Occurrences of a
+ * time that leaves keep their data and lose the time (delete semantics, B6).
  */
-function followChosenGroup(behaviorId: string, winner: Map<string, AccountSyncEntity>, loser: Map<string, AccountSyncEntity>): void {
-  const chosen = winner.get(`behavior:${behaviorId}`);
-  if (!chosen || field(chosen.value, "parent_behavior_id") === null) return;
-  for (const [key, entity] of [...loser]) {
-    if (entity.kind !== "behavior" || field(entity.value, "parent_behavior_id") !== behaviorId) continue;
-    replace(loser, key, winner.get(key) ?? null);
+function takeChosenGroup(behaviorId: string, winner: Map<string, AccountSyncEntity>, loser: Map<string, AccountSyncEntity>): void {
+  const chosen = winner.get(`behavior:${behaviorId}`), other = loser.get(`behavior:${behaviorId}`);
+  const grouping = (entity: AccountSyncEntity | undefined) => entity ? groupValue(entity.value as Record<string, Json>, ["routine_schedule", "parent_behavior_id", "inherit_parent_schedule"]) : null;
+  const children = new Set([behaviorId]);
+  for (const graph of [winner, loser]) for (const entity of graph.values()) {
+    if (entity.kind === "behavior" && field(entity.value, "parent_behavior_id") === behaviorId) children.add(entity.id);
   }
+  if (children.size === 1 && grouping(chosen) === grouping(other)) return;
+  const keys = new Set<string>();
+  for (const graph of [winner, loser]) for (const [key, entity] of graph) {
+    if (entity.kind === "behavior" && children.has(entity.id) && entity.id !== behaviorId) keys.add(key);
+    if ((entity.kind === "schedule" || entity.kind === "schedule_slot") && children.has(field(entity.value, "behavior_id") ?? "")) keys.add(key);
+  }
+  for (const key of [...keys].sort()) replace(loser, key, winner.get(key) ?? null);
+}
+
+/**
+ * B27, B28: routine parents whose merged group is out of step: a named time the parent no
+ * longer has, a follower naming a time the parent does not name, or an active follower
+ * whose own times differ from the parent times it follows. Each side's store keeps its own
+ * group consistent, so this only arises from merging two sides' rows one by one.
+ */
+function unmirroredRoutines(rows: readonly AccountSyncEntity[]): string[] {
+  const slots = new Map(rows.filter(({ kind }) => kind === "schedule_slot").map((entity) => [entity.id, entity.value as Record<string, Json>]));
+  const time = (slot: Record<string, Json>) => canonical([slot.kind ?? null, slot.preset ?? null, slot.start_time ?? null, slot.end_time ?? null]);
+  const routine = (value: Json) => isObject(value) && isObject(value.routine_schedule ?? null) ? value.routine_schedule as Record<string, Json> : null;
+  const out = new Set<string>();
+  for (const parent of rows) {
+    const schedule = parent.kind === "behavior" ? routine(parent.value) : null;
+    if (!schedule || schedule.kind !== "parent" || !Array.isArray(schedule.times)) continue;
+    const named = schedule.times.map((entry) => isObject(entry) ? String(entry.slotId) : "");
+    if (named.some((id) => slots.get(id)?.behavior_id !== parent.id)) { out.add(parent.id); continue; }
+    for (const child of rows) {
+      const follows = child.kind === "behavior" && field(child.value, "parent_behavior_id") === parent.id ? routine(child.value) : null;
+      if (!follows || follows.kind !== "follow" || !Array.isArray(follows.slotIds) || (child.value as Record<string, Json>).active === false) continue;
+      const ids = follows.slotIds.map(String);
+      const own = [...slots.values()].filter((slot) => slot.behavior_id === child.id).map(time).sort(compareText);
+      const mirrored = ids.filter((id) => slots.has(id)).map((id) => time(slots.get(id)!)).sort(compareText);
+      if (ids.some((id) => !named.includes(id)) || canonical(own) !== canonical(mirrored)) out.add(parent.id);
+    }
+  }
+  return [...out].sort(compareText);
 }
 
 /** Behaviors that have a parent and also lead a group (a routine schedule or a sub-behavior). */
@@ -701,14 +759,16 @@ const OUTSIDE_CONFIGURATION = ["title", "description", "updated_at", "sub_behavi
  * to the merged one, built by the same snapshot rules the web and the Mac use. Its id and
  * time derive from the rows (no clock), so every device plans the same event.
  */
-function withBehaviorHistory(rows: readonly AccountSyncEntity[], hosted: Map<string, AccountSyncEntity>): AccountSyncEntity[] {
+function withBehaviorHistory(rows: readonly AccountSyncEntity[], hosted: Map<string, AccountSyncEntity>, local: Map<string, AccountSyncEntity>): AccountSyncEntity[] {
   const graph = new Map(rows.map((entity) => [entityKey(entity), entity]));
   for (const entity of rows) {
     if (entity.kind !== "behavior" || !isObject(entity.value)) continue;
-    const stored = hosted.get(entityKey(entity));
+    // The account's copy, or for a Behavior new to the account, the Mac copy it comes from.
+    const reference = hosted.has(entityKey(entity)) ? hosted : local;
+    const stored = reference.get(entityKey(entity));
     if (!stored || !isObject(stored.value) || same(stored, entity)) continue;
     const before = stored.value, value: Record<string, Json> = { ...entity.value };
-    const brought = (kind: AccountSyncEntityKind) => [...graph.values()].some((row) => row.kind === kind && field(row.value, "behavior_id") === entity.id && !hosted.has(entityKey(row)));
+    const brought = (kind: AccountSyncEntityKind) => [...graph.values()].some((row) => row.kind === kind && field(row.value, "behavior_id") === entity.id && !reference.has(entityKey(row)));
     const stamp = historyStamp(graph, entity.id, [before, value]);
     const titleChanged = (before.title ?? null) !== (value.title ?? null), descriptionChanged = (before.description ?? null) !== (value.description ?? null);
     if ((titleChanged || descriptionChanged) && !brought("definition_event")) {
@@ -721,7 +781,7 @@ function withBehaviorHistory(rows: readonly AccountSyncEntity[], hosted: Map<str
     }
     const configuration = (row: Record<string, Json>) => canonical(Object.fromEntries(Object.entries(row).filter(([name]) => !(OUTSIDE_CONFIGURATION as readonly string[]).includes(name))));
     if (configuration(before) !== configuration(value) && !brought("configuration_event")) {
-      const plan = configurationChange(hosted, graph, entity.id, stamp);
+      const plan = configurationChange(reference, graph, entity.id, stamp);
       if (plan) {
         const id = deterministicUuid(`account-sync-configuration:${entity.id}:${canonical(plan)}`);
         graph.set(`configuration_event:${id}`, { kind: "configuration_event", id, value: { ...(plan as Record<string, Json>), id, behavior_id: entity.id, created_at: stamp } });

@@ -5,8 +5,8 @@ import { planOccurrenceGeneration, type ExistingOccurrenceForGeneration } from "
 
 // Pure pins for the silent divergence the chaos simulator found (seeds 201 and 247;
 // tests/sync-known-bugs.silent-divergence.sim.test.ts reproduces it on real stores).
-// Generation and the account merge disagree on whether status history protects an
-// Unresolved Occurrence: generation deletes it, the merge restores it without a conflict.
+// Generation deleted an Unresolved Occurrence with tap-and-undo status history and the merge
+// restored it. Ticket 405 (B30, D39) gives both one rule: the scheduler wins.
 
 const NOW = Temporal.Instant.from("2026-12-01T15:00:00Z");
 const stamp = "2026-12-01T14:00:00Z", undone = "2026-12-01T14:05:00Z";
@@ -31,13 +31,10 @@ const event = (id: string, previous: string, status: string, revises: string | n
 const history = [event("e1", "unresolved", "completed", null, stamp), event("e2", "completed", "unresolved", "e1", undone)];
 const snapshot = (...rows: AccountSyncEntity[]): AccountSyncSnapshot => ({ entities: [profile, behavior, ...rows] });
 
-describe("known sync bugs: silent divergence (pure)", () => {
-  it("known bug: generation deletes an Unresolved Occurrence with status history that the account merge then restores", () => {
-    // Correct: generation and the merge apply one rule. Either generation keeps an
-    // Occurrence with status history (as the merge, the sync delete guard and
-    // docs/DATA_MODEL.md's "Status history makes it permanent" do), or the merge carries
-    // generation's deletion. Today generation has no status-history input at all and
-    // removes the row; the Mac's store deletes its status events with it.
+describe("sync bugs fixed: silent divergence (pure)", () => {
+  it("generation's deletion of an Unresolved Occurrence with status history is carried by the merge (B30)", () => {
+    // D39: an Unresolved, scheduled Occurrence with no Note and no tracked time may leave
+    // with its earlier tap-and-undo history. Generation removes it, and the merge agrees.
     const generation = planOccurrenceGeneration({
       behavior: {
         id: "b", userId: "u", configurationEventId: "configuration-current", recurrenceRule: { frequency: "daily", interval: 1 },
@@ -49,13 +46,20 @@ describe("known sync bugs: silent divergence (pure)", () => {
     expect(generation.deleteUnresolved.map(({ id }) => id)).toEqual(["o"]);
 
     // The next sync: the baseline and the account hold the row and its history, the Mac
-    // does not. The merge keeps them, plans no hosted change and no conflict, and writes
-    // them back to the Mac, where the next generation deletes them again.
+    // does not. The account deletes the Occurrence (PostgreSQL cascades its events), and
+    // the Mac writes nothing back. No clock is read.
     const held = snapshot(occurrence, ...history);
     const result = resolveAccountSync({ accountLinkId: "link", baseline: held, local: snapshot(), hosted: held });
     expect(result.conflicts).toEqual([]);
-    expect(result.hostedWrites).toEqual([]);
-    expect(result.localWrites.map(({ operation, kind, id }) => `${operation}:${kind}:${id}`))
-      .toEqual(["upsert:occurrence:o", "upsert:status_event:e1", "upsert:status_event:e2"]);
+    expect(result.localWrites).toEqual([]);
+    expect(result.hostedWrites.map(({ operation, kind, id }) => `${operation}:${kind}:${id}`)).toEqual(["delete:occurrence:o"]);
+
+    // The mirror: the web's generation removed it. The Mac's apply deletes the events
+    // with their Occurrence, so its plan lists each one.
+    const mirror = resolveAccountSync({ accountLinkId: "link", baseline: held, local: held, hosted: snapshot() });
+    expect(mirror.conflicts).toEqual([]);
+    expect(mirror.hostedWrites).toEqual([]);
+    expect(mirror.localWrites.map(({ operation, kind, id }) => `${operation}:${kind}:${id}`).sort())
+      .toEqual(["delete:occurrence:o", "delete:status_event:e1", "delete:status_event:e2"]);
   });
 });
