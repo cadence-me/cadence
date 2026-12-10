@@ -21838,7 +21838,7 @@
       ],
       "implementation": [
         "components/behaviors/BehaviorForm.tsx#AlongsideField",
-        "lib/services/behavior-form.ts#parseAlongsideAnswer",
+        "packages/core/src/services/behavior-form-validation.ts#resolveAlongsideAnswer",
         "lib/services/alongside-view.service.ts",
         "packages/core/src/resolvers/alongside.resolver.ts"
       ],
@@ -22125,7 +22125,7 @@
       "confirmation": "none",
       "implementation": [
         "components/behaviors/BehaviorForm.tsx#BehaviorForm",
-        "lib/services/behavior-form.ts#parseOpportunityFlag",
+        "packages/core/src/services/behavior-form-validation.ts#validateBehaviorForm",
         "packages/core/src/services/behavior.service.ts",
         "apps/desktop/src/behaviors-screen.tsx",
         "apps/desktop/src/local-behavior.service.ts",
@@ -22219,7 +22219,7 @@
       "implementation": [
         "components/behaviors/BehaviorForm.tsx#BehaviorForm",
         "components/behaviors/BehaviorList.tsx#BehaviorList",
-        "lib/services/behavior-form.ts#parseBehaviorSchedulesFromForm",
+        "packages/core/src/services/behavior-form-validation.ts#resolveBehaviorSchedules",
         "packages/core/src/services/behavior.service.ts#storedRecurrence",
         "apps/desktop/src/behaviors-screen.tsx",
         "apps/desktop/src/local-behavior.service.ts",
