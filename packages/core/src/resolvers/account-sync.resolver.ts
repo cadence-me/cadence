@@ -175,7 +175,8 @@ export function resolveAccountSync(input: Readonly<{ accountLinkId?: string; bas
   }
   // B18: a Behavior the merge leaves both in a group and leading one (regrouped on each
   // side) is reviewed; its answer takes its sub-behaviors along (resolveReviewedAccountSync).
-  for (const behaviorId of [...nestedGroupLeaders(mergedEntities), ...unmirroredRoutines(mergedEntities)]) {
+  // B27: an active sub-behavior joined to a parent the other side archived is reviewed too.
+  for (const behaviorId of [...nestedGroupLeaders(mergedEntities), ...unmirroredRoutines(mergedEntities), ...archivedParentsWithNewSteps(mergedEntities, baseline)]) {
     const key = `behavior:${behaviorId}`;
     if (!conflicts.some((item) => item.kind === "behavior" && item.id === behaviorId)) {
       conflicts.push(conflict(baseline.get(key) ?? null, local.get(key) ?? null, hosted.get(key) ?? null, "concurrent_update"));
@@ -725,7 +726,20 @@ function takeChosenGroup(behaviorId: string, winner: Map<string, AccountSyncEnti
     if (entity.kind === "behavior" && children.has(entity.id) && entity.id !== behaviorId) keys.add(key);
     if ((entity.kind === "schedule" || entity.kind === "schedule_slot") && children.has(field(entity.value, "behavior_id") ?? "")) keys.add(key);
   }
+  // The group's clean generated Occurrences (Unresolved, no Note, nothing referring to
+  // them) follow the chosen schedules too; any other Occurrence stays on both sides.
+  const referenced = new Set<string>();
+  for (const graph of [winner, loser]) for (const entity of graph.values()) {
+    const occurrenceId = entity.kind === "occurrence" ? null : field(entity.value, "occurrence_id");
+    if (occurrenceId) referenced.add(occurrenceId);
+  }
+  const clean = (entity: AccountSyncEntity | undefined) => !entity || (isObject(entity.value) && entity.value.status === "unresolved"
+    && (entity.value.note ?? null) === null && entity.value.origin === "scheduled" && !referenced.has(entity.id));
+  for (const graph of [winner, loser]) for (const [key, entity] of graph) {
+    if (entity.kind === "occurrence" && children.has(field(entity.value, "behavior_id") ?? "") && clean(winner.get(key)) && clean(loser.get(key))) keys.add(key);
+  }
   for (const key of [...keys].sort()) replace(loser, key, winner.get(key) ?? null);
+  for (const key of [...keys].sort()) carryParents(loser, winner, key);
 }
 
 /**
@@ -752,6 +766,25 @@ function unmirroredRoutines(rows: readonly AccountSyncEntity[]): string[] {
       const mirrored = ids.filter((id) => slots.has(id)).map((id) => time(slots.get(id)!)).sort(compareText);
       if (ids.some((id) => !named.includes(id)) || canonical(own) !== canonical(mirrored)) out.add(parent.id);
     }
+  }
+  return [...out].sort(compareText);
+}
+
+/**
+ * Archived parents with an active sub-behavior the merge newly pairs with them: one side
+ * archived the parent while the other linked or restored the step. The account refuses an
+ * archived Behavior taking sub-behaviors, so the pair is reviewed on the parent.
+ */
+function archivedParentsWithNewSteps(rows: readonly AccountSyncEntity[], baseline: Map<string, AccountSyncEntity>): string[] {
+  const behaviors = new Map(rows.filter(({ kind }) => kind === "behavior").map((entity) => [entity.id, entity.value]));
+  const active = (value: Json | undefined) => isObject(value ?? null) && (value as Record<string, Json>).active !== false;
+  const out = new Set<string>();
+  for (const [id, value] of behaviors) {
+    const parentId = field(value, "parent_behavior_id");
+    if (!parentId || !active(value) || !behaviors.has(parentId) || active(behaviors.get(parentId))) continue;
+    const before = baseline.get(`behavior:${id}`)?.value ?? null, parentBefore = baseline.get(`behavior:${parentId}`)?.value ?? null;
+    if (before && field(before, "parent_behavior_id") === parentId && active(before) && parentBefore && !active(parentBefore)) continue;
+    out.add(parentId);
   }
   return [...out].sort(compareText);
 }

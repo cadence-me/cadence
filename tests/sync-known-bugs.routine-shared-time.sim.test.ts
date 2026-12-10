@@ -17,13 +17,8 @@ const config = process.env.CADENCE_SYNC_CHAOS === "1" ? readHostedConfig() : nul
 // it follows and its own mirrored copy of those times. The account sync merges each row on
 // its own, so a change to the parent on one device and to a follower on the other can merge
 // into a group whose follower no longer matches its parent. The pure halves are in
-// `sync-known-bugs.routine-shared-time.test.ts`.
+// `sync-known-bugs.routine-shared-time.test.ts`. Ticket 405 reviews such a group on its parent.
 
-const failed = (message: string) => ({ state: "failed", message });
-const FOLLOWERS_TOGETHER = "The shared time and its followers must be updated together.";
-const SELECTED_TIME_CHANGED = "A selected shared time changed before this child was saved.";
-const SHARED_TIME_MISSING = "A shared time must belong to the parent schedule.";
-const PROTECTED_OCCURRENCE = "An Occurrence with a Note, status history, tracked time, or resolved status cannot be deleted during synchronization.";
 
 /** The Behavior editor on one device: open the stored Behavior, change the form, save. */
 async function edit(surface: Surface, id: string, change: (values: BehaviorInput) => BehaviorInput) {
@@ -65,158 +60,152 @@ async function routine({ a, macA, macB, sync }: Script, stretchFollows: "morning
   return { parent: rows.find((row) => row.title === "Morning routine")!, stretch: rows.find((row) => row.title === "Stretch")!, floss, morning, evening };
 }
 
-describe.skipIf(!config)("known sync bugs: routine shared times changed on two devices", () => {
-  // Correct: the merge keeps the group consistent, for example by mirroring the new follower
-  // from the merged parent (Floss at 08:00), or it opens a review. Today the plan has no
-  // conflict and sends the Mac's retime to the account, whose deferred routine check raises
-  // "The shared time and its followers must be updated together." Before Ticket 402 (B29) it
-  // used SQLSTATE 40001, which PostgREST retried until the gateway gave up, so the sync hung;
-  // it is now a permanent refusal (P0001) that answers at once. Every retry plans the same writes.
-  it("known bug: retiming a shared time on the Mac while the web adds a follower to it fails every sync", async () => {
-    await withScript(config!, "known-routine-retime-follow", "2026-12-01T15:00:00Z", async (script) => {
-      const { world, macA, a, web, sync } = script;
-      const { parent, floss, morning } = await routine(script);
-      await edit(a, parent.id, retime(morning, "08:00"));
-      await edit(web, floss.id, follow(parent.id, [morning]));
-      const before = (await world.hostedEnvelope()).fingerprint;
-      expect(await sync(macA)).toEqual(failed(FOLLOWERS_TOGETHER));
-      expect(await sync(macA)).toEqual(failed(FOLLOWERS_TOGETHER));
-      expect((await world.hostedEnvelope()).fingerprint).toBe(before);
-    });
-  }, 60_000);
+/** Both answers of a review: each must apply and leave every copy syncing. */
+const ANSWERS = ["local", "hosted"] as const;
+/** After an answer: the account accepts the next sync from every Mac, so the group is consistent. */
+async function settles({ macA, macB, sync }: Script) {
+  expect(macA.review).toBeNull();
+  expect(await sync(macA)).toMatchObject({ state: "current" });
+  expect(await sync(macB)).toMatchObject({ state: "current" });
+}
 
-  // Correct: the follower the web added keeps a time that exists, or the person reviews the
-  // removal against it. Today the plan has no conflict; the account refuses the Mac's removal
-  // on every sync. Mac B and the web are unaffected.
-  it("known bug: removing a shared time on the Mac while the web adds a follower to it fails every sync", async () => {
-    await withScript(config!, "known-routine-remove-follow", "2026-12-01T15:00:00Z", async (script) => {
-      const { world, macA, macB, a, web, sync } = script;
-      const { parent, floss, evening } = await routine(script);
-      await edit(a, parent.id, removeTime(evening));
-      await edit(web, floss.id, follow(parent.id, [evening]));
-      const before = (await world.hostedEnvelope()).fingerprint;
-      expect(await sync(macA)).toEqual(failed("Preserve each child schedule before removing its shared time."));
-      expect(await sync(macA)).toEqual(failed("Preserve each child schedule before removing its shared time."));
-      expect((await world.hostedEnvelope()).fingerprint).toBe(before);
-      expect(await sync(macB)).toMatchObject({ state: "current" });
-    });
-  }, 60_000);
+describe.skipIf(!config)("sync bugs fixed: routine shared times changed on two devices", () => {
+  // Fixed by Ticket 405 (B27 merge half): a merged routine whose follower no longer matches
+  // its parent is reviewed on the parent, and either answer takes the chosen side's whole
+  // group (parent, followers, schedules and times), so the account's routine check accepts it.
+  it("retiming a shared time on the Mac while the web adds a follower to it is reviewed and either answer applies", async () => {
+    for (const choice of ANSWERS) {
+      await withScript(config!, `routine-retime-follow-${choice}`, "2026-12-01T15:00:00Z", async (script) => {
+        const { world, macA, a, web, sync } = script;
+        const { parent, floss, morning } = await routine(script);
+        await edit(a, parent.id, retime(morning, "08:00"));
+        await edit(web, floss.id, follow(parent.id, [morning]));
+        expect(await sync(macA)).toEqual({ state: "conflict", count: 1 });
+        expect(macA.review!.conflicts.map(({ kind, id }) => [kind, id])).toEqual([["behavior", parent.id]]);
+        expect(await world.resolveReview(macA, world.rng, choice)).toMatchObject({ state: "current" });
+        expect(await startTimes(web, parent.id)).toEqual(choice === "local" ? ["08:00:00", "19:00:00"] : ["07:00:00", "19:00:00"]);
+        await settles(script);
+      });
+    }
+  }, 120_000);
+
+  it("removing a shared time on the Mac while the web adds a follower to it is reviewed and either answer applies", async () => {
+    for (const choice of ANSWERS) {
+      await withScript(config!, `routine-remove-follow-${choice}`, "2026-12-01T15:00:00Z", async (script) => {
+        const { world, macA, a, web, sync } = script;
+        const { parent, floss, evening } = await routine(script);
+        await edit(a, parent.id, removeTime(evening));
+        await edit(web, floss.id, follow(parent.id, [evening]));
+        expect(await sync(macA)).toEqual({ state: "conflict", count: 1 });
+        expect(await world.resolveReview(macA, world.rng, choice)).toMatchObject({ state: "current" });
+        expect(await startTimes(web, parent.id)).toEqual(choice === "local" ? ["07:00:00"] : ["07:00:00", "19:00:00"]);
+        await settles(script);
+      });
+    }
+  }, 120_000);
 
   // The same route the other way round: the web removes the time, the Mac adds a follower.
-  it("known bug: removing a shared time on the web while the Mac adds a follower to it fails every sync", async () => {
-    await withScript(config!, "known-routine-follow-remove", "2026-12-01T15:00:00Z", async (script) => {
-      const { macA, a, web, sync } = script;
-      const { parent, floss, evening } = await routine(script);
-      await edit(web, parent.id, removeTime(evening));
-      await edit(a, floss.id, follow(parent.id, [evening]));
-      expect(await sync(macA)).toEqual(failed("Choose a shared time that belongs to this parent."));
-      expect(await sync(macA)).toEqual(failed("Choose a shared time that belongs to this parent."));
-    });
-  }, 60_000);
+  it("removing a shared time on the web while the Mac adds a follower to it is reviewed and either answer applies", async () => {
+    for (const choice of ANSWERS) {
+      await withScript(config!, `routine-follow-remove-${choice}`, "2026-12-01T15:00:00Z", async (script) => {
+        const { world, macA, a, web, sync } = script;
+        const { parent, floss, evening } = await routine(script);
+        await edit(web, parent.id, removeTime(evening));
+        await edit(a, floss.id, follow(parent.id, [evening]));
+        expect(await sync(macA)).toEqual({ state: "conflict", count: 1 });
+        expect(await world.resolveReview(macA, world.rng, choice)).toMatchObject({ state: "current" });
+        expect(await startTimes(web, parent.id)).toEqual(choice === "local" ? ["07:00:00", "19:00:00"] : ["07:00:00"]);
+        await settles(script);
+      });
+    }
+  }, 120_000);
 
-  // Correct: the archive and the new follower are reviewed together (archive the follower
-  // too, or keep the routine). Today the plan has no conflict and the account refuses the
-  // new link on every sync.
-  it("known bug: archiving a routine on the web while the Mac adds a follower to it fails every sync", async () => {
-    await withScript(config!, "known-routine-archive-follow", "2026-12-01T15:00:00Z", async (script) => {
-      const { macA, a, web, sync } = script;
-      const { parent, floss, morning } = await routine(script);
-      await web.setActive((await web.behaviors()).find((row) => row.id === parent.id)!, false);
-      await edit(a, floss.id, follow(parent.id, [morning]));
-      expect(await sync(macA)).toEqual(failed("An archived Behavior can't take sub-behaviors."));
-      expect(await sync(macA)).toEqual(failed("An archived Behavior can't take sub-behaviors."));
-    });
-  }, 60_000);
+  // The archive and the new follower are reviewed together on the parent: keep the routine
+  // with its new follower, or keep it archived without the follower.
+  it("archiving a routine on the web while the Mac adds a follower to it is reviewed and either answer applies", async () => {
+    for (const choice of ANSWERS) {
+      await withScript(config!, `routine-archive-follow-${choice}`, "2026-12-01T15:00:00Z", async (script) => {
+        const { world, macA, a, web, sync } = script;
+        const { parent, floss, morning } = await routine(script);
+        await web.setActive((await web.behaviors()).find((row) => row.id === parent.id)!, false);
+        await edit(a, floss.id, follow(parent.id, [morning]));
+        expect(await sync(macA)).toEqual({ state: "conflict", count: 1 });
+        expect(macA.review!.conflicts.map(({ kind, id }) => [kind, id])).toEqual([["behavior", parent.id]]);
+        expect(await world.resolveReview(macA, world.rng, choice)).toMatchObject({ state: "current" });
+        const rows = await web.behaviors();
+        expect(rows.find((row) => row.id === parent.id)!.active).toBe(choice === "local");
+        expect(rows.find((row) => row.id === floss.id)!.parent_behavior_id).toBe(choice === "local" ? parent.id : null);
+        await settles(script);
+      });
+    }
+  }, 120_000);
 
-  // Seed 3 of the chaos campaign. Correct: keeping the Mac's completed Occurrence keeps it
-  // without the removed time (its slot reference cleared, as the account's foreign key does),
-  // or reviews the removal. Today "Use account version" is refused (the Occurrence has a
-  // status), and "Use this Mac version" carries the follower's deleted 19:00 slot back to the
-  // account (`carryParents`) while the parent's Evening time and Stretch's selection stay
-  // removed. Before Ticket 402 (B27) the account accepted it, because its routine check was a
-  // trigger on Behavior rows and only slot and Occurrence rows were written, and Mac B could no
-  // longer sync. The account now checks schedule rows too and refuses it, so the account and
-  // Mac B are unharmed, but neither answer applies and Mac A keeps the same review.
-  it("known bug: keeping the Mac's Occurrence after the web removed its shared time stops every Mac", async () => {
-    await withScript(config!, "known-routine-carried-slot", "2026-12-01T15:00:00Z", async (script) => {
-      const { world, macA, macB, a, web, sync } = script;
+  // Seed 3 of the chaos campaign. Fixed by Ticket 405 (B25, B28): the completed Occurrence
+  // is kept without a review, its removed time cleared (as the account's foreign key does),
+  // and no deleted follower time is carried back.
+  it("a Mac Occurrence completed at a shared time the web removed is kept and every Mac syncs", async () => {
+    await withScript(config!, "routine-carried-slot", "2026-12-01T15:00:00Z", async (script) => {
+      const { macA, a, web, sync } = script;
       const { parent, stretch, evening } = await routine(script, "both");
-      // 10:00 in New York: Stretch's 19:00 Occurrence is later today; the person marks it done early.
       const evenings = (await a.occurrences("2026-12-01", "2026-12-01")).filter((row) => row.behavior_id === stretch.id && row.schedule_start_time?.startsWith("19:00"));
       await a.mark(evenings[0]!, "completed");
       await edit(web, parent.id, removeTime(evening));
-      expect(await startTimes(web, stretch.id)).toEqual(["07:00:00"]);
-      expect(await sync(macA)).toEqual({ state: "conflict", count: 1 });
-      expect(macA.review!.conflicts.map(({ kind, id, reason }) => [kind, id, reason])).toEqual([["occurrence", evenings[0]!.id, "delete_vs_update"]]);
-      expect(await world.resolveReview(macA, world.rng, "hosted")).toEqual(failed(PROTECTED_OCCURRENCE));
-      const before = (await world.hostedEnvelope()).fingerprint;
-      expect(await world.resolveReview(macA, world.rng, "local")).toEqual(failed(SELECTED_TIME_CHANGED));
-      expect((await world.hostedEnvelope()).fingerprint).toBe(before);
+      expect(await sync(macA)).toMatchObject({ state: "current" });
+      const kept = (await web.occurrences("2026-12-01", "2026-12-01")).find((row) => row.id === evenings[0]!.id)!;
+      expect(kept).toMatchObject({ status: "completed", behavior_schedule_slot_id: null });
       expect(await startTimes(web, stretch.id)).toEqual(["07:00:00"]);
       expect(await startTimes(web, parent.id)).toEqual(["07:00:00"]);
-      expect(await sync(macB)).toMatchObject({ state: "current" });
+      await settles(script);
     });
   }, 60_000);
 
-  // Seed 8 of the chaos campaign. Mac A makes Call follow the routine's Morning time (Call's
-  // own slot IDs are reused for the mirror: 09:00 becomes 07:00, 18:00 is deleted); the web
-  // groups Journal under Call, so Call becomes a parent with times named after its own slots.
-  // Correct: one review answer applies and leaves a consistent group. Today "Use this Mac
-  // version" throws the depth error (no write), and "Use account version" keeps the web's
-  // Call row but the Mac's slot rows. Before Ticket 402 (B27) the account accepted a parent
-  // whose 18:00 time names a deleted slot (no Behavior row was written, so its trigger never
-  // ran) and Mac B could no longer sync. The account now checks schedule rows and refuses it,
-  // so Mac B is unharmed, but neither answer applies.
-  it("known bug: Use account version after the Mac and web regroup around a routine stops every Mac", async () => {
-    await withScript(config!, "known-routine-parent-slots", "2026-12-01T15:00:00Z", async (script) => {
-      const { world, macA, macB, a, web, sync } = script;
-      const { parent, morning } = await routine(script);
-      const call = await a.createBehavior(dailyBehavior("Call", ["09:00", "18:00"]));
-      const journal = await a.createBehavior(dailyBehavior("Journal", ["12:00"]));
-      expect(await sync(macA)).toMatchObject({ state: "current" });
-      expect(await sync(macB)).toMatchObject({ state: "current" });
-      await edit(a, call.id, follow(parent.id, [morning]));
-      await edit(web, journal.id, (values) => ({ ...values, parentBehaviorId: call.id, inheritParentSchedule: true }));
-      expect(await sync(macA)).toEqual({ state: "conflict", count: 1 });
-      expect(macA.review!.conflicts.map(({ kind, id }) => [kind, id])).toEqual([["behavior", call.id]]);
-      expect(await world.resolveReview(macA, world.rng, "local")).toEqual(failed(
-        `The account behavior ${journal.id} nests sub-behaviors more than one level deep; review the Behavior groups before synchronizing.`));
-      const before = (await world.hostedEnvelope()).fingerprint;
-      expect(await world.resolveReview(macA, world.rng, "hosted")).toEqual(failed(SHARED_TIME_MISSING));
-      expect((await world.hostedEnvelope()).fingerprint).toBe(before);
-      const onWeb = (await web.behaviors()).find((row) => row.id === call.id)!;
-      expect(onWeb.routine_schedule).toMatchObject({ kind: "parent", times: [{ name: "09:00" }, { name: "18:00" }] });
-      expect(await startTimes(web, call.id)).toEqual(["09:00:00", "18:00:00"]);
-      expect(await sync(macB)).toMatchObject({ state: "current" });
-    });
-  }, 60_000);
-
-  // Campaign seed 345. The web removes the routine's Evening time; the Mac, not yet synced,
-  // adds a 21:30 time to the same routine. Both edits rewrite the parent's named times, so the
-  // review asks about the parent row. Correct: either answer applies a consistent routine.
-  // Today "Use this Mac version" sends the Mac's parent row, which still names Evening, while
-  // the slot deletion merges from the web without a conflict; the account's routine check
-  // refuses it, so keeping the Mac's new time is impossible. "Use account version" applies but
-  // leaves the parent with a 21:30 time that is not a named shared time.
-  it("known bug: Use this Mac version on a routine parent whose shared time the web removed is refused", async () => {
-    await withScript(config!, "known-routine-parent-review", "2026-12-01T15:00:00Z", async (script) => {
-      const { world, macA, a, web, sync } = script;
-      const { parent, morning, evening } = await routine(script);
-      await edit(web, parent.id, removeTime(evening));
-      await edit(a, parent.id, (values) => {
-        const times = values.schedules[0]!.timeEntries;
-        times.push({ kind: "exact", preset: null, startTime: "21:30", endTime: null, sortOrder: times.length });
-        return values;
+  // Seed 8 of the chaos campaign. Mac A makes Call follow the routine's Morning time; the
+  // web groups Journal under Call. Fixed by Ticket 405 (B18, B27): the review on Call takes
+  // the chosen side's whole group, so either answer applies and depth stays one.
+  it("the Mac and web regrouping around a routine is reviewed and either answer applies", async () => {
+    for (const choice of ANSWERS) {
+      await withScript(config!, `routine-parent-slots-${choice}`, "2026-12-01T15:00:00Z", async (script) => {
+        const { world, macA, macB, a, web, sync } = script;
+        const { parent, morning } = await routine(script);
+        const call = await a.createBehavior(dailyBehavior("Call", ["09:00", "18:00"]));
+        const journal = await a.createBehavior(dailyBehavior("Journal", ["12:00"]));
+        expect(await sync(macA)).toMatchObject({ state: "current" });
+        expect(await sync(macB)).toMatchObject({ state: "current" });
+        await edit(a, call.id, follow(parent.id, [morning]));
+        await edit(web, journal.id, (values) => ({ ...values, parentBehaviorId: call.id, inheritParentSchedule: true }));
+        expect(await sync(macA)).toEqual({ state: "conflict", count: 1 });
+        expect(macA.review!.conflicts.map(({ kind, id }) => [kind, id])).toEqual([["behavior", call.id]]);
+        expect(await world.resolveReview(macA, world.rng, choice)).toMatchObject({ state: "current" });
+        const rows = await web.behaviors();
+        expect(rows.find((row) => row.id === call.id)!.parent_behavior_id).toBe(choice === "local" ? parent.id : null);
+        expect(rows.find((row) => row.id === journal.id)!.parent_behavior_id).toBe(choice === "local" ? null : call.id);
+        await settles(script);
       });
-      expect(await sync(macA)).toEqual({ state: "conflict", count: 1 });
-      expect(macA.review!.conflicts.map(({ kind, id }) => [kind, id])).toEqual([["behavior", parent.id]]);
-      expect(await world.resolveReview(macA, world.rng, "local")).toEqual(failed("A shared time must belong to the parent schedule."));
-      expect(await world.resolveReview(macA, world.rng, "hosted")).toMatchObject({ state: "current" });
-      // The account answer keeps the Mac's 21:30 slot (it merged one-sided) but the web's names,
-      // so the parent holds a time that is not one of its shared times; nothing refuses it.
-      expect(await startTimes(web, parent.id)).toEqual(["07:00:00", "21:30:00"]);
-      expect((await web.behaviors()).find((row) => row.id === parent.id)!.routine_schedule).toEqual({ kind: "parent", times: [{ slotId: morning, name: "Morning" }] });
-      expect(await sync(script.macB)).toMatchObject({ state: "current" });
-    });
-  }, 60_000);
+    }
+  }, 120_000);
+
+  // Campaign seed 345. The web removes the routine's Evening time; the Mac adds a 21:30
+  // time. Fixed by Ticket 405 (B27): the answer takes the chosen side's parent with its own
+  // times, so the parent's named times always match its schedule.
+  it("a routine parent edited on the Mac and the web is reviewed and either answer applies a consistent routine", async () => {
+    for (const choice of ANSWERS) {
+      await withScript(config!, `routine-parent-review-${choice}`, "2026-12-01T15:00:00Z", async (script) => {
+        const { world, macA, a, web, sync } = script;
+        const { parent, morning, evening } = await routine(script);
+        await edit(web, parent.id, removeTime(evening));
+        await edit(a, parent.id, (values) => {
+          const times = values.schedules[0]!.timeEntries;
+          times.push({ kind: "exact", preset: null, startTime: "21:30", endTime: null, sortOrder: times.length });
+          return values;
+        });
+        expect(await sync(macA)).toEqual({ state: "conflict", count: 1 });
+        expect(macA.review!.conflicts.map(({ kind, id }) => [kind, id])).toEqual([["behavior", parent.id]]);
+        expect(await world.resolveReview(macA, world.rng, choice)).toMatchObject({ state: "current" });
+        expect(await startTimes(web, parent.id)).toEqual(choice === "local" ? ["07:00:00", "19:00:00", "21:30:00"] : ["07:00:00"]);
+        const named = (web_: Awaited<ReturnType<Surface["behaviors"]>>) => (web_.find((row) => row.id === parent.id)!.routine_schedule as { times: { slotId: string }[] }).times.map((time) => time.slotId);
+        expect(named(await web.behaviors())).toEqual(choice === "local" ? [morning, evening, expect.any(String)] : [morning]);
+        await settles(script);
+      });
+    }
+  }, 120_000);
 });
