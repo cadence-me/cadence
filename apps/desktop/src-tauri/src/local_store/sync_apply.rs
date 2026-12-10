@@ -549,13 +549,20 @@ fn validate_reminder_write(
 ) -> db::Result<()> {
     validate_row_write::<ReminderDelivery>(db, profile, write, false, false)?;
     if write.operation == AccountSyncOperation::Delete {
-        let occurrence_id = write
-            .expected
-            .as_ref()
+        let expected = write.expected.as_ref();
+        let occurrence_id = expected
             .and_then(|value| value.get("occurrence_id"))
             .and_then(Value::as_str)
             .ok_or("A reminder deletion is missing its Occurrence reference.")?;
-        if !occurrence_deletes.contains(occurrence_id) {
+        // A pending reminder nothing claimed or sent is a plan the account regenerates
+        // (Ticket 405): its deletion follows the account even while its Occurrence stays.
+        let disposable = expected.is_some_and(|value| {
+            value.get("status").and_then(Value::as_str) == Some("pending")
+                && ["sent_at", "processing_started_at", "import_run_id", "imported_intervention_id"]
+                    .iter()
+                    .all(|name| value.get(*name).is_none_or(Value::is_null))
+        });
+        if !disposable && !occurrence_deletes.contains(occurrence_id) {
             return Err("Account sync can delete a reminder only with its Occurrence.".into());
         }
         return Ok(());
@@ -3059,6 +3066,29 @@ mod tests {
                 .unwrap(),
             0
         );
+    }
+
+    #[test]
+    fn account_sync_deletes_a_pending_reminder_the_account_regenerated() {
+        let (_directory, connection, profile, category) = database();
+        let behavior_id = "60000000-0000-4000-8000-000000000011";
+        let occurrence_id = "60000000-0000-4000-8000-000000000012";
+        let reminder_id = "60000000-0000-4000-8000-000000000013";
+        connection.execute("INSERT INTO behaviors(id,user_id,category_id,title,description,recurrence_rule,scheduled_time,timezone,browser_reminder_enabled,email_reminder_enabled,reminder_offset_minutes,active,created_at,updated_at,archived_at,current_configuration_event_id) VALUES(?1,?2,?3,'Test',NULL,'{\"type\":\"daily\",\"interval\":1}','09:00:00','America/New_York',1,0,0,1,'2026-09-01T00:00:00Z','2026-09-01T00:00:00Z',NULL,NULL)", params![behavior_id,profile,category.id]).unwrap();
+        connection.execute("INSERT INTO occurrences(id,user_id,behavior_id,behavior_configuration_event_id,behavior_schedule_slot_id,scheduled_for,local_date,schedule_kind,schedule_preset,schedule_start_time,schedule_end_time,status,completed_at,status_marked_at,note,created_at,updated_at) VALUES(?1,?2,?3,NULL,NULL,'2026-09-01T13:00:00Z','2026-09-01','exact',NULL,'09:00:00',NULL,'unresolved',NULL,NULL,NULL,'2026-09-01T00:00:00Z','2026-09-01T00:00:00Z')", params![occurrence_id,profile,behavior_id]).unwrap();
+        connection.execute("INSERT INTO reminder_deliveries(id,user_id,occurrence_id,channel,scheduled_send_at,sent_at,status,error,processing_started_at,import_run_id,imported_intervention_id,created_at,updated_at) VALUES(?1,?2,?3,'browser_push','2026-09-01T12:00:00Z',NULL,'pending',NULL,NULL,NULL,NULL,'2026-09-01T00:00:00Z','2026-09-01T00:00:00Z')", params![reminder_id,profile,occurrence_id]).unwrap();
+        let reminder = db::by_id::<ReminderDelivery>(&connection, &profile, reminder_id).unwrap();
+        let reminder_delete = AccountSyncWrite {
+            kind: AccountSyncEntityKind::ReminderDelivery,
+            id: reminder_id.into(),
+            operation: AccountSyncOperation::Delete,
+            expected: Some(normalized(&reminder).unwrap()),
+            value: None,
+        };
+        apply(&connection, &profile, std::slice::from_ref(&reminder_delete)).unwrap();
+        let count = |table: &str, id: &str| connection.query_row(&format!("SELECT count(*) FROM {table} WHERE id=?1"), [id], |row| row.get::<_, i64>(0)).unwrap();
+        assert_eq!(count("reminder_deliveries", reminder_id), 0);
+        assert_eq!(count("occurrences", occurrence_id), 1);
     }
 
     #[test]

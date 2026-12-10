@@ -1960,6 +1960,32 @@ describe("review answers keep what only the other side changed (Ticket 405, roun
     expect(result.mergedEntities.find(({ kind, id }) => kind === "behavior" && id === "c")!.value).toMatchObject({ parent_behavior_id: null, inherit_parent_schedule: false, sub_behavior_sort_order: 0 });
   });
 
+  it("follows the account's deletion of a pending reminder it regenerated, never of a sent one (chaos: reminder key)", () => {
+    const rows = (...extra: AccountSyncEntity[]) => snapshot(completeRows([occurrence(), ...extra]));
+    const regenerated = { ...delivery(), id: "delivery-2", value: { ...(delivery().value as Record<string, Json>), id: "delivery-2" } };
+    const result = plan(rows(delivery()), rows(delivery()), rows(regenerated));
+    expect(result.conflicts).toEqual([]);
+    expect(result.mergedEntities.filter(({ kind }) => kind === "reminder_delivery").map(({ id }) => id)).toEqual(["delivery-2"]);
+    expect(result.localWrites).toContainEqual(expect.objectContaining({ kind: "reminder_delivery", id: "delivery", operation: "delete" }));
+    const sent = plan(rows(delivery(sentDelivery)), rows(delivery(sentDelivery)), rows());
+    expect(sent.mergedEntities.filter(({ kind }) => kind === "reminder_delivery").map(({ id }) => id)).toEqual(["delivery"]);
+  });
+
+  it("leaves a parent only the other side made as it was when a step's answer moves the step elsewhere (chaos: not valid account state)", () => {
+    const routine = (id: string, slotId: string): AccountSyncEntity[] => [
+      behavior(id, `Routine ${id}`, null, { routine_schedule: { kind: "parent", times: [{ slotId, name: "Morning" }] } }),
+      { kind: "schedule", id: `s-${id}`, value: { id: `s-${id}`, behavior_id: id, sort_order: 0 } },
+      { kind: "schedule_slot", id: slotId, value: { id: slotId, behavior_id: id, behavior_schedule_id: `s-${id}`, sort_order: 0, start_time: "09:00:00", kind: "exact", end_time: null, preset: null } },
+    ];
+    const baseline = snapshot([behavior("c", "Floss", null)]);
+    const local = snapshot([...routine("mac", "mac-slot"), behavior("c", "Floss", "mac")]);
+    const hosted = snapshot([...routine("web", "web-slot"), behavior("c", "Floss", "web")]);
+    expect(plan(baseline, local, hosted).conflicts.map(({ kind, id }) => `${kind}:${id}`)).toEqual(["behavior:c"]);
+    const merged = review(baseline, local, hosted, () => "local").mergedEntities;
+    expect(merged.find(({ kind, id }) => kind === "behavior" && id === "c")!.value).toMatchObject({ parent_behavior_id: "mac" });
+    expect(merged.filter(({ kind }) => kind === "schedule_slot").map(({ id }) => id).sort()).toEqual(["mac-slot", "web-slot"]);
+  });
+
   describe("the same time added on both sides (finding 2)", () => {
     const schedule: AccountSyncEntity = { kind: "schedule", id: "s", value: { id: "s", behavior_id: "b", sort_order: 0 } };
     const slot = (id: string, fields: Record<string, Json>): AccountSyncEntity => ({ kind: "schedule_slot", id, value: { id, behavior_id: "b", behavior_schedule_id: "s", sort_order: 0, start_time: "09:00:00", kind: "exact", end_time: null, preset: null, ...fields } });

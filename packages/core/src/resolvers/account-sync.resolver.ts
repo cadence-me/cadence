@@ -140,6 +140,12 @@ export function resolveAccountSync(input: Readonly<{ accountLinkId?: string; bas
       mergedEntities.push((left ?? right)!);
       return;
     }
+    if (base?.kind === "reminder_delivery" && (!left || !right) && (left || right) && disposableReminder(base) && same(left ?? right, base)
+      && (!left ? local : hosted).has(`occurrence:${field(base.value, "occurrence_id")}`)) {
+      // A pending reminder nothing claimed or sent is a plan, not history: the side that
+      // regenerated its Occurrence's reminders deleted it, and the unchanged copy follows.
+      return;
+    }
     if (base?.kind === "time_session" && (!left || !right)) {
       // B21: a reset deletes sessions and the deletion syncs. A session that left only
       // because its Occurrence left on that side follows the Occurrence's own merge.
@@ -334,7 +340,9 @@ export function resolveReviewedAccountSync(input: Readonly<{
     for (const parentId of new Set([field(mine.value, "parent_behavior_id"), field(theirs.value, "parent_behavior_id")])) {
       if (!parentId || decisions.has(`behavior:${parentId}`) || takenGroups.has(parentId)) continue;
       const chosenParent = winner.get(`behavior:${parentId}`), otherParent = loser.get(`behavior:${parentId}`);
-      if (chosenParent && otherParent && isObject(chosenParent.value) && isObject(otherParent.value)) {
+      // A parent only the other side has is not part of the chosen side's routine: it stays as made.
+      if (!chosenParent) continue;
+      if (otherParent && isObject(chosenParent.value) && isObject(otherParent.value)) {
         loser.set(`behavior:${parentId}`, { ...otherParent, value: { ...otherParent.value, ...Object.fromEntries(GROUPING_FIELDS.map((name) => [name, (chosenParent.value as Record<string, Json>)[name] ?? null])) } });
       }
       takeChosenGroup(parentId, winner, loser, takenGroups, otherParent);
@@ -1006,6 +1014,14 @@ function withBehaviorHistory(rows: readonly AccountSyncEntity[], hosted: Map<str
       } else if (configuration({ ...value, current_configuration_event_id: before.current_configuration_event_id ?? null }) === configuration(before)) {
         // Nothing the account describes changed; the account keeps its current event.
         value.current_configuration_event_id = before.current_configuration_event_id ?? null;
+      } else if (sameConfiguration(reference, graph, entity.id)) {
+        // Only columns the configuration does not describe differ (a legacy schedule mirror
+        // one store derives differently). The account refuses them without an event and
+        // there is no change to record, so the account's values stay.
+        for (const name of Object.keys({ ...before, ...value })) {
+          if ((OUTSIDE_CONFIGURATION as readonly string[]).includes(name)) continue;
+          if (name in before) value[name] = before[name]!; else delete value[name];
+        }
       }
     }
     graph.set(entityKey(entity), { ...entity, value });
@@ -1033,6 +1049,12 @@ function clearedMovedLineage(rows: readonly AccountSyncEntity[], hosted: Map<str
     const current = field(behaviors.get(field(value, "behavior_id") ?? "")?.value ?? null, "current_configuration_event_id");
     return lineage === current ? entity : { ...entity, value: { ...value, behavior_configuration_event_id: null } };
   });
+}
+
+/** Both copies describe the same configuration (false when either cannot be described). */
+function sameConfiguration(left: Map<string, AccountSyncEntity>, right: Map<string, AccountSyncEntity>, behaviorId: string): boolean {
+  try { return canonical(configurationSnapshotOf(left, behaviorId) as unknown as Json) === canonical(configurationSnapshotOf(right, behaviorId) as unknown as Json); }
+  catch { return false; }
 }
 
 /** A system configuration revision from the account's copy of a Behavior to the merged one, or null. */
