@@ -3516,3 +3516,5 @@ applicable, because Cadence for Mac renders no MCP view; marketing waits for the
 overhaul (Ticket 246), and each new view logs its own listing entry; future mobile has
 no Cadence code, and host mobile apps render each view. Messaging impact: none from this
 decision; each view ticket logs its own entries.
+
+Reserved for the pre-iOS foundation program (December 10, 2026): D39, D40. This branch never merges.
