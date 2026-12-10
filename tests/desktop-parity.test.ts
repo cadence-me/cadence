@@ -14,7 +14,7 @@ type Platform = {
   reason?: string;
 };
 type Registry = {
-  interactions: Array<{ id: string; platforms: Record<string, Platform> }>;
+  interactions: Array<{ id: string; implementation?: string[]; platforms: Record<string, Platform> }>;
 };
 
 const directory = mkdtempSync(join(tmpdir(), "cadence-desktop-parity-"));
@@ -149,5 +149,32 @@ describe("desktop interaction parity gate", { timeout: 30_000 }, () => {
     expect(unrenderedPanel.output).toContain("INT-SETTINGS-004 desktop needs its cited apps/desktop files (apps/desktop/src/settings-screen.tsx) to reach the control: they do not import the desktop record's shared files components/settings/NotificationPermissionPanel.tsx");
     expect(slotOnly.status).toBe(1);
     expect(slotOnly.output).toContain("INT-SETTINGS-010 desktop needs its cited apps/desktop files (apps/desktop/src/settings-screen.tsx) to reach the control");
+  });
+
+  it.concurrent("does not count a type-only import, and records the self-cited desktop file as a known pass", async () => {
+    const interaction = (registry: Registry, id: string) => registry.interactions.find((entry) => entry.id === id)!;
+    const [typeOnly, typeOnlyShared, selfCited] = await Promise.all([
+      // onboarding-guide.tsx imports only the DesktopScreen type from desktop-app.tsx, where the account row lives.
+      check((registry) => {
+        interaction(registry, "INT-SHELL-003").platforms.desktop.implementation = ["apps/desktop/src/onboarding-guide.tsx"];
+      }),
+      // product.tsx imports only the NoteShortcutAction type from NoteShortcutControls.tsx; the Mac renders none of its controls.
+      check((registry) => {
+        interaction(registry, "INT-BEHAVIOR-029").platforms.desktop.implementation!.push("components/note-shortcuts/NoteShortcutControls.tsx#NoteShortcutSettings");
+      }),
+      // Known limit: an apps/desktop file cited in both lists witnesses itself, so this wrong claim passes.
+      // The docs tell an agent to add a Mac file to the top-level list only when it renders the control.
+      check((registry) => {
+        const entry = interaction(registry, "INT-BEHAVIOR-001");
+        entry.platforms.desktop.implementation = ["apps/desktop/src/export-screen.tsx"];
+        entry.implementation!.push("apps/desktop/src/export-screen.tsx");
+      }),
+    ]);
+    expect(typeOnly.status).toBe(1);
+    expect(typeOnly.output).toContain("INT-SHELL-003 desktop needs its cited apps/desktop files (apps/desktop/src/onboarding-guide.tsx) to reach the control: they import none of the top-level implementation's interactive files");
+    expect(typeOnlyShared.status).toBe(1);
+    expect(typeOnlyShared.output).toContain("INT-BEHAVIOR-029 desktop needs its cited apps/desktop files (apps/desktop/src/product.tsx) to reach the control: they do not import the desktop record's shared files components/note-shortcuts/NoteShortcutControls.tsx");
+    expect(selfCited.status).toBe(0);
+    expect(selfCited.output).toContain("interactions:check passed");
   });
 });

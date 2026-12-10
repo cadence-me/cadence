@@ -11550,8 +11550,7 @@
           "applicability": "applicable",
           "status": "implemented",
           "implementation": [
-            "apps/desktop/src/product.tsx#Product",
-            "components/note-shortcuts/NoteShortcutControls.tsx#NoteShortcutSettings"
+            "apps/desktop/src/product.tsx#Product"
           ],
           "evidence": [
             "tests/occurrence-note-shortcuts-ui.test.tsx",
@@ -11964,14 +11963,13 @@
           "implementation": [
             "apps/desktop/src/product.tsx",
             "apps/desktop/src/settings-screen.tsx",
-            "apps/desktop/src/local-note-shortcut.service.ts",
-            "components/note-shortcuts/NoteShortcutControls.tsx#DayNoteShortcutSettings"
+            "apps/desktop/src/local-note-shortcut.service.ts"
           ],
           "evidence": [
             "tests/local-day-note-shortcuts.test.ts",
             "tests/day-note-shortcuts-ui.test.tsx"
           ],
-          "reason": "Shared DayNoteShortcutSettings with a local callback; the native store reads day notes and commits the pool through SQLite migration 0023 (Rust test day_note_shortcut_pool_reads_day_notes_commits_and_excludes_shortcut_saves). Account sync contract 4 carries the pool. Installed-app acceptance is recorded separately."
+          "reason": "Shared NoteEditor chips, dismissed through NoteShortcutDismissProvider with a local callback in product.tsx; the native store reads day notes and commits the pool through SQLite migration 0023 (Rust test day_note_shortcut_pool_reads_day_notes_commits_and_excludes_shortcut_saves). Account sync contract 4 carries the pool. Installed-app acceptance is recorded separately."
         },
         "marketing": {
           "applicability": "not_applicable",

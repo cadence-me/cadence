@@ -326,6 +326,25 @@ describe("desktop import witness", () => {
     expect(graph.reach("apps/desktop/src/b-screen.tsx").has("components/B.tsx")).toBe(true);
   });
 
+  it("does not follow an import or export the compiler erases", () => {
+    const typed = importGraph({
+      isFile: (file) => ["m.ts", "t1.ts", "t2.ts", "t3.ts", "t4.ts", "r1.ts", "r2.ts"].includes(file),
+      read: (file) =>
+        file === "m.ts"
+          ? [
+              `import type { A } from "./t1";`,
+              `import { type B } from "./t2";`,
+              `export type { C } from "./t3";`,
+              `export { type D } from "./t4";`,
+              `import { type E, e } from "./r1";`,
+              `import type { F } from "./r2";`,
+              `import { f } from "./r2";`,
+            ].join("\n")
+          : "",
+    });
+    expect([...typed.reach("m.ts")].sort()).toEqual(["m.ts", "r1.ts", "r2.ts"]);
+  });
+
   it("passes when a cited desktop file imports the control", () => {
     expect(inspect([desktopImplemented("INT-A-001", ["components/A.tsx"], ["apps/desktop/src/a-screen.tsx", "components/A.tsx"])])).toEqual([]);
   });
