@@ -1,4 +1,5 @@
 import { planNativeReminderRequests } from "@cadence/core/resolvers/native-reminder.resolver";
+import { formatClockTimeLabel } from "@cadence/core/services/schedule";
 import { Temporal } from "@js-temporal/polyfill";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -706,5 +707,17 @@ describe("reminder correctness audit", () => {
       { id: `cadence.local.${occurrences[1]!.id}`, fireAt: "2026-05-01T17:55:00Z" },
       { id: `cadence.local.${occurrences[0]!.id}`, fireAt: "2026-05-01T18:00:00Z" },
     ]);
+  });
+
+  it("words Mac reminder bodies with a host clock-time formatter when one is passed (Ticket 401)", () => {
+    const input = { behaviors: [behavior], occurrences: [occurrence], now: Temporal.Instant.from("2026-05-01T17:00:00Z"), targetThrough: now };
+    const twentyFourHour = ({ hour, minute }: { hour: number; minute: number }) =>
+      `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
+    const [english] = planNativeReminderRequests(input);
+    const [hosted] = planNativeReminderRequests({ ...input, formatClockTime: twentyFourHour });
+    const start = occurrence.schedule_start_time;
+    expect(english!.body).toContain(formatClockTimeLabel(start));
+    expect(hosted).toEqual({ ...english, body: english!.body.replace(formatClockTimeLabel(start), formatClockTimeLabel(start, twentyFourHour)) });
+    expect(hosted!.body).toMatch(/\b\d{2}:\d{2}\b/);
   });
 });

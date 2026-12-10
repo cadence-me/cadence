@@ -106,6 +106,10 @@ Check the cited entry before acting on a row.
 
 ## Recent entries
 
+## Ticket 401 complete: core gives the same results in every locale — December 10, 2026
+
+Pre-iOS foundation program, Wave 1 (plan step `IOS-190a`). Core no longer reads the host's default locale: `packages/core/src/text-order.ts` replaces every bare `localeCompare` and locale case call, and `npm run core:check` rejects new ones. The Temporal polyfill runs on native BigInt through a `jsbi` alias in the Next.js, Mac and Vitest configurations, and `formatClockTimeLabel` accepts an injected formatter. No pinned fingerprint or export changed. Lists sorted in the browser or the Mac now use English collation whatever the person's language. `npm run verify` passed except load timeouts in three files that pass alone. Platform impact: Ticket 401 table. Messaging impact: none.
+
 ## Ticket 399 complete: eight restore, export and web generation defects fixed — December 10, 2026
 
 Pre-iOS foundation program, Wave 0. Fixes B12 (web generation after a westward timezone change), B13, B22, B23 (restore write plan), B31, B33 (restore matching), B32 (cleared description) and B34 (export timezone of an Occurrence with no configuration event) from `docs/qa/2026-12-09-sync-chaos-simulator.md`; each "known bug" repro is now a regression test. Review added: status events ordered by instant, and a provenance mapping reserves a time entry only for rows the backup holds. B33 covers one unmatched shared time and one entry to create. `npm run verify`, `npm run local -- rehearse` and the restore sim repros passed. Web and Mac share the planners. Platform impact: Ticket 399 table. Messaging impact: none.

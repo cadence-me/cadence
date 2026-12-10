@@ -73,3 +73,30 @@ test("core rejects building or parsing a JavaScript Date and points at Temporal 
   expect(allowed.output).toMatch(/core:check passed/);
   expect(allowed.status).toBe(0);
 }, 15_000);
+
+test("core rejects comparisons, case folding and Intl formatters that read the host locale (Ticket 401)", () => {
+  for (const [source, use] of [
+    ['export const order = (a: string, b: string) => a.localeCompare(b);', "localeCompare(…) without a locale"],
+    ['export const order = (a: string, b: string) => a.localeCompare(b, undefined);', "localeCompare(…) without a locale"],
+    ['export const key = (a: string) => a.toLocaleLowerCase();', "toLocaleLowerCase(…) without a locale"],
+    ['export const key = (a: string) => a.toLocaleUpperCase();', "toLocaleUpperCase(…) without a locale"],
+    ['export const label = (n: number) => n.toLocaleString();', "toLocaleString(…) without a locale"],
+    ['export const order = new Intl.Collator();', "Intl.Collator(…) without a locale"],
+    ['export const format = new Intl.DateTimeFormat(undefined, { hour: "numeric" });', "Intl.DateTimeFormat(…) without a locale"],
+  ] as const) {
+    const result = checkFixture(source);
+    expect(result.status, source).toBe(1);
+    expect(result.output).toContain(use);
+    expect(result.output).toContain("packages/core/src/text-order.ts");
+  }
+  for (const source of [
+    'export const order = (a: string, b: string) => a.localeCompare(b, "en-US");',
+    'export const key = (a: string) => a.toLocaleLowerCase("en-US");',
+    'export const label = (n: number) => n.toLocaleString("en-US");',
+    'export const order = new Intl.Collator("en-US");',
+    'export const zones = Intl.DateTimeFormat.supportedLocalesOf(["en-US"]);',
+    'export const key = (a: string) => a.toLowerCase();',
+  ]) {
+    expect(checkFixture(source).status, source).toBe(0);
+  }
+}, 30_000);

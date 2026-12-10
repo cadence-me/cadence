@@ -1,5 +1,6 @@
 import rawLibrary from "../data/chat-starters.json";
 import type { ChatStarter } from "../types/chat";
+import { compareDisplayText } from "../text-order";
 
 /**
  * Chat starter questions (advisor plan Phase 5B, Emi's ask on Nov 20).
@@ -111,13 +112,13 @@ function dayHash(text: string): number {
 function lowest(behaviors: readonly ChatStarterBehaviorFacts[]) {
   const { maxRate, minDecided } = CHAT_STARTER_THRESHOLDS.low;
   return [...behaviors].filter((row) => row.rate !== null && row.decided >= minDecided && row.rate <= maxRate)
-    .sort((a, b) => a.rate! - b.rate! || b.decided - a.decided || a.title.localeCompare(b.title))[0] ?? null;
+    .sort((a, b) => a.rate! - b.rate! || b.decided - a.decided || compareDisplayText(a.title, b.title))[0] ?? null;
 }
 
 function steadiest(behaviors: readonly ChatStarterBehaviorFacts[]) {
   const { minRate, minDecided } = CHAT_STARTER_THRESHOLDS.steady;
   return [...behaviors].filter((row) => row.rate !== null && row.decided >= minDecided && row.rate >= minRate)
-    .sort((a, b) => b.rate! - a.rate! || b.decided - a.decided || a.title.localeCompare(b.title))[0] ?? null;
+    .sort((a, b) => b.rate! - a.rate! || b.decided - a.decided || compareDisplayText(a.title, b.title))[0] ?? null;
 }
 
 function weekShift(facts: ChatStarterFacts): "down" | "up" | null {

@@ -13,6 +13,7 @@ import type { OccurrenceStatus } from "../types/database";
 import type { PortabilityConfigurationEventRow, PortabilityDefinitionEventRow, PortabilityTimeSessionRow, PortabilityMappingRow, PortabilityNoteRow, PortabilityInterventionRow, PortabilityImportRunRow } from "../types/portability-rows";
 import { DEFAULT_TIMEZONE, type RecurrenceRule } from "../types/recurrence";
 import { parseArchiveNotes } from "../resolvers/archive-note.resolver";
+import { compareCodePoints } from "../text-order";
 const BEHAVIORLOG_RECURRENCE_PROFILE = "behaviorlog.calendar_simple.v1";
 
 export function assembleBehaviorLogExistingRecords(input: {
@@ -30,7 +31,7 @@ export function assembleBehaviorLogExistingRecords(input: {
   );
   const boundariesByBehavior = new Map<string, PortabilityConfigurationEventRow[]>();
   for (const event of input.configurationEvents.filter(isBehaviorLogScheduleBoundary).sort(
-    (left, right) => Temporal.Instant.compare(left.recorded_at, right.recorded_at) || left.id.localeCompare(right.id),
+    (left, right) => Temporal.Instant.compare(left.recorded_at, right.recorded_at) || compareCodePoints(left.id, right.id),
   )) {
     const boundaries = boundariesByBehavior.get(event.behavior_id) ?? [];
     boundaries.push(event);

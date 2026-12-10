@@ -11,6 +11,7 @@ import type {
   SubBehaviorLinkValidation,
   SubBehaviorRole,
 } from "../types/sub-behavior";
+import { compareCodePoints, compareDisplayText } from "../text-order";
 
 export { SUB_BEHAVIOR_MAX_DEPTH } from "../types/sub-behavior";
 
@@ -162,8 +163,8 @@ export function compareSubBehaviors(
   right: Pick<SubBehaviorLinkFacts, "id" | "title" | "subBehaviorSortOrder">,
 ): number {
   return (left.subBehaviorSortOrder ?? 0) - (right.subBehaviorSortOrder ?? 0)
-    || (left.title ?? "").localeCompare(right.title ?? "")
-    || left.id.localeCompare(right.id);
+    || compareDisplayText(left.title ?? "", right.title ?? "")
+    || compareCodePoints(left.id, right.id);
 }
 
 export function sortSubBehaviors<T extends Pick<SubBehaviorLinkFacts, "id" | "title" | "subBehaviorSortOrder">>(
@@ -401,7 +402,7 @@ function stableJson(value: Json): Json {
   if (value !== null && typeof value === "object") {
     return Object.fromEntries(Object.entries(value)
       .filter(([, nested]) => nested !== undefined)
-      .sort(([left], [right]) => left.localeCompare(right))
+      .sort(([left], [right]) => compareCodePoints(left, right))
       .map(([key, nested]) => [key, stableJson(nested as Json)]));
   }
   return value;

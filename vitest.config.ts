@@ -72,11 +72,19 @@ const commonExclude = [
 ];
 
 const pureNodeFiles = runWebClientTest ? [] : findPureNodeTestFiles(rootDir);
-const alias = { "@": rootDir };
+/**
+ * Ticket 401: run @js-temporal/polyfill on native BigInt, as the web and Mac builds do. The polyfill
+ * imports `jsbi`; the alias swaps in packages/core/src/temporal-native-bigint.ts. Inlining the
+ * polyfill sends it through Vite's resolver, so the alias applies (an externalized package would
+ * load `jsbi` through Node instead).
+ */
+const alias = { "@": rootDir, jsbi: path.join(rootDir, "packages/core/src/temporal-native-bigint.ts") };
+const server = { deps: { inline: ["@js-temporal/polyfill"] } };
 
 export default defineConfig({
   resolve: { alias },
   test: {
+    server,
     pool: "threads",
     exclude: commonExclude,
     environment: "node",
@@ -86,6 +94,7 @@ export default defineConfig({
           {
             resolve: { alias },
             test: {
+              server,
               name: "web-client",
               pool: "threads",
               exclude: commonExclude,
@@ -98,6 +107,7 @@ export default defineConfig({
           {
             resolve: { alias },
             test: {
+              server,
               name: "node-shared",
               pool: "threads",
               include: pureNodeFiles,
@@ -110,6 +120,7 @@ export default defineConfig({
           {
             resolve: { alias },
             test: {
+              server,
               name: "isolated",
               pool: "threads",
               exclude: [...commonExclude, ...pureNodeFiles],

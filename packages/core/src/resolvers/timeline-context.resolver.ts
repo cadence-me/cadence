@@ -20,6 +20,7 @@ import {
   resolveOccurrenceTimeTracking,
   trackedDurationWins,
 } from "./time-tracking.resolver";
+import { compareCodePoints } from "../text-order";
 
 export const DURATION_ESTIMATE_MIN_SAMPLES = 1;
 export const DURATION_ESTIMATE_LOOKBACK_DAYS = 90;
@@ -227,7 +228,7 @@ export function resolveBehaviorDurationSources(input: Readonly<{
   // The median of the 10 most recent tracked completions, so one long session
   // (a timer left running) cannot move the figure.
   const recent = recentMedianSeconds([...samples]
-    .sort((left, right) => right.localDate.localeCompare(left.localDate))
+    .sort((left, right) => compareCodePoints(right.localDate, left.localDate))
     .map((sample) => sample.seconds));
   if (!recent) throw new Error("Duration samples cannot be empty here.");
   return {

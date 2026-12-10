@@ -19,6 +19,7 @@ import {
   type BriefingPlanRejection,
   type BriefingPlanResult,
 } from "../types/briefing-plan";
+import { compareCodePoints } from "../text-order";
 
 type Block = Readonly<{
   start: Temporal.Instant;
@@ -83,7 +84,7 @@ function routineSlots(occurrences: readonly AdvisorOccurrence[], localDate: stri
   const byRef = new Map<string, readonly AdvisorOccurrence[]>();
   for (const members of groups.values()) {
     if (members.length < 2) continue;
-    const ordered = [...members].sort((left, right) => left.routine!.stepOrder - right.routine!.stepOrder || left.ref.localeCompare(right.ref));
+    const ordered = [...members].sort((left, right) => left.routine!.stepOrder - right.routine!.stepOrder || compareCodePoints(left.ref, right.ref));
     for (const member of ordered) byRef.set(member.ref, ordered);
   }
   return byRef;
@@ -198,7 +199,7 @@ export function planBriefing(input: BriefingPlanInput): BriefingPlanResult {
   let noChangeCount = 0;
   let noFeasibleCount = 0;
 
-  for (const movable of [...input.movableOccurrences].sort((left, right) => left.occurrenceRef.localeCompare(right.occurrenceRef))) {
+  for (const movable of [...input.movableOccurrences].sort((left, right) => compareCodePoints(left.occurrenceRef, right.occurrenceRef))) {
     const occurrence = occurrences.get(movable.occurrenceRef);
     if (!occurrence) {
       noFeasibleCount += 1;
@@ -310,7 +311,7 @@ export function planBriefing(input: BriefingPlanInput): BriefingPlanResult {
     ],
   }));
   const uniqueRejections = [...new Map(rejections.map((item) => [`${item.occurrenceRef ?? ""}:${item.code}`, item])).values()]
-    .sort((left, right) => (left.occurrenceRef ?? "").localeCompare(right.occurrenceRef ?? "") || left.code.localeCompare(right.code));
+    .sort((left, right) => compareCodePoints(left.occurrenceRef ?? "", right.occurrenceRef ?? "") || compareCodePoints(left.code, right.code));
 
   if (options.length > 0) return result(base, "scheduling_options", "options", options, uniqueRejections);
   return result(
@@ -364,7 +365,7 @@ function resolveDayEvidence(
       const start = instant(occurrence.scheduledFor, "occurrence.scheduledFor");
       return Temporal.Instant.compare(start, dayStart) >= 0 && Temporal.Instant.compare(start, dayEnd) < 0;
     })
-    .sort((left, right) => left.ref.localeCompare(right.ref));
+    .sort((left, right) => compareCodePoints(left.ref, right.ref));
   // Known events from each current source stay observable when another source is missing.
   const observedCalendarBlocks = calendar === "current_complete" || calendar === "current_partial"
     ? calendars.filter((item) => isCurrentFreshness(sourceFreshness(input, item, now, contextIsCurrent)))
@@ -636,8 +637,8 @@ function compareDayEvidence(left: DayEvidenceDraft, right: DayEvidenceDraft): nu
   const priority = { known_overlap: 0, tight_transition: 1, feasible_opportunity: 2, unknown_feasibility: 3 } as const;
   return priority[left.kind] - priority[right.kind]
     || Temporal.Instant.compare(left.sortAt, right.sortAt)
-    || left.refs.occurrenceRefs.join("\0").localeCompare(right.refs.occurrenceRefs.join("\0"))
-    || left.refs.calendarEventRefs.join("\0").localeCompare(right.refs.calendarEventRefs.join("\0"));
+    || compareCodePoints(left.refs.occurrenceRefs.join("\0"), right.refs.occurrenceRefs.join("\0"))
+    || compareCodePoints(left.refs.calendarEventRefs.join("\0"), right.refs.calendarEventRefs.join("\0"));
 }
 
 function dayEvidenceRejections(resolution: DayEvidenceResolution): BriefingPlanRejection[] {
@@ -744,7 +745,7 @@ function flexibleOccurrenceBlocks(
   const placed: Block[] = [];
   const ranges = today.filter((occurrence) => occurrence.ref !== movingRef)
     .filter((occurrence) => occurrence.schedule.kind === "range" && occurrence.duration.kind === "known")
-    .sort((left, right) => left.scheduledFor.localeCompare(right.scheduledFor) || left.ref.localeCompare(right.ref));
+    .sort((left, right) => compareCodePoints(left.scheduledFor, right.scheduledFor) || compareCodePoints(left.ref, right.ref));
   for (const occurrence of ranges) {
     if (occurrence.duration.kind !== "known") continue;
     const spanStart = later(instant(occurrence.scheduledFor, "occurrence.scheduledFor"), packing?.now ?? instant(occurrence.scheduledFor, "occurrence.scheduledFor"));
@@ -828,7 +829,7 @@ function selectOnePerOccurrence(candidates: readonly Candidate[], limit: number,
   const order = [...byOccurrence.values()].sort((left, right) =>
     Number(right[0]!.currentOverlaps) - Number(left[0]!.currentOverlaps)
     || Temporal.Instant.compare(instant(left[0]!.current.startAt, "current start"), instant(right[0]!.current.startAt, "current start"))
-    || left[0]!.occurrenceRef.localeCompare(right[0]!.occurrenceRef));
+    || compareCodePoints(left[0]!.occurrenceRef, right[0]!.occurrenceRef));
   const chosen: Candidate[] = [];
   const collides = (start: Temporal.Instant, seconds: number) => chosen.find((other) =>
     overlaps(start.subtract({ seconds: bufferSeconds }), start.add({ milliseconds: durationMilliseconds(seconds + bufferSeconds) }),
@@ -859,7 +860,7 @@ function compareCandidates(left: Candidate, right: Candidate, preference: Briefi
     return left.distanceMilliseconds - right.distanceMilliseconds;
   }
   return Temporal.Instant.compare(instant(left.proposed.startAt, "candidate start"), instant(right.proposed.startAt, "candidate start"))
-    || left.occurrenceRef.localeCompare(right.occurrenceRef);
+    || compareCodePoints(left.occurrenceRef, right.occurrenceRef);
 }
 
 function interval(start: Temporal.Instant, seconds: number): BriefingPlanInterval {

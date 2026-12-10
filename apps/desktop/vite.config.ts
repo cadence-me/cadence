@@ -83,6 +83,13 @@ function localProductAssets(): Plugin {
 
 export default defineConfig({
   plugins: [localProductAssets()],
-  resolve: { alias: { "@": fileURLToPath(new URL("../..", import.meta.url)) } },
+  resolve: {
+    alias: {
+      "@": fileURLToPath(new URL("../..", import.meta.url)),
+      // Ticket 401: @js-temporal/polyfill on native BigInt instead of the JSBI emulation
+      // (packages/core/src/temporal-native-bigint.ts explains why and what proves it).
+      jsbi: fileURLToPath(new URL("../../packages/core/src/temporal-native-bigint.ts", import.meta.url)),
+    },
+  },
   css: { postcss: { plugins: [tailwindcss()] } },
 });

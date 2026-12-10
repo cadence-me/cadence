@@ -19,6 +19,24 @@ const DATE_HELP =
   "todayIn(clock, timezone), localDayBounds(localDate, timezone), zonedInstant(localDate, wallTime, timezone)). " +
   "To format an instant, pass Intl.DateTimeFormat(...).format(instant.epochMilliseconds): it takes a number. " +
   "Take the current time as an injected instant or CadenceClock, never from the clock.";
+// Host-locale reads (Ticket 401). Core runs in hosts whose default locale is the person's, so a bare
+// localeCompare, toLocaleLowerCase or Intl constructor gives a different order, case fold or fingerprint
+// in Lithuanian, Turkish or Danish.
+const LOCALE_HELP =
+  "Core must not read the host's default locale. Use the helpers in packages/core/src/text-order.ts: " +
+  "compareCodePoints(left, right) for ids, timestamps, keys and anything that feeds a fingerprint, a stored " +
+  "or synced order, or a database-order rule; compareDisplayText(left, right) for an order a person reads; " +
+  "foldCase(value) for case-insensitive matching. Formatting must pass an explicit locale, such as \"en-US\".";
+// Method name -> index of the locale argument that must be present and not `undefined`.
+const LOCALE_METHODS = new Map([
+  ["localeCompare", 1], ["toLocaleLowerCase", 0], ["toLocaleUpperCase", 0],
+  ["toLocaleString", 0], ["toLocaleDateString", 0], ["toLocaleTimeString", 0],
+]);
+const INTL_CONSTRUCTORS = new Set([
+  "Collator", "DateTimeFormat", "NumberFormat", "PluralRules", "RelativeTimeFormat", "ListFormat",
+  "DisplayNames", "Segmenter", "DurationFormat", "Locale",
+]);
+
 /**
  * Hits that existed when the rule was added (2026-12-03), as "path under the core root" -> count.
  * A file may not exceed its count, and the count must drop when a hit is removed.
@@ -46,6 +64,27 @@ function compilerHost(options) {
     return librarySourceFiles.get(key);
   };
   return host;
+}
+
+function missingLocale(argument) {
+  return !argument || (ts.isIdentifier(argument) && argument.text === "undefined") ||
+    argument.kind === ts.SyntaxKind.VoidExpression;
+}
+
+/** Returns a description of a call that falls back to the host's default locale, or null. */
+function hostLocaleRead(node, source) {
+  if (!ts.isCallExpression(node) && !ts.isNewExpression(node)) return null;
+  const callee = node.expression;
+  if (!ts.isPropertyAccessExpression(callee)) return null;
+  const name = callee.name.text;
+  const args = node.arguments ?? [];
+  if (ts.isCallExpression(node) && LOCALE_METHODS.has(name) && callee.expression.getText(source) !== "Intl") {
+    return missingLocale(args[LOCALE_METHODS.get(name)]) ? `${name}(…) without a locale` : null;
+  }
+  if (callee.expression.getText(source) === "Intl" && INTL_CONSTRUCTORS.has(name) && missingLocale(args[0])) {
+    return `Intl.${name}(…) without a locale`;
+  }
+  return null;
 }
 
 /** Checks the core package at `coreRoot`. Returns whether it passed and the message the CLI prints. */
@@ -111,6 +150,11 @@ export function checkCorePortability(coreRoot = "packages/core") {
         }
         if (ts.isIdentifier(node) && forbiddenGlobals.has(node.text)) {
           failures.push(`${file}: forbidden core global ${node.text}`);
+        }
+        const localeRead = hostLocaleRead(node, source);
+        if (localeRead) {
+          const line = source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1;
+          failures.push(`${file}:${line}: ${localeRead} reads the host locale. ${LOCALE_HELP}`);
         }
         if (ts.isPropertyAccessExpression(node) &&
             ((node.expression.getText(source) === "Date" && node.name.text === "now") ||
