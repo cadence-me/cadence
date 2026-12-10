@@ -833,7 +833,7 @@ repair release includes its table migration without activating Note shortcut UI.
 ## Sync contract
 
 Desktop sends `ACCOUNT_SYNC_CONTRACT` from
-`packages/core/src/resolvers/account-sync.resolver.ts` with every hosted read and
+`packages/core/src/sync-contract/account-sync.contract.ts` with every hosted read and
 apply. The server returns only that contract's kinds and fields, and it keeps
 hosted fields that this build cannot see. The native reader stays strict. Any
 unexpected field therefore signals a server projection fault, not a newer
@@ -852,6 +852,37 @@ Rules for a schema change:
 - **Breaking** (a rename, a removal, a change in meaning or allowed values, or a
   cross-row invariant that old builds could violate): also raise
   `account_sync_min_writer_contract()`. Builds below it show "Update Cadence".
+
+One source (Ticket 397). `packages/core/src/sync-contract/account-sync.contract.ts`
+holds every kind, field, `since`, default and row rule. TypeScript imports it.
+`npm run codegen` writes from it:
+
+- `apps/desktop/src-tauri/src/local_store/sync_contract.generated.rs`: the
+  `AccountSyncEntityKind` enum, the synced row structs (`deny_unknown_fields`), their
+  `StoredRow` impls and `UPSERT_REQUIRED`. `rows.rs` re-exports them. This renderer is
+  the template for a future Swift generator for iOS, so the schema stays
+  language-neutral except for the `rust` type overrides and `serdeDefault`.
+- `packages/core/src/sync-contract/shapes/contract-<n>.json`: one add-only file per
+  contract from 13. A file on `origin/main` never changes meaning; a shape change needs
+  a new contract.
+- `tests/sql/account-sync-contract-shape.generated.sql`: the shape smoke. The Local
+  Supabase rehearsal runs it against all migrations. It checks the current contract,
+  the exact columns and nullability of every synced table, the three hosted registries,
+  and, for every contract from 1 to the current one, the kinds and fields
+  `project_account_sync_snapshot` shows.
+
+`npm run codegen:check` compares the schema with the hand-written copies (the hosted
+registry rows, the frozen list in `tests/sql/account-sync-contract-smoke.sql`,
+`lib/db/database.types.ts`, the `import.rs` snapshot keys and the kind flags in
+`sync_apply.rs`). The frozen list stays hand-written as an independent witness, and
+covers every synced table, `occurrence_moves` included.
+
+Owner decision (Ticket 397, December 10, 2026): a Mac Behavior upsert may omit
+`archive_notes` and `routine_schedule`. Both have defaults, so the generated
+`Behavior::UPSERT_REQUIRED` would otherwise name them, and the Mac has never required
+them. This is recorded as `upsertMayOmit` in the schema, not as drift. `codegen:check`
+refuses an `upsertMayOmit` that does not start with "Owner decision": an agent never
+adds one to make a check pass.
 
 ## Dependency-safe synchronization (Ticket 130)
 

@@ -21482,3 +21482,12 @@ Each defect had a `known bug:` repro from Ticket 395. Each repro is now a passin
 Messaging impact: none.
 
 Verification: `npm run test` passed (507 files, 8,853 tests). The five repro files, pure and sim, passed twice (23 tests each run). All 25 `sync-known-bugs` files (102 tests) passed against the local chaos stack, so no other pinned repro changed. `npm run behaviorlog:conformance`, `npm run core:check` and `npm run local -- rehearse` (12 phases) passed. `npm run verify` passed every step. An earlier run timed out once in `tests/advisor-coach-eval.test.ts` under load, as Ticket 396 recorded; it passes on its own. New focused tests: `tests/behaviorlog-export-generation-timezone.test.ts` (B34), a B12 case in `tests/occurrence.service.test.ts` and a B23 case in `tests/export-import-restore-sub-behaviors.test.ts`. Each one fails without its fix.
+
+Account sync pull request (decisions 4 and 5): `npm run codegen` also writes
+`tests/sql/account-sync-contract-shape.generated.sql`. The Local Supabase rehearsal runs
+it against all migrations; it checks the current contract, every synced table's exact
+columns, the three hosted registries, and what each contract from 1 to the current one
+reads through `project_account_sync_snapshot`. The hand-written frozen list now covers
+`occurrence_moves` and stays as an independent witness. `upsertMayOmit` must record an
+owner decision; `archive_notes` and `routine_schedule` carry one. The schema's comment
+lines are plain text, so a Swift renderer can reuse them.
