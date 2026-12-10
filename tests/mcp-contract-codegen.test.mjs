@@ -10,12 +10,25 @@ import { runCodegen } from '../scripts/codegen.mjs';
 import {
   CONTRACT_VERSION_TOKEN, DEVELOPER_REFERENCE_PATH, FIXTURE_DIRECTORY, MANIFEST_PATH, generator, parseFixture,
 } from '../scripts/codegen/mcp-contract.generator.mjs';
-import { LOCK_PATH, bumpBetween, checkLock, contractChanges, formatJson, lockEntry, nextLock } from '../scripts/codegen/mcp-contract-lock.mjs';
+import {
+  LOCK_PATH, bumpBetween, checkLock, compareVersions, contractChanges, formatJson, lockEntry, nextLock, nextVersion, parseVersion,
+} from '../scripts/codegen/mcp-contract-lock.mjs';
 
 const repoRoot = resolve(import.meta.dirname, '..');
 const committedLock = JSON.parse(readFileSync(resolve(repoRoot, LOCK_PATH), 'utf8'));
+// No version or tool count is written here: every expectation follows the registry, so a
+// contract bump or a new tool edits nothing in this file.
 const PUBLISHED = contract.INTEGRATION_CONTRACT_VERSION;
 const ALONGSIDE = contract.INTEGRATION_ALONGSIDE_CONTRACT_VERSION;
+const [PATCH, MINOR, MAJOR] = ['patch', 'minor', 'major'].map((bump) => nextVersion(PUBLISHED, bump));
+/** An alongside version above both the merged one and `published`, by at least `bump` from the merged one. */
+const alongsideAbove = (published, bump = 'minor') => nextVersion(compareVersions(published, ALONGSIDE) > 0 ? published : ALONGSIDE, bump);
+const BELOW = (() => {
+  const [major, minor, patch] = parseVersion(PUBLISHED);
+  return patch > 0 ? `${major}.${minor}.${patch - 1}` : minor > 0 ? `${major}.${minor - 1}.0` : `${major - 1}.0.0`;
+})();
+const [FIRST, SECOND, THIRD] = contract.INTEGRATION_OPERATION_NAMES;
+const lockFor = (lock, sequence, version) => lock[sequence].find((item) => item.version === version);
 
 /**
  * The loaded contract with one change: `edit` maps the operation list (published
@@ -41,10 +54,12 @@ const entries = (loaded) => ({ published: lockEntry(loaded), alongside: lockEntr
 /** checkLock as it runs after the lock is merged: every committed entry is on origin/main. */
 const afterMerge = (loaded) => checkLock({ committed: committedLock, base: committedLock, current: entries(loaded) });
 
-const echo = (since) => ({
-  ...contract.INTEGRATION_OPERATIONS.list_categories, name: 'get_prototype_echo', title: 'Get prototype echo',
-  description: 'Returns the text it was given. It reads no account data and changes nothing.', since,
-});
+/** A read tool the registry never holds, added at the end. */
+const PROBE = 'zz_lock_rule_probe';
+const probe = (since) => (operations) => [...operations, {
+  ...contract.INTEGRATION_OPERATIONS[FIRST], name: PROBE, title: 'Lock rule probe',
+  description: 'Returns nothing useful. It exists only inside tests/mcp-contract-codegen.test.mjs.', since,
+}];
 const withDescription = (name, text) => (operations) => operations.map((operation) => (operation.name === name ? { ...operation, description: text } : operation));
 
 describe('mcp-contract generator', () => {
@@ -107,21 +122,21 @@ describe('contract lock entries', () => {
 
 describe('rule R1: a merged version never changes (replaces the version literal and the tools/list hash pin)', () => {
   it('fails a description change without a version bump and asks for a patch', () => {
-    const failures = afterMerge(variant({ edit: withDescription('get_timeline', 'Reworded description of the Timeline tool for this test only.') }));
+    const failures = afterMerge(variant({ edit: withDescription(THIRD, 'Reworded description of this tool for tests/mcp-contract-codegen.test.mjs only.') }));
     expect(failures).toHaveLength(2);
     expect(failures[0]).toContain(`contract ${PUBLISHED} is frozen`);
-    expect(failures[0]).toContain('title or description wording of get_timeline changed');
+    expect(failures[0]).toContain(`title or description wording of ${THIRD} changed`);
     expect(failures[0]).toContain('at least a patch bump');
-    expect(failures[0]).toContain('set INTEGRATION_CONTRACT_VERSION in packages/core/src/integration/version.ts to 1.8.1 or higher');
+    expect(failures[0]).toContain(`set INTEGRATION_CONTRACT_VERSION in packages/core/src/integration/version.ts to ${PATCH} or higher`);
     // The alongside edition is built from the same registry, so it changed too.
     expect(failures[1]).toContain(`alongside edition ${ALONGSIDE} is frozen`);
   });
 
   it('fails a schema change without a version bump and asks for a minor', () => {
-    const edit = (operations) => operations.map((operation) => (operation.name === 'list_periods'
+    const edit = (operations) => operations.map((operation) => (operation.name === SECOND
       ? { ...operation, input: { ...operation.input, schema: { ...operation.input.schema, maxProperties: 9 } } } : operation));
     const [failure] = afterMerge(variant({ edit }));
-    expect(failure).toContain('schema, annotations, scope or errors of list_periods changed');
+    expect(failure).toContain(`schema, annotations, scope or errors of ${SECOND} changed`);
     expect(failure).toContain('at least a minor bump');
   });
 
@@ -131,48 +146,49 @@ describe('rule R1: a merged version never changes (replaces the version literal 
   });
 
   it('fails an added tool without a bump and names the since to set', () => {
-    const [failure] = afterMerge(variant({ edit: (operations) => [...operations, echo('1.0.0')] }));
-    expect(failure).toContain('added tool get_prototype_echo');
-    expect(failure).toContain('to 1.9.0 or higher, give each added tool since: "1.9.0"');
+    const [failure] = afterMerge(variant({ edit: probe('1.0.0') }));
+    expect(failure).toContain(`added tool ${PROBE}`);
+    expect(failure).toContain(`to ${MINOR} or higher, give each added tool since: "${MINOR}"`);
   });
 
   it('treats every committed entry as frozen when Git cannot name a merge base', () => {
-    const failures = checkLock({ committed: committedLock, base: undefined, current: entries(variant({ edit: withDescription('fetch', 'Reworded fetch description for this test only, long enough.') })) });
+    const failures = checkLock({ committed: committedLock, base: undefined, current: entries(variant({ edit: withDescription(FIRST, 'Reworded description for tests/mcp-contract-codegen.test.mjs only.') })) });
     expect(failures[0]).toContain(`contract ${PUBLISHED} is frozen`);
   });
 });
 
 describe('rule R3: the bump matches the change (replaces the name list and the since map)', () => {
   it('accepts an added tool with a minor bump, since equal to it, and the alongside edition above it', () => {
-    expect(afterMerge(variant({ edit: (operations) => [...operations, echo('1.9.0')], version: '1.9.0', alongsideVersion: '1.10.0' }))).toEqual([]);
+    expect(afterMerge(variant({ edit: probe(MINOR), version: MINOR, alongsideVersion: alongsideAbove(MINOR) }))).toEqual([]);
   });
 
   it('refuses an added tool with only a patch bump', () => {
-    const failures = afterMerge(variant({ edit: (operations) => [...operations, echo('1.8.1')], version: '1.8.1' }));
-    expect(failures.join('\n')).toContain(`contract ${PUBLISHED} -> 1.8.1 is a patch bump, but added tool get_prototype_echo needs at least a minor bump`);
+    const failures = afterMerge(variant({ edit: probe(PATCH), version: PATCH, alongsideVersion: alongsideAbove(PATCH) }));
+    expect(failures).toEqual([expect.stringContaining(`contract ${PUBLISHED} -> ${PATCH} is a patch bump, but added tool ${PROBE} needs at least a minor bump`)]);
   });
 
   it('refuses an added tool whose since is not the new version', () => {
-    const failures = afterMerge(variant({ edit: (operations) => [...operations, echo('1.0.0')], version: '1.9.0', alongsideVersion: '1.10.0' }));
-    expect(failures).toEqual([expect.stringContaining('get_prototype_echo is new in 1.9.0 but its since is "1.0.0"')]);
+    const failures = afterMerge(variant({ edit: probe('1.0.0'), version: MINOR, alongsideVersion: alongsideAbove(MINOR) }));
+    expect(failures).toEqual([expect.stringContaining(`${PROBE} is new in ${MINOR} but its since is "1.0.0"`)]);
   });
 
   it('refuses a changed since on an existing tool', () => {
-    const edit = (operations) => operations.map((operation) => (operation.name === 'list_periods' ? { ...operation, since: '1.0.0' } : operation));
-    const failures = afterMerge(variant({ edit, version: '1.8.1', alongsideVersion: '1.10.0' }));
-    expect(failures).toEqual([expect.stringContaining('list_periods changed its since from "1.8.0" to "1.0.0"')]);
+    const since = contract.INTEGRATION_OPERATIONS[SECOND].since;
+    const edit = (operations) => operations.map((operation) => (operation.name === SECOND ? { ...operation, since: '0.1.0' } : operation));
+    const failures = afterMerge(variant({ edit, version: PATCH, alongsideVersion: alongsideAbove(PATCH) }));
+    expect(failures).toEqual([expect.stringContaining(`${SECOND} changed its since from "${since}" to "0.1.0"`)]);
   });
 
   it('needs a major bump to remove or rename a tool', () => {
-    const removed = (operations) => operations.filter((operation) => operation.name !== 'list_categories');
-    expect(afterMerge(variant({ edit: removed, version: '1.9.0', alongsideVersion: '1.10.0' })).join('\n')).toContain('removed tool list_categories needs at least a major bump');
-    expect(afterMerge(variant({ edit: removed, version: '2.0.0', alongsideVersion: '2.1.0' }))).toEqual([]);
-    const renamed = (operations) => operations.map((operation) => (operation.name === 'search' ? { ...operation, name: 'find', since: '1.9.0' } : operation));
-    expect(afterMerge(variant({ edit: renamed, version: '1.9.0', alongsideVersion: '1.10.0' })).join('\n')).toContain('removed tool search; added tool find needs at least a major bump');
+    const removed = (operations) => operations.filter((operation) => operation.name !== THIRD);
+    expect(afterMerge(variant({ edit: removed, version: MINOR, alongsideVersion: alongsideAbove(MINOR) })).join('\n')).toContain(`removed tool ${THIRD} needs at least a major bump`);
+    expect(afterMerge(variant({ edit: removed, version: MAJOR, alongsideVersion: alongsideAbove(MAJOR, 'major') }))).toEqual([]);
+    const renamed = (operations) => operations.map((operation) => (operation.name === THIRD ? { ...operation, name: PROBE, since: MINOR } : operation));
+    expect(afterMerge(variant({ edit: renamed, version: MINOR, alongsideVersion: alongsideAbove(MINOR) })).join('\n')).toContain(`removed tool ${THIRD}; added tool ${PROBE} needs at least a major bump`);
   });
 
   it('refuses a version below the newest merged one', () => {
-    expect(afterMerge(variant({ version: '1.7.0' }))[0]).toContain('version 1.7.0 is not above 1.8.0');
+    expect(afterMerge(variant({ version: BELOW }))[0]).toContain(`version ${BELOW} is not above ${PUBLISHED}`);
   });
 
   it('classifies bumps', () => {
@@ -184,34 +200,34 @@ describe('rule R3: the bump matches the change (replaces the name list and the s
 
 describe('rule R2: merged lock entries are append-only', () => {
   const rewritten = structuredClone(committedLock);
-  rewritten.published[0].tools[0].since = '0.9.0';
+  lockFor(rewritten, 'published', PUBLISHED).tools[0].since = '0.1.0';
 
   it('fails when a merged entry is edited or removed', () => {
     const current = entries(contract);
     expect(checkLock({ committed: rewritten, base: committedLock, current }).join('\n')).toContain(`changed the published entry for ${PUBLISHED}, which is on origin/main`);
-    const emptied = { ...committedLock, published: [] };
+    const emptied = { ...committedLock, published: committedLock.published.filter((entry) => entry.version !== PUBLISHED) };
     expect(checkLock({ committed: emptied, base: committedLock, current }).join('\n')).toContain(`lost the published entry for ${PUBLISHED}`);
   });
 
   it('never rewrites a merged entry: codegen keeps it and the check names the fix', async () => {
-    const next = nextLock({ frozen: committedLock, current: entries(variant({ edit: withDescription('search', 'Changed search description for this test, long enough.') })), generatedFrom: committedLock.generatedFrom });
+    const next = nextLock({ frozen: committedLock, current: entries(variant({ edit: withDescription(FIRST, 'Changed description for tests/mcp-contract-codegen.test.mjs only.') })), generatedFrom: committedLock.generatedFrom });
     expect(next).toEqual(committedLock);
     // End to end: the merge base holds a lock whose entry no longer matches the registry.
     const base = structuredClone(committedLock);
-    base.published[0].contractSha256 = '0'.repeat(64);
-    base.published[0].tools[0].text = '0'.repeat(16);
+    lockFor(base, 'published', PUBLISHED).contractSha256 = '0'.repeat(64);
+    lockFor(base, 'published', PUBLISHED).tools[0].text = '0'.repeat(16);
     const git = { mergeBase: () => 'f'.repeat(40), show: (ref, path) => (path === LOCK_PATH ? formatJson(base) : null) };
     const result = await runCodegen({ root: repoRoot, check: true, generators: [generator], git });
     expect(result.exitCode).toBe(1);
-    expect(result.stderr).toContain(`contract ${PUBLISHED} is frozen (its lock entry is on origin/main) but the contract changed: title or description wording of get_account_context changed`);
+    expect(result.stderr).toContain(`contract ${PUBLISHED} is frozen (its lock entry is on origin/main) but the contract changed: title or description wording of ${FIRST} changed`);
     expect(result.stderr).toContain(`changed the published entry for ${PUBLISHED}, which is on origin/main`);
   });
 
   it('appends a new version and drops versions that were never merged', () => {
-    const current = entries(variant({ edit: (operations) => [...operations, echo('1.9.0')], version: '1.9.0', alongsideVersion: '1.10.0' }));
+    const current = entries(variant({ edit: probe(MINOR), version: MINOR, alongsideVersion: alongsideAbove(MINOR) }));
     const next = nextLock({ frozen: committedLock, current, generatedFrom: 'x' });
-    expect(next.published.map((entry) => entry.version)).toEqual([PUBLISHED, '1.9.0']);
-    expect(next.alongside.map((entry) => entry.version)).toEqual([ALONGSIDE, '1.10.0']);
+    expect(next.published.map((entry) => entry.version)).toEqual([...committedLock.published.map((entry) => entry.version), MINOR]);
+    expect(next.alongside.map((entry) => entry.version)).toEqual([...committedLock.alongside.map((entry) => entry.version), alongsideAbove(MINOR)]);
     const unmerged = nextLock({ frozen: { published: [], alongside: [] }, current: entries(contract), generatedFrom: 'x' });
     expect(unmerged.published.map((entry) => entry.version)).toEqual([PUBLISHED]);
   });
@@ -224,8 +240,8 @@ describe('rule R2: merged lock entries are append-only', () => {
 
 describe('rule R4: the alongside edition is numbered above the published contract', () => {
   it('fails when a published bump reaches the alongside version', () => {
-    const failures = afterMerge(variant({ edit: (operations) => [...operations, echo('1.9.0')], version: '1.9.0', alongsideVersion: '1.9.0' }));
+    const failures = afterMerge(variant({ edit: probe(ALONGSIDE), version: ALONGSIDE, alongsideVersion: ALONGSIDE }));
     expect(failures.join('\n')).toContain('Rule R4');
-    expect(failures.join('\n')).toContain('set INTEGRATION_ALONGSIDE_CONTRACT_VERSION in packages/core/src/integration/editions.ts to 1.10.0 or higher');
+    expect(failures.join('\n')).toContain(`set INTEGRATION_ALONGSIDE_CONTRACT_VERSION in packages/core/src/integration/editions.ts to ${nextVersion(ALONGSIDE, 'minor')} or higher`);
   });
 });
