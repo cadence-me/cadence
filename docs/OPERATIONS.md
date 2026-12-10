@@ -76,6 +76,33 @@ downloads; authorized reruns passed. Both requested token scopes reached
 
 ## Standard verification
 
+### Local self-verification (Ticket 396)
+
+Use these to check your own work end to end on this machine. Each one prints `--help`, and
+every failure names its fix. Exit codes: 0 ok, 1 a check failed, 2 a usage or environment problem.
+
+```bash
+npm run local -- up        # start or repair the local stack (loopback, ES256 key, migrations, seeded accounts)
+npm run local -- status    # one screen; exit 0 when healthy
+npm run local -- exec -- npm run smoke:rls:local   # any command with the proven local environment
+npm run local -- psql -c 'select 1'                # psql inside the database container
+npm run local -- rehearse  # CI's database gate here, about 75 s (resets the shared local database)
+npm run local:see -- /timeline [--mobile] [--script f.mjs] [--keep]   # signed-in render: png, text, aria, report.json
+npm run local:mcp -- smoke [--via route]           # every MCP tool on the working tree, real OAuth, validated
+```
+
+- The stack is shared by every worktree on the machine. `up`, `reset`, `seed` and `rehearse`
+  take a machine-wide lock. Per-worktree output goes to `.local/cadence-local/`. Shared
+  state (stack workdir, signing key, proxy socket, lock) goes to
+  `${XDG_STATE_HOME:-~/.local/state}/cadence-local/`.
+- The app environment is built from key names only. Every key in `.env*` or `.env.example`
+  is blank unless the local stack sets it, and `npm run local -- env` proves this through
+  `@next/env`. No hosted or provider value reaches a child process.
+- Seeded accounts are `cadence-local-<slug>@example.invalid`: `main` for pages, `mcp` for MCP,
+  and any slug made with `npm run local -- seed --account <slug> [--fresh]`.
+- The app clock cannot be pinned, so "today" in the rendered Timeline and in MCP results is
+  the real date.
+
 ### Disposable local Supabase rehearsal
 
 `.github/workflows/supabase-rehearsal.yml` runs on relevant pull requests and

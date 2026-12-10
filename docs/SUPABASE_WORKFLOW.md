@@ -57,6 +57,8 @@ Hosted Supabase commands require an authenticated CLI session and a linked proje
 
 ## Local environment lifecycle
 
+For agent self-verification, prefer `npm run local -- up` (see `docs/OPERATIONS.md`, "Local self-verification (Ticket 396)"). It wraps the commands below with the loopback proxy, an ES256 signing key, drift checks and seeded accounts.
+
 Use these commands during Ticket 002 and later Supabase work:
 
 ```bash

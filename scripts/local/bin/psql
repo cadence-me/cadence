@@ -1,0 +1,4 @@
+#!/usr/bin/env node
+// psql for a machine without one: runs psql inside Cadence's local database container and
+// reaches nothing but the local stack on 127.0.0.1:55322. See scripts/local/psql-shim.mjs.
+import("../psql-shim.mjs").then((shim) => shim.main(process.argv.slice(2)));
