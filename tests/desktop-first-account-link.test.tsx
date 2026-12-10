@@ -266,9 +266,12 @@ describe("first desktop account link", () => {
       choice: "import", localUnchanged: false, outboxHighWater: 2 });
     expect(planned.conflicts).toMatchObject(conflicts);
     expect(planned.conflicts).toHaveLength(conflicts.length);
-    expect(planned.hostedWrites).toMatchObject(hostedWrites);
-    expect(planned.hostedWrites).toHaveLength(hostedWrites.length);
-    expect(planned.localWrites).toEqual([]);
+    // Ticket 405: the merge also writes, to both copies, the definition event the title change needs.
+    const minted = (write: { kind: string; value?: unknown }) => write.kind === "definition_event" && (write.value as { source?: string } | null)?.source === "system";
+    const writes = planned.hostedWrites.filter((write) => !minted(write));
+    expect(writes).toMatchObject(hostedWrites);
+    expect(writes).toHaveLength(hostedWrites.length);
+    expect(planned.localWrites.filter((write) => !minted(write))).toEqual([]);
   });
 
   it("applies a post-attempt local deletion through the returned plan", () => {

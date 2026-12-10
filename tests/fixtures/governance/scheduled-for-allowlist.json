@@ -64,7 +64,7 @@
     "lib/ui/travel.ts": 2,
     "packages/core/src/data-store.ts": 1,
     "packages/core/src/integration/domain.ts": 1,
-    "packages/core/src/resolvers/account-sync.resolver.ts": 1,
+    "packages/core/src/resolvers/account-sync.resolver.ts": 2,
     "packages/core/src/resolvers/analytics.resolver.ts": 4,
     "packages/core/src/resolvers/briefing-analysis.resolver.ts": 1,
     "packages/core/src/resolvers/briefing-plan.resolver.ts": 9,
