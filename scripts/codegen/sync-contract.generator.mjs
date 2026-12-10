@@ -3,8 +3,10 @@
 // generate() writes the Rust side: AccountSyncEntityKind, the synced row structs with their
 // StoredRow impls, the upsert key lists and the SQLite shape table
 // (apps/desktop/src-tauri/src/local_store/sync_contract.generated.rs), and one add-only shape
-// file per contract from 13 to the current one (packages/core/src/sync-contract/shapes/).
-// TypeScript imports the contract module directly, so no TypeScript is generated.
+// file per contract from 13 to the current one (packages/core/src/sync-contract/shapes/), and
+// the SQL shape smoke (tests/sql/account-sync-contract-shape.generated.sql) that the Local
+// Supabase rehearsal runs against the migrated database. TypeScript imports the contract module
+// directly, so no TypeScript is generated.
 //
 // verify() compares the schema with every copy that stays hand-written because it is
 // immutable or produced elsewhere: the hosted registry rows in supabase/migrations, the
@@ -23,6 +25,7 @@ import {
   RUST_SYNC_APPLY,
   SHAPES_BASELINE,
   SHAPES_DIRECTORY,
+  SHAPE_SMOKE,
   SUPABASE_MIGRATIONS,
   checkDatabaseTypes,
   checkFrozenSmoke,
@@ -36,6 +39,7 @@ import {
   parseRegistry,
   renderRust,
   renderShape,
+  renderShapeSmoke,
   shapePath,
 } from "./sync-contract-lib.mjs";
 
@@ -69,13 +73,13 @@ export function shapeResult(schema, ctx) {
 
 export const generator = {
   name: "sync-contract",
-  description: "Account sync contract: Rust row types and the add-only shape files from the schema; checks the hosted registry, SQL smoke, database types and sync_apply.rs against it",
+  description: "Account sync contract: Rust row types, the add-only shape files and the SQL shape smoke from the schema; checks the hosted registry, SQL smoke, database types and sync_apply.rs against it",
   sources: [CONTRACT_MODULE],
   async generate(ctx) {
     const schema = await loadSchema(ctx);
     const shapes = [];
     for (let contract = SHAPES_BASELINE; contract <= schema.contract; contract += 1) shapes.push({ path: shapePath(contract), content: renderShape(schema, contract) });
-    return { outputs: [{ path: RUST_GENERATED, content: renderRust(schema) }, ...shapes] };
+    return { outputs: [{ path: RUST_GENERATED, content: renderRust(schema) }, { path: SHAPE_SMOKE, content: renderShapeSmoke(schema) }, ...shapes] };
   },
   async verify(ctx) {
     const schema = await loadSchema(ctx);

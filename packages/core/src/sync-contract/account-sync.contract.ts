@@ -1,19 +1,22 @@
 // The account sync contract: the one source for the entity kinds, their fields and the
 // contract number shared by the TypeScript planner, Cadence for Mac (Rust) and the hosted
 // registry. TypeScript imports this module; `npm run codegen` writes the Rust row types
-// (apps/desktop/src-tauri/src/local_store/sync_contract.generated.rs) and one add-only
-// shape file per contract (./shapes/contract-<n>.json) from it, and `npm run codegen:check`
-// compares it with the hosted migrations, the SQL smokes and lib/db/database.types.ts.
+// (apps/desktop/src-tauri/src/local_store/sync_contract.generated.rs), one add-only shape file
+// per contract (./shapes/contract-<n>.json) and the SQL shape smoke that the Local Supabase
+// rehearsal runs against the migrated database (tests/sql/account-sync-contract-shape.generated.sql)
+// from it, and `npm run codegen:check` compares it with the hosted migrations, the SQL smokes
+// and lib/db/database.types.ts.
 //
 // To add a synced column to an existing kind:
 // 1. Add the field below with `since: <new contract>` and `default: <value an older row reads as>`.
 // 2. Raise ACCOUNT_SYNC_CONTRACT to that contract (take the number from `npm run ids:next`).
-// 3. Run `npm run codegen`. It writes the generated Rust and the new shapes/contract-<n>.json,
-//    and warns about every hand-written copy that still disagrees, with the registry INSERT to
+// 3. Run `npm run codegen`. It writes the generated Rust, the new shapes/contract-<n>.json and
+//    the SQL shape smoke, and warns about every hand-written copy that still disagrees, with the registry INSERT to
 //    paste into the new hosted migration.
 // 4. Write the hosted migration (ALTER TABLE plus that INSERT) and the SQLite migration, then
 //    regenerate lib/db/database.types.ts. `npm run codegen:check` (in `npm run verify`) fails
-//    until every copy agrees.
+//    until every copy agrees. `npm run local -- rehearse` runs the SQL shape smoke against
+//    every migration applied to the local database.
 // The migrations, validators and merge rules stay hand-written; this module holds no rules.
 // The kind flags drive TypeScript directly. Their Rust copies stay hand-written in
 // sync_apply.rs (the history argument, the delete refusal, the UPSERT_REQUIRED reads);

@@ -31,3 +31,8 @@ export function shapePath(contract: number): string;
 export function shapeOf(schema: Schema, contract?: number): unknown;
 export function renderShape(schema: Schema, contract?: number): string;
 export function checkPublishedShapes(schema: Schema, sources: { files: string[]; baseText: ((contract: number) => string | null) | null; workingText(contract: number): string | null }): { failures: string[]; skipped: string | null };
+export const SHAPE_SMOKE: string;
+export const PARTIAL_TABLES: string[];
+export const PROFILE_OWNER_COLUMNS: string[];
+export const SHAPE_SMOKE_ID: string;
+export function renderShapeSmoke(schema: Schema): string;

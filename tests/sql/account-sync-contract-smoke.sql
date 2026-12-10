@@ -6,6 +6,8 @@
 -- in packages/core/src/sync-contract/account-sync.contract.ts, then extend this file only
 -- when the contract number moves. npm run codegen:check reads the frozen list and the
 -- kinds map below and fails when a schema column would not pass this smoke.
+-- tests/sql/account-sync-contract-shape.generated.sql checks the same tables exactly from the
+-- schema; this file stays hand-written as an independent witness.
 begin;
 
 do $$
