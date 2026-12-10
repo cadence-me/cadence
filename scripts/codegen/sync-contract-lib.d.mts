@@ -28,3 +28,8 @@ export function parseStoredRows(text: string): RustFacts["stored"];
 export function compareRust(schema: Schema, facts: RustFacts, where: { enum: string; rows: string }): string[];
 export function checkSnapshotKeys(schema: Schema, importRs: string): string[];
 export function renderRust(schema: Schema): string;
+export const SHAPES_DIRECTORY: string;
+export function shapePath(contract: number): string;
+export function shapeOf(schema: Schema): unknown;
+export function renderShape(schema: Schema): string;
+export function checkPublishedShapes(schema: Schema, sources: { baseText(contract: number): string | null; workingText(contract: number): string | null; current: string }): string[];

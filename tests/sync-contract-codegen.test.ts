@@ -25,7 +25,10 @@ import {
   parseRustStructs,
   parseStoredRows,
   registryInsert,
+  checkPublishedShapes,
   renderRust,
+  renderShape,
+  shapePath,
   upsertRequired,
 } from "../scripts/codegen/sync-contract-lib.mjs";
 import { generator } from "../scripts/codegen/sync-contract.generator.mjs";
@@ -153,7 +156,7 @@ describe("generated Rust (replaces the hand-written enum, row structs and upsert
   it("reports a hand edit of the generated file as stale, naming the schema as the source", async () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), "cadence-sync-contract-"));
     try {
-      for (const file of [CONTRACT_MODULE, SUPABASE_MIGRATIONS, CONTRACT_SMOKE, DATABASE_TYPES, RUST_IMPORT, RUST_GENERATED]) {
+      for (const file of [CONTRACT_MODULE, SUPABASE_MIGRATIONS, CONTRACT_SMOKE, DATABASE_TYPES, RUST_IMPORT, RUST_GENERATED, shapePath(original.contract)]) {
         fs.cpSync(path.join(repoRoot, file), path.join(root, file), { recursive: true });
       }
       const target = path.join(root, RUST_GENERATED);
@@ -190,5 +193,73 @@ describe("generated Rust (replaces the hand-written enum, row structs and upsert
   it("names a missing snapshot key", () => {
     const importRs = read(RUST_IMPORT).replace('"periods":super::period::owned_if_present(db,profile_id)?,', "");
     expect(checkSnapshotKeys(schema(), importRs)).toEqual([expect.stringContaining('snapshot() has no "periods" key for kind "period"')]);
+  });
+});
+
+describe("add-only shape files (the versioning guard)", () => {
+  /** A root with every file the generator reads, the canonical change applied to the contract module as text. */
+  function copyRoot(edit: (text: string) => string) {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "cadence-sync-shapes-"));
+    for (const file of [CONTRACT_MODULE, SUPABASE_MIGRATIONS, CONTRACT_SMOKE, DATABASE_TYPES, RUST_IMPORT, RUST_GENERATED, shapePath(original.contract)]) {
+      fs.cpSync(path.join(repoRoot, file), path.join(root, file), { recursive: true });
+    }
+    const contract = path.join(root, CONTRACT_MODULE);
+    const text = fs.readFileSync(contract, "utf8");
+    const next = edit(text);
+    expect(next).not.toBe(text);
+    fs.writeFileSync(contract, next);
+    return root;
+  }
+  const addFlag = (since: number) => (text: string) => text.replace(
+    '        { name: "is_opportunity",',
+    `        { name: "prototype_flag", type: "boolean", since: ${since}, default: false, serdeDefault: true },\n        { name: "is_opportunity",`,
+  );
+  /** origin/main holds the committed shape file of the current contract. */
+  const publishedGit = { mergeBase: () => "base", show: (_ref: string, file: string) => (file === shapePath(original.contract) ? read(shapePath(original.contract)) : null) };
+
+  it("fails when the shape changes under a contract number that is on origin/main, and writes nothing", async () => {
+    const root = copyRoot(addFlag(original.contract));
+    try {
+      const result = await runCodegen({ root, check: false, generators: [generator], git: publishedGit });
+      expect(result.exitCode).toBe(1);
+      expect(result.failures.join("\n")).toContain(`the shape of contract ${original.contract} changed`);
+      expect(result.failures.join("\n")).toContain(`raise ACCOUNT_SYNC_CONTRACT to ${original.contract + 1}`);
+      expect(result.written).toEqual([]);
+      expect(fs.readFileSync(path.join(root, shapePath(original.contract)), "utf8")).toBe(read(shapePath(original.contract)));
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("raising the contract writes a new shape file and leaves the published one untouched", async () => {
+    const next = original.contract + 1;
+    const root = copyRoot((text) => addFlag(next)(text).replace(`export const ACCOUNT_SYNC_CONTRACT = ${original.contract};`, `export const ACCOUNT_SYNC_CONTRACT = ${next};`));
+    try {
+      // The developer pastes the printed INSERT into a new hosted migration and regenerates the database types.
+      fs.writeFileSync(path.join(root, SUPABASE_MIGRATIONS, "29991231000000_prototype_flag.sql"), `${registryInsert(next, "behavior", "prototype_flag", false)}\n`);
+      const types = fs.readFileSync(path.join(root, DATABASE_TYPES), "utf8");
+      fs.writeFileSync(path.join(root, DATABASE_TYPES), types.replace("      behaviors: {\n        Row: {\n", "      behaviors: {\n        Row: {\n          prototype_flag: boolean\n"));
+      const result = await runCodegen({ root, check: false, generators: [generator], git: publishedGit });
+      expect(result.failures).toEqual([]);
+      expect(result.written.sort()).toEqual([RUST_GENERATED, shapePath(next)].sort());
+      expect(fs.readFileSync(path.join(root, shapePath(original.contract)), "utf8")).toBe(read(shapePath(original.contract)));
+      expect(fs.readFileSync(path.join(root, shapePath(next)), "utf8")).toContain('{"name":"prototype_flag","type":"boolean","since":14,"default":false}');
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("refuses an edited or deleted published shape file", () => {
+    const published = renderShape(schema());
+    const sources = (working: string | null) => ({ baseText: (contract: number) => (contract === 12 ? published : null), workingText: () => working, current: renderShape(schema()) });
+    expect(checkPublishedShapes(schema(), sources(published))).toEqual([]);
+    expect(checkPublishedShapes(schema(), sources(null))).toEqual([expect.stringContaining(`${shapePath(12)} differs from origin/main or is missing`)]);
+    expect(checkPublishedShapes(schema(), sources(`${published} `))).toEqual([expect.stringContaining("Rule: shape files are add-only")]);
+  });
+
+  it("does not count a field reorder as a shape change", () => {
+    const copy = schema();
+    kindOf(copy, "category").fields.reverse();
+    expect(renderShape(copy)).toBe(renderShape(schema()));
   });
 });
