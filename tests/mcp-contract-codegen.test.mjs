@@ -11,7 +11,7 @@ import {
   CONTRACT_VERSION_TOKEN, DEVELOPER_REFERENCE_PATH, FIXTURE_DIRECTORY, MANIFEST_PATH, generator, parseFixture,
 } from '../scripts/codegen/mcp-contract.generator.mjs';
 import {
-  LOCK_PATH, bumpBetween, checkLock, compareVersions, contractChanges, formatJson, lockEntry, nextLock, nextVersion, parseVersion,
+  LOCK_PATH, bumpBetween, checkLock, compareVersions, contractChanges, formatJson, lockEntry, nextLock, nextVersion,
 } from '../scripts/codegen/mcp-contract-lock.mjs';
 
 const repoRoot = resolve(import.meta.dirname, '..');
@@ -23,10 +23,8 @@ const ALONGSIDE = contract.INTEGRATION_ALONGSIDE_CONTRACT_VERSION;
 const [PATCH, MINOR, MAJOR] = ['patch', 'minor', 'major'].map((bump) => nextVersion(PUBLISHED, bump));
 /** An alongside version above both the merged one and `published`, by at least `bump` from the merged one. */
 const alongsideAbove = (published, bump = 'minor') => nextVersion(compareVersions(published, ALONGSIDE) > 0 ? published : ALONGSIDE, bump);
-const BELOW = (() => {
-  const [major, minor, patch] = parseVersion(PUBLISHED);
-  return patch > 0 ? `${major}.${minor}.${patch - 1}` : minor > 0 ? `${major}.${minor - 1}.0` : `${major - 1}.0.0`;
-})();
+/** A version below every merged one that the lock does not hold (a merged older version would trip R1 instead). */
+const BELOW = '0.0.1';
 const [FIRST, SECOND, THIRD] = contract.INTEGRATION_OPERATION_NAMES;
 const lockFor = (lock, sequence, version) => lock[sequence].find((item) => item.version === version);
 
@@ -202,6 +200,7 @@ describe('rule R3: the bump matches the change (replaces the name list and the s
   });
 
   it('refuses a version below the newest merged one', () => {
+    expect(committedLock.published.some((entry) => entry.version === BELOW)).toBe(false);
     expect(afterMerge(variant({ version: BELOW }))[0]).toContain(`version ${BELOW} is not above ${PUBLISHED}`);
   });
 
