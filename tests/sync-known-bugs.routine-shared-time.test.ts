@@ -39,7 +39,7 @@ const merged = (result: AccountSyncPlan, id: string) => result.mergedEntities.fi
 /** Every active follower's own times equal the parent times it follows. */
 const inStep = (result: AccountSyncPlan) => {
   const rows = result.mergedEntities;
-  const slots = rows.filter(({ kind }) => kind === "schedule_slot").map(({ id, value }) => ({ id, ...(value as Value) }));
+  const slots = rows.filter(({ kind }) => kind === "schedule_slot").map(({ value }) => value as Value & { id: string });
   return rows.filter(({ kind, value }) => kind === "behavior" && ((value as Value).routine_schedule as Value | null)?.kind === "follow").every(({ id, value }) => {
     const followed = (((value as Value).routine_schedule as Value).slotIds as string[]).map((slotId) => slots.find((slot) => slot.id === slotId)?.start_time ?? "missing").sort();
     return JSON.stringify(slots.filter((slot) => slot.behavior_id === id).map((slot) => slot.start_time).sort()) === JSON.stringify(followed);

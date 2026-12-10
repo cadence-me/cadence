@@ -69,7 +69,7 @@ const shortcutState = (excluded: string[], revision: number, entry?: ReturnType<
 });
 
 /** Fixture edits often carry no history event; drop the system events the merge writes for them (Ticket 405). */
-const withoutMintedHistory = <T extends { kind: string; value: unknown }>(writes: readonly T[]) => writes.filter(({ kind, value }) =>
+const withoutMintedHistory = <T extends { kind: string; value?: unknown }>(writes: readonly T[]): T[] => writes.filter(({ kind, value }) =>
   !((kind === "definition_event" && (value as { reason?: string } | null)?.reason === "account_sync_merge")
     || (kind === "configuration_event" && (value as { reason_code?: string } | null)?.reason_code === "account_sync_merge")));
 

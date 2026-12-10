@@ -39,7 +39,7 @@ describe("sync bugs fixed: timezone (pure)", () => {
     reminder_offset_minutes: 0, current_configuration_event_id: null, updated_at: "2026-12-01T12:00:00Z",
   } });
   const snapshot = (entities: AccountSyncEntity[]): AccountSyncSnapshot => ({ entities });
-  const timezoneEvent = (writes: readonly { kind: string; value: unknown }[]) => writes.find(({ kind }) => kind === "configuration_event")?.value as
+  const timezoneEvent = (writes: readonly { kind: string; value?: unknown }[]) => writes.find(({ kind }) => kind === "configuration_event")?.value as
     { changed_fields: string[]; next_configuration: { timezone: string }; previous_configuration: { timezone: string }; source: string } | undefined;
 
   // B11, fixed by Ticket 405: a Behavior added on one side while the other moved the profile
