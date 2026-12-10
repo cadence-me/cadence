@@ -64,14 +64,21 @@
       }
     },
     "desktop_import_exceptions": {
-      "description": "Implemented desktop records that keep their claim although the cited apps/desktop files do not import the interaction's control (scripts/check-interactions.mjs, inspectDesktopReach). Each entry is an owner decision with its reason; an entry the imports no longer need fails.",
+      "description": "Implemented desktop records that keep their claim although the cited apps/desktop files do not import the interaction's control (scripts/check-interactions.mjs, inspectDesktopReach). Each entry is an owner decision with its reason and holds the record to its listed apps/desktop files; an entry the imports no longer need fails.",
       "type": "array",
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["id", "reason"],
+        "required": ["id", "desktop_files", "reason"],
         "properties": {
           "id": { "$ref": "#/$defs/interactionId" },
+          "desktop_files": {
+            "description": "The apps/desktop files the desktop record cites, as the owner accepted them. The check fails when the record cites others.",
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": { "type": "string", "pattern": "^apps/desktop/" }
+          },
           "reason": { "type": "string", "minLength": 1 }
         }
       }
