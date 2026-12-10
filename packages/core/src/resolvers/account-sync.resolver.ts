@@ -257,8 +257,10 @@ function mergeFieldGroups(base: AccountSyncEntity, left: AccountSyncEntity, righ
         const current = behavior ? field(behavior.value, "current_configuration_event_id") : undefined;
         if (current === undefined) source = left.value;
         else if (current === field(left.value, "behavior_configuration_event_id")) source = left.value;
-        else if (current === field(right.value, "behavior_configuration_event_id")) source = right.value;
-        else return null;
+        // Neither copy's pointer is the kept configuration (an answer kept another one):
+        // lineage alone never asks; the account's pointer stays (followKeptConfiguration
+        // re-points Unresolved rows).
+        else source = right.value;
       }
       else return null;
     }
