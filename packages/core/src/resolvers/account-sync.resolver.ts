@@ -469,7 +469,25 @@ function finishMergedGraph(rows: readonly AccountSyncEntity[], baseline: Map<str
   applyDeleteSemantics(graph);
   uniqueSortOrders(graph, readCopies?.local ?? local, readCopies?.hosted ?? hosted);
   oneRunningSessionPerOccurrence(graph);
+  followKeptConfiguration(graph, baseline, readCopies?.local ?? local, readCopies?.hosted ?? hosted);
   return [...graph.values()].sort(compareEntity);
+}
+
+/**
+ * B26: an Unresolved Occurrence that points at a configuration event one copy made since
+ * the last sync, when the merged Behavior kept another configuration, follows the kept
+ * one, so no Occurrence keeps pointing at the losing configuration.
+ */
+function followKeptConfiguration(graph: Map<string, AccountSyncEntity>, baseline: Map<string, AccountSyncEntity>, local: Map<string, AccountSyncEntity>, hosted: Map<string, AccountSyncEntity>): void {
+  for (const [key, entity] of graph) {
+    if (entity.kind !== "occurrence" || !isObject(entity.value) || entity.value.status !== "unresolved") continue;
+    const behaviorKey = `behavior:${field(entity.value, "behavior_id")}`;
+    const current = (copy: Map<string, AccountSyncEntity>) => field(copy.get(behaviorKey)?.value ?? null, "current_configuration_event_id");
+    const kept = current(graph), pointer = field(entity.value, "behavior_configuration_event_id");
+    if (!kept || !pointer || kept === pointer || pointer === current(baseline)) continue;
+    if (pointer !== current(local) && pointer !== current(hosted)) continue;
+    graph.set(key, { ...entity, value: { ...entity.value, behavior_configuration_event_id: kept } });
+  }
 }
 
 /**

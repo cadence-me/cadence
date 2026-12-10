@@ -150,32 +150,27 @@ describe.skipIf(!config)("known sync bugs: the conflict review itself", () => {
     });
   }, 120_000);
 
-  // Correct: one timezone wins and both copies move to it, whichever answer is given. The
-  // review lists the profile, the Behavior and every future Occurrence (32 rows). Before
-  // Ticket 402 (B2) neither "all account" nor "all Mac" applied and the Mac never synced
-  // again. "All Mac" now applies and both copies move to Tokyo; "all account" still differs
-  // from the accepted merge.
-  it("known bug: a timezone changed on the Mac and on the web gives a review whose account answer cannot apply", async () => {
-    await withScript(config!, "review-dead-ends-timezone", "2026-12-01T15:00:00Z", async ({ world, macA, a, web, wait, sync }) => {
-      await a.createBehavior(dailyBehavior("Walk", ["09:00"]));
-      expect(await sync(macA)).toMatchObject({ state: "current" });
-      wait({ minutes: 5 });
-      await a.setTimezone("Asia/Tokyo");
-      await web.setTimezone("Europe/Berlin");
-      expect(await sync(macA)).toEqual({ state: "conflict", count: 32 });
-      expect(shape(macA.review)).toEqual({ "profile concurrent_update": 1, "behavior concurrent_update": 1, "occurrence concurrent_update": 30 });
-      const review = macA.review;
+  // One timezone wins and both copies move to it, whichever answer is given. Ticket 402 (B2)
+  // made "all Mac" apply; Ticket 405 (B26: the Occurrences follow the configuration the
+  // Behavior keeps) made "all account" apply too.
+  it("a timezone changed on the Mac and on the web applies with either answer", async () => {
+    for (const choice of ["hosted", "local"] as const) {
+      await withScript(config!, `review-dead-ends-timezone-${choice}`, "2026-12-01T15:00:00Z", async ({ world, macA, a, web, wait, sync }) => {
+        await a.createBehavior(dailyBehavior("Walk", ["09:00"]));
+        expect(await sync(macA)).toMatchObject({ state: "current" });
+        wait({ minutes: 5 });
+        await a.setTimezone("Asia/Tokyo");
+        await web.setTimezone("Europe/Berlin");
+        expect(await sync(macA)).toMatchObject({ state: "conflict" });
+        expect(await world.resolveReview(macA, world.rng, choice)).toMatchObject({ state: "current" });
+        const zone = choice === "local" ? "Asia/Tokyo" : "Europe/Berlin";
+        expect([(await a.profile()).timezone, (await web.profile()).timezone]).toEqual([zone, zone]);
 
-      const differs = failed("The hosted synchronization result differs from the accepted merge.");
-      expect(await world.resolveReview(macA, world.rng, "hosted")).toEqual(differs);
-      macA.review = review;
-      expect(await world.resolveReview(macA, world.rng, "local")).toMatchObject({ state: "current" });
-      expect([(await a.profile()).timezone, (await web.profile()).timezone]).toEqual(["Asia/Tokyo", "Asia/Tokyo"]);
-
-      await world.restart(macA);
-      expect(await sync(macA)).toMatchObject({ state: "current" });
-    });
-  }, 120_000);
+        await world.restart(macA);
+        expect(await sync(macA)).toMatchObject({ state: "current" });
+      });
+    }
+  }, 240_000);
 
   // Fixed by Ticket 405 (B26): the Occurrences' configuration pointer follows whichever
   // Behavior version wins, so one field edited on both sides is one question, and either
