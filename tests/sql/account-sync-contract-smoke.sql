@@ -309,6 +309,32 @@ declare
         "import_run_id",
         "local_id",
         "record_type"
+    ],
+    "occurrence_moves": [
+        "behavior_id",
+        "chain_position",
+        "chain_root_id",
+        "client_ref",
+        "created_at",
+        "duration_source",
+        "from_end_at",
+        "from_planned",
+        "from_start_at",
+        "id",
+        "idempotency_key",
+        "kind",
+        "local_date",
+        "occurrence_id",
+        "proposal_id",
+        "reason",
+        "request_hash",
+        "revises_move_id",
+        "source",
+        "timezone",
+        "to_end_at",
+        "to_planned",
+        "to_start_at",
+        "weekday"
     ]
 }
 $frozen$::jsonb;
@@ -323,7 +349,8 @@ $frozen$::jsonb;
     "place_label_settings": "place_label_settings", "place_markers": "place_marker",
     "completion_place_labels": "completion_place_label", "where_suggestion_dismissals": "where_suggestion_dismissal",
     "day_notes": "day_note", "behavior_source_links": "behavior_source_link",
-    "occurrence_source_matches": "occurrence_source_match", "periods": "period"
+    "occurrence_source_matches": "occurrence_source_match", "periods": "period",
+    "occurrence_moves": "occurrence_move"
   }'::jsonb;
   unregistered text;
   missing_default text;

@@ -7,7 +7,6 @@ export const RUST_IMPORT: string;
 export const SUPABASE_MIGRATIONS: string;
 export const CONTRACT_SMOKE: string;
 export const DATABASE_TYPES: string;
-export const FROZEN_LIST_GAPS: Map<string, string>;
 export function variantOf(kind: string): string;
 export function rustTypeOf(field: any): string;
 export function storageOf(field: any): "json" | "bool" | "plain";

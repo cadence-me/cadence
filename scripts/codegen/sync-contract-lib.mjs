@@ -181,10 +181,6 @@ export function checkRegistry(schema, rows) {
 // The frozen column list in tests/sql/account-sync-contract-smoke.sql (run by the Local
 // Supabase rehearsal against the live catalog). It stays hand-written: an independent witness.
 
-/** Tables the frozen list leaves out today. Listed so a new table cannot be left out silently. */
-export const FROZEN_LIST_GAPS = new Map([
-  ["occurrence_moves", "Pre-existing gap (map G3): the frozen list never covered occurrence_moves; the TypeScript and Rust exact-shape checks still refuse a new column at run time."],
-]);
 /** Columns the smoke itself exempts by name, outside the frozen list. */
 const SMOKE_EXEMPT = new Map([["occurrences", ["effective_start_at", "effective_end_at"]]]);
 
@@ -201,7 +197,7 @@ export function checkFrozenSmoke(schema, parsed) {
   const failures = [];
   for (const kind of rowKinds(schema)) {
     if (!(kind.table in parsed.frozen)) {
-      if (!FROZEN_LIST_GAPS.has(kind.table)) failures.push(`${CONTRACT_SMOKE}: table ${kind.table} (kind "${kind.kind}") is missing from the frozen list and the kinds map. Rule: the rehearsal compares every synced table with the live catalog. Fix: add its columns and "${kind.table}": "${kind.kind}".`);
+      failures.push(`${CONTRACT_SMOKE}: table ${kind.table} (kind "${kind.kind}") is missing from the frozen list and the kinds map. Rule: the rehearsal compares every synced table with the live catalog. Fix: add its columns and "${kind.table}": "${kind.kind}".`);
       continue;
     }
     if (parsed.kinds[kind.table] !== kind.kind) failures.push(`${CONTRACT_SMOKE}: the kinds map says ${kind.table} is "${parsed.kinds[kind.table]}", but the schema says "${kind.kind}". ${FIX_SCHEMA}`);

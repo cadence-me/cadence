@@ -129,6 +129,12 @@ describe("frozen column list in the contract smoke (rehearsal witness, read stat
     expect(checkFrozenSmoke(copy, parseFrozenSmoke(read(CONTRACT_SMOKE)))).toEqual([expect.stringContaining("column categories.color is neither in the frozen list nor registered after contract 3")]);
   });
 
+  it("covers occurrence_moves, which the frozen list once left out", () => {
+    const copy = schema();
+    kindOf(copy, "occurrence_move").fields.push({ name: "note", type: "string", nullable: true });
+    expect(checkFrozenSmoke(copy, parseFrozenSmoke(read(CONTRACT_SMOKE)))).toEqual([expect.stringContaining("column occurrence_moves.note is neither in the frozen list nor registered after contract 3")]);
+  });
+
   it("accepts a column registered after contract 3", () => {
     expect(checkFrozenSmoke(withTestFlag(schema()), parseFrozenSmoke(read(CONTRACT_SMOKE)))).toEqual([]);
   });
