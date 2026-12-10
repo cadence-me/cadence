@@ -18,8 +18,8 @@
     "@tauri-apps/api": "2.13.0",
     "@tauri-apps/plugin-deep-link": "2.6.3",
     "@tauri-apps/plugin-updater": "2.14.1",
-    "fflate": "^0.8.3",
-    "lucide-react": "^1.84.0",
+    "fflate": "^0.8.4",
+    "lucide-react": "^1.88.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },
@@ -29,6 +29,6 @@
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19",
     "typescript": "^7",
-    "vite": "8.3.8"
+    "vite": "8.4.1"
   }
 }
