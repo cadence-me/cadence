@@ -48,10 +48,10 @@ const schema = (): Schema => structuredClone(original);
 const kindOf = (copy: Schema, kind: string) => copy.kinds.find((entry: { kind: string }) => entry.kind === kind);
 const migrations = () => fs.readdirSync(path.join(repoRoot, SUPABASE_MIGRATIONS)).filter((name) => name.endsWith(".sql")).sort()
   .map((name) => ({ name: `${SUPABASE_MIGRATIONS}/${name}`, text: read(`${SUPABASE_MIGRATIONS}/${name}`) }));
-/** The canonical change: one Behavior column at the next contract. */
-function withPrototypeFlag(copy: Schema) {
+/** The canonical change: one Behavior column at the next contract (a name no real field will take). */
+function withTestFlag(copy: Schema) {
   copy.contract += 1;
-  kindOf(copy, "behavior").fields.push({ name: "prototype_flag", type: "boolean", since: copy.contract, default: false, serdeDefault: true });
+  kindOf(copy, "behavior").fields.push({ name: "codegen_test_flag", type: "boolean", since: copy.contract, default: false, serdeDefault: true });
   return copy;
 }
 
@@ -70,30 +70,31 @@ describe("sync-contract generator", () => {
     const raised = schema();
     raised.contract += 1;
     expect(checkSchema(raised).join("\n")).toContain(`ACCOUNT_SYNC_CONTRACT is ${raised.contract}, but no kind, field or row rule in the schema has since ${raised.contract}`);
-    const lagging = withPrototypeFlag(schema());
+    const lagging = withTestFlag(schema());
     lagging.contract -= 1;
     expect(checkSchema(lagging).join("\n")).toContain(`The schema records a change at contract ${lagging.contract + 1}, but ACCOUNT_SYNC_CONTRACT is ${lagging.contract}`);
   });
 
   it("refuses a later field without a default", () => {
-    const copy = withPrototypeFlag(schema());
+    const copy = withTestFlag(schema());
     delete kindOf(copy, "behavior").fields.at(-1).default;
-    expect(checkSchema(copy)).toEqual([expect.stringContaining('Field "behavior.prototype_flag" was added at contract')]);
+    expect(checkSchema(copy)).toEqual([expect.stringContaining('Field "behavior.codegen_test_flag" was added at contract')]);
   });
 });
 
 describe("hosted registry rows (replaces the max-contract test as the only static registry check)", () => {
   it("prints the INSERT to paste when a schema field has no registry row", () => {
-    const copy = withPrototypeFlag(schema());
+    const copy = withTestFlag(schema());
     const failures = checkRegistry(copy, parseRegistry(migrations()));
-    expect(failures.join("\n")).toContain('Field "behavior.prototype_flag" (since 14) has no hosted registry row');
-    expect(failures.join("\n")).toContain(registryInsert(14, "behavior", "prototype_flag", false));
-    expect(failures.join("\n")).toContain("The highest hosted registry contract in supabase/migrations is 13, but ACCOUNT_SYNC_CONTRACT is 14");
+    const next = original.contract + 1;
+    expect(failures.join("\n")).toContain(`Field "behavior.codegen_test_flag" (since ${next}) has no hosted registry row`);
+    expect(failures.join("\n")).toContain(registryInsert(next, "behavior", "codegen_test_flag", false));
+    expect(failures.join("\n")).toContain(`The highest hosted registry contract in supabase/migrations is ${original.contract}, but ACCOUNT_SYNC_CONTRACT is ${next}`);
   });
 
   it("passes once the new migration carries the printed INSERT", () => {
-    const copy = withPrototypeFlag(schema());
-    const added = { name: `${SUPABASE_MIGRATIONS}/29991231000000_prototype_flag.sql`, text: `${registryInsert(14, "behavior", "prototype_flag", false)}\n` };
+    const copy = withTestFlag(schema());
+    const added = { name: `${SUPABASE_MIGRATIONS}/29991231000000_codegen_test_flag.sql`, text: `${registryInsert(original.contract + 1, "behavior", "codegen_test_flag", false)}\n` };
     expect(checkRegistry(copy, parseRegistry([...migrations(), added]))).toEqual([]);
   });
 
@@ -119,7 +120,7 @@ describe("frozen column list in the contract smoke (rehearsal witness, read stat
   });
 
   it("accepts a column registered after contract 3", () => {
-    expect(checkFrozenSmoke(withPrototypeFlag(schema()), parseFrozenSmoke(read(CONTRACT_SMOKE)))).toEqual([]);
+    expect(checkFrozenSmoke(withTestFlag(schema()), parseFrozenSmoke(read(CONTRACT_SMOKE)))).toEqual([]);
   });
 
   it("names a new synced table missing from the frozen list", () => {
@@ -133,7 +134,7 @@ describe("generated database types", () => {
   const tables = () => parseDatabaseTables(read(DATABASE_TYPES));
 
   it("names a synced field with no hosted column and a hosted column the schema does not record", () => {
-    expect(checkDatabaseTypes(withPrototypeFlag(schema()), tables())).toEqual([expect.stringContaining('behaviors has no column for synced field "prototype_flag"')]);
+    expect(checkDatabaseTypes(withTestFlag(schema()), tables())).toEqual([expect.stringContaining('behaviors has no column for synced field "codegen_test_flag"')]);
     const hosted = tables();
     hosted.behaviors.secret_note = "string | null";
     expect(checkDatabaseTypes(schema(), hosted)).toEqual([expect.stringContaining("behaviors has column(s) secret_note that kind \"behavior\" neither syncs nor lists in hostedOnly")]);
@@ -150,7 +151,8 @@ describe("generated Rust (replaces the hand-written enum, row structs and upsert
   it("means what the schema says: variants, derives, deny_unknown_fields, fields, types, serde attributes, tables and column lists", () => {
     const generated = read(RUST_GENERATED);
     expect(compareRust(schema(), { variants: parseRustEnum(generated), structs: parseRustStructs(generated), stored: parseStoredRows(generated) }, { enum: RUST_GENERATED, rows: RUST_GENERATED })).toEqual([]);
-    expect(generated.match(/#\[serde\(deny_unknown_fields\)\]\npub struct /g)).toHaveLength(24);
+    const rowKinds = schema().kinds.filter((kind: { rust: string | null }) => kind.rust !== null);
+    expect(generated.match(/#\[serde\(deny_unknown_fields\)\]\npub struct /g)).toHaveLength(rowKinds.length);
   });
 
   it("reports a hand edit of the generated file as stale, naming the schema as the source", async () => {
@@ -171,10 +173,10 @@ describe("generated Rust (replaces the hand-written enum, row structs and upsert
   });
 
   it("carries a new field into the struct, its column list and the upsert key list", () => {
-    const rust = renderRust(withPrototypeFlag(schema()));
-    expect(rust).toContain("    #[serde(default)]\n    pub prototype_flag: bool,\n");
-    expect(rust).toMatch(/impl StoredRow for Behavior \{[^}]*BOOL_COLUMNS[^\n]*"prototype_flag"/);
-    expect(rust).toMatch(/impl Behavior \{[^}]*UPSERT_REQUIRED[^\n]*"prototype_flag"/);
+    const rust = renderRust(withTestFlag(schema()));
+    expect(rust).toContain("    #[serde(default)]\n    pub codegen_test_flag: bool,\n");
+    expect(rust).toMatch(/impl StoredRow for Behavior \{[^}]*BOOL_COLUMNS[^\n]*"codegen_test_flag"/);
+    expect(rust).toMatch(/impl Behavior \{[^}]*UPSERT_REQUIRED[^\n]*"codegen_test_flag"/);
   });
 
   it("keeps the Mac's two recorded upsert exceptions and requires every other later Behavior field", () => {
@@ -212,7 +214,7 @@ describe("add-only shape files (the versioning guard)", () => {
   }
   const addFlag = (since: number) => (text: string) => text.replace(
     '        { name: "is_opportunity",',
-    `        { name: "prototype_flag", type: "boolean", since: ${since}, default: false, serdeDefault: true },\n        { name: "is_opportunity",`,
+    `        { name: "codegen_test_flag", type: "boolean", since: ${since}, default: false, serdeDefault: true },\n        { name: "is_opportunity",`,
   );
   /** origin/main holds the committed shape file of the current contract. */
   const publishedGit = { mergeBase: () => "base", show: (_ref: string, file: string) => (file === shapePath(original.contract) ? read(shapePath(original.contract)) : null) };
@@ -236,14 +238,14 @@ describe("add-only shape files (the versioning guard)", () => {
     const root = copyRoot((text) => addFlag(next)(text).replace(`export const ACCOUNT_SYNC_CONTRACT = ${original.contract};`, `export const ACCOUNT_SYNC_CONTRACT = ${next};`));
     try {
       // The developer pastes the printed INSERT into a new hosted migration and regenerates the database types.
-      fs.writeFileSync(path.join(root, SUPABASE_MIGRATIONS, "29991231000000_prototype_flag.sql"), `${registryInsert(next, "behavior", "prototype_flag", false)}\n`);
+      fs.writeFileSync(path.join(root, SUPABASE_MIGRATIONS, "29991231000000_codegen_test_flag.sql"), `${registryInsert(next, "behavior", "codegen_test_flag", false)}\n`);
       const types = fs.readFileSync(path.join(root, DATABASE_TYPES), "utf8");
-      fs.writeFileSync(path.join(root, DATABASE_TYPES), types.replace("      behaviors: {\n        Row: {\n", "      behaviors: {\n        Row: {\n          prototype_flag: boolean\n"));
+      fs.writeFileSync(path.join(root, DATABASE_TYPES), types.replace("      behaviors: {\n        Row: {\n", "      behaviors: {\n        Row: {\n          codegen_test_flag: boolean\n"));
       const result = await runCodegen({ root, check: false, generators: [generator], git: publishedGit });
       expect(result.failures).toEqual([]);
       expect(result.written.sort()).toEqual([RUST_GENERATED, shapePath(next)].sort());
       expect(fs.readFileSync(path.join(root, shapePath(original.contract)), "utf8")).toBe(read(shapePath(original.contract)));
-      expect(fs.readFileSync(path.join(root, shapePath(next)), "utf8")).toContain('{"name":"prototype_flag","type":"boolean","since":14,"default":false}');
+      expect(fs.readFileSync(path.join(root, shapePath(next)), "utf8")).toContain(`{"name":"codegen_test_flag","type":"boolean","since":${next},"default":false}`);
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
     }
