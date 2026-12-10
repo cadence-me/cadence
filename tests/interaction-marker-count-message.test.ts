@@ -61,7 +61,9 @@ const file = lockFiles.find((path) => !excluded.has(path) && tiedIds(path).lengt
 const firstLine = lock.markers.find((line) => line.startsWith(`${file} `))!;
 const lineOf = (output: string, path: string) => output.split("\n").find((line) => line.startsWith(`- ${path} interaction marker`)) ?? "";
 
-describe("interaction marker lock failure", () => {
+// Each case spawns scripts/check-interactions.mjs (about 0.5 s alone, several at once); under the full
+// suite the default 5 s timeout is too short.
+describe("interaction marker lock failure", { timeout: 30_000 }, () => {
   it.concurrent("lists the interaction ids tied to the file and asks for a text review", async () => {
     const result = await check({ lock: (copy) => void copy.markers.splice(copy.markers.indexOf(firstLine), 1) });
     expect(result.status).toBe(1);
@@ -118,7 +120,7 @@ describe("interaction marker lock failure", () => {
   });
 });
 
-describe("interaction source catalog rules", () => {
+describe("interaction source catalog rules", { timeout: 30_000 }, () => {
   it.concurrent("G1 and G5: a file no interaction cites, and an interaction that cites no control", async () => {
     const result = await check({
       registry: (copy) => {
