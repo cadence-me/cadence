@@ -1,5 +1,4 @@
 import { describe, expect, it, vi } from "vitest";
-import { synchronizeReviewedAccount } from "../apps/desktop/src/account/account-sync";
 import { readHostedConfig } from "./helpers/sync-chaos/hosted";
 import { valuesFromGraph } from "./helpers/sync-chaos/ops";
 import { dailyBehavior, withScript } from "./helpers/sync-chaos/script";
@@ -13,7 +12,6 @@ vi.mock("next/cache", () => ({ revalidatePath: vi.fn(), revalidateTag: vi.fn(), 
 const config = process.env.CADENCE_SYNC_CHAOS === "1" ? readHostedConfig() : null;
 
 const STALE = "The synchronization conflict review is stale. Review the current changes again.";
-const PROTECTED = "An Occurrence with a Note, status history, tracked time, or resolved status cannot be deleted during synchronization.";
 const failed = (message: string) => ({ state: "failed", message });
 type Review = { conflicts: readonly { kind: string; reason: string; local: unknown; hosted: unknown }[] } | null;
 /** The open review as the person sees it: kind/reason, and which side shows "Deleted". */

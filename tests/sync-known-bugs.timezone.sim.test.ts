@@ -16,7 +16,6 @@ const config = process.env.CADENCE_SYNC_CHAOS === "1" ? readHostedConfig() : nul
 
 /** The message a person sees when an action fails, or "ok". */
 const outcome = async (run: () => Promise<unknown>) => { try { await run(); return "ok"; } catch (error) { return errorMessage(error); } };
-const MAC_COVERAGE = "The sync plan has a different creation instant or profile timezone.";
 const zones = (rows: { title: string; active: boolean; timezone: string }[]) => rows.map((row) => [row.title, row.active, row.timezone]).sort();
 
 describe.skipIf(!config)("known sync bugs: timezone", () => {

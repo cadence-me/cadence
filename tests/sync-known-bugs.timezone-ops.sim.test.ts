@@ -78,7 +78,7 @@ describe.skipIf(!config)("known sync bugs: timezone operations", () => {
   // content; Postgres builds it with `order by schedule.sort_order, schedule.id`
   // (`cadence_private.current_behavior_configuration_snapshot`), so when the ids order the
   // other way, `insert_behavior_configuration_event` refuses every configuration write.
-  it("known bug: after keeping a Mac Occurrence of a schedule the web removed, every web edit and the web timezone save fail", async () => {
+  it("after keeping a Mac Occurrence of a schedule the web removed, the web edits and saves its timezone", async () => {
     await withScript(config!, "tz-ops-duplicate-schedule-position", "2026-12-01T15:00:00Z", async ({ world, macA, a, web, wait, sync }) => {
       // Random ids order this way half the time; fixed here so the run is deterministic.
       const [low, high] = [crypto.randomUUID(), crypto.randomUUID()].sort() as [string, string];
@@ -119,18 +119,14 @@ describe.skipIf(!config)("known sync bugs: timezone operations", () => {
       expect(await synchronizeReviewedAccount(macA.profileId, macA.client, macA.review!.inputs, decisions, () => world.now.toString()))
         .toMatchObject({ state: "current" });
 
-      // The removed schedule is back (intended), at the position the other one now holds.
+      // The removed schedule is back (intended). Fixed by Ticket 405 (B36): it takes the next
+      // free position, behind the schedule both stores held, so the web saves again.
       const graph = (await web.behaviors())[0]!;
       expect(graph.schedules!.map((schedule) => [schedule.id === low ? "daily" : "weekly", schedule.sort_order]).sort())
-        .toEqual([["daily", 0], ["weekly", 0]]);
-
-      // Correct: the restored schedule takes the next free position (or the order ties break the
-      // same way on both sides), and the web saves. Today Edit Behavior > Save and Settings >
-      // Timezone both fail on the web until the Behavior is saved again on a Mac.
-      const refused = "Configuration event plan does not match behavior state. [22023]";
-      expect(await outcome(() => web.updateBehavior(graph, { ...valuesFromGraph(graph), reminderOffsetMinutes: 15 }))).toBe(refused);
-      expect(await outcome(() => web.setTimezone("Europe/Madrid"))).toBe(refused);
-      expect((await web.profile()).timezone).toBe("America/New_York");
+        .toEqual([["daily", 1], ["weekly", 0]]);
+      expect(await outcome(() => web.updateBehavior(graph, { ...valuesFromGraph(graph), reminderOffsetMinutes: 15 }))).toBe("ok");
+      expect(await outcome(() => web.setTimezone("Europe/Madrid"))).toBe("ok");
+      expect((await web.profile()).timezone).toBe("Europe/Madrid");
     });
   }, 120_000);
 });
