@@ -110,6 +110,12 @@ const resolverRegistry = [
     source: "docs/TICKETS.md",
   },
   {
+    domain: "account deletion API and Sign in with Apple notifications",
+    resolver: "packages/core/src/resolvers/account-deletion.resolver.ts",
+    test: "tests/account-deletion.resolver.test.ts",
+    source: "docs/TICKETS.md",
+  },
+  {
     domain: "day notes",
     resolver: "packages/core/src/resolvers/day-note.resolver.ts",
     test: "tests/day-note.resolver.test.ts",

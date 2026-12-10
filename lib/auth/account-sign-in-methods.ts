@@ -1,4 +1,5 @@
 import type { SignInEnv, SignInMethod, SignInMethodId } from "@/lib/auth/sign-in-methods";
+import { newestSignInSeconds } from "@cadence/core/resolvers/account-deletion.resolver";
 
 // Ticket 334 (D31.3): the sign-in methods of one account, and the rules for
 // adding and removing them. Pure: the service passes in the account's Supabase
@@ -169,13 +170,8 @@ export function signedInRecently(
   nowSeconds: number,
   maxAgeSeconds: number = RECENT_SIGN_IN_SECONDS,
 ): boolean {
-  const amr = claims && typeof claims === "object" ? (claims as { amr?: unknown }).amr : null;
-  if (!Array.isArray(amr)) return false;
-  const times = amr
-    .map((entry) => (entry && typeof entry === "object" ? (entry as { timestamp?: unknown }).timestamp : null))
-    .filter((time): time is number => typeof time === "number" && Number.isFinite(time));
-  if (times.length === 0) return false;
-  return nowSeconds - Math.max(...times) <= maxAgeSeconds;
+  const signedInAt = newestSignInSeconds(claims);
+  return signedInAt !== null && nowSeconds - signedInAt <= maxAgeSeconds;
 }
 
 /** `/login` error key for a change refused because the last sign-in is too old. */

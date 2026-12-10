@@ -117,6 +117,10 @@ Two flaky tests found on the way were fixed in #505 and #513.
 
 Platform impact: Ticket 397 table (no run-time change). Messaging impact: none.
 
+## Ticket 404 complete: account deletion API for native clients — December 10, 2026
+
+Pre-iOS foundation program, Wave 1 (auth slice of plan step `IOS-190f`). `POST /api/account/delete` deletes the caller's account with a bearer token, a typed `DELETE` and a sign-in within 15 minutes (`docs/RULES_REGISTER.md` AUTH-01), through the same service as Settings on the web. Deletion on web and API now also deletes the Sequenzy subscriber, and stops with the account unchanged when Sequenzy fails. `POST /api/auth/apple-notifications` verifies Apple's signed notifications and is off unless configured. An independent security review found no blocker; its fixes are included. Open: the database function that lets a notification forget a kept Apple token (next pull request), and five owner questions in the ticket. No real provider was called. Platform impact: Ticket 404 table. Messaging impact: none.
+
 ## Ticket 401 complete: core gives the same results in every locale — December 10, 2026
 
 Pre-iOS foundation program, Wave 1 (plan step `IOS-190a`). Core no longer reads the host's default locale: `packages/core/src/text-order.ts` replaces every bare `localeCompare` and locale case call, and `npm run core:check` rejects new ones. The Temporal polyfill runs on native BigInt through a `jsbi` alias in the Next.js, Mac and Vitest configurations, and `formatClockTimeLabel` accepts an injected formatter. No pinned fingerprint or export changed. Lists sorted in the browser or the Mac now use English collation whatever the person's language. `npm run verify` passed except load timeouts in three files that pass alone. Platform impact: Ticket 401 table. Messaging impact: none.
