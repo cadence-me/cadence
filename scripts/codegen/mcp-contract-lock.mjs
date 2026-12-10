@@ -300,7 +300,7 @@ export function checkLock({ committed, base, current, entryFor, deliberateReorde
         const needed = bump === "none" ? "patch" : bump;
         const suggestion = nextVersion(newest.version, needed);
         const fallback = now.toolsListSha256 !== publishedEntry.toolsListSha256 ? "the served tools/list bytes changed" : "the entry computes differently";
-        failures.push(`contract ${current.version} is published (its lock entry is on origin/main, so it is merged to main) but the contract changed: ${listed(changes) || fallback}. ` +
+        failures.push(`contract ${current.version} is published (${base === undefined ? "committed; without Git every committed entry counts as published" : "its lock entry is on origin/main, so it is merged to main"}) but the contract changed: ${listed(changes) || fallback}. ` +
           `Rule R1: a published contract version never changes, and there is no amend path; a change takes a new version, here at least a ${needed} bump (${POLICY}). ` +
           `Fix: set ${SOURCE} to ${suggestion} or higher${changes.some((text) => text.startsWith("added tool")) ? `, give each added tool since: "${suggestion}"` : ""}, then run "npm run codegen". ` +
           `If you changed how scripts/codegen/mcp-contract-lock.mjs computes entries, not the contract, add a recipe to RECIPES and leave recipe ${publishedEntry.recipe} as it is.`);
