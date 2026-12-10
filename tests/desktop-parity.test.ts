@@ -43,7 +43,9 @@ function desktop(registry: Registry): Platform {
   return registry.interactions.find((entry) => entry.id === "INT-TIMELINE-005")!.platforms.desktop;
 }
 
-describe("desktop interaction parity gate", () => {
+// Each case spawns scripts/check-interactions.mjs (about 0.5 s alone, several at once); under the full
+// suite the default 5 s timeout is too short.
+describe("desktop interaction parity gate", { timeout: 30_000 }, () => {
   it.concurrent("accepts an explicit planned fixture and blocks desktop release", async () => {
     const planned = (registry: Registry) => {
       const platform = desktop(registry);

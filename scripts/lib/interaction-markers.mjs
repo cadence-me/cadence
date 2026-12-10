@@ -391,6 +391,11 @@ const IMPORT_SUFFIXES = ["", ".ts", ".tsx", ".js", ".mjs", ".jsx", "/index.ts", 
 export function importGraph({ read, isFile }) {
   const importsOf = new Map();
   const reached = new Map();
+  const files = new Map();
+  const known = (file) => {
+    if (!files.has(file)) files.set(file, isFile(file));
+    return files.get(file);
+  };
   const resolve = (from, specifier) => {
     let bases;
     if (specifier.startsWith("@/")) bases = [specifier.slice(2)];
@@ -400,7 +405,7 @@ export function importGraph({ read, isFile }) {
       if (!name) return null;
       bases = [`packages/${name}/src/${rest}`, `packages/${name}/${rest}`].map((base) => base.replace(/\/$/, ""));
     } else return null;
-    for (const base of bases) for (const suffix of IMPORT_SUFFIXES) if (isFile(base + suffix)) return base + suffix;
+    for (const base of bases) for (const suffix of IMPORT_SUFFIXES) if (known(base + suffix)) return base + suffix;
     return null;
   };
   const imports = (file) => {
