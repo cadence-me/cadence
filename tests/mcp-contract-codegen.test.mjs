@@ -248,6 +248,15 @@ describe('rule R3: the bump matches the change (replaces the name list and the s
     expect(afterMerge(variant({ version: BELOW }))[0]).toContain(`version ${BELOW} is not above ${PUBLISHED}`);
   });
 
+  it('refuses a rollback to an older published version', () => {
+    const later = entryOf(variant({ edit: probe(MINOR), version: MINOR }));
+    const lock = { ...committedLock, published: [...committedLock.published, later] };
+    const failures = checkLock({ committed: lock, base: lock, current: REAL_ENTRY });
+    expect(failures).toEqual([expect.stringContaining(`contract ${PUBLISHED} is older than ${MINOR}, the newest published version`)]);
+    // Without Git every committed entry counts as published, and the rule still holds.
+    expect(checkLock({ committed: lock, base: undefined, current: REAL_ENTRY }).join('\n')).toContain(`is older than ${MINOR}`);
+  });
+
   it('refuses a version bump with no contract change (replaces the version literals)', () => {
     const bumped = variant({ version: PATCH });
     expect(contractChanges(REAL_ENTRY, lockEntry(bumped))).toEqual({ bump: 'none', changes: [], problems: [], reordered: null, unchanged: true });
