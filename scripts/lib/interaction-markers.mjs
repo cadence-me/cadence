@@ -29,7 +29,7 @@
 //
 // The desktop parity witness also lives here: an implemented desktop record
 // must cite apps/desktop files whose imports reach the interaction's control
-// (inspectDesktopReach), unless desktop_import_exceptions names it.
+// (inspectDesktopReach).
 import fs from "node:fs";
 import path from "node:path";
 
@@ -446,37 +446,14 @@ export function importGraph({ read, isFile }) {
  * and (b) every interactive file outside apps/desktop that the desktop record
  * cites. "Interactive" means scanned and not in source_exclusions. The
  * top-level list and the import graph are written independently of the
- * desktop record, so citing an unrelated desktop screen fails.
- * desktop_import_exceptions ({ id, desktop_files, reason }) lists the records
- * the owner accepts without this witness. For those, the witness is the old
- * two-place agreement: the record's apps/desktop citations must equal
- * desktop_files, so citing another desktop screen still fails. An exception
- * that is no longer needed fails.
+ * desktop record, so citing an unrelated desktop screen fails. There is no
+ * exception list: a claim the imports cannot show is corrected or taken to
+ * the owner.
  */
-export function inspectDesktopReach({ interactions, files, exclusions, exceptions, graph, registryPath = "interaction-registry.json" }) {
+export function inspectDesktopReach({ interactions, files, exclusions, graph, registryPath = "interaction-registry.json" }) {
   const failures = [];
   const interactive = catalogedSourcePaths(files, exclusions);
   const fileOf = (reference) => (typeof reference === "string" ? reference.split("#")[0] : "");
-  const excepted = new Map();
-  for (const exception of exceptions) {
-    const id = exception?.id;
-    if (typeof id !== "string" || !INTERACTION_ID.test(id)) {
-      failures.push(`Every desktop_import_exceptions entry in ${registryPath} needs an interaction id. Fix: write { "id": "INT-...", "desktop_files": ["apps/desktop/..."], "reason": "<why the Mac's imports do not show this interaction>" }.`);
-      continue;
-    }
-    if (excepted.has(id)) failures.push(`Duplicate desktop_import_exceptions id: ${id}. Fix: keep one entry.`);
-    const desktopFiles = Array.isArray(exception.desktop_files) ? exception.desktop_files : [];
-    excepted.set(id, { used: false, desktopFiles: [...new Set(desktopFiles)].sort(compare) });
-    if (desktopFiles.length === 0 || desktopFiles.some((file) => typeof file !== "string" || !file.startsWith("apps/desktop/"))) {
-      failures.push(`${id} desktop import exception needs desktop_files: the apps/desktop files its desktop record cites. Rule: an excepted claim is held to the files the owner accepted. Fix: list them in "desktop_files".`);
-    }
-    if (typeof exception.reason !== "string" || exception.reason.trim() === "") {
-      failures.push(`${id} desktop import exception needs a reason. Rule: a desktop claim goes without its import witness only for a stated reason. Fix: add "reason" to its desktop_import_exceptions entry.`);
-    }
-    if (Object.keys(exception).some((key) => !["id", "desktop_files", "reason"].includes(key))) {
-      failures.push(`${id} desktop import exception must have exactly id, desktop_files and reason. Fix: remove the other keys.`);
-    }
-  }
   for (const interaction of interactions) {
     const desktop = interaction?.platforms?.desktop;
     if (typeof interaction?.id !== "string" || desktop?.status !== "implemented" || !Array.isArray(desktop.implementation)) continue;
@@ -491,26 +468,11 @@ export function inspectDesktopReach({ interactions, files, exclusions, exception
     }
     const unreached = shared.filter((file) => !reached.has(file));
     if (unreached.length > 0) gaps.push(`they do not import the desktop record's shared files ${unreached.join(", ")}`);
-    const exception = excepted.get(interaction.id);
-    if (exception) {
-      exception.used = true;
-      if (gaps.length === 0) {
-        failures.push(`${interaction.id} is in desktop_import_exceptions, but the Mac's imports now reach its control. Fix: remove the entry from desktop_import_exceptions in ${registryPath}.`);
-      }
-      const cited = [...new Set(starts)].sort(compare);
-      if (cited.join("\n") !== exception.desktopFiles.join("\n")) {
-        failures.push(`${interaction.id} desktop cites ${cited.join(", ")}, but its desktop_import_exceptions entry accepts ${exception.desktopFiles.join(", ")}. Rule: a claim excepted from the import witness keeps the apps/desktop files the owner accepted. Fix: cite the apps/desktop file whose imports reach the control and remove the exception, or, when the owner accepts the new files, update desktop_files and the reason.`);
-      }
-      continue;
-    }
     if (gaps.length > 0) {
       failures.push(
-        `${interaction.id} desktop needs its cited apps/desktop files (${starts.join(", ")}) to reach the control: ${gaps.join("; ")}. Rule: an implemented desktop record cites the apps/desktop files whose imports, direct or through other files, reach the interaction's control: at least one interactive file of its top-level implementation, and every interactive shared file the desktop record cites. Fix: cite the apps/desktop file that renders the control, correct the implementation lists, or, when the claim is right but the imports cannot show it, add { "id": "${interaction.id}", "desktop_files": [the cited apps/desktop files], "reason": "..." } to desktop_import_exceptions.`,
+        `${interaction.id} desktop needs its cited apps/desktop files (${starts.join(", ")}) to reach the control: ${gaps.join("; ")}. Rule: an implemented desktop record cites the apps/desktop files whose imports, direct or through other files, reach the interaction's control: at least one interactive file of its top-level implementation, and every interactive shared file the desktop record cites. Fix: find the apps/desktop file that renders or wires the control (follow the imports from apps/desktop/src/main.tsx through product.tsx to the screen) and cite it in platforms.desktop.implementation in ${registryPath}; when the Mac control lives only in an apps/desktop file, also add that file to the top-level "implementation"; drop a shared file from the desktop record when the Mac does not render it. If no apps/desktop file reaches the control, the desktop claim is wrong: do not cite an unrelated file and do not change the desktop status yourself; report the evidence to the owner.`,
       );
     }
-  }
-  for (const [id, { used }] of excepted) {
-    if (!used) failures.push(`${id} is in desktop_import_exceptions, but it is not an interaction implemented on desktop. Fix: remove the entry from desktop_import_exceptions in ${registryPath}.`);
   }
   return failures;
 }
