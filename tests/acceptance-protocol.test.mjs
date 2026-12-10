@@ -8,13 +8,14 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
-import { INTEGRATION_OPERATION_NAMES, INTEGRATION_OPERATIONS } from '@cadence/core/integration';
 import { assertSafe, createRun, resumeRun } from '../scripts/acceptance/ledger.mjs';
 import { GRANTS } from '../scripts/acceptance/consent-page.mjs';
 import { AcceptanceError, Secret } from '../scripts/acceptance/test-account-sessions.mjs';
 import {
-  READ_LIMIT, READ_TOOLS, REGISTRY_TOOLS, SAMPLE_NOTE, TRANSPORT_TOOLS, WRITE_LIMIT, WRITE_SCOPE, expectedTools, main, parseArgs, renderReport, runProtocolSuite, writeReport,
+  ALONGSIDE_CONTRACT_VERSION, READ_LIMIT, READ_TOOLS, REGISTRY_TOOLS, SAMPLE_NOTE, TRANSPORT_TOOLS, WRITE_LIMIT, WRITE_SCOPE, expectedTools, main, parseArgs, renderReport, runProtocolSuite, writeReport,
 } from '../scripts/acceptance/protocol.mjs';
+import registry from '../scripts/acceptance/registry.generated.json' with { type: 'json' };
+import { FIXTURE_DIRECTORY, parseFixture } from '../scripts/codegen/mcp-contract.generator.mjs';
 
 // The ledger fsyncs every record; its durability is tested in acceptance-ledger.test.mjs. Here
 // each suite run writes hundreds of records, so fsync is a no-op and the records stay in order.
@@ -28,8 +29,10 @@ const sha = (v) => createHash('sha256').update(v).digest('hex');
 const roots = [];
 afterEach(() => { while (roots.length) rmSync(roots.pop(), { recursive: true, force: true }); });
 
+const fixtureOutput = (name) => parseFixture(readFileSync(resolve(import.meta.dirname, '..', FIXTURE_DIRECTORY, `${name}.json`), 'utf8'), registry.contractVersion).valid_outputs[0].value;
+
 /** In-memory Cadence: grants, token families, two accounts' data, per-grant rate limits. */
-function createFakeCadence({ readOnlyCanWrite = false, leakIntoNotFound = false, contractVersion = '1.8.0', reportsApps, listedTools = REGISTRY_TOOLS } = {}) {
+function createFakeCadence({ readOnlyCanWrite = false, leakIntoNotFound = false, contractVersion = registry.contractVersion, reportsApps, listedTools = REGISTRY_TOOLS } = {}) {
   const grants = [];
   const access = new Map();
   const refresh = new Map();
@@ -84,7 +87,7 @@ function createFakeCadence({ readOnlyCanWrite = false, leakIntoNotFound = false,
   const own = (list, slot, id) => list.find((x) => x.id === id && x.slot === slot) ?? null;
   const notFound = () => ({ isError: true, errorCode: 'not_found', structured: { error: { code: 'not_found' } } });
   const okResult = (structured) => ({ isError: false, errorCode: null, structured });
-  const alongside = contractVersion === '1.9.0';
+  const alongside = contractVersion === ALONGSIDE_CONTRACT_VERSION;
   const view = (b) => ({ id: b.id, title: b.title, state: b.state, revision: b.revision, created_at: b.created_at,
     ...(alongside ? { alongside: b.alongside ?? null } : {}) });
   const PLANNED = '2026-10-18T13:00:00Z';
@@ -140,7 +143,8 @@ function createFakeCadence({ readOnlyCanWrite = false, leakIntoNotFound = false,
         return okResult({ outcome: o.moved ? 'moved' : 'undone', occurrence: occView(o), move: { id: randomUUID() }, refusal: null });
       }
       case 'update_occurrence_note': { const o = own(data.occurrences, slot, args.occurrence_id); if (!o) return notFound(); o.note = args.note; return okResult({ occurrence: occView(o), changed: true }); }
-      default: return { isError: true, errorCode: 'unknown_tool', structured: null };
+      // A read tool without its own case answers with its fixture's first valid output.
+      default: return READ_TOOLS.includes(name) ? okResult(fixtureOutput(name)) : { isError: true, errorCode: 'unknown_tool', structured: null };
     }
   };
   const handle = (authorization, name, args) => {
@@ -213,14 +217,10 @@ afterAll(async () => { if (sharedRun) rmSync((await sharedRun).root, { recursive
 const failed = (checks) => checks.filter((c) => !c.ok && !c.skipped).map((c) => `${c.scenario}/${c.check}`);
 
 describe('Ticket 249 protocol acceptance suite', () => {
-  it('keeps the tool list and write scopes equal to the integration registry', () => {
-    expect(REGISTRY_TOOLS).toEqual([...INTEGRATION_OPERATION_NAMES]);
-    for (const name of INTEGRATION_OPERATION_NAMES) {
-      const scope = INTEGRATION_OPERATIONS[name].scope;
-      if (scope === 'cadence.read') expect(READ_TOOLS).toContain(name);
-      else expect(WRITE_SCOPE[name]).toBe(scope);
-    }
-    expect(READ_TOOLS).toHaveLength(12);
+  it('splits the generated registry into read tools and write scopes', () => {
+    // The names come from scripts/acceptance/registry.generated.json; tests/mcp-contract-codegen.test.mjs keeps it fresh.
+    expect([...READ_TOOLS, ...Object.keys(WRITE_SCOPE)].sort()).toEqual([...REGISTRY_TOOLS].sort());
+    for (const name of READ_TOOLS) expect(WRITE_SCOPE[name]).toBeUndefined();
   });
 
   it('passes every check against a correct server and leaves no grant active', async () => {
@@ -237,15 +237,15 @@ describe('Ticket 249 protocol acceptance suite', () => {
     expect(report).toMatch(/PASS/);
   });
 
-  it('checks the alongside setting when the server reports contract 1.9.0 (Ticket 364)', async () => {
-    const { ok, checks } = await runFake({ fake: createFakeCadence({ contractVersion: '1.9.0' }) });
+  it('checks the alongside setting when the server reports the alongside contract (Ticket 364)', async () => {
+    const { ok, checks } = await runFake({ fake: createFakeCadence({ contractVersion: ALONGSIDE_CONTRACT_VERSION }) });
     expect(failed(checks)).toEqual([]);
     expect(ok).toBe(true);
     for (const name of ['alongside-unanswered-on-create', 'alongside-saved', 'alongside-read-back']) {
       expect(checks.some((c) => c.check === name && c.ok)).toBe(true);
     }
     const published = await defaultRun();
-    expect(published.checks.some((c) => c.check === 'alongside-absent-before-1.9.0' && c.ok)).toBe(true);
+    expect(published.checks.some((c) => c.check === `alongside-absent-before-${ALONGSIDE_CONTRACT_VERSION}` && c.ok)).toBe(true);
   });
 
   it('expects the transport tools only when the server reports MCP Apps (Ticket 376)', async () => {
@@ -256,13 +256,13 @@ describe('Ticket 249 protocol acceptance suite', () => {
     const withApps = [...REGISTRY_TOOLS, ...TRANSPORT_TOOLS];
     // Flag on: the registry plus show_day passes, and the registry alone fails.
     const on = await runFake({ fake: createFakeCadence({ reportsApps: true, listedTools: withApps }) });
-    expect(inventory(on)).toMatchObject({ ok: true, detail: 'count=31 apps=on' });
+    expect(inventory(on)).toMatchObject({ ok: true, detail: `count=${withApps.length} apps=on` });
     expect(failed(on.checks)).toEqual([]);
     expect(inventory(await runFake({ fake: createFakeCadence({ reportsApps: true }) })).ok).toBe(false);
     // Flag off stays strict: a server that lists show_day without reporting MCP Apps fails.
-    expect(inventory(await runFake({ fake: createFakeCadence({ reportsApps: false, listedTools: withApps }) }))).toMatchObject({ ok: false, detail: 'count=31 apps=off' });
+    expect(inventory(await runFake({ fake: createFakeCadence({ reportsApps: false, listedTools: withApps }) }))).toMatchObject({ ok: false, detail: `count=${withApps.length} apps=off` });
     expect(inventory(await runFake({ fake: createFakeCadence({ listedTools: withApps }) })).ok).toBe(false);
-    expect(inventory(await defaultRun())).toMatchObject({ ok: true, detail: 'count=30 apps=off' });
+    expect(inventory(await defaultRun())).toMatchObject({ ok: true, detail: `count=${REGISTRY_TOOLS.length} apps=off` });
   });
 
   it.each(['token-request-failed', 'granted-scope-mismatch'])('cleans the final consent-created grant after %s', async reason => {

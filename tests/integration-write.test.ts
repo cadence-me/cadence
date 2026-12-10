@@ -1,6 +1,6 @@
 import { integrationWriteHash } from "@/lib/services/integration-write.service";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { validateOperationOutput } from "@cadence/core/integration";
+import { INTEGRATION_CONTRACT_VERSION, validateOperationOutput } from "@cadence/core/integration";
 import type { BehaviorDataStore } from "../packages/core/src/behavior-store";
 import { createBehavior, updateBehavior } from "../packages/core/src/services/behavior.service";
 import { Temporal } from "@js-temporal/polyfill";
@@ -383,10 +383,10 @@ describe("alongside on create_behavior and update_behavior (Ticket 364)", () => 
     expect(store.updateBehaviorWithAtomicScheduleGraph.mock.calls[1]![0].behavior.alongside).toBeNull();
   });
 
-  it("refuses the field with the flag off, as contract 1.8.0 does", async () => {
+  it("refuses the field with the flag off, as the published contract does", async () => {
     vi.stubEnv("CADENCE_ALONGSIDE", "");
     expect(await writeOperationHandlers.create_behavior(context, { ...create, alongside: true }))
-      .toMatchObject({ ok: false, error: { code: "invalid_input", contract_version: "1.8.0" } });
+      .toMatchObject({ ok: false, error: { code: "invalid_input", contract_version: INTEGRATION_CONTRACT_VERSION } });
     vi.mocked(getBehaviorById).mockResolvedValue(alongsideBehavior);
     expect(await writeOperationHandlers.update_behavior(context, { behavior_id: id, expected_revision: alongsideBehavior.updated_at, alongside: false }))
       .toMatchObject({ ok: false, error: { code: "invalid_input" } });

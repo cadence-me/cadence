@@ -5,7 +5,8 @@
 //   the Local Supabase rehearsal's SQL smokes and RPC smoke, which `verify` never runs;
 // - the desktop SQLite schema, where `MIGRATIONS` in db.rs must list every migration file
 //   once, in order, and the native test must expect the highest version.
-// The MCP contract version is pinned by tests/integration-contract.test.ts, not here.
+// The MCP contract version is pinned by packages/core/src/integration/contract-lock.json
+// (scripts/codegen/mcp-contract.generator.mjs, run by npm run codegen:check), not here.
 // tests/sql/sub-behaviors-smoke.sql tests fixed contracts 8 and 9 on purpose; it is not read.
 import fs from "node:fs";
 import path from "node:path";

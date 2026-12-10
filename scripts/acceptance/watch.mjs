@@ -22,6 +22,7 @@ import { parseArgs } from 'node:util';
 import { isCliEntry } from './cli-entry.mjs';
 import { PRODUCTION_QA, qaPublishableKey } from './qa-config.mjs';
 import { SCENARIOS } from './scenarios/index.mjs';
+import registry from './registry.generated.json' with { type: 'json' };
 
 export { SCENARIOS };
 
@@ -31,24 +32,13 @@ export const TEST_ACCOUNTS = Object.freeze({
   B: Object.freeze({ userId: 'c05b0d9d-dbdc-4f49-80d2-c55e211ebe7b', email: 'brittlebeliefs@gmail.com' }),
 });
 
-// Mirrors packages/core/src/integration/operations.ts; a test keeps them equal.
-export const OPERATION_ACCESS = Object.freeze({
-  get_account_context: 'read', list_behaviors: 'read', get_behavior: 'read', list_categories: 'read',
-  get_timeline: 'read', list_occurrences: 'read', get_occurrence: 'read', list_day_notes: 'read', list_periods: 'read',
-  get_adherence_summary: 'read',
-  search: 'read', fetch: 'read',
-  set_occurrence_status: 'write', set_parent_occurrence_status: 'write', update_occurrence_note: 'write',
-  move_occurrence_for_day: 'write', revert_occurrence_move: 'write', update_day_note: 'write',
-  create_period: 'write', update_period: 'write', end_period: 'write',
-  add_opportunity_occurrence: 'write', remove_opportunity_occurrence: 'write',
-  create_behavior: 'write',
-  update_behavior: 'write', archive_behavior: 'write', restore_behavior: 'write',
-  end_behavior: 'write', pause_behavior: 'write', resume_behavior: 'write',
-});
+// Read or write per registry operation, from the manifest `npm run codegen` writes
+// (scripts/codegen/mcp-contract.generator.mjs).
+export const OPERATION_ACCESS = Object.freeze(Object.fromEntries(registry.operations.map((operation) => [operation.name, operation.access])));
 
-// Ticket 376: activity labels of the MCP Apps transport reads (lib/mcp/apps/config.ts).
-// They are outside the registry; tests/mcp-apps-server.test.ts keeps them equal to the server's.
-export const TRANSPORT_OPERATION_ACCESS = Object.freeze({ show_day: 'read', list_view_resources: 'read', read_view_resource: 'read' });
+// Ticket 376: activity labels of the MCP Apps transport reads (lib/mcp/apps/config.ts),
+// outside the registry. They come from the same manifest.
+export const TRANSPORT_OPERATION_ACCESS = Object.freeze(Object.fromEntries(registry.transport.activityLabels.map((label) => [label, 'read'])));
 const accessOf = (operation) => OPERATION_ACCESS[operation] ?? TRANSPORT_OPERATION_ACCESS[operation];
 
 export const KINDS = Object.freeze([

@@ -34,7 +34,7 @@
         "granted_scopes": [
           "cadence.read"
         ],
-        "contract_version": "1.8.0",
+        "contract_version": "$INTEGRATION_CONTRACT_VERSION",
         "active_periods": [],
         "more_active_periods": false,
         "freshness": {
@@ -54,7 +54,7 @@
         "granted_scopes": [
           "cadence.read"
         ],
-        "contract_version": "1.8.0",
+        "contract_version": "$INTEGRATION_CONTRACT_VERSION",
         "active_periods": [
           {
             "id": "00000007-1111-4111-8111-000000000007",
@@ -91,7 +91,7 @@
         "granted_scopes": [
           "cadence.read"
         ],
-        "contract_version": "1.8.0",
+        "contract_version": "$INTEGRATION_CONTRACT_VERSION",
         "active_periods": [],
         "more_active_periods": false,
         "freshness": {
@@ -114,7 +114,7 @@
         "granted_scopes": [
           "cadence.read"
         ],
-        "contract_version": "1.8.0",
+        "contract_version": "$INTEGRATION_CONTRACT_VERSION",
         "active_periods": [],
         "more_active_periods": false,
         "freshness": {
@@ -136,7 +136,7 @@
         "granted_scopes": [
           "cadence.read"
         ],
-        "contract_version": "1.8.0",
+        "contract_version": "$INTEGRATION_CONTRACT_VERSION",
         "active_periods": [
           {
             "id": "00000007-1111-4111-8111-000000000007",
