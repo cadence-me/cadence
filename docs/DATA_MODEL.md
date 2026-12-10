@@ -543,7 +543,10 @@ backfilled with `source = 'system'`; normal Behavior form creates and edits use
 `source = 'manual'`. Create-only and approved-merge imports write an atomic
 `source = 'import'` baseline for each newly created behavior. Restore writes a
 `source = 'import'` baseline for a created behavior or a transition for a
-replaced normalized definition.
+replaced normalized definition. When the bundle carries the Behavior's
+definition history instead, restore replays it and otherwise keeps the stored
+title and description (a cleared description stays cleared), so no definition
+changes without its event.
 
 `changed_fields` is ordered as title, then description. A baseline always
 includes `title` and includes `description` only when the initial description

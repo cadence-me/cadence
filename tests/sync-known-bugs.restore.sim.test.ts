@@ -111,12 +111,12 @@ describe.skipIf(!config)("known sync bugs: BehaviorLog restore on a Mac", () => 
     });
   }, 120_000);
 
-  // Correct behavior: with the accepted preserve_append_only_history policy a restore that
-  // returns a marked Occurrence to its backed-up status appends a status event (or keeps the
-  // current status). Today it rewrites the status alone; the hosted contract refuses that
-  // write on every sync until the person happens to mark that Occurrence again.
-  it("known bug: restoring a backup from before a mark leaves the Mac unable to sync", async () => {
-    await withScript(config!, "known-restore-status", "2026-12-01T15:00:00Z", async ({ world, macA, macB, a, sync, wait }) => {
+  // Ticket 399 (B13): with the accepted preserve_append_only_history policy a restore that
+  // returns a marked Occurrence to its backed-up status appends a status event for that
+  // change, so the hosted contract accepts the write and both Macs stay in sync. It used to
+  // rewrite the status alone, and every sync failed until the Occurrence was marked again.
+  it("restoring a backup from before a mark appends a status event and keeps the Mac in sync", async () => {
+    await withScript(config!, "known-restore-status", "2026-12-01T15:00:00Z", async ({ world, macA, macB, a, b, sync, wait }) => {
       await a.createBehavior(dailyBehavior("water", ["09:00"]));
       expect((await sync(macA)).state).toBe("current");
       const bytes = await backUp(world, macA);
@@ -124,46 +124,42 @@ describe.skipIf(!config)("known sync bugs: BehaviorLog restore on a Mac", () => 
       const [today] = await a.occurrences("2026-12-01", "2026-12-01");
       await a.mark(today!, "completed");
       expect((await sync(macA)).state).toBe("current");
+      wait({ minutes: 5 });
       expect((await restore(world, macA, bytes)).status).toBe("applied");
       const [restored] = await a.occurrences("2026-12-01", "2026-12-01");
       expect(restored!.status).toBe("unresolved");
-      const statuses = (await world.macEntities(macA)).filter((row) => row.kind === "status_event").map((row) => (row.value as Record<string, unknown>).status);
-      expect(statuses).toEqual(["completed"]);
-      const failure = { state: "failed", message: "An Occurrence status change requires append-only status history." };
-      expect(await sync(macA)).toEqual(failure);
-      await world.restart(macA);
-      expect(await sync(macA)).toEqual(failure);
-      // The only way out today: mark that same Occurrence again, which undoes the restore.
-      await a.mark(restored!, "completed");
+      const events = (await world.macEntities(macA)).filter((row) => row.kind === "status_event").map((row) => row.value as Record<string, unknown>)
+        .sort((left, right) => String(left.recorded_at).localeCompare(String(right.recorded_at)));
+      expect(events.map((event) => [event.previous_status, event.status, event.reason_code])).toEqual([["unresolved", "completed", null], ["completed", "unresolved", "behaviorlog_restore"]]);
+      // Status history stays one chain: the restore's event revises the mark.
+      expect(events[1]!.revises_event_id).toBe(events[0]!.id);
       expect((await sync(macA)).state).toBe("current");
       expect((await sync(macB)).state).toBe("current");
+      const [onB] = await b.occurrences("2026-12-01", "2026-12-01");
+      expect(onB!.status).toBe("unresolved");
     });
   }, 120_000);
 
-  // Correct behavior: an Occurrence missing from the backup is deleted once, Note and all.
-  // Today the plan also clears its Note as a separate write of the same row, so the native
-  // store refuses the whole restore. No second device or sync is involved.
-  it("known bug: restoring a backup that lacks a later Occurrence with a Note always fails", async () => {
+  // Ticket 399 (B22): an Occurrence missing from the backup is deleted once, Note and all.
+  // The plan used to also clear its Note as a separate write of the same row, so the native
+  // store refused the whole restore.
+  it("restoring a backup that lacks a later Occurrence with a Note deletes it", async () => {
     await withScript(config!, "known-restore-note-delete", "2026-12-01T15:00:00Z", async ({ world, macA, a }) => {
       await a.createBehavior(dailyBehavior("water", ["09:00"]));
       const bytes = await backUp(world, macA);
       await a.createBehavior(dailyBehavior("walk", ["18:00"]));
       const walk = (await a.occurrences("2026-12-01", "2026-12-01")).find((row) => row.schedule_start_time?.startsWith("18:00"))!;
       await a.note(walk, "felt good");
-      const result = await restore(world, macA, bytes);
-      expect(result.status).toBe("error");
-      expect(result.message).toBe("An import plan writes or deletes the same record more than once.");
-      // A fresh preview builds the same plan, so the backup can never be restored.
-      const again = await restore(world, macA, bytes, "00000000-0000-4000-8000-000000000001");
-      expect(again.message).toBe("An import plan writes or deletes the same record more than once.");
+      expect((await restore(world, macA, bytes)).status).toBe("applied");
+      expect((await world.macEntities(macA)).some((row) => row.kind === "occurrence" && row.id === walk.id)).toBe(false);
     });
   }, 120_000);
 
-  // Correct behavior: a restore after a timezone change writes one timezone for a parent and
-  // its followers (the current one, as a profile timezone change does), or replaces both. Today
-  // the edited follower comes back in the backup's timezone while its unchanged parent keeps
-  // the current one, and the native routine check refuses the whole restore.
-  it("known bug: after a timezone change, restoring a backup with an edited follower always fails", async () => {
+  // Ticket 399 (B23): a restore after a timezone change writes one timezone for a parent and
+  // its followers: a replaced follower takes its parent's timezone. The edited follower used
+  // to come back in the backup's timezone while its unchanged parent kept the current one,
+  // and the native routine check refused the whole restore.
+  it("after a timezone change, restoring a backup with an edited follower keeps the routine in one timezone", async () => {
     await withScript(config!, "known-restore-follower-zone", "2026-12-01T15:00:00Z", async ({ world, macA, a, web, sync }) => {
       const slotId = crypto.randomUUID();
       const base = dailyBehavior("morning routine", ["07:00"]);
@@ -179,10 +175,11 @@ describe.skipIf(!config)("known sync bugs: BehaviorLog restore on a Mac", () => 
       const stretch = (await a.behaviors()).find((row) => row.title === "stretch")!;
       await a.updateBehavior(stretch, { ...valuesFromGraph(stretch), title: "stretch well" });
       expect((await sync(macA)).state).toBe("current");
-      const result = await restore(world, macA, bytes);
-      expect(result.status).toBe("error");
-      expect(result.message).toBe("The shared time and its followers must be updated together.");
+      expect((await restore(world, macA, bytes)).status).toBe("applied");
+      // The bundle carries the definition baseline, so the current title stays (no definition
+      // event is planned), and the follower keeps its parent's timezone.
       expect((await a.behaviors()).map((row) => [row.title, row.timezone]).sort()).toEqual([["morning routine", "Asia/Tokyo"], ["stretch well", "Asia/Tokyo"]]);
+      expect((await sync(macA)).state).toBe("current");
     });
   }, 120_000);
 });

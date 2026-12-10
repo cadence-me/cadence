@@ -396,10 +396,14 @@ export function buildRestorePayload(input: {
               definitionEvent?.next_title ??
               existingBehavior?.title ??
               definition.title,
-            description:
-              definitionEvent?.next_description ??
-              existingBehavior?.description ??
-              definition.description,
+            // Without a planned definition event the stored description stays, even a
+            // cleared one: falling back to the backup's text would change the definition
+            // with no append-only history event (Ticket 399, B32).
+            description: definitionEvent
+              ? definitionEvent.next_description
+              : existingBehavior
+                ? existingBehavior.description ?? null
+                : definition.description,
             recurrence_rule: primarySchedule ? toCadenceRecurrenceRule(primarySchedule) : null,
             scheduled_time: primarySchedule
               ? primarySchedule.localTime ?? primarySchedule.windowStartLocal

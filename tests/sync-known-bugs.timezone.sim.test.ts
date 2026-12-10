@@ -139,25 +139,33 @@ describe.skipIf(!config)("known sync bugs: timezone", () => {
     });
   }, 60_000);
 
-  it("known bug: a westward timezone change on the web fails and every later Timeline load on the web fails", async () => {
+  // Ticket 399 (B12): after a westward change today's old-zone row is scheduled before the new
+  // zone's day starts. Web generation (lib/services/occurrence.service.ts) used to read existing
+  // Occurrences from the new zone's day start only, miss that row and plan a second one for the
+  // same day and time, so the change, every Timeline load and the reminder job failed with
+  // "Occurrence insert targets changed after planning." It now also reads rows on the
+  // window's local days, so the planner keeps today's row (already past, so it keeps its time,
+  // docs/DATETIME_STRATEGY.md) and plans later days in the new zone.
+  it("a westward timezone change on the web keeps today's row and later Timeline loads work", async () => {
     await withScript(config!, "tz-known-web-west", "2026-12-01T09:00:00Z", async ({ web, wait }) => {
       await web.setTimezone("Asia/Tokyo");
       await web.createBehavior(dailyBehavior("Stretch", ["06:30"]));
       await web.open();
       wait({ hours: 3 });
       // At 12:00Z it is 1 December in both zones. Today's 06:30 Tokyo row is scheduled for
-      // 30 November 21:30Z, before Madrid's day starts (23:00Z), so the web planner drops it
-      // (occurrencesFromWindowStart filters by instant) and plans a new 1 December 06:30 row,
-      // which collides with it on (behavior, local_date, start time). Correct: the old row is
-      // re-timed to 06:30 Madrid. Today the profile and Behavior move, the regeneration fails,
-      // and the Timeline (and the reminder job) keep failing for days.
-      const collision = "Occurrence insert targets changed after planning. [P0001]";
-      expect(await outcome(() => web.setTimezone("Europe/Madrid"))).toBe(collision);
+      // 30 November 21:30Z, before Madrid's day starts (23:00Z).
+      const [tokyo] = await web.occurrences("2026-12-01", "2026-12-01");
+      expect(Temporal.Instant.from(tokyo!.scheduled_for).equals(Temporal.Instant.from("2026-11-30T21:30:00Z"))).toBe(true);
+      expect(await outcome(() => web.setTimezone("Europe/Madrid"))).toBe("ok");
       expect((await web.profile()).timezone).toBe("Europe/Madrid");
-      expect(await outcome(() => web.open())).toBe(collision);
+      expect(await outcome(() => web.open())).toBe("ok");
+      const today = await web.occurrences("2026-12-01", "2026-12-01");
+      expect(today.map((row) => [row.id, Temporal.Instant.from(row.scheduled_for).toString()])).toEqual([[tokyo!.id, "2026-11-30T21:30:00Z"]]);
+      const tomorrow = await web.occurrences("2026-12-02", "2026-12-02");
+      expect(tomorrow.map((row) => Temporal.Instant.from(row.scheduled_for).toString())).toEqual(["2026-12-02T05:30:00Z"]);
       wait({ hours: 24 * 7 });
-      expect(await outcome(() => web.open())).toBe(collision);
-      expect(await outcome(() => web.planReminders())).toBe(collision);
+      expect(await outcome(() => web.open())).toBe("ok");
+      expect(await outcome(() => web.planReminders())).toBe("ok");
     });
   }, 60_000);
 });

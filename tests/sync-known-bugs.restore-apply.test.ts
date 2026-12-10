@@ -11,7 +11,8 @@ import { emptyPortabilitySnapshot, fixtureIds, portabilityApplyRun, portabilityF
 
 /*
  * Pure halves of the BehaviorLog restore bugs pinned end to end in
- * tests/sync-known-bugs.restore-apply.sim.test.ts. Each test pins today's faulty decision.
+ * tests/sync-known-bugs.restore-apply.sim.test.ts. Ticket 399 fixed all three; each test now
+ * asserts the correct decision.
  */
 
 type Files = ReturnType<typeof portabilityFiles>;
@@ -56,42 +57,39 @@ function describedFiles(): Files {
 }
 
 describe("known sync bugs: BehaviorLog restore apply (pure)", () => {
-  // Correct behavior: each time in the backup matches one stored time entry of its own
+  // Ticket 399 (B31): each time in the backup matches one stored time entry of its own
   // schedule (docs/PRODUCT_SPEC.md lets one Behavior hold several schedules, and only
   // requires start times to be unique within a schedule), so restoring the Behavior's own
-  // fresh backup keeps every time and changes nothing. Today actionForSchedule
-  // (packages/core/src/resolvers/behaviorlog-restore.resolver.ts) matches a backed-up time by
-  // Behavior and time alone, ignoring its schedule and entries already matched: both 10:30
-  // rows claim the same stored entry, the other 10:30 is planned for deletion, and the
-  // rebuilt graph holds one entry or one schedule twice, which the Mac's store refuses.
-  it("known bug: restoring a backup of a Behavior whose two schedules share a time matches both times to one entry", () => {
+  // fresh backup keeps every time and changes nothing. actionForSchedule
+  // (packages/core/src/resolvers/behaviorlog-restore.resolver.ts) skips entries another
+  // backed-up row already matched and prefers an entry of the same schedule.
+  it("restoring a backup of a Behavior whose two schedules share a time keeps each time on its own entry", () => {
     const files = twoScheduleFiles();
     const { input, importPreview, preview } = storedFrom(files);
     const stored = input.snapshot.graphs[0]!;
     expect(stored.schedules).toHaveLength(2);
     expect(stored.slots.map((slot) => slot.start_time).sort()).toEqual(["07:00:00", "10:30:00", "10:30:00"]);
     expect(preview.errors).toEqual([]);
-    const matched = preview.actions.schedules.filter((action) => action.action !== "delete").map((action) => action.localId);
-    const storedTenThirty = stored.slots.filter((slot) => slot.start_time === "10:30:00").map((slot) => slot.id).sort();
-    // Both backed-up 10:30 rows point at the stored 10:30 entry with the smaller id ...
-    expect(matched.filter((id) => id === storedTenThirty[0])).toHaveLength(2);
-    // ... and the other stored 10:30 entry is planned for deletion.
-    expect(preview.actions.schedules.filter((action) => action.action === "delete").map((action) => action.localId)).toEqual([storedTenThirty[1]]);
+    // Every backed-up time keeps a distinct stored entry; nothing is deleted or replaced.
+    expect(preview.actions.schedules.map((action) => action.action)).toEqual(["keep", "keep", "keep"]);
+    expect(preview.actions.schedules.map((action) => action.localId).sort()).toEqual(stored.slots.map((slot) => slot.id).sort());
+    // Each entry stays on its own schedule: the weekend 10:30 matches the weekend schedule's entry.
+    const weekend = stored.slots.find((slot) => slot.behavior_schedule_id !== stored.slots[0]!.behavior_schedule_id)!;
+    expect(preview.actions.schedules.find((action) => action.externalId === "sch_configuration-1_1_0")?.localId).toBe(weekend.id);
     const plan = planBehaviorLogRestoreWrite({ ...input, preview, importPreview });
-    const graph = plan.graphWrites[0]!.graph;
-    const duplicated = (ids: string[]) => ids.length !== new Set(ids).size;
-    expect(duplicated(graph.slots.map((slot) => slot.id)) || duplicated(graph.schedules.map((schedule) => schedule.id))).toBe(true);
+    for (const { graph } of plan.graphWrites) {
+      expect(new Set(graph.slots.map((slot) => slot.id)).size).toBe(graph.slots.length);
+      expect(new Set(graph.schedules.map((schedule) => schedule.id)).size).toBe(graph.schedules.length);
+    }
   });
 
-  // Correct behavior: a restore that brings back the backed-up description appends the
-  // definition event for that change (docs/DATA_MODEL.md: Behavior definition history is
-  // append-only), or keeps the current description, as it already does when the person
-  // changed the description to other text. Today buildRestorePayload
-  // (packages/core/src/services/behaviorlog-restore-plan.ts) takes
-  // `existingBehavior?.description ?? definition.description`, so a cleared (null)
-  // description falls through to the backup's text with no event, and the Mac's store
-  // refuses the restore: "An imported definition change requires its append-only history event."
-  it("known bug: restoring a backup after the description was cleared plans the old description with no definition event", () => {
+  // Ticket 399 (B32): when the bundle carries the Behavior's definition baseline, restore
+  // plans no definition event and keeps the current description, a cleared (null) one
+  // included, as it already does when the person changed the description to other text.
+  // buildRestorePayload (packages/core/src/services/behaviorlog-restore-plan.ts) used to fall
+  // back with `??` to the backup's text, which changed the definition with no append-only
+  // history event (docs/DATA_MODEL.md), and the Mac's store refused the restore.
+  it("restoring a backup after the description was cleared keeps the cleared description", () => {
     const files = describedFiles();
     const { input, importPreview, preview } = storedFrom(files, (snapshot) => ({ ...snapshot,
       graphs: snapshot.graphs.map((graph) => ({ ...graph, behavior: { ...graph.behavior, description: null } })) }));
@@ -99,21 +97,19 @@ describe("known sync bugs: BehaviorLog restore apply (pure)", () => {
     expect(preview.errors).toEqual([]);
     expect(preview.actions.behaviors.map((action) => action.action)).toEqual(["replace"]);
     const plan = planBehaviorLogRestoreWrite({ ...input, preview, importPreview });
-    expect(plan.graphWrites.map(({ graph }) => graph.behavior.description)).toEqual(["Night brushing"]);
+    expect(plan.graphWrites.map(({ graph }) => graph.behavior.description)).toEqual([null]);
     expect(plan.definitionEvents).toEqual([]);
   });
 
-  // Correct behavior: a restore that replaces a routine parent's times also brings its
-  // named shared times along (docs/PRODUCT_SPEC.md, "Sub-behaviors and routines",
-  // Portability: BehaviorLog carries the link fields and restores them), so every shared
-  // time names a time entry the parent still has: here the backup's 22:00 replaces 09:00
-  // and the parent's shared time follows it, or the routine is cleared as in the backup.
-  // Today planBehaviorLogRestoreWrite (packages/core/src/services/behaviorlog-write-plan.ts)
-  // rebuilds the schedule from the backup but leaves the Behavior row, routine_schedule
-  // included, as stored when the Behavior's own action is "keep". The shared time then names
-  // a deleted entry and the Mac's store refuses the restore with
+  // Ticket 399 (B33): a restore that puts back a routine parent's backed-up time leaves no
+  // shared time naming a deleted time entry (docs/PRODUCT_SPEC.md, "Sub-behaviors and
+  // routines", Portability). Here the backup's 22:00 replaces the stored 09:00 entry in place
+  // (resolveBehaviorLogRestorePreview pairs the one unmatched entry that a shared time names
+  // with the one backed-up entry to create), so the shared time and every follower keep
+  // naming an entry the parent still has. The preview used to delete the entry and create a
+  // new one, and the Mac's store refused the restore with
   // "A following sub-behavior needs a shared time on its parent schedule."
-  it("known bug: restoring a backup from before a Behavior became a routine keeps a shared time for a deleted time entry", () => {
+  it("restoring a backup from before a Behavior became a routine replaces its shared time entry in place", () => {
     const files = describedFiles();
     const { input, importPreview, preview } = storedFrom(files, (snapshot) => ({ ...snapshot, graphs: snapshot.graphs.map((graph) => {
       // After the backup the person moved 22:00 to 09:00 and attached a sub-behavior, which
@@ -124,11 +120,10 @@ describe("known sync bugs: BehaviorLog restore apply (pure)", () => {
     const sharedSlot = input.snapshot.graphs[0]!.slots[0]!.id;
     expect(preview.errors).toEqual([]);
     expect(preview.actions.behaviors.map((action) => action.action)).toEqual(["keep"]);
-    expect(preview.actions.schedules.map((action) => [action.action, action.localId])).toEqual(expect.arrayContaining([["delete", sharedSlot]]));
+    expect(preview.actions.schedules.map((action) => [action.action, action.localId])).toEqual([["replace", sharedSlot]]);
     const plan = planBehaviorLogRestoreWrite({ ...input, preview, importPreview });
     const graph = plan.graphWrites[0]!.graph;
-    expect(graph.slots.map((slot) => slot.start_time)).toEqual(["22:00:00"]);
-    expect(graph.slots.map((slot) => slot.id)).not.toContain(sharedSlot);
+    expect(graph.slots.map((slot) => [slot.id, slot.start_time])).toEqual([[sharedSlot, "22:00:00"]]);
     expect(graph.behavior.routine_schedule).toEqual({ kind: "parent", times: [{ slotId: sharedSlot, name: "09:00" }] });
   });
 });

@@ -21456,3 +21456,29 @@ Ticket 396 left two next steps for agents on Linux: the desktop crate did not li
 Messaging impact: none.
 
 Verification on Linux x86_64 without cargo, sudo, `webkit2gtk-4.1` or `tzdata-legacy`: `npm run desktop:cargo -- test --locked --lib` built in the container with no stub object and passed 194 tests with no warnings. `npm run desktop:contract:test` passed (3 files, 30 passed, 1 skipped). `npm run sync:chaos -- --seeds 0-3 --shards 2` against an isolated loopback stack, with `TZDIR` unset, ran all four seeds in 152 s and reported them (none converged, from known product defects; `Asia/Calcutta` resolved). `npx vitest run tests/desktop-cargo.test.mjs tests/sync-chaos-runner.test.mjs` passed. `npm run verify -- --fast` passed. Not verified: the macOS build and its tests after the `cfg` change (CI's `desktop-native` job on Apple Silicon covers it), the native-Linux branch of the wrapper, and building the image from the Dockerfile.
+## Ticket 399: Fix eight web-only and BehaviorLog restore and export defects from the sync chaos simulator (B12, B13, B22, B23, B31, B32, B33, B34)
+
+Status: complete. December 10, 2026. Findings: [sync chaos simulator](qa/2026-12-09-sync-chaos-simulator.md).
+
+Each defect had a `known bug:` repro from Ticket 395. Each repro is now a passing regression test that asserts the correct outcome.
+
+- **B12 (web).** A westward timezone change made web generation miss today's old-zone row and plan a second one, so the change, every Timeline load and the reminder job failed with "Occurrence insert targets changed after planning." `lib/services/occurrence.service.ts` now reads existing Occurrences from 26 hours before the window's start and keeps every row on one of the window's local days. Today's row keeps its time, and later days use the new zone.
+- **B13.** A restore that returned a marked Occurrence to its backed-up status rewrote the status with no status event, so every later sync failed. `planBehaviorLogRestoreWrite` now appends a status event for that change (`reason_code = 'behaviorlog_restore'`, `source_capture_method = 'imported'`). The event revises the latest stored event, so status history stays one chain.
+- **B22.** A restore planned both a delete and a Note-clearing write of the same Occurrence. An Occurrence being deleted no longer gets the Note write.
+- **B23.** A replaced follower came back in the backup's timezone while its parent kept the current one. A replaced sub-behavior now takes its parent's timezone.
+- **B31.** Two schedules that share a start time both claimed one stored time entry. `actionForSchedule` now skips entries already matched or named by a provenance mapping, and prefers the entry of the same schedule. Recurrences also compare with a missing `interval` read as 1, so a Behavior's own fresh backup restores unchanged.
+- **B32.** `buildRestorePayload` fell back with `??` to the backup's description when the current one was cleared, with no definition event. Without a planned definition event the stored description now stays, a cleared one included.
+- **B33.** After a time change, a routine parent's shared time named a time entry that the restore deleted. The preview now replaces that entry in place when it is the one unmatched entry and a shared time names it, and the backup has exactly one entry to create for that Behavior. Shared times and followers keep naming an entry the parent still has. The Mac's store refuses routine changes on Behaviors the preview keeps or archives, so the fix belongs in the preview, not the write plan.
+- **B34.** The exporter stamped an Occurrence that has no configuration event with the Behavior's current zone. `toJsonOccurrence` now uses the zone in force when the Occurrence was generated: the first zone from its configuration history in which `scheduled_for` falls on its local date. The legacy JSONL and CSV views are unchanged.
+- Specs: `docs/EXPORT_FORMATS.md` (Occurrence timezone, restore apply), `docs/DATA_MODEL.md` (definition events on restore), `docs/DATETIME_STRATEGY.md` (generation reads after a timezone change). `tests/fixtures/governance/scheduled-for-allowlist.json` allows one more line in `export.resolver.ts`. B34 reads the planned time on purpose, because the planned time decides the local date.
+
+| Platform | Impact |
+| --- | --- |
+| Web | B12 fixes web generation after a westward timezone change. The core fixes also change the web's restore preview (B31, B33), restore payload (B32) and BehaviorLog export (B34). |
+| Desktop | Restore apply on the Mac now succeeds in the B13, B22, B23, B31, B32 and B33 cases and stays in sync after B13. Backups pass their own preview after B34. |
+| Marketing | None. |
+| Future mobile | None now. A future client that shares the core restore and export planners gets the same rules. |
+
+Messaging impact: none.
+
+Verification: `npm run test` passed (507 files, 8,853 tests). The five repro files, pure and sim, passed twice (23 tests each run). All 25 `sync-known-bugs` files (102 tests) passed against the local chaos stack, so no other pinned repro changed. `npm run behaviorlog:conformance`, `npm run core:check` and `npm run local -- rehearse` (12 phases) passed. `npm run verify` passed every step. An earlier run timed out once in `tests/advisor-coach-eval.test.ts` under load, as Ticket 396 recorded; it passes on its own. New focused tests: `tests/behaviorlog-export-generation-timezone.test.ts` (B34), a B12 case in `tests/occurrence.service.test.ts` and a B23 case in `tests/export-import-restore-sub-behaviors.test.ts`. Each one fails without its fix.

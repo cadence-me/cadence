@@ -69,7 +69,7 @@
     "packages/core/src/resolvers/briefing-analysis.resolver.ts": 1,
     "packages/core/src/resolvers/briefing-plan.resolver.ts": 9,
     "packages/core/src/resolvers/day-progress.resolver.ts": 1,
-    "packages/core/src/resolvers/export.resolver.ts": 12,
+    "packages/core/src/resolvers/export.resolver.ts": 13,
     "packages/core/src/resolvers/native-reminder.resolver.ts": 1,
     "packages/core/src/resolvers/note-suggestion.resolver.ts": 2,
     "packages/core/src/resolvers/occurrence.resolver.ts": 25,

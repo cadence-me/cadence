@@ -71,6 +71,8 @@ const CATEGORY: Pick<Category, "id" | "name"> = { id: "category-1", name: "Gener
 const FORM_OCCURRENCE_ID = "11111111-1111-4111-8111-111111111111";
 const STALE_AFTER_FAILURE = { userId: "user-1", reason: "sync_failed", timezone: TZ };
 const DAY_START = "2026-06-08T04:00:00Z";
+// Ticket 399 (B12): existing Occurrences are read 26 hours before the day starts.
+const READ_START = "2026-06-07T02:00:00Z";
 type Status = "unresolved" | "completed" | "not_completed";
 
 const storeOccurrence = (occurrence: Occurrence) =>
@@ -159,6 +161,20 @@ describe("syncUserOccurrences", () => {
     expect(plan!.create.map((row) => row.localDate)).toEqual(["2026-06-03", "2026-06-05"]);
   });
 
+  it("keeps today's row generated in the previous zone after a westward change (Ticket 399, B12)", async () => {
+    // Generated at 10:00 in Tokyo for 8 June: scheduled before New York's day starts.
+    const tokyoRow = buildOccurrence("occurrence-tokyo", "behavior-1", "2026-06-08T01:00:00Z", "10:00:00");
+    // A row from the day before stays out of the window.
+    const yesterday = { ...buildOccurrence("occurrence-yesterday", "behavior-1", "2026-06-07T01:00:00Z", "10:00:00"), local_date: "2026-06-07" };
+    vi.mocked(listBehaviorOccurrencesFrom).mockResolvedValue([yesterday, tokyoRow]);
+
+    const [plan] = await syncUserOccurrences(SUPABASE, "user-1", { behaviors: [buildBehavior("behavior-1")], now: NOW, horizonDays: 0, timezone: TZ });
+
+    expect(listBehaviorOccurrencesFrom).toHaveBeenCalledWith(SUPABASE, "user-1", "behavior-1", READ_START);
+    expect(plan!.create).toEqual([]);
+    expect(plan!.deleteUnresolved.map((row) => row.id)).not.toContain("occurrence-yesterday");
+  });
+
   it("uses parallel occurrence reads and one grouped reminder sync", async () => {
     const behaviors = [buildBehavior("behavior-1"), buildBehavior("behavior-2", "15:00:00")];
     const occurrences = [occurrenceAt(), buildOccurrence("occurrence-2", "behavior-2", "2026-06-08T19:00:00Z", "15:00:00")];
@@ -167,8 +183,8 @@ describe("syncUserOccurrences", () => {
     await syncUserOccurrences(SUPABASE, "user-1", { behaviors, now: NOW, horizonDays: 0 });
 
     expect(listBehaviorOccurrencesFrom).toHaveBeenCalledTimes(2);
-    expect(listBehaviorOccurrencesFrom).toHaveBeenNthCalledWith(1, SUPABASE, "user-1", "behavior-1", DAY_START);
-    expect(listBehaviorOccurrencesFrom).toHaveBeenNthCalledWith(2, SUPABASE, "user-1", "behavior-2", DAY_START);
+    expect(listBehaviorOccurrencesFrom).toHaveBeenNthCalledWith(1, SUPABASE, "user-1", "behavior-1", READ_START);
+    expect(listBehaviorOccurrencesFrom).toHaveBeenNthCalledWith(2, SUPABASE, "user-1", "behavior-2", READ_START);
     expect(listBehaviorScheduleSlots).not.toHaveBeenCalled();
     expect(applyOccurrenceGenerationPlan).toHaveBeenCalledTimes(2);
     expect(applyOccurrenceGenerationPlan).toHaveBeenNthCalledWith(
@@ -261,7 +277,7 @@ describe("ensureUserOccurrencesFresh", () => {
     const result = await ensure({});
     expect(result.synced).toBe(true);
     expect(result.coverage).toEqual({ covered: false, reason: "stale" });
-    expect(listBehaviorOccurrencesFrom).toHaveBeenCalledWith(SUPABASE, "user-1", "behavior-1", DAY_START);
+    expect(listBehaviorOccurrencesFrom).toHaveBeenCalledWith(SUPABASE, "user-1", "behavior-1", READ_START);
     expect(markOccurrenceSyncFreshForPlans).not.toHaveBeenCalled();
     expect(syncReminderDeliveriesForBehaviors).not.toHaveBeenCalled();
   });
@@ -297,7 +313,7 @@ describe("processOccurrenceSyncHorizons", () => {
     await expect(processOccurrenceSyncHorizons({ supabase: SUPABASE, now: NOW, horizonDays: 30, limit: 5 })).resolves.toEqual({ checked: 1, synced: 0, skipped: 1, failed: 0 });
     expect(listProfileOccurrenceSyncTargets).toHaveBeenCalledWith(SUPABASE, { limit: 5 });
     expect(listUserBehaviors).toHaveBeenCalledWith(SUPABASE, "user-1");
-    expect(listBehaviorOccurrencesFrom).toHaveBeenCalledWith(SUPABASE, "user-1", "behavior-1", DAY_START);
+    expect(listBehaviorOccurrencesFrom).toHaveBeenCalledWith(SUPABASE, "user-1", "behavior-1", READ_START);
     plannedReminders(behavior, [occurrence]);
   });
 

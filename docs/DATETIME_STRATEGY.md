@@ -87,6 +87,7 @@ Agents must test these cases when implementing recurrence:
 - Local midnight boundary for Needs decision.
 - Behavior timezone different from the server timezone.
 - User timezone changes should preserve past and resolved occurrence history while regenerating future unresolved rows through the occurrence generation service.
+- After a westward change today's row from the old zone is scheduled before the new zone's day starts. Generation reads existing Occurrences from 26 hours before the window's start and keeps every row on one of the window's local days, so it never plans a second row for the same day and time (Ticket 399).
 
 For nonexistent local times during spring-forward, prefer the next valid local time. For repeated local times during fall-back, prefer the earlier occurrence unless the product docs are updated with a different policy.
 

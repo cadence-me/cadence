@@ -80,6 +80,8 @@ type RestoreContext = {
   mapStatusEventExternalToLocal: Map<string, string>;
   mapDefinitionEventExternalToLocal: Map<string, string>;
   mapTimeSessionExternalToLocal: Map<string, string>;
+  /** External ids of the time entries in the backup being restored. */
+  incomingScheduleExternalIds: Set<string>;
   restoreWarnings: BehaviorLogImportIssue[];
 };
 
@@ -89,6 +91,9 @@ export function resolveBehaviorLogRestorePreview(
   const statusHistoryPolicy =
     input.statusHistoryPolicy ?? "preserve_append_only_history";
   const context = buildContext(input.existing);
+  for (const schedule of input.importPreview.plan.schedules) {
+    context.incomingScheduleExternalIds.add(schedule.externalId);
+  }
   const importedNoteByOccurrence = new Map<string, BehaviorLogImportNotePlan>();
 
   for (const note of input.importPreview.plan.notes) {
@@ -105,8 +110,11 @@ export function resolveBehaviorLogRestorePreview(
   const identityActions = input.importPreview.plan.behaviors.map((behavior) =>
     actionForBehavior(behavior, context),
   );
-  const scheduleActions = input.importPreview.plan.schedules.map((schedule) =>
-    actionForSchedule(schedule, context),
+  const scheduleActions = pairSharedTimeReplacements(
+    input.importPreview.plan.schedules.map((schedule) =>
+      actionForSchedule(schedule, context),
+    ),
+    context,
   );
   const behaviorActions = identityActions.map((entry, index) => {
     const routine = input.importPreview.plan.behaviors[index].cadenceRoutineSchedule;
@@ -424,11 +432,7 @@ function actionForSchedule(
       context.mapScheduleExternalToLocal.get(schedule.externalId),
       schedule.externalId,
     ) ??
-    context.existing.schedules.find(
-      (candidate) =>
-        candidate.behaviorId === localBehaviorId &&
-        scheduleShape(candidate) === scheduleShape(schedule),
-    );
+    matchScheduleByValues(schedule, localBehaviorId, context);
 
   if (!existing) {
     context.mapScheduleExternalToLocal.set(schedule.externalId, schedule.externalId);
@@ -450,7 +454,7 @@ function actionForSchedule(
     existing.behaviorId === localBehaviorId &&
     existing.timezone === schedule.timezone &&
     existing.recurrenceProfile === schedule.recurrenceProfile &&
-    stableStringify(existing.recurrence) === stableStringify(schedule.recurrence) &&
+    sameRecurrence(existing.recurrence, schedule.recurrence) &&
     scheduleShape(existing) === scheduleShape(schedule);
 
   return action({
@@ -463,6 +467,111 @@ function actionForSchedule(
       : ["Schedule is represented in the bundle and local recurrence or slot fields differ."],
     relatedExternalIds: { behavior: schedule.behaviorExternalId },
   });
+}
+
+/**
+ * Matches a backed-up time entry with no mapping to a stored entry by its values. One
+ * Behavior may hold several schedules that share a start time, so an entry another backed-up
+ * row already claimed is never matched twice, and an entry of the same schedule (same
+ * recurrence) wins over one of another schedule. A provenance mapping reserves its entry only
+ * for a row this backup holds: a mapping left by an earlier import, whose external id the
+ * backup does not contain, must not stop an unchanged entry from matching by value.
+ */
+function matchScheduleByValues(
+  schedule: BehaviorLogImportSchedulePlan,
+  localBehaviorId: string,
+  context: RestoreContext,
+): BehaviorLogExistingSchedule | undefined {
+  const claimed = new Set([
+    ...context.matched.schedules,
+    ...context.existing.mappings
+      .filter(
+        (mapping) =>
+          mapping.recordType === "schedule" &&
+          context.incomingScheduleExternalIds.has(mapping.externalId),
+      )
+      .map((mapping) => mapping.localId),
+  ]);
+  const candidates = context.existing.schedules.filter(
+    (candidate) =>
+      candidate.behaviorId === localBehaviorId &&
+      !claimed.has(candidate.id) &&
+      scheduleShape(candidate) === scheduleShape(schedule),
+  );
+
+  return (
+    candidates.find(
+      (candidate) =>
+        candidate.recurrenceProfile === schedule.recurrenceProfile &&
+        sameRecurrence(candidate.recurrence, schedule.recurrence),
+    ) ?? candidates[0]
+  );
+}
+
+/**
+ * Ticket 399 (B33): a routine's shared time names a stored time entry. When the backup has
+ * a different time in its place, deleting that entry and creating the backed-up one would
+ * leave the shared time (and every follower) naming a deleted entry. When the Behavior has
+ * exactly one unmatched stored entry, named by a shared time, and exactly one backed-up
+ * entry to create, the backed-up time replaces the stored entry in place instead.
+ */
+function pairSharedTimeReplacements(
+  actions: BehaviorLogRestoreAction[],
+  context: RestoreContext,
+): BehaviorLogRestoreAction[] {
+  return actions.map((entry) => {
+    if (entry.action !== "create" || !entry.externalId) return entry;
+    const behaviorExternalId = entry.relatedExternalIds?.behavior;
+    const localBehaviorId = behaviorExternalId
+      ? context.mapBehaviorExternalToLocal.get(behaviorExternalId)
+      : undefined;
+    const routine = context.existing.behaviors.find(
+      (behavior) => behavior.id === localBehaviorId,
+    )?.routineSchedule;
+    if (!localBehaviorId || routine?.kind !== "parent") return entry;
+    const unmatched = context.existing.schedules.filter(
+      (schedule) =>
+        schedule.behaviorId === localBehaviorId &&
+        !context.matched.schedules.has(schedule.id),
+    );
+    const creates = actions.filter(
+      (candidate) =>
+        candidate.action === "create" &&
+        candidate.relatedExternalIds?.behavior === behaviorExternalId,
+    );
+    const stored = unmatched[0];
+    if (
+      unmatched.length !== 1 ||
+      creates.length !== 1 ||
+      !stored ||
+      !routine.times.some(({ slotId }) => slotId === stored.id)
+    ) {
+      return entry;
+    }
+    context.matched.schedules.add(stored.id);
+    context.mapScheduleExternalToLocal.set(entry.externalId, stored.id);
+    return action({
+      recordType: "schedule",
+      action: "replace",
+      externalId: entry.externalId,
+      localId: stored.id,
+      reasons: [
+        "The backed-up time replaces the stored time entry that a shared time names.",
+      ],
+      relatedExternalIds: entry.relatedExternalIds,
+    });
+  });
+}
+
+/** A recurrence without an interval repeats every period, so a missing interval equals 1. */
+function sameRecurrence(
+  left: Record<string, unknown>,
+  right: Record<string, unknown>,
+): boolean {
+  return (
+    stableStringify({ interval: 1, ...left }) ===
+    stableStringify({ interval: 1, ...right })
+  );
 }
 
 function actionForOccurrence(
@@ -1215,6 +1324,7 @@ function buildContext(
       "time_session",
       normalized.mappings,
     ),
+    incomingScheduleExternalIds: new Set(),
     restoreWarnings: [],
   };
 

@@ -65,58 +65,44 @@ function twoSchedules(weekendSortsFirst: boolean): BehaviorInput {
 }
 
 describe.skipIf(!config)("known sync bugs: BehaviorLog restore apply on a Mac", () => {
-  // Correct behavior: one Behavior may hold several schedules that share a start time
+  // Ticket 399 (B31): one Behavior may hold several schedules that share a start time
   // (docs/PRODUCT_SPEC.md: start times are unique only within a schedule; generation merges
-  // the overlapping Occurrences), and restoring its own fresh backup changes nothing. Today
-  // the restore matches each backed-up time to a stored entry by Behavior and time alone
+  // the overlapping Occurrences), and restoring its own fresh backup changes nothing. The
+  // restore used to match each backed-up time to a stored entry by Behavior and time alone
   // (actionForSchedule in packages/core/src/resolvers/behaviorlog-restore.resolver.ts), so
-  // both 10:30 rows claim the entry with the smaller id, the other 10:30 is planned for
-  // deletion, and the rebuilt graph (planBehaviorLogRestoreWrite) holds one entry or one
-  // schedule twice. The store refuses every restore of any backup holding such a Behavior,
-  // with one of two messages depending on which 10:30 entry's random id sorts first.
-  it("known bug: a Behavior with two schedules at the same time makes every restore fail (time entry message)", async () => {
-    await withScript(config!, "known-restore-two-schedules-entry", "2026-12-01T15:00:00Z", async ({ world, macA, a, wait }) => {
-      await a.createBehavior(twoSchedules(true));
-      const bytes = await backUp(world, macA);
-      wait({ hours: 1 });
-      const result = await restore(world, macA, bytes);
-      expect(result.status).toBe("error");
-      expect(result.message).toBe("A time entry has a duplicate ID or a different schedule owner.");
-      const [water] = await a.behaviors();
-      expect(water!.schedules!.map((schedule) => schedule.schedule_slots.map((slot) => slot.start_time.slice(0, 5)))).toEqual([["07:00", "10:30"], ["10:30"]]);
-    });
-  }, 120_000);
+  // both 10:30 rows claimed one entry and the store refused the rebuilt graph with one of two
+  // messages, depending on which 10:30 entry's random id sorted first. Both orders run here.
+  for (const weekendSortsFirst of [true, false]) {
+    it(`a Behavior with two schedules at the same time restores its own backup unchanged (weekend entry sorts ${weekendSortsFirst ? "first" : "last"})`, async () => {
+      await withScript(config!, `known-restore-two-schedules-${weekendSortsFirst ? "entry" : "schedule"}`, "2026-12-01T15:00:00Z", async ({ world, macA, a, wait }) => {
+        await a.createBehavior(twoSchedules(weekendSortsFirst));
+        const [before] = await a.behaviors();
+        const bytes = await backUp(world, macA);
+        wait({ hours: 1 });
+        expect((await restore(world, macA, bytes)).status).toBe("applied");
+        const [water] = await a.behaviors();
+        const shape = (graph: typeof water) => graph!.schedules!.map((schedule) => schedule.schedule_slots.map((slot) => [slot.id, slot.start_time.slice(0, 5)]));
+        expect(shape(water)).toEqual(shape(before));
+        expect(water!.schedules!.map((schedule) => schedule.schedule_slots.map((slot) => slot.start_time.slice(0, 5)))).toEqual([["07:00", "10:30"], ["10:30"]]);
+      });
+    }, 120_000);
+  }
 
-  it("known bug: a Behavior with two schedules at the same time makes every restore fail (schedule message)", async () => {
-    await withScript(config!, "known-restore-two-schedules-schedule", "2026-12-01T15:00:00Z", async ({ world, macA, a, wait }) => {
-      await a.createBehavior(twoSchedules(false));
-      const bytes = await backUp(world, macA);
-      wait({ hours: 1 });
-      const result = await restore(world, macA, bytes);
-      expect(result.status).toBe("error");
-      expect(result.message).toBe("A schedule has a duplicate ID or different Behavior.");
-    });
-  }, 120_000);
-
-  // Correct behavior: restore writes a definition transition for a replaced definition
-  // (docs/DATA_MODEL.md, Behavior definition events: "Restore writes ... a transition for a
-  // replaced normalized definition"), or keeps the current description, as it does when the
-  // description was changed to other text. Today buildRestorePayload
-  // (packages/core/src/services/behaviorlog-restore-plan.ts) takes
-  // `existingBehavior?.description ?? definition.description`: a cleared description falls
-  // through to the backup's text, no event is planned because the bundle carries the
-  // Behavior's baseline, and the store refuses the restore.
-  it("known bug: clearing a description after a backup makes that backup impossible to restore", async () => {
+  // Ticket 399 (B32): when the bundle carries the definition baseline, restore keeps the
+  // current description, a cleared one included, as it does when the description was changed
+  // to other text. buildRestorePayload (packages/core/src/services/behaviorlog-restore-plan.ts)
+  // used to fall back with `??` to the backup's text with no definition event, and the store
+  // refused the restore.
+  it("clearing a description after a backup keeps it cleared when that backup is restored", async () => {
     await withScript(config!, "known-restore-cleared-description", "2026-12-01T15:00:00Z", async ({ world, macA, a, wait }) => {
       await a.createBehavior({ ...dailyBehavior("piano", ["19:00"]), description: "Scales first" });
       const bytes = await backUp(world, macA);
       wait({ hours: 1 });
       const [piano] = await a.behaviors();
       await a.updateBehavior(piano!, { ...valuesFromGraph(piano!), description: null });
-      const result = await restore(world, macA, bytes);
-      expect(result.status).toBe("error");
-      expect(result.message).toBe("An imported definition change requires its append-only history event.");
-      // Changing the description to other text instead restores fine (and keeps the new text).
+      expect((await restore(world, macA, bytes)).status).toBe("applied");
+      expect((await a.behaviors()).map((row) => row.description)).toEqual([null]);
+      // Changing the description to other text restores the same way (and keeps the new text).
       const [cleared] = await a.behaviors();
       await a.updateBehavior(cleared!, { ...valuesFromGraph(cleared!), description: "Chords" });
       expect((await restore(world, macA, bytes)).status).toBe("applied");
@@ -124,14 +110,12 @@ describe.skipIf(!config)("known sync bugs: BehaviorLog restore apply on a Mac", 
     });
   }, 120_000);
 
-  // Correct behavior: a restore that puts back a Behavior's backed-up times leaves no named
-  // shared time pointing at a time entry it deletes (docs/PRODUCT_SPEC.md, "Sub-behaviors and
-  // routines", Portability): it restores the routine fields with the times, or moves the shared
-  // time to its replacement. Today planBehaviorLogRestoreWrite
-  // (packages/core/src/services/behaviorlog-write-plan.ts) rebuilds the schedule from the
-  // backup but, because the Behavior's own fields still match ("keep"), leaves its stored
-  // routine_schedule naming the deleted 09:00 entry, and the store refuses the restore.
-  it("known bug: making a Behavior a routine after a backup and changing its time makes that backup impossible to restore", async () => {
+  // Ticket 399 (B33): a restore that puts back a Behavior's backed-up time leaves no named
+  // shared time pointing at a deleted time entry (docs/PRODUCT_SPEC.md, "Sub-behaviors and
+  // routines", Portability): the backed-up 08:15 replaces the stored 09:00 entry in place, so
+  // the shared time keeps naming an entry the parent has. The restore used to delete that entry
+  // and create a new one, and the store refused it.
+  it("making a Behavior a routine after a backup and changing its time still lets that backup restore", async () => {
     await withScript(config!, "known-restore-promoted-parent", "2026-12-01T15:00:00Z", async ({ world, macA, a, wait }) => {
       await a.createBehavior(dailyBehavior("tidy", ["08:15"]));
       const bytes = await backUp(world, macA);
@@ -148,26 +132,24 @@ describe.skipIf(!config)("known sync bugs: BehaviorLog restore apply on a Mac", 
       const parent = all.find((row) => row.title === "tidy")!, stretch = all.find((row) => row.title === "stretch")!;
       await a.updateBehavior(stretch, { ...valuesFromGraph(stretch), parentBehaviorId: parent.id, inheritParentSchedule: true });
       const promoted = (await a.behaviors()).find((row) => row.title === "tidy")!;
-      expect(promoted.routine_schedule).toEqual({ kind: "parent", times: [{ slotId: promoted.schedules![0]!.schedule_slots[0]!.id, name: "09:00" }] });
-      const result = await restore(world, macA, bytes);
-      expect(result.status).toBe("error");
-      expect(result.message).toBe("A following sub-behavior needs a shared time on its parent schedule.");
-      // Detaching stretch does not help: tidy keeps its shared time.
-      const attached = (await a.behaviors()).find((row) => row.title === "stretch")!;
-      await a.updateBehavior(attached, { ...valuesFromGraph(attached), parentBehaviorId: null });
-      expect((await restore(world, macA, bytes)).message).toBe("A following sub-behavior needs a shared time on its parent schedule.");
+      const shared = promoted.schedules![0]!.schedule_slots[0]!.id;
+      expect(promoted.routine_schedule).toEqual({ kind: "parent", times: [{ slotId: shared, name: "09:00" }] });
+      expect((await restore(world, macA, bytes)).status).toBe("applied");
+      const restored = (await a.behaviors()).find((row) => row.title === "tidy")!;
+      expect(restored.schedules!.flatMap((schedule) => schedule.schedule_slots.map((slot) => [slot.id, slot.start_time.slice(0, 5)]))).toEqual([[shared, "08:15"]]);
+      expect(restored.routine_schedule).toEqual({ kind: "parent", times: [{ slotId: shared, name: "09:00" }] });
     });
   }, 120_000);
 
-  // Correct behavior: a BehaviorLog backup records each Occurrence in the timezone its
+  // Ticket 399 (B34): a BehaviorLog backup records each Occurrence in the timezone its
   // local_date was computed in, so any backup the app writes passes its own restore preview
-  // (a timezone change does not move past Occurrences). Today removing a time on the web keeps
-  // a marked past Occurrence detached, with no schedule entry and no configuration event. The
-  // export (toJsonOccurrence in packages/core/src/resolvers/export.resolver.ts) then stamps a
-  // detached Occurrence with the Behavior's current timezone, so after a timezone change the
-  // bundle contradicts itself and the restore preview (toOccurrencePlan in
-  // packages/core/src/resolvers/behaviorlog-import.resolver.ts) refuses every later backup.
-  it("known bug: after a time removed on the web and a timezone change, every new backup fails the restore preview", async () => {
+  // (a timezone change does not move past Occurrences). Removing a time on the web keeps a
+  // marked past Occurrence detached, with no schedule entry and no configuration event; the
+  // export (toJsonOccurrence in packages/core/src/resolvers/export.resolver.ts) used to stamp
+  // it with the Behavior's current timezone, so after a timezone change the bundle contradicted
+  // itself and the restore preview refused every later backup. It now uses the zone the
+  // Occurrence was generated in.
+  it("after a time removed on the web and a timezone change, a new backup passes its own restore preview and restores", async () => {
     await withScript(config!, "known-restore-detached-zone", "2026-12-01T15:00:00Z", async ({ world, macA, a, web, sync, wait }) => {
       await a.createBehavior(dailyBehavior("call", ["09:00", "12:00"]));
       expect((await sync(macA)).state).toBe("current");
@@ -188,10 +170,11 @@ describe.skipIf(!config)("known sync bugs: BehaviorLog restore apply on a Mac", 
       const bytes = await backUp(world, macA);
       const result = await preview(world, macA, bytes);
       expect(result.status).toBe("previewed");
-      expect(result.message).toBe("BehaviorLog restore preview found validation errors.");
-      expect(result.preview!.errors.map((error) => error.message)).toEqual([
-        `Occurrence ${noon.id} declares local_date 2026-12-01, but scheduled_for_utc resolves to 2026-12-02 in Pacific/Auckland.`,
-      ]);
+      expect(result.message).toBe("BehaviorLog restore preview ready.");
+      expect(result.preview!.errors).toEqual([]);
+      expect((await restore(world, macA, bytes)).status).toBe("applied");
+      const restored = (await world.macEntities(macA)).find((row) => row.kind === "occurrence" && row.id === noon.id)!.value as Record<string, unknown>;
+      expect([restored.status, restored.local_date]).toEqual(["completed", "2026-12-01"]);
     });
   }, 120_000);
 });

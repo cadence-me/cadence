@@ -8,7 +8,8 @@ import { emptyPortabilitySnapshot, fixtureIds, portabilityApplyRun, portabilityF
 
 /*
  * Pure halves of the BehaviorLog restore bugs pinned end to end in
- * tests/sync-known-bugs.restore.sim.test.ts. Each test pins today's faulty decision.
+ * tests/sync-known-bugs.restore.sim.test.ts. The first test pins today's faulty decision;
+ * Ticket 399 fixed the other two, which now assert the correct decision.
  */
 
 const USER = "00000000-0000-4000-8000-0000000000aa";
@@ -47,12 +48,12 @@ describe("known sync bugs: BehaviorLog restore (pure)", () => {
     );
   });
 
-  // Correct behavior: restore keeps status history append-only (the accepted policy is
+  // Ticket 399 (B13): restore keeps status history append-only (the accepted policy is
   // preserve_append_only_history), so returning a marked Occurrence to its backed-up status
-  // must append a status event for that change, or keep the current status. Today it rewrites
-  // the status alone, and the hosted sync contract then refuses the write forever with
+  // appends a status event for that change. The rewrite alone used to make the hosted sync
+  // contract refuse the write forever with
   // "An Occurrence status change requires append-only status history."
-  it("known bug: restoring an older backup rewrites a marked Occurrence's status without a status event", () => {
+  it("restoring an older backup appends a status event when it returns a marked Occurrence to its backed-up status", () => {
     const input = { snapshot: emptyPortabilitySnapshot(), applyRun: portabilityApplyRun(), newId: fixtureIds(), now: PORTABILITY_NOW };
     const files = portabilityFiles();
     const first = planBehaviorLogImportWrite({ ...input, preview: resolveBehaviorLogImportMergePreview({ files }), mode: "create_missing_only", interventionRulesPresent: true });
@@ -73,13 +74,42 @@ describe("known sync bugs: BehaviorLog restore (pure)", () => {
     expect(preview.statusHistoryPolicy.selected).toBe("preserve_append_only_history");
     const plan = planBehaviorLogRestoreWrite({ ...input, snapshot: snapshot as never, preview, importPreview });
     expect(plan.occurrenceWrites.filter(({ next }) => next.id === marked.id).map(({ expected, next }) => [expected?.status, next.status])).toEqual([["completed", "unresolved"]]);
-    expect(plan.statusEvents.filter((row) => row.occurrence_id === marked.id)).toEqual([]);
+    expect(plan.statusEvents.filter((row) => row.occurrence_id === marked.id).map((row) => ({ previous: row.previous_status, status: row.status,
+      semantics: row.status_semantics, recordedAt: row.recorded_at, effectiveAt: row.effective_at, localDate: row.local_date, reason: row.reason_code,
+      capture: row.source_capture_method, revises: row.revises_event_id }))).toEqual([{ previous: "completed", status: "unresolved",
+      semantics: "explicit_user_correction", recordedAt: PORTABILITY_NOW, effectiveAt: null, localDate: marked.local_date, reason: "behaviorlog_restore",
+      capture: "imported", revises: event.id }]);
   });
 
-  // Correct behavior: an Occurrence the restore deletes is deleted once; clearing its inline
-  // Note is redundant and must not become a second write of the same row, which the native
+  // Stored timestamps differ in precision ("…:00Z" and "…:00.100Z"), and as text the shorter
+  // one sorts last. The appended event must revise the latest event by instant, or it
+  // branches the status history.
+  it("restoring an older backup revises the latest status event when stored timestamps differ in precision", () => {
+    const input = { snapshot: emptyPortabilitySnapshot(), applyRun: portabilityApplyRun(), newId: fixtureIds(), now: PORTABILITY_NOW };
+    const files = portabilityFiles();
+    const first = planBehaviorLogImportWrite({ ...input, preview: resolveBehaviorLogImportMergePreview({ files }), mode: "create_missing_only", interventionRulesPresent: true });
+    const [backedUp, ...rest] = first.occurrenceWrites.map(({ next }) => next);
+    const marked = { ...backedUp!, status: "not_completed", completed_at: null, status_marked_at: "2026-06-08T16:00:00.100Z", updated_at: "2026-06-08T16:00:00.100Z" };
+    const base = { user_id: backedUp!.user_id, occurrence_id: backedUp!.id, behavior_id: backedUp!.behavior_id, local_date: backedUp!.local_date,
+      timezone: "America/New_York", source_capture_method: "manual_tap", source_confidence: "high", reason_code: null };
+    const root = { ...base, id: "00000000-0000-4000-8000-0000000000b1", previous_status: "unresolved", status: "completed", status_semantics: "explicit_user_mark",
+      recorded_at: "2026-06-08T16:00:00Z", effective_at: "2026-06-08T16:00:00Z", revises_event_id: null, created_at: "2026-06-08T16:00:00Z", updated_at: "2026-06-08T16:00:00Z" };
+    const correction = { ...base, id: "00000000-0000-4000-8000-0000000000a1", previous_status: "completed", status: "not_completed", status_semantics: "explicit_user_correction",
+      recorded_at: "2026-06-08T16:00:00.100Z", effective_at: "2026-06-08T16:00:00.100Z", revises_event_id: root.id, created_at: "2026-06-08T16:00:00.100Z", updated_at: "2026-06-08T16:00:00.100Z" };
+    const snapshot = { ...input.snapshot, graphs: first.graphWrites.map(({ graph }) => ({ ...graph, revision: 1 })),
+      configurationEvents: first.graphWrites.flatMap((write) => write.configurationEvents), definitionEvents: first.definitionEvents,
+      occurrences: [marked, ...rest], statusEvents: [root, correction], mappings: first.mappings, importRuns: [{ ...first.applyRun, status: "applied" as const }] };
+    const importPreview = resolveBehaviorLogImportPreview({ files });
+    const preview = resolveBehaviorLogRestorePreview({ importPreview, existing: existingRecords(snapshot as never) });
+    expect(preview.errors).toEqual([]);
+    const plan = planBehaviorLogRestoreWrite({ ...input, snapshot: snapshot as never, preview, importPreview });
+    expect(plan.statusEvents.filter((row) => row.occurrence_id === marked.id && row.reason_code === "behaviorlog_restore").map((row) => row.revises_event_id)).toEqual([correction.id]);
+  });
+
+  // Ticket 399 (B22): an Occurrence the restore deletes is deleted once, Note and all;
+  // clearing its inline Note is not also planned as a write of the same row, which the native
   // store rejects with "An import plan writes or deletes the same record more than once."
-  it("known bug: restoring a backup that lacks a noted Occurrence plans both a delete and a note-clearing write of it", () => {
+  it("restoring a backup that lacks a noted Occurrence deletes it without a note-clearing write", () => {
     const ids = fixtureIds();
     const input = { snapshot: emptyPortabilitySnapshot(), applyRun: portabilityApplyRun(), newId: ids, now: PORTABILITY_NOW };
     const files = portabilityFiles();
@@ -97,6 +127,6 @@ describe("known sync bugs: BehaviorLog restore (pure)", () => {
     expect(preview.actions.inlineOccurrenceNotes.find((action) => action.localId === later.id)?.action).toBe("delete");
     const plan = planBehaviorLogRestoreWrite({ ...input, snapshot, preview, importPreview });
     expect(plan.occurrenceDeletes.map((row) => row.id)).toContain(later.id);
-    expect(plan.occurrenceWrites.filter(({ next }) => next.id === later.id).map(({ next }) => next.note)).toEqual([null]);
+    expect(plan.occurrenceWrites.filter(({ next }) => next.id === later.id)).toEqual([]);
   });
 });
