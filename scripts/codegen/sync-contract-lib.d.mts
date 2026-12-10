@@ -1,0 +1,32 @@
+// Types for the pure functions in sync-contract-lib.mjs (tests import them).
+/* eslint-disable @typescript-eslint/no-explicit-any -- the schema is checked at run time; tests pass mutated copies */
+type Schema = any;
+type RustFacts = { variants: string[] | null; structs: Record<string, { head: string[]; fields: { name: string; rust: string; attrs: string[]; docs: string[] }[] }>; stored: Record<string, { table: string; json: string[]; bool: string[] }> };
+export const CONTRACT_MODULE: string;
+export const RUST_ROWS: string;
+export const RUST_SYNC_APPLY: string;
+export const RUST_IMPORT: string;
+export const SUPABASE_MIGRATIONS: string;
+export const CONTRACT_SMOKE: string;
+export const DATABASE_TYPES: string;
+export const FROZEN_LIST_GAPS: Map<string, string>;
+export function variantOf(kind: string): string;
+export function rustTypeOf(field: any): string;
+export function storageOf(field: any): "json" | "bool" | "plain";
+export function upsertRequired(kind: any): string[];
+export function syncKeys(kind: any): string[];
+export function checkSchema(schema: Schema): string[];
+export function parseRegistry(migrations: { name: string; text: string }[]): { registry: string; contract: number; kind: string; field: string | null; defaultText: string | null; file: string }[];
+export function registryInsert(contract: number, kind: string, field: string | null, value?: unknown): string;
+export function checkRegistry(schema: Schema, rows: ReturnType<typeof parseRegistry>): string[];
+export function parseFrozenSmoke(text: string): { frozen: Record<string, string[]>; kinds: Record<string, string> } | null;
+export function checkFrozenSmoke(schema: Schema, parsed: ReturnType<typeof parseFrozenSmoke>): string[];
+export function parseDatabaseTables(text: string): Record<string, Record<string, string>>;
+export function checkDatabaseTypes(schema: Schema, tables: Record<string, Record<string, string>>): string[];
+export function parseRustEnum(text: string): string[] | null;
+export function parseRustStructs(text: string): RustFacts["structs"];
+export function parseStoredRows(text: string): RustFacts["stored"];
+export function compareRust(schema: Schema, facts: RustFacts, where: { enum: string; rows: string }): string[];
+export function parseRustUpsertLists(text: string): { behavior: string[] | null; occurrence: string[] | null };
+export function checkRustUpsertLists(schema: Schema, lists: { behavior: string[] | null; occurrence: string[] | null }, where: string): string[];
+export function checkSnapshotKeys(schema: Schema, importRs: string): string[];

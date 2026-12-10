@@ -8,10 +8,12 @@ import { travelHabitSyncJson, travelHabitsFromSyncValue } from "../services/trav
 import { legacyEndDateColumns } from "../services/behavior-run-fields";
 import { Temporal } from "@js-temporal/polyfill";
 import type { Json } from "../types/json";
+import { ACCOUNT_SYNC_CONTRACT } from "../sync-contract/account-sync.contract";
 
 export const ACCOUNT_SYNC_ENTITY_KINDS = ["profile", "category", "behavior", "schedule", "schedule_slot", "definition_event", "configuration_event", "occurrence", "status_event", "time_session", "import_run", "mapping", "imported_note", "imported_intervention", "reminder_delivery", "note_shortcut_state", "place_label_settings", "place_marker", "completion_place_label", "where_suggestion_dismissal", "day_note", "behavior_source_link", "occurrence_source_match", "occurrence_move", "period"] as const;
 /**
- * Hosted sync shape this build understands. The server projects snapshots to it and
+ * Hosted sync shape this build understands (the number lives in
+ * ../sync-contract/account-sync.contract.ts). The server projects snapshots to it and
  * preserves fields added in later contracts. Raise it with every hosted
  * `cadence_private.account_sync_contract_additions`, `account_sync_contract_rows` or
  * `account_sync_contract_row_rules` entry; see docs/DESKTOP_DATA_MODEL.md. Contract 4 adds the `day_notes` Note shortcut state.
@@ -40,7 +42,7 @@ export const ACCOUNT_SYNC_ENTITY_KINDS = ["profile", "category", "behavior", "sc
  * It is additive, so the minimum writer contract stays 8.
  */
 /** Contract 13 adds named shared times, explicit followers and empty parent containers. */
-export const ACCOUNT_SYNC_CONTRACT = 13;
+export { ACCOUNT_SYNC_CONTRACT };
 export const ACCOUNT_SYNC_ROW_LIMIT = 100_000;
 export const ACCOUNT_SYNC_BYTE_LIMIT = 64 * 1024 * 1024;
 export const ACCOUNT_SYNC_TIME_LIMIT_MS = 30_000;

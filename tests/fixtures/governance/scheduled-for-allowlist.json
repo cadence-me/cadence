@@ -92,6 +92,7 @@
     "packages/core/src/services/opportunity-pool.ts": 1,
     "packages/core/src/services/timeline.service.ts": 1,
     "packages/core/src/services/travel-habits.ts": 2,
+    "packages/core/src/sync-contract/account-sync.contract.ts": 1,
     "packages/core/src/types/advisor-day-context.ts": 1,
     "packages/core/src/types/analytics.ts": 2,
     "packages/core/src/types/briefing-analysis.ts": 1,
@@ -112,6 +113,7 @@
     "lib/services/chat/chat-executor.ts": "Reads effective_start_at ?? scheduled_for for travel-horizon occurrences, and compares the target start with the planned time so a cross-day move_occurrence_to_date Undo returns the row to its plan.",
     "lib/services/chat/chat-writes.ts": "Reads previous.effective_start_at ?? previous.scheduled_for to restore the original start time on cross-day move_occurrence_to_date undo.",
     "packages/core/src/resolvers/occurrence.resolver.ts": "Three lines read the planned time to find a cross-day move's planned day (isCrossDayMove), so generation never recreates or rewrites it.",
-    "packages/core/src/services/opportunity-pool.ts": "Reads TimelineOccurrenceView.scheduledFor, which timeline.service sets from effectiveStartAt."
+    "packages/core/src/services/opportunity-pool.ts": "Reads TimelineOccurrenceView.scheduledFor, which timeline.service sets from effectiveStartAt.",
+    "packages/core/src/sync-contract/account-sync.contract.ts": "Declares the synced occurrences.scheduled_for column in the account sync schema; it reads no time."
   }
 }
