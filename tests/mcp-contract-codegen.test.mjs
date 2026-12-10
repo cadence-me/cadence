@@ -35,7 +35,19 @@ const lockFor = (lock, sequence, version) => lock[sequence].find((item) => item.
  * edition; the alongside edition gets the same change), and the versions can move.
  */
 function variant({ edit = (operations) => operations, version = PUBLISHED, alongsideVersion = ALONGSIDE } = {}) {
-  const operationsFor = (options) => edit(contract.INTEGRATION_OPERATION_NAMES.map((name) => contract.integrationOperationFor(name, options)));
+  // A bump rewrites the version inside schemas and notes, as version.ts and editions.ts do; `since` stays.
+  const marks = [[PUBLISHED, '\u0000P', version], [ALONGSIDE, '\u0000A', alongsideVersion]];
+  const boundary = (text) => new RegExp(`(?<![0-9.])${text.replaceAll('.', '\\.')}(?![0-9.])`, 'g');
+  const swap = (value) => {
+    let text = JSON.stringify(value);
+    for (const [from, mark] of marks) text = text.replace(boundary(from), mark);
+    for (const [, mark, to] of marks) text = text.replaceAll(mark, to);
+    return JSON.parse(text);
+  };
+  const operationsFor = (options) => edit(contract.INTEGRATION_OPERATION_NAMES.map((name) => {
+    const operation = contract.integrationOperationFor(name, options);
+    return { ...swap(operation), since: operation.since };
+  }));
   const descriptors = (options) => operationsFor(options).map((operation) => ({
     name: operation.name, title: operation.title, description: operation.description,
     inputSchema: operation.input.schema, outputSchema: operation.output.schema, annotations: { ...operation.annotations },
@@ -43,6 +55,7 @@ function variant({ edit = (operations) => operations, version = PUBLISHED, along
   const find = (name, options) => operationsFor(options).find((operation) => operation.name === name);
   return {
     ...contract,
+    integrationErrorSchema: swap(contract.integrationErrorSchema),
     INTEGRATION_OPERATION_NAMES: operationsFor({}).map((operation) => operation.name),
     integrationContractVersion: (options = {}) => (options.alongside ? alongsideVersion : version),
     integrationOperationFor: (name, options = {}) => find(name, options),
@@ -189,6 +202,12 @@ describe('rule R3: the bump matches the change (replaces the name list and the s
 
   it('refuses a version below the newest merged one', () => {
     expect(afterMerge(variant({ version: BELOW }))[0]).toContain(`version ${BELOW} is not above ${PUBLISHED}`);
+  });
+
+  it('sees a version bump alone as no change to any tool or section, so a patch bump passes', () => {
+    const bumped = variant({ version: PATCH, alongsideVersion: alongsideAbove(PATCH, 'patch') });
+    expect(afterMerge(bumped)).toEqual([]);
+    expect(contractChanges(lockEntry(contract), lockEntry(bumped))).toEqual({ bump: 'patch', changes: ['contract text changed'], problems: [] });
   });
 
   it('classifies bumps', () => {

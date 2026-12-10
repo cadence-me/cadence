@@ -24,6 +24,21 @@ const SEMVER = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 
 const sha256 = (value) => createHash("sha256").update(typeof value === "string" ? value : JSON.stringify(value)).digest("hex");
 const digest = (value) => sha256(value).slice(0, 16);
+const escape = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/**
+ * A digest that ignores the contract versions written inside the value (the
+ * `contract_version` const of get_account_context and of the error envelope, the
+ * "(contract x.y.z)" notes of the alongside edition), so a bump alone changes no
+ * part digest and the parts show only real changes.
+ */
+function partDigest(value, versions) {
+  let text = JSON.stringify(value);
+  versions.forEach((version, index) => {
+    text = text.replace(new RegExp(`(?<![0-9.])${escape(version)}(?![0-9.])`, "g"), `$VERSION${index}`);
+  });
+  return digest(text);
+}
 
 /** [major, minor, patch], or null when the text is not a plain x.y.z version. */
 export function parseVersion(text) {
@@ -98,6 +113,7 @@ export function mcpToolsPayload(descriptors, scopeOf) {
 export function lockEntry(contract, { alongside = false } = {}) {
   const options = alongside ? { alongside: true } : {};
   const version = contract.integrationContractVersion(options);
+  const versions = [contract.integrationContractVersion({}), contract.integrationContractVersion({ alongside: true })];
   const operations = contract.INTEGRATION_OPERATION_NAMES.map((name) => contract.integrationOperationFor(name, options));
   const canonicalTools = operations.map((operation) => ({
     name: operation.name,
@@ -123,15 +139,15 @@ export function lockEntry(contract, { alongside = false } = {}) {
     version,
     contractSha256: sha256({ version, tools: canonicalTools, sections }),
     toolsListSha256: sha256(payload),
-    sections: Object.fromEntries(Object.entries(sections).map(([name, value]) => [name, digest(value)])),
+    sections: Object.fromEntries(Object.entries(sections).map(([name, value]) => [name, partDigest(value, versions)])),
     tools: canonicalTools.map((tool) => ({
       name: tool.name,
       since: tool.since,
-      shape: digest({
+      shape: partDigest({
         access: tool.access, scope: tool.scope, inputSchema: withoutDescriptions(tool.inputSchema), outputSchema: withoutDescriptions(tool.outputSchema),
         annotations: { ...tool.annotations, title: undefined }, errors: tool.errors,
-      }),
-      text: digest({ title: tool.title, description: tool.description, annotationRationale: tool.annotationRationale, schemaText: descriptions([tool.inputSchema, tool.outputSchema]) }),
+      }, versions),
+      text: partDigest({ title: tool.title, description: tool.description, annotationRationale: tool.annotationRationale, schemaText: descriptions([tool.inputSchema, tool.outputSchema]) }, versions),
     })),
   };
 }
@@ -172,6 +188,9 @@ export function contractChanges(previous, current, { checkSince = true } = {}) {
   if (changes.length === 0 && previous.contractSha256 !== current.contractSha256) add("patch", "contract text changed");
   return { bump: maxBump(changes.map((change) => change.bump)), changes: changes.map((change) => change.text), problems };
 }
+
+/** The changes as one clause: the first five, then a count of the rest. */
+const listed = (changes) => (changes.length > 5 ? `${changes.slice(0, 5).join("; ")}; and ${changes.length - 5} more` : changes.join("; "));
 
 const SOURCE = {
   published: "INTEGRATION_CONTRACT_VERSION in packages/core/src/integration/version.ts",
@@ -227,7 +246,7 @@ export function checkLock({ committed, base, current }) {
       const { bump, changes } = contractChanges(frozenEntry, entry, { checkSince: false });
       const needed = bump === "none" ? "patch" : bump;
       const suggestion = nextVersion(newest.version, needed);
-      failures.push(`${label} ${entry.version} is frozen (its lock entry is on origin/main) but the ${label} changed: ${changes.join("; ") || "contract text changed"}. ` +
+      failures.push(`${label} ${entry.version} is frozen (its lock entry is on origin/main) but the ${label} changed: ${listed(changes) || "contract text changed"}. ` +
         `Rule R1: a merged contract version never changes; a change takes a new version, here at least a ${needed} bump (${POLICY}). ` +
         `Fix: set ${SOURCE[sequence]} to ${suggestion} or higher${sequence === "published" && changes.some((text) => text.startsWith("added tool")) ? `, give each added tool since: "${suggestion}"` : ""}, then run "npm run codegen".`);
       continue;
@@ -245,7 +264,7 @@ export function checkLock({ committed, base, current }) {
       failures.push(...problems.map((problem) => `${label} ${entry.version}: ${problem}`));
       const made = bumpBetween(previous.version, entry.version);
       if (!atLeast(made, bump)) {
-        failures.push(`${label} ${previous.version} -> ${entry.version} is a ${made} bump, but ${changes.join("; ")} needs at least a ${bump} bump. ` +
+        failures.push(`${label} ${previous.version} -> ${entry.version} is a ${made} bump, but ${listed(changes)} needs at least a ${bump} bump. ` +
           `Rule R3: ${POLICY}. Fix: set ${SOURCE[sequence]} to ${nextVersion(previous.version, bump)} or higher, then run "npm run codegen".`);
       }
     }
