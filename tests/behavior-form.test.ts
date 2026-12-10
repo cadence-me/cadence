@@ -465,3 +465,63 @@ describe("parseBehaviorFormData alongside", () => {
     expect(() => parse("maybe", true)).toThrow(BehaviorValidationError);
   });
 });
+
+// Ticket 398: the FormData reader hands every field to the core validator unchanged.
+describe("parseBehaviorFormData reading the form for the core validator", () => {
+  const SLOT_A = "33333333-3333-4333-8333-333333333333";
+  const SLOT_B = "44444444-4444-4444-8444-444444444444";
+  const scheduleForm = (extra: Array<[string, string]>): FormData =>
+    formData([
+      ["title", "Stretch"],
+      ["behavior_schedule_count", "1"],
+      ["schedule_0_recurrence_kind", "daily"],
+      ["schedule_0_daily_interval", "1"],
+      ["reminder_offset", "0"],
+      ...extra,
+    ]);
+
+  it("reads the time entries of each schedule up to the limit", () => {
+    const entries = Array.from({ length: 9 }, (_, index): Array<[string, string]> => [
+      [`schedule_0_time_entry_kind_${index}`, "exact"],
+      [`schedule_0_time_entry_exact_time_${index}`, `1${index}:00`],
+    ]).flat();
+    expect(parseBehaviorFormData(scheduleForm([["schedule_0_time_entry_count", "8"], ...entries]), { mode: "create" }).scheduleSlots)
+      .toHaveLength(8);
+    expect(() => parseBehaviorFormData(scheduleForm([["schedule_0_time_entry_count", "9"], ...entries]), { mode: "create" }))
+      .toThrow(expect.objectContaining({ fieldErrors: { schedule: "Use 8 or fewer times per schedule." } }));
+  });
+
+  it("reads shared-time names by slot id, the first value winning", () => {
+    const result = parseBehaviorFormData(
+      scheduleForm([
+        ["schedule_0_time_entry_count", "2"],
+        ["schedule_0_time_entry_id_0", SLOT_A],
+        ["schedule_0_time_entry_kind_0", "exact"],
+        ["schedule_0_time_entry_exact_time_0", "07:00"],
+        ["schedule_0_time_entry_id_1", SLOT_B],
+        ["schedule_0_time_entry_kind_1", "exact"],
+        ["schedule_0_time_entry_exact_time_1", "19:00"],
+        ["routine_schedule_mode", "parent"],
+        [`routine_name_${SLOT_A}`, " Morning "],
+        [`routine_name_${SLOT_A}`, "Ignored"],
+        [`routine_name_${SLOT_B}`, "Evening"],
+      ]),
+      { mode: "create" },
+    );
+    expect(result.routineSchedule).toEqual({
+      kind: "parent",
+      times: [{ slotId: SLOT_A, name: "Morning" }, { slotId: SLOT_B, name: "Evening" }],
+    });
+  });
+
+  it("reads a file in a text field as an empty value", () => {
+    const form = scheduleForm([
+      ["schedule_0_time_entry_count", "1"],
+      ["schedule_0_time_entry_kind_0", "exact"],
+      ["schedule_0_time_entry_exact_time_0", "08:00"],
+    ]);
+    form.set("title", new Blob(["x"]), "title.txt");
+    expect(() => parseBehaviorFormData(form, { mode: "create" }))
+      .toThrow(expect.objectContaining({ fieldErrors: { title: "Enter a title." } }));
+  });
+});

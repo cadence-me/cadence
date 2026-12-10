@@ -21410,3 +21410,25 @@ Owner decisions (December 10, 2026):
 
 Messaging impact: none. `apps/marketing/src/data/developers.ts:171` ("All 16 Cadence MCP
 tools") is already stale; it belongs to the messaging track.
+## Ticket 398: Typed Behavior form validation in core
+
+Status: complete. December 10, 2026.
+
+The Behavior form's rules and limits lived in `lib/services/behavior-form.ts`, mixed with the code that reads a `FormData`. The web Server Actions and the Mac's local actions both call that file, but a future iPhone client could not reuse the rules without a `FormData`. They now live in one pure, typed module in core. Behaviour is unchanged: the same inputs give the same accepted values and the same error messages.
+
+- **`packages/core/src/services/behavior-form-validation.ts`** (new). `validateBehaviorForm(values, options)` takes `BehaviorFormValues`, the form's raw strings once read (`undefined` where the form lacks a field, which keeps the stored value), and returns `{ ok: true, value }` with the validated Behavior input or `{ ok: false, message, fieldErrors }` with today's messages. It covers title, description, Where and place text, category, duration, end and pause (through `validateBehaviorPlanningFields`), recurrence, the three schedule layouts (multi-schedule, one-schedule rows, a single legacy time), routine schedules, the alongside answer, reminders and the sub-behavior link. No `FormData`, DOM, I/O or clock.
+- The limits are exported from that module and nowhere else in the form path: title 160, description 1,000 and place text 500 characters; 6 schedules; 8 times per schedule; repeat interval 1 to 999; day of month 1 to 31; reminder offsets 0, 15, 60, 1,440 and 4,320 minutes; a sub-behavior position of one to four digits.
+- **`lib/services/behavior-form.ts`** now only reads the `FormData` into `BehaviorFormValues`, calls the validator and throws `BehaviorValidationError` on a failure, as before. Its exports and their types are unchanged (`ParsedBehaviorFormData` is the core `ValidatedBehaviorForm`). `parseBehaviorRunActionFormData` and `behaviorErrorToActionState` stay here.
+- `interaction-registry.json`: INT-BEHAVIOR-037, 038 and 046 now cite the core module's `validateBehaviorForm`, `resolveBehaviorSchedules` and `resolveAlongsideAnswer` in place of the removed form helpers.
+- Not changed: the MCP contract repeats the title, description, place and reminder-offset limits in `packages/core/src/integration/limits.ts` (`INTEGRATION_LIMITS`, `INTEGRATION_REMINDER_OFFSETS`), and `components/behaviors/ReminderEditor.tsx` lists the reminder offsets as options. No database constraint holds these limits.
+
+| Platform | Impact |
+| --- | --- |
+| Web | No visible change. Server Actions validate through the core module. |
+| Desktop | No visible change. The local actions in `apps/desktop/src/local-actions.ts` call the same `parseBehaviorFormData`; no desktop file changed. |
+| Marketing | None. |
+| Future mobile | An iPhone client can validate a Behavior with `validateBehaviorForm` and show the same messages without a `FormData`. |
+
+Messaging impact: none.
+
+Verification: `tests/behavior-form-validation.test.ts` (new, 19 tests) covers every rule and limit with edge values, on both sides of each bound. `tests/behavior-form.test.ts` keeps all its earlier tests unchanged and gains three for the reader: entries read up to the limit, shared-time names by slot id with the first value winning, and a file in a text field reading as empty. `npm run core:check`, those two files and `npm run verify` pass.

@@ -106,6 +106,10 @@ Check the cited entry before acting on a row.
 
 ## Recent entries
 
+## Ticket 398 complete: typed Behavior form validation in core — December 10, 2026
+
+Pre-iOS foundation program, Wave 0 (plan step `IOS-190b`). The Behavior form's rules and limits moved from `lib/services/behavior-form.ts` to the pure `packages/core/src/services/behavior-form-validation.ts`; the lib file only reads `FormData`. No behavior or message changed. `npm run verify` passed. Platform impact: Ticket 398 table. Messaging impact: none.
+
 ## Ticket 397 started: generated registries replace three section 9 rituals — December 10, 2026
 
 `npm run codegen` and `codegen:check` generate the MCP contract outputs and lock, the
