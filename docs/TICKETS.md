@@ -21373,10 +21373,14 @@ writes committed outputs (`npm run codegen`) and byte-compares them
 - **MCP tools (first pull request).** The generator writes the `docs/MCP_CONTRACT.md`
   block, `developer-reference.json`, `scripts/acceptance/registry.generated.json` and an
   append-only `packages/core/src/integration/contract-lock.json`. A contract version is
-  published when it merges to `main`. Lock rules: a contract change needs a version bump
-  of the right size; a merged entry never changes; a version never moves without a
-  change; existing tools keep their order. Adding a read tool: 21 files (19 hand-edited,
-  10 ritual) before, 14 (10 hand-edited, 1 ritual) after.
+  published when its lock entry is on `origin/main`, and there is no amend path. Lock
+  rules: a contract change needs a version bump of the right size; a published entry
+  never changes; a version never moves without a change; existing tools keep their
+  order. The lock covers only the published contract, so a published bump never moves
+  the alongside edition's version. Adding a read tool: 21 files (19 hand-edited, 10
+  ritual) before, measured before Ticket 396; 14 files (10 hand-edited, none ritual, 4
+  generated) after. One of the 10 is the Ticket 396 `SMOKE_PLAN` step, which the
+  before count lacks.
 - **Interaction markers.** A generated `interaction-markers.lock.json` replaces the
   hand-typed `source_inventory` counts. An implemented desktop record must cite
   `apps/desktop` files whose imports reach the control. Opt-in `data-interaction`
