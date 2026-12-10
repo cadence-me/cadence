@@ -3,8 +3,7 @@
 type Schema = any;
 type RustFacts = { variants: string[] | null; structs: Record<string, { head: string[]; fields: { name: string; rust: string; attrs: string[]; docs: string[] }[] }>; stored: Record<string, { table: string; json: string[]; bool: string[] }> };
 export const CONTRACT_MODULE: string;
-export const RUST_ROWS: string;
-export const RUST_SYNC_APPLY: string;
+export const RUST_GENERATED: string;
 export const RUST_IMPORT: string;
 export const SUPABASE_MIGRATIONS: string;
 export const CONTRACT_SMOKE: string;
@@ -27,6 +26,5 @@ export function parseRustEnum(text: string): string[] | null;
 export function parseRustStructs(text: string): RustFacts["structs"];
 export function parseStoredRows(text: string): RustFacts["stored"];
 export function compareRust(schema: Schema, facts: RustFacts, where: { enum: string; rows: string }): string[];
-export function parseRustUpsertLists(text: string): { behavior: string[] | null; occurrence: string[] | null };
-export function checkRustUpsertLists(schema: Schema, lists: { behavior: string[] | null; occurrence: string[] | null }, where: string): string[];
 export function checkSnapshotKeys(schema: Schema, importRs: string): string[];
+export function renderRust(schema: Schema): string;

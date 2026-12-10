@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 
 import { beforeAll, describe, expect, it } from "vitest";
@@ -8,14 +9,12 @@ import {
   CONTRACT_MODULE,
   CONTRACT_SMOKE,
   DATABASE_TYPES,
+  RUST_GENERATED,
   RUST_IMPORT,
-  RUST_ROWS,
-  RUST_SYNC_APPLY,
   SUPABASE_MIGRATIONS,
   checkDatabaseTypes,
   checkFrozenSmoke,
   checkRegistry,
-  checkRustUpsertLists,
   checkSchema,
   checkSnapshotKeys,
   compareRust,
@@ -24,10 +23,12 @@ import {
   parseRegistry,
   parseRustEnum,
   parseRustStructs,
-  parseRustUpsertLists,
   parseStoredRows,
   registryInsert,
+  renderRust,
+  upsertRequired,
 } from "../scripts/codegen/sync-contract-lib.mjs";
+import { generator } from "../scripts/codegen/sync-contract.generator.mjs";
 import { loadTs } from "../scripts/lib/load-ts.mjs";
 
 /**
@@ -44,8 +45,6 @@ const schema = (): Schema => structuredClone(original);
 const kindOf = (copy: Schema, kind: string) => copy.kinds.find((entry: { kind: string }) => entry.kind === kind);
 const migrations = () => fs.readdirSync(path.join(repoRoot, SUPABASE_MIGRATIONS)).filter((name) => name.endsWith(".sql")).sort()
   .map((name) => ({ name: `${SUPABASE_MIGRATIONS}/${name}`, text: read(`${SUPABASE_MIGRATIONS}/${name}`) }));
-const rustFacts = (rows = read(RUST_ROWS), syncApply = read(RUST_SYNC_APPLY)) => ({ variants: parseRustEnum(syncApply), structs: parseRustStructs(rows), stored: parseStoredRows(rows) });
-const WHERE = { enum: RUST_SYNC_APPLY, rows: RUST_ROWS };
 /** The canonical change: one Behavior column at the next contract. */
 function withPrototypeFlag(copy: Schema) {
   copy.contract += 1;
@@ -144,33 +143,51 @@ describe("generated database types", () => {
   });
 });
 
-describe("Rust copies", () => {
-  it("names a struct field that differs in type, serde attribute or order", () => {
-    const rows = read(RUST_ROWS);
-    const retyped = rows.replace("    pub sort_order: i64,\n    pub updated_at: String,\n    pub user_id: String,\n}\nimpl StoredRow for Category", "    pub sort_order: i32,\n    pub updated_at: String,\n    pub user_id: String,\n}\nimpl StoredRow for Category");
-    expect(retyped).not.toBe(rows);
-    expect(compareRust(schema(), rustFacts(retyped), WHERE)).toEqual([expect.stringContaining("Category.sort_order is i32 in Rust and i64 from the schema")]);
-    const withoutDefault = rows.replace("    #[serde(default)]\n    pub alongside: Option<bool>,", "    pub alongside: Option<bool>,");
-    expect(compareRust(schema(), rustFacts(withoutDefault), WHERE)).toEqual([expect.stringContaining('Behavior.alongside has serde attributes "" in Rust and "#[serde(default)]" from the schema')]);
-    expect(compareRust(withPrototypeFlag(schema()), rustFacts(), WHERE)).toEqual([
-      expect.stringContaining("Behavior field 33 is (none) in Rust and prototype_flag in the schema"),
-      expect.stringContaining("Behavior::BOOL_COLUMNS is [active, alongside, browser_reminder_enabled, email_reminder_enabled, is_opportunity, inherit_parent_schedule], the schema's bool fields are"),
-    ]);
+describe("generated Rust (replaces the hand-written enum, row structs and upsert key list)", () => {
+  it("means what the schema says: variants, derives, deny_unknown_fields, fields, types, serde attributes, tables and column lists", () => {
+    const generated = read(RUST_GENERATED);
+    expect(compareRust(schema(), { variants: parseRustEnum(generated), structs: parseRustStructs(generated), stored: parseStoredRows(generated) }, { enum: RUST_GENERATED, rows: RUST_GENERATED })).toEqual([]);
+    expect(generated.match(/#\[serde\(deny_unknown_fields\)\]\npub struct /g)).toHaveLength(24);
   });
 
-  it("names a row struct without deny_unknown_fields", () => {
-    const rows = read(RUST_ROWS).replace("#[serde(deny_unknown_fields)]\npub struct Period {", "pub struct Period {");
-    expect(compareRust(schema(), rustFacts(rows), WHERE)).toEqual([expect.stringContaining("struct Period has attributes")]);
+  it("reports a hand edit of the generated file as stale, naming the schema as the source", async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "cadence-sync-contract-"));
+    try {
+      for (const file of [CONTRACT_MODULE, SUPABASE_MIGRATIONS, CONTRACT_SMOKE, DATABASE_TYPES, RUST_IMPORT, RUST_GENERATED]) {
+        fs.cpSync(path.join(repoRoot, file), path.join(root, file), { recursive: true });
+      }
+      const target = path.join(root, RUST_GENERATED);
+      fs.writeFileSync(target, read(RUST_GENERATED).replace("    pub sort_order: i64,\n    pub updated_at: String,\n    pub user_id: String,\n}\nimpl StoredRow for Category", "    pub sort_order: i32,\n    pub updated_at: String,\n    pub user_id: String,\n}\nimpl StoredRow for Category"));
+      const result = await runCodegen({ root, check: true, generators: [generator], git: null });
+      expect(result.exitCode).toBe(1);
+      expect(result.stale).toEqual([expect.objectContaining({ path: RUST_GENERATED, generator: "sync-contract" })]);
+      expect(result.stderr).toContain(`${RUST_GENERATED} [file] by sync-contract from ${CONTRACT_MODULE}: line`);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
   });
 
-  it("names the first enum variant that differs", () => {
-    const syncApply = read(RUST_SYNC_APPLY).replace("    DayNote,\n    BehaviorSourceLink,", "    BehaviorSourceLink,\n    DayNote,");
-    expect(compareRust(schema(), rustFacts(undefined, syncApply), WHERE)).toEqual([expect.stringContaining("AccountSyncEntityKind differs from the schema's kinds at position 21 (Rust BehaviorSourceLink, schema DayNote)")]);
+  it("carries a new field into the struct, its column list and the upsert key list", () => {
+    const rust = renderRust(withPrototypeFlag(schema()));
+    expect(rust).toContain("    #[serde(default)]\n    pub prototype_flag: bool,\n");
+    expect(rust).toMatch(/impl StoredRow for Behavior \{[^}]*BOOL_COLUMNS[^\n]*"prototype_flag"/);
+    expect(rust).toMatch(/impl Behavior \{[^}]*UPSERT_REQUIRED[^\n]*"prototype_flag"/);
   });
 
-  it("names a missing upsert key and a missing snapshot key", () => {
-    const syncApply = read(RUST_SYNC_APPLY).replace('                    "alongside",\n', "");
-    expect(checkRustUpsertLists(schema(), parseRustUpsertLists(syncApply), RUST_SYNC_APPLY)).toEqual([expect.stringContaining("the behavior upsert key list is")]);
+  it("keeps the Mac's two recorded upsert exceptions and requires every other later Behavior field", () => {
+    const behavior = kindOf(schema(), "behavior");
+    const exceptions = behavior.fields.filter((field: { upsertMayOmit?: string }) => field.upsertMayOmit).map((field: { name: string }) => field.name);
+    // Drift found in the map: the hand-written list never named these two. Requiring them is an owner decision.
+    expect(exceptions).toEqual(["archive_notes", "routine_schedule"]);
+    const required = upsertRequired(behavior);
+    expect(required).not.toContain("archive_notes");
+    expect(required).not.toContain("routine_schedule");
+    expect(required).toContain("where_kind");
+    const later = behavior.fields.filter((field: { default?: unknown; upsertMayOmit?: string }) => field.default !== undefined && !field.upsertMayOmit).map((field: { name: string }) => field.name);
+    expect(required).toEqual(expect.arrayContaining(later));
+  });
+
+  it("names a missing snapshot key", () => {
     const importRs = read(RUST_IMPORT).replace('"periods":super::period::owned_if_present(db,profile_id)?,', "");
     expect(checkSnapshotKeys(schema(), importRs)).toEqual([expect.stringContaining('snapshot() has no "periods" key for kind "period"')]);
   });

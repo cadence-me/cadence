@@ -5,35 +5,9 @@ use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use std::collections::{HashMap, HashSet};
 
-#[derive(Debug, Clone, Copy, Eq, Hash, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum AccountSyncEntityKind {
-    Profile,
-    Category,
-    Behavior,
-    Schedule,
-    ScheduleSlot,
-    DefinitionEvent,
-    ConfigurationEvent,
-    Occurrence,
-    StatusEvent,
-    TimeSession,
-    ImportRun,
-    Mapping,
-    ImportedNote,
-    ImportedIntervention,
-    ReminderDelivery,
-    NoteShortcutState,
-    PlaceLabelSettings,
-    PlaceMarker,
-    CompletionPlaceLabel,
-    WhereSuggestionDismissal,
-    DayNote,
-    BehaviorSourceLink,
-    OccurrenceSourceMatch,
-    OccurrenceMove,
-    Period,
-}
+// Generated from the account sync contract (sync_contract.generated.rs); every match on it below
+// is hand-written and exhaustive, so a new kind does not compile until each one has an arm.
+pub use super::sync_contract::AccountSyncEntityKind;
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "snake_case")]
@@ -438,23 +412,9 @@ fn validate_write(
                     .as_ref()
                     .and_then(Value::as_object)
                     .ok_or("An account sync upsert requires a value.")?;
-                if [
-                    "default_duration_minutes",
-                    "end_on",
-                    "end_time",
-                    "pause_from_on",
-                    "pause_from_time",
-                    "pause_back_on",
-                    "auto_archived_at",
-                    "location_text",
-                    "where_kind",
-                    "is_opportunity",
-                    "parent_behavior_id",
-                    "sub_behavior_sort_order",
-                    "inherit_parent_schedule",
-                    "alongside",
-                ]
-                .iter()
+                // Generated from the contract: every later Behavior field, minus the recorded exceptions.
+                if Behavior::UPSERT_REQUIRED
+                    .iter()
                     .any(|field| !value.contains_key(*field))
                 {
                     return Err("Update Cadence before synchronizing Behavior changes.".into());
@@ -489,7 +449,7 @@ fn validate_write(
                     .as_ref()
                     .and_then(Value::as_object)
                     .ok_or("An account sync upsert requires a value.")?;
-                if !value.contains_key("origin") || !value.contains_key("added_by") {
+                if Occurrence::UPSERT_REQUIRED.iter().any(|field| !value.contains_key(*field)) {
                     return Err("Update Cadence before synchronizing account data.".into());
                 }
                 if write

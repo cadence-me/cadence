@@ -3569,3 +3569,19 @@ fn periods_migration_keeps_existing_rows_and_starts_empty() {
     assert_eq!(fixture.count("behaviors"), behaviors);
     assert_eq!(fixture.count("periods"), 0);
 }
+
+/// Every synced table on a fully migrated store has exactly the columns of its generated row type
+/// (sync_contract.generated.rs), generated columns included, so the contract and the hand-written
+/// SQLite migrations agree.
+#[test]
+fn synced_tables_have_the_generated_contract_columns() {
+    let fixture = Fixture::new();
+    for (table, fields) in super::sync_contract::SYNCED_TABLES {
+        let mut statement = fixture.db.prepare(&format!("SELECT name FROM pragma_table_xinfo('{table}')")).unwrap();
+        let mut columns: Vec<String> = statement.query_map([], |row| row.get(0)).unwrap().collect::<std::result::Result<_, rusqlite::Error>>().unwrap();
+        columns.sort();
+        let mut expected: Vec<String> = fields.iter().map(|field| field.to_string()).collect();
+        expected.sort();
+        assert_eq!(columns, expected, "{table}");
+    }
+}
