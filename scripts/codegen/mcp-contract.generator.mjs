@@ -5,15 +5,17 @@
 //   scripts/acceptance/registry.generated.json       names, access, scopes and versions for the plain-node acceptance scripts
 //   docs/MCP_CONTRACT.md, block "integration contract reference"
 //   apps/marketing/src/data/developer-reference.json one page per tool, examples from the fixtures
-//   packages/core/src/integration/contract-lock.json one entry per contract version (scripts/codegen/mcp-contract-lock.mjs)
+//   packages/core/src/integration/contract-lock.json one entry per published contract version (scripts/codegen/mcp-contract-lock.mjs)
 //
-// verify() applies the lock rules R1 to R4: a merged contract version never
-// changes, and a new version is bumped as far as its change requires.
+// verify() applies the lock rules R1, R2, R3 and R5. A version is published when its
+// lock entry is on origin/main (merged to main); a published version never changes,
+// and a new version is bumped as far as its change requires. The lock covers only the
+// published contract, not the flag-gated alongside edition in editions.ts.
 // tests/mcp-contract-codegen.test.mjs covers this file.
 import process from "node:process";
 
 import { buildDeveloperReference } from "../../apps/marketing/scripts/developer-reference.mjs";
-import { LOCK_PATH, LOCK_RECIPE, checkLock, formatJson, frozenEntries, lockEntry, nextLock, unmergedExtras } from "./mcp-contract-lock.mjs";
+import { LOCK_PATH, checkLock, formatJson, lockEntry, nextLock, publishedEntries, unmergedExtras } from "./mcp-contract-lock.mjs";
 
 export const MANIFEST_PATH = "scripts/acceptance/registry.generated.json";
 export const CONTRACT_DOC_PATH = "docs/MCP_CONTRACT.md";
@@ -63,12 +65,7 @@ function lockAtBase(ctx) {
   return { lock: readLock(git.show(commit, LOCK_PATH), `${LOCK_PATH} at ${commit.slice(0, 8)}`), commit };
 }
 
-const entryFor = (contract) => (sequence, recipe) => lockEntry(contract, { alongside: sequence === "alongside", recipe });
-
-function currentEntries(contract) {
-  const entry = entryFor(contract);
-  return { published: entry("published", LOCK_RECIPE), alongside: entry("alongside", LOCK_RECIPE) };
-}
+const entryFor = (contract) => (recipe) => lockEntry(contract, { recipe });
 
 /** The manifest the plain-node acceptance scripts import (protocol.mjs, watch.mjs). */
 export function buildManifest(contract, apps) {
@@ -105,11 +102,11 @@ export const generator = {
   async generate(ctx) {
     const { contract, apps } = await load(ctx);
     const committed = readLock(ctx.read(LOCK_PATH), LOCK_PATH);
-    const frozen = frozenEntries({ base: lockAtBase(ctx).lock, committed });
+    const published = publishedEntries({ base: lockAtBase(ctx).lock, committed });
     const lock = nextLock({
-      frozen,
-      current: currentEntries(contract),
-      generatedFrom: "packages/core/src/integration/ by `npm run codegen`. Append-only: an entry on origin/main never changes (scripts/codegen/mcp-contract-lock.mjs).",
+      published,
+      current: lockEntry(contract),
+      generatedFrom: "packages/core/src/integration/ by `npm run codegen`. Append-only: an entry on origin/main is published and never changes (scripts/codegen/mcp-contract-lock.mjs).",
     });
     const readFixture = (name) => {
       const text = ctx.read(`${FIXTURE_DIRECTORY}/${name}.json`);
@@ -129,9 +126,9 @@ export const generator = {
     const { contract } = await load(ctx);
     const { lock: base, commit } = lockAtBase(ctx);
     const committed = readLock(ctx.read(LOCK_PATH), LOCK_PATH);
-    const current = currentEntries(contract);
+    const current = lockEntry(contract);
     if (base === undefined && ctx.check) {
-      process.stderr.write(`mcp-contract: no merge base with origin/main here, so rule R2 is skipped and rules R1, R3 and R5 treat every entry in ${LOCK_PATH} as merged.\n`);
+      process.stderr.write(`mcp-contract: no merge base with origin/main here, so rule R2 is skipped and rules R1, R3 and R5 treat every entry in ${LOCK_PATH} as published.\n`);
     }
     const extras = unmergedExtras({ committed, base, current });
     if (extras.length > 0) {

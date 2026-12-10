@@ -1,5 +1,5 @@
 {
-  "generatedFrom": "packages/core/src/integration/ by `npm run codegen`. Append-only: an entry on origin/main never changes (scripts/codegen/mcp-contract-lock.mjs).",
+  "generatedFrom": "packages/core/src/integration/ by `npm run codegen`. Append-only: an entry on origin/main is published and never changes (scripts/codegen/mcp-contract-lock.mjs).",
   "published": [
     {
       "version": "1.8.0",
@@ -43,52 +43,6 @@
         { "name": "end_behavior", "since": "1.4.0", "shape": "b0c81bff79e538f6", "text": "d59d26184fe27c14" },
         { "name": "pause_behavior", "since": "1.4.0", "shape": "9b484c3064910cd0", "text": "035ab38749981d41" },
         { "name": "resume_behavior", "since": "1.4.0", "shape": "b0c81bff79e538f6", "text": "caf8c389e6e4dde0" }
-      ]
-    }
-  ],
-  "alongside": [
-    {
-      "version": "1.9.0",
-      "recipe": 1,
-      "contractSha256": "df4b348cb5ae2bb639ad1c9c4f7411c66a48d39c8d25c389630094ddb89018b3",
-      "toolsListSha256": "8b391a14f0a314f5ba5b4c39e9b6b0a4da126e8df31d3718736fe9afdfe855ab",
-      "sections": {
-        "errors": "527ec9bd740808a7",
-        "limits": "b1f5cdd8ff079905",
-        "scopes": "3d9e692aade70c54",
-        "data": "3c5c0f450973758b"
-      },
-      "tools": [
-        { "name": "get_account_context", "since": "1.0.0", "shape": "7a7278e326313975", "text": "9ceb3c6e08f3935a" },
-        { "name": "list_behaviors", "since": "1.0.0", "shape": "15a89738ccbdb3c4", "text": "f8e9042ae3a9c04f" },
-        { "name": "get_behavior", "since": "1.0.0", "shape": "ca5d7ef4eb0e4e20", "text": "70ac9ed4219c55af" },
-        { "name": "list_categories", "since": "1.0.0", "shape": "025b8c6adcbc6bba", "text": "38fd037830b4ff46" },
-        { "name": "get_timeline", "since": "1.0.0", "shape": "ff3b8f7b4d2ca327", "text": "008108c717d553fd" },
-        { "name": "list_occurrences", "since": "1.0.0", "shape": "d3decbb9bab18a6b", "text": "3096863d412e6765" },
-        { "name": "get_occurrence", "since": "1.0.0", "shape": "9497e18dbdaf59be", "text": "f179c3f6cc2d340d" },
-        { "name": "list_day_notes", "since": "1.1.0", "shape": "4602093e9887086c", "text": "070a2200a152f179" },
-        { "name": "list_periods", "since": "1.8.0", "shape": "7de78fe9e748ebc3", "text": "ab7051c81513dddf" },
-        { "name": "get_adherence_summary", "since": "1.0.0", "shape": "a046e8ba73f8610c", "text": "da1eba5a8b8f4aab" },
-        { "name": "search", "since": "1.0.0", "shape": "bb5d8010eb2663e7", "text": "b7aabec46a8d8309" },
-        { "name": "fetch", "since": "1.0.0", "shape": "8d3a7a4f05a7be0e", "text": "cbdc710e58a8d8b6" },
-        { "name": "set_occurrence_status", "since": "1.0.0", "shape": "7ce61009270c2c52", "text": "d356d00f0ea2acb3" },
-        { "name": "set_parent_occurrence_status", "since": "1.7.0", "shape": "e2d3afec4dcebd82", "text": "3b652e3dd67dd3ea" },
-        { "name": "update_occurrence_note", "since": "1.0.0", "shape": "f2bc2aea98de63d8", "text": "44fecdfe0a0d632e" },
-        { "name": "move_occurrence_for_day", "since": "1.3.0", "shape": "370a96e1e2e1c544", "text": "6adb4ce931cbc26b" },
-        { "name": "revert_occurrence_move", "since": "1.3.0", "shape": "4793253ef7cbc1b4", "text": "22e4628168d9a315" },
-        { "name": "update_day_note", "since": "1.1.0", "shape": "a394a3a7eb70a58c", "text": "15bc00d711667ad3" },
-        { "name": "create_period", "since": "1.8.0", "shape": "cad4dc7f46545985", "text": "2bbc6537627231d5" },
-        { "name": "update_period", "since": "1.8.0", "shape": "bc0b15baedc1e2dd", "text": "ce2d40c6be53d7a3" },
-        { "name": "end_period", "since": "1.8.0", "shape": "a46a05dde5da26d2", "text": "999baed393d558b8" },
-        { "name": "add_opportunity_occurrence", "since": "1.6.0", "shape": "9e589f98f0a938a5", "text": "ad7d66fedca7b3d0" },
-        { "name": "remove_opportunity_occurrence", "since": "1.6.0", "shape": "1f4cbbc1e6cfd977", "text": "55ffc304e130803e" },
-        { "name": "create_behavior", "since": "1.0.0", "shape": "24eedafc35c5c32d", "text": "8ebc29bee1bfb1bb" },
-        { "name": "update_behavior", "since": "1.0.0", "shape": "e840314fc4218e8b", "text": "7068eeb2d8c8bf79" },
-        { "name": "archive_behavior", "since": "1.0.0", "shape": "1d90c5f75e7f3e87", "text": "11eacae2f627ff46" },
-        { "name": "restore_behavior", "since": "1.0.0", "shape": "3bb9e42bb597bda6", "text": "a4a2b6249d00e964" },
-        { "name": "end_behavior", "since": "1.4.0", "shape": "a64f7fbfbce81802", "text": "19053e357cf89519" },
-        { "name": "pause_behavior", "since": "1.4.0", "shape": "6f34af4a21d7cea8", "text": "a3cdf2947f46c59d" },
-        { "name": "resume_behavior", "since": "1.4.0", "shape": "a64f7fbfbce81802", "text": "d2ca790d09ed35a6" }
       ]
     }
   ]
