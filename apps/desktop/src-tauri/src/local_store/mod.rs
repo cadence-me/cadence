@@ -133,6 +133,14 @@ pub fn run_contract(path: &Path) -> Result<()> {
         let line = line.map_err(|_| "The contract request could not be read.")?;
         let result = if line.len() > 64 * 1024 * 1024 {
             Err("The contract request exceeds 64 MiB.".into())
+        } else if line.starts_with("{\"nativeCommand\":") {
+            // The account commands are separate Tauri commands in the app, not `Request`s.
+            serde_json::from_str::<Value>(&line)
+                .map_err(|error| format!("Invalid native contract request: {error}"))
+                .and_then(|request| {
+                    let command = request["nativeCommand"].as_str().unwrap_or_default();
+                    crate::auth::contract_command(&mut db, command, &request["args"])
+                })
         } else {
             serde_json::from_str::<Request>(&line)
                 .map_err(|error| format!("Invalid typed local request: {error}"))

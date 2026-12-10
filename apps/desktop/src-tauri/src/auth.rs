@@ -147,12 +147,7 @@ pub fn auth_record_account_metadata(
     email: Option<String>,
     authenticated_at: String,
 ) -> Result<(), String> {
-    if hosted_user_id.is_empty()
-        || hosted_user_id.len() > 128
-        || email.as_ref().is_some_and(|value| value.len() > 320)
-    {
-        return Err("Account metadata is invalid.".into());
-    }
+    validate_account_metadata(&hosted_user_id, email.as_ref())?;
     let db = store.0.lock().map_err(|_| "SQLite lock is unavailable.")?;
     record_account_metadata(&db, hosted_user_id, email, authenticated_at)
 }
@@ -276,18 +271,58 @@ pub fn auth_begin_first_link(
     pre_attempt_baseline_json: String,
     created_at: String,
 ) -> Result<FirstLinkAttempt, String> {
-    if !["import", "ignore", "hydrate"].contains(&choice.as_str())
+    validate_first_link(
+        &choice,
+        &attempt_id,
+        &local_fingerprint,
+        &hosted_fingerprint,
+        &pre_attempt_baseline_json,
+    )?;
+    let db = store.0.lock().map_err(|_| "SQLite lock is unavailable.")?;
+    begin_first_link(
+        &db,
+        hosted_user_id,
+        choice,
+        attempt_id,
+        local_fingerprint,
+        hosted_fingerprint,
+        pre_attempt_baseline_json,
+        created_at,
+    )
+}
+
+fn validate_first_link(
+    choice: &str,
+    attempt_id: &str,
+    local_fingerprint: &str,
+    hosted_fingerprint: &str,
+    pre_attempt_baseline_json: &str,
+) -> Result<(), String> {
+    if !["import", "ignore", "hydrate"].contains(&choice)
         || attempt_id.is_empty()
         || attempt_id.len() > 128
-        || [&local_fingerprint, &hosted_fingerprint]
+        || [local_fingerprint, hosted_fingerprint]
             .iter()
             .any(|value| value.len() != 64)
         || pre_attempt_baseline_json.len() > 64 * 1024 * 1024
-        || serde_json::from_str::<serde_json::Value>(&pre_attempt_baseline_json).is_err()
+        || serde_json::from_str::<serde_json::Value>(pre_attempt_baseline_json).is_err()
     {
         return Err("Account link attempt is invalid.".into());
     }
-    let db = store.0.lock().map_err(|_| "SQLite lock is unavailable.")?;
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn begin_first_link(
+    db: &rusqlite::Connection,
+    hosted_user_id: String,
+    choice: String,
+    attempt_id: String,
+    local_fingerprint: String,
+    hosted_fingerprint: String,
+    pre_attempt_baseline_json: String,
+    created_at: String,
+) -> Result<FirstLinkAttempt, String> {
     let profile: String = db
         .query_row("SELECT id FROM profiles LIMIT 1", [], |row| row.get(0))
         .map_err(|_| "The local profile is unavailable.")?;
@@ -305,7 +340,7 @@ pub fn auth_begin_first_link(
     db.execute("INSERT INTO account_first_link_attempts(local_profile_id,hosted_user_id,choice,attempt_id,local_fingerprint,hosted_fingerprint,created_at,pre_attempt_baseline_json) VALUES(?1,?2,?3,?4,?5,?6,?7,?8) ON CONFLICT(local_profile_id) DO NOTHING", rusqlite::params![profile,hosted_user_id,choice,attempt_id,local_fingerprint,hosted_fingerprint,created_at,pre_attempt_baseline_json]).map_err(|_| "Account link attempt could not be saved.".to_string())?;
     db.execute("UPDATE account_first_link_attempts SET pre_attempt_baseline_json=?1 WHERE local_profile_id=?2 AND hosted_user_id=?3 AND choice=?4 AND local_fingerprint=?5 AND pre_attempt_baseline_json IS NULL",
         rusqlite::params![pre_attempt_baseline_json,profile,hosted_user_id,choice,local_fingerprint]).map_err(|_| "Account link attempt could not be saved.".to_string())?;
-    read_first_link_attempt(&db, &profile, &hosted_user_id, &choice)
+    read_first_link_attempt(db, &profile, &hosted_user_id, &choice)
 }
 
 fn read_first_link_attempt(
@@ -333,6 +368,10 @@ pub fn auth_first_link_baseline(
     store: State<'_, LocalStore>,
 ) -> Result<Option<FirstLinkBaseline>, String> {
     let db = store.0.lock().map_err(|_| "SQLite lock is unavailable.")?;
+    first_link_baseline(&db)
+}
+
+fn first_link_baseline(db: &rusqlite::Connection) -> Result<Option<FirstLinkBaseline>, String> {
     db.query_row("SELECT hosted_user_id,idempotency_key,baseline_fingerprint FROM account_sync_baselines LIMIT 1", [], |row| Ok(FirstLinkBaseline { hosted_user_id: row.get(0)?, idempotency_key: row.get(1)?, baseline_fingerprint: row.get(2)? }))
       .optional().map_err(|_| "Account baseline could not be read.".into())
 }
@@ -342,6 +381,10 @@ pub fn auth_account_sync_context(
     store: State<'_, LocalStore>,
 ) -> Result<Option<AccountSyncContext>, String> {
     let db = store.0.lock().map_err(|_| "SQLite lock is unavailable.")?;
+    account_sync_context(&db)
+}
+
+fn account_sync_context(db: &rusqlite::Connection) -> Result<Option<AccountSyncContext>, String> {
     let baseline: Option<(String, String, String)> = db.query_row(
         "SELECT hosted_user_id,baseline_fingerprint,baseline_json FROM account_sync_baselines LIMIT 1", [],
         |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
@@ -370,7 +413,7 @@ pub fn auth_account_sync_context(
         .map_err(|_| "Account synchronization state could not be read.")?
         .collect::<rusqlite::Result<Vec<_>>>()
         .map_err(|_| "Account synchronization state could not be read.")?;
-    let day_note_checkpoints = day_note_checkpoints(&db, &hosted_user_id)?;
+    let day_note_checkpoints = day_note_checkpoints(db, &hosted_user_id)?;
     Ok(Some(AccountSyncContext {
         hosted_user_id,
         baseline_fingerprint,
@@ -484,6 +527,16 @@ pub(crate) fn clear_day_note_checkpoints(
     Ok(())
 }
 
+fn validate_account_metadata(hosted_user_id: &str, email: Option<&String>) -> Result<(), String> {
+    if hosted_user_id.is_empty()
+        || hosted_user_id.len() > 128
+        || email.is_some_and(|value| value.len() > 320)
+    {
+        return Err("Account metadata is invalid.".into());
+    }
+    Ok(())
+}
+
 fn record_account_metadata(
     db: &rusqlite::Connection,
     hosted_user_id: String,
@@ -511,6 +564,89 @@ fn record_account_metadata(
         rusqlite::params![profile, hosted_user_id, email, authenticated_at],
     ).map_err(|_| "Account metadata could not be saved.".to_string())?;
     Ok(())
+}
+
+/// The contract harness has no Tauri runtime. It reaches the account link and
+/// synchronization commands here, through the functions the commands above call, so a
+/// multi-device test keeps its baseline, outbox and tombstones in the real SQLite store.
+#[cfg(feature = "contract-harness")]
+pub(crate) fn contract_command(
+    db: &mut rusqlite::Connection,
+    command: &str,
+    args: &serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    let text = |name: &str| {
+        args[name]
+            .as_str()
+            .map(str::to_owned)
+            .ok_or_else(|| format!("The contract command lacks {name}."))
+    };
+    let serialized = |value: Result<serde_json::Value, serde_json::Error>| {
+        value.map_err(|_| "The contract result could not be serialized.".to_string())
+    };
+    match command {
+        "auth_account_metadata" => serialized(serde_json::to_value(read_account_metadata(db)?)),
+        "auth_record_account_metadata" => {
+            let email = args["email"].as_str().map(str::to_owned);
+            let hosted_user_id = text("hostedUserId")?;
+            validate_account_metadata(&hosted_user_id, email.as_ref())?;
+            record_account_metadata(db, hosted_user_id, email, text("authenticatedAt")?)?;
+            Ok(serde_json::Value::Null)
+        }
+        "auth_read_day_note_checkpoints" => Ok(serde_json::Value::Array(day_note_checkpoints(
+            db,
+            &text("hostedUserId")?,
+        )?)),
+        "auth_stage_day_note_checkpoint" => {
+            stage_day_note_checkpoint(
+                db,
+                &text("hostedUserId")?,
+                &args["checkpoint"],
+                &text("attemptedAt")?,
+            )?;
+            Ok(serde_json::Value::Null)
+        }
+        "auth_begin_first_link" => {
+            let (choice, attempt_id) = (text("choice")?, text("attemptId")?);
+            let (local, hosted) = (text("localFingerprint")?, text("hostedFingerprint")?);
+            let baseline = text("preAttemptBaselineJson")?;
+            validate_first_link(&choice, &attempt_id, &local, &hosted, &baseline)?;
+            serialized(serde_json::to_value(begin_first_link(
+                db,
+                text("hostedUserId")?,
+                choice,
+                attempt_id,
+                local,
+                hosted,
+                baseline,
+                text("createdAt")?,
+            )?))
+        }
+        "auth_first_link_baseline" => serialized(serde_json::to_value(first_link_baseline(db)?)),
+        "auth_account_sync_context" => serialized(serde_json::to_value(account_sync_context(db)?)),
+        "auth_complete_account_sync" => {
+            let keys: Vec<String> = match &args["dayNoteCheckpointKeys"] {
+                serde_json::Value::Null => Vec::new(),
+                value => serde_json::from_value(value.clone())
+                    .map_err(|_| "The contract command has invalid day note keys.")?,
+            };
+            complete_account_sync(
+                db,
+                text("hostedUserId")?,
+                text("expectedBaselineFingerprint")?,
+                text("idempotencyKey")?,
+                text("baselineFingerprint")?,
+                text("baselineJson")?,
+                args["outboxHighWater"]
+                    .as_i64()
+                    .ok_or("The contract command lacks outboxHighWater.")?,
+                text("completedAt")?,
+                &keys,
+            )?;
+            Ok(serde_json::Value::Null)
+        }
+        _ => Err(format!("Unexpected contract command: {command}")),
+    }
 }
 
 #[cfg(test)]

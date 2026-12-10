@@ -527,7 +527,13 @@ failed cancellation persistence, and export timestamp boundaries. The
 feature-gated `local-store-contract` binary
 provides a JSON-lines transport for real TypeScript adapter tests against this
 same native boundary. It accepts a temporary database path only and is excluded
-from normal builds. It does not expose a SQL operation.
+from normal builds. It does not expose a SQL operation. A line of the form
+`{"nativeCommand": "auth_…", "args": {…}}` runs one of the account commands the
+app registers as separate Tauri commands (account metadata, day-note checkpoints,
+first link, sync context and `auth_complete_account_sync`) through the same Rust
+functions, without the Keychain, so the multi-device sync simulator
+(`tests/sync-chaos.sim.test.ts`, Ticket 395) can link and synchronize two real
+stores.
 
 `tests/desktop-store-contract.test.ts` exercises actual shared planning and
 desktop adapters against the runner. Full shared local-Supabase/SQLite contract

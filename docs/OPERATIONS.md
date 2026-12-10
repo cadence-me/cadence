@@ -2266,6 +2266,50 @@ It compares shared Behavior and portability plans with the production SQL
 adapter. Never point it at hosted data. Do not accept request timeouts as proof
 of rollback: deterministic stale writes must return application conflicts.
 
+### Multi-device sync chaos simulator (Ticket 395)
+
+`tests/sync-chaos.sim.test.ts` runs two real `local-store-contract` SQLite stores
+(Mac A and Mac B) and the web services against one account on a local Supabase
+stack with every migration applied. Each seed plays seven simulated days of
+random edits, offline periods, timezone changes, routine and slot edits, time
+tracking, Hevy completions, BehaviorLog restores, crashes and failed requests,
+then lets both Macs synchronize until they settle. A seed passes when nothing
+stalled or deadlocked, no foreign-key, unknown-field, casing or constraint error
+appeared, and both Macs and Postgres hold the same rows. Files named
+`*.sim.test.ts` (the simulator and the `tests/sync-known-bugs.*.sim.test.ts`
+repros) are excluded from `npm run test` unless `CADENCE_SYNC_CHAOS=1`.
+
+1. Start a local stack as in `docs/SUPABASE_WORKFLOW.md`. If another session uses
+   `habit-tracking-app`, start a second copy with its own `project_id` and ports
+   in a copied `config.toml`, behind a copy of the proxy that names that project.
+   Every published binding must show `127.0.0.1`.
+2. Build the contract binary: `cargo build --manifest-path
+   apps/desktop/src-tauri/Cargo.toml --features contract-harness --bin
+   local-store-contract`.
+3. Export, without printing them, `CADENCE_SYNC_CHAOS=1`,
+   `CADENCE_LOCAL_SUPABASE_URL` (`API_URL` from `npm run supabase -- status -o env`,
+   loopback only), `CADENCE_LOCAL_SUPABASE_SERVICE_KEY` (`SERVICE_ROLE_KEY`),
+   `CADENCE_LOCAL_SUPABASE_PUBLISHABLE_KEY` (`PUBLISHABLE_KEY`),
+   `CADENCE_LOCAL_SUPABASE_JWT_SECRET` (`JWT_SECRET`),
+   `CADENCE_SQLITE_CONTRACT_BINARY` (the built binary; the default is
+   `apps/desktop/src-tauri/target/debug/local-store-contract`) and, for Hevy
+   completions, `CADENCE_LOCAL_SUPABASE_DB_CONTAINER` (the stack's `supabase_db_…`
+   container). On Linux the binary also needs the backward-compatible zone names
+   that macOS ships, because Node stores `Asia/Kolkata` as `Asia/Calcutta`: install
+   `tzdata-legacy`, or point `TZDIR` at a zoneinfo copy that holds them.
+4. Run `npm run sync:chaos` (seeds 0–499 in 6 shards, about an hour) or
+   `npm run sync:chaos -- --seeds 0-47 --shards 4`. It prints the failures grouped
+   by signature and writes `summary.jsonl` and one trace per failing seed under
+   `.local/sync-chaos/`. It exits 0 only when every seed ran and converged; it lists
+   seeds that wrote no result, which means a shard crashed or was stopped. A seed
+   whose request the server never answers within 20 s ends there as a stall. Replay one seed with
+   `CADENCE_SYNC_CHAOS_SEEDS=17 CADENCE_SYNC_CHAOS_TRACE=all CADENCE_SYNC_CHAOS_OUT=<dir> npx vitest run tests/sync-chaos.sim.test.ts`;
+   `CADENCE_SYNC_CHAOS_TODAY=<date>` pins the day a campaign ran.
+
+Each seed creates and deletes its own synthetic user. The simulator never resets
+the database. The `tests/sync-known-bugs.*` files pin each defect the simulator
+found, at its current faulty outcome; a fix changes the test it fixes.
+
 Before broad extraction, verify persistent SQLite writes, atomic rollback,
 native scheduling/cancellation, notification activation, and restart behavior.
 The first production release, 0.1.3, verified the shared local-Supabase/real-SQLite

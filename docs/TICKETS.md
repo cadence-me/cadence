@@ -21297,3 +21297,27 @@ Benchmark every file in `tests/`, categorize all 694 test files, remove immutabl
 Messaging impact: none.
 
 Verification: `npm run verify -- --fast` passed every step (`agents:check`, `map:check`, `resolvers:check`, `migrations:check`, `changes:check`, `lint`, `typecheck`, `test`, `test:web-client`, `desktop:typecheck`).
+
+---
+
+## Ticket 395: Multi-device sync chaos simulator
+
+Status: complete. December 9, 2026. Findings: [sync chaos simulator](qa/2026-12-09-sync-chaos-simulator.md).
+
+Build a deterministic simulator that runs two real `local-store-contract` SQLite stores (Mac A and Mac B) and the web against one account on a local Supabase stack with every migration applied, plays seeded seven-day schedules of offline edits, timezone changes, routine attach and detach, schedule time deletions, time tracking, Hevy completions, BehaviorLog restores and partial sync failures, and checks that every seed converges: no stalled or deadlocked sync, no foreign-key, unknown-field, casing or constraint error, and identical canonical rows on both Macs and in Postgres. Expose each remaining real-world sync bug with a standalone repro, including the mirror case left open on November 28, 2026. Fixes are out of scope; each is the owner's decision.
+
+- Simulator: `tests/sync-chaos.sim.test.ts` and `tests/helpers/sync-chaos/`. `npm run sync:chaos` runs a sharded campaign and groups failures by signature. `*.sim.test.ts` files run only with `CADENCE_SYNC_CHAOS=1` (`vitest.config.ts`).
+- The contract binary accepts `{"nativeCommand": "auth_…"}` lines for the account commands (`apps/desktop/src-tauri/src/auth.rs` `contract_command`), behind the existing `contract-harness` feature. Shipped builds are unchanged.
+- Repros: `tests/sync-known-bugs.<family>.sim.test.ts` (needs the stack) and `tests/sync-known-bugs.<family>.test.ts` (pure, in `npm run test`). Each pins today's faulty outcome; a fix updates the test it fixes.
+- Result: 39 confirmed bugs (B1–B39: 5 critical, 13 high, 17 medium, 4 low), each with a repro, listed in the findings. The 500-seed campaign converged on 56 seeds; every invariant failure in the other 444 traces to B1–B30, and errors from single actions gave B31–B39. The November 28 mirror case is B6.
+
+| Platform | Impact |
+| --- | --- |
+| Web | No product change. One finding is web-only (B12). B27, B29 and B37 sit partly in hosted checks every client hits; B39 is in a shared component. |
+| Desktop | No product change. The contract binary gains the account commands under the test-only feature. Most findings stop a linked Mac's sync. |
+| Marketing | None. |
+| Future mobile | None now. The findings apply to any client that runs the same three-way merge (`docs/ios-plan/04-accounts-sync-offline.md`). |
+
+Messaging impact: none.
+
+Verification: `npm run verify` passed every step (December 9, 2026). The 25 repro files (102 tests) passed three runs in a row against the local stack and once more on the final contract binary; without `CADENCE_SYNC_CHAOS` the 39 pure repro tests pass and the rest are skipped. In the `cadence-native-dependency-audit:1.100.1` image: `cargo check` with and without `contract-harness`, `cargo test --lib` (194 passed) and rustfmt (no diff); clippy is not in that image. An independent review found no shipped behavior change in `auth.rs` after input checks were moved back ahead of the lock.
