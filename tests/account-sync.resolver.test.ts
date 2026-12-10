@@ -68,6 +68,11 @@ const shortcutState = (excluded: string[], revision: number, entry?: ReturnType<
   },
 });
 
+/** Fixture edits often carry no history event; drop the system events the merge writes for them (Ticket 405). */
+const withoutMintedHistory = <T extends { kind: string; value: unknown }>(writes: readonly T[]) => writes.filter(({ kind, value }) =>
+  !((kind === "definition_event" && (value as { reason?: string } | null)?.reason === "account_sync_merge")
+    || (kind === "configuration_event" && (value as { reason_code?: string } | null)?.reason_code === "account_sync_merge")));
+
 describe("connector and manual first marks (Ticket 319)", () => {
   const mark = (id: string, status: string, stamp: string, provenance: "connector" | "manual" | "manual_text"): AccountSyncEntity => ({ kind: "status_event", id, value: {
     id, occurrence_id: "o", behavior_id: "b", revises_event_id: null, previous_status: "unresolved", status,
@@ -365,8 +370,9 @@ describe("resolveAccountSync", () => {
     const base = snapshot([row("a", "A"), row("b", "B")]);
     const result = plan(base, snapshot([row("a", "Local", "local"), row("b", "B", "local")]), snapshot([row("a", "A", "hosted"), row("b", "Hosted", "hosted")]));
     expect(result.conflicts).toEqual([]);
-    expect(result.hostedWrites).toMatchObject([{ id: "a", operation: "upsert", value: { id: "a", title: "Local" } }]);
-    expect(result.localWrites).toMatchObject([{ id: "b", operation: "upsert", value: { id: "b", title: "Hosted" } }]);
+    // The fixture's title edits carry no definition event, so the merge writes one (Ticket 405).
+    expect(withoutMintedHistory(result.hostedWrites)).toMatchObject([{ id: "a", operation: "upsert", value: { id: "a", title: "Local" } }]);
+    expect(withoutMintedHistory(result.localWrites)).toMatchObject([{ id: "b", operation: "upsert", value: { id: "b", title: "Hosted" } }]);
     expect(result.idempotencyKey!).toHaveLength(64);
   });
 
@@ -746,8 +752,8 @@ describe("resolveAccountSync", () => {
     const resolved = resolveReviewedAccountSync({ accountLinkId: "link", baseline: base, local, hosted,
       reviewedFingerprints: review.fingerprints, decisions: [{ kind: "behavior", id: "a", choice: "local" }] });
     expect(resolved.conflicts).toEqual([]);
-    expect(resolved.hostedWrites).toMatchObject([{ id: "a", value: { id: "a", title: "Local" } }]);
-    expect(resolved.localWrites).toEqual([]);
+    expect(withoutMintedHistory(resolved.hostedWrites)).toMatchObject([{ id: "a", value: { id: "a", title: "Local" } }]);
+    expect(withoutMintedHistory(resolved.localWrites)).toEqual([]);
     const accountWinner = resolveReviewedAccountSync({ accountLinkId: "link", baseline: base, local, hosted,
       reviewedFingerprints: review.fingerprints, decisions: [{ kind: "behavior", id: "a", choice: "hosted" }] });
     expect(accountWinner.localWrites).toMatchObject([{ id: "a", operation: "upsert", value: { id: "a", title: "Hosted" } }]);
@@ -777,8 +783,8 @@ describe("resolveAccountSync", () => {
 
     const mac = resolve("local");
     expect(mac.mergedEntities).toContainEqual(expect.objectContaining({ kind: "behavior", value: expect.objectContaining({ current_configuration_event_id: "config-mac" }) }));
-    expect(writes(mac.localWrites)).toEqual(["configuration_event:config-account"]);
-    expect(writes(mac.hostedWrites)).toEqual(["behavior:a", "configuration_event:config-mac"]);
+    expect(writes(withoutMintedHistory(mac.localWrites))).toEqual(["configuration_event:config-account"]);
+    expect(writes(withoutMintedHistory(mac.hostedWrites))).toEqual(["behavior:a", "configuration_event:config-mac"]);
   });
 
   it("brings back a Category the other side deleted when a reviewed Behavior winner still uses it", () => {
@@ -797,7 +803,7 @@ describe("resolveAccountSync", () => {
       expect(resolved.mergedEntities).toContainEqual(expect.objectContaining({ kind: "category", id: "c", value: expect.objectContaining({ name: "Health" }) }));
       expect(resolved.mergedEntities).toContainEqual(expect.objectContaining({ kind: "behavior", id: "a", value: expect.objectContaining({ title: "Running on the Mac", category_id: "c" }) }));
       const restored = choice === "local" ? resolved.hostedWrites : resolved.localWrites;
-      expect(keys(restored)).toEqual(["behavior:a", "category:c"]);
+      expect(keys(withoutMintedHistory(restored))).toEqual(["behavior:a", "category:c"]);
       const merged = { entities: resolved.mergedEntities };
       expect(plan(merged, merged, merged).hostedWrites).toEqual([]);
     }
@@ -937,8 +943,8 @@ describe("Behavior persistence fields in account synchronization", () => {
     ] as AccountSyncEntity[]);
     const result = plan(baseline, local, hosted);
     expect(result.conflicts).toEqual([]);
-    expect(result.localWrites).toEqual([]);
-    expect(result.hostedWrites).toHaveLength(1);
+    expect(withoutMintedHistory(result.localWrites)).toEqual([]);
+    expect(withoutMintedHistory(result.hostedWrites)).toHaveLength(1);
     expect(result.hostedWrites[0]).toMatchObject({ kind: "behavior", id: "b", value: { title: "Walk daily", ...run } });
     expect(result.hostedWrites[0].value).not.toHaveProperty("end_date");
   });
@@ -1584,11 +1590,16 @@ describe("sub-behavior links (contract 9)", () => {
     ]);
   });
 
-  it("refuses a merge that nests sub-behaviors two levels deep", () => {
+  it("reviews a merge that would nest sub-behaviors two levels deep, and each answer keeps one level (Ticket 405, B18)", () => {
     const baseline = snapshot([linked("a", "A", null), linked("b", "B", null), linked("c", "C", null)]);
     const local = snapshot([linked("a", "A", "b"), linked("b", "B", null), linked("c", "C", null)]);
     const hosted = snapshot([linked("a", "A", null), linked("b", "B", "c"), linked("c", "C", null)]);
-    expect(() => plan(baseline, local, hosted)).toThrow("more than one level deep");
+    const review = plan(baseline, local, hosted);
+    expect(review.conflicts.map(({ kind, id, reason }) => [kind, id, reason])).toEqual([["behavior", "b", "concurrent_update"]]);
+    const parents = (choice: "local" | "hosted") => Object.fromEntries(resolveReviewedAccountSync({ accountLinkId: "link", baseline, local, hosted, reviewedFingerprints: review.fingerprints,
+      decisions: [{ kind: "behavior", id: "b", choice }] }).mergedEntities.filter(({ kind }) => kind === "behavior").map(({ id, value }) => [id, (value as { parent_behavior_id: string | null }).parent_behavior_id]));
+    expect(parents("local")).toEqual({ a: "b", b: null, c: null });
+    expect(parents("hosted")).toEqual({ a: null, b: "c", c: null });
   });
 
   it("rejects invalid links and links to a missing parent", () => {
@@ -1605,7 +1616,7 @@ describe("sub-behavior links (contract 9)", () => {
     expect(review.conflicts).toMatchObject([{ kind: "behavior", id: "c" }]);
     const resolved = resolveReviewedAccountSync({ accountLinkId: "link", baseline, local, hosted,
       reviewedFingerprints: review.fingerprints, decisions: [{ kind: "behavior", id: "c", choice: "local" }] });
-    expect(resolved.hostedWrites.map(({ id }) => id)).toEqual(["c", "p"]);
+    expect(withoutMintedHistory(resolved.hostedWrites).map(({ id }) => id)).toEqual(["c", "p"]);
     expect(resolved.mergedEntities.find(({ id }) => id === "c")?.value).toMatchObject({ parent_behavior_id: "p" });
   });
 });
@@ -1696,7 +1707,7 @@ describe("the alongside answer (contract 10, Ticket 363)", () => {
     // restores the stored answer on that Mac's writes (tests/sql/behavior-alongside-smoke.sql),
     // so this planner only meets rows that carry it, and a title edit keeps the answer.
     const result = plan(snapshot([answered(true)]), snapshot([answered(true, "Helmet")]), snapshot([answered(true)]));
-    expect(result.hostedWrites).toMatchObject([{ kind: "behavior", id: "h", value: { title: "Helmet", alongside: true } }]);
+    expect(withoutMintedHistory(result.hostedWrites)).toMatchObject([{ kind: "behavior", id: "h", value: { title: "Helmet", alongside: true } }]);
   });
 
   it("asks for review when both sides answered differently", () => {

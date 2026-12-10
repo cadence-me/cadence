@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { resolveAccountSync, resolveReviewedAccountSync, type AccountSyncEntity, type AccountSyncSnapshot } from "@cadence/core/resolvers/account-sync.resolver";
+import { resolveAccountSync, type AccountSyncEntity, type AccountSyncSnapshot } from "@cadence/core/resolvers/account-sync.resolver";
 import type { Json } from "@cadence/core/types/json";
 
 // Pure repros for the Occurrence identity family found by the sync chaos simulator.
@@ -22,38 +22,36 @@ const mark = (occurrenceId: string): AccountSyncEntity => ({ kind: "status_event
 } });
 const completed = { status: "completed", completed_at: "2026-12-02T08:00:00Z", status_marked_at: "2026-12-02T08:00:00Z" };
 
-describe("known sync bugs: occurrence identity (pure resolver)", () => {
+// Fixed by Ticket 405 (B8): coalescing keeps the copy that holds data and drops the clean
+// twin. Two copies that both hold data still stop for review.
+describe("sync bugs fixed: occurrence identity (pure resolver)", () => {
+  const ops = (writes: readonly { kind: string; id: string; operation: string }[]) => writes.map(({ kind, id, operation }) => `${operation}:${kind}:${id}`).sort();
+
   // The web ends and starts the Behavior again ("End now", "Start again"), so hosted
   // generation deletes the unsynced Occurrence "old" and makes "web-new" for the same
   // slot. The Mac, not yet synced, marks its copy of "old" done.
-  // Correct: the review (or the merge on its own) keeps one row for the slot, the
-  // marked one, and drops the clean hosted twin, so sync finishes with the mark kept.
-  it("known bug: a regenerated hosted twin of a marked Mac Occurrence makes both review answers throw", () => {
+  it("a regenerated hosted twin of a marked Mac Occurrence gives way to the marked row", () => {
     const baseline = graph(slotRow("old"));
     const local = graph(slotRow("old", completed), mark("old"));
     const hosted = graph(slotRow("web-new"));
-    const review = resolveAccountSync({ accountLinkId: "link", baseline, local, hosted });
-    expect(review.conflicts.map(({ kind, id, reason, local: mine, hosted: theirs }) => [kind, id, reason, mine === null, theirs === null]))
-      .toEqual([["occurrence", "old", "delete_vs_update", false, true]]);
-    const answer = (choice: "local" | "hosted") => () => resolveReviewedAccountSync({ accountLinkId: "link", baseline, local, hosted,
-      reviewedFingerprints: review.fingerprints, decisions: [{ kind: "occurrence", id: "old", choice }] });
-    // "Use this Mac version": coalesceGeneratedOccurrences finds two rows for one slot.
-    expect(answer("local")).toThrow("Duplicate scheduled Occurrences contain existing data; review is required before synchronization.");
-    // "Use account version": the protected-delete rule refuses to drop the mark.
-    expect(answer("hosted")).toThrow("An Occurrence with a Note, status history, tracked time, or resolved status cannot be deleted during synchronization.");
+    const result = resolveAccountSync({ accountLinkId: "link", baseline, local, hosted });
+    expect(result.conflicts).toEqual([]);
+    expect(result.mergedEntities.filter(({ kind }) => kind === "occurrence").map(({ id }) => id)).toEqual(["old"]);
+    expect(ops(result.hostedWrites)).toEqual(["delete:occurrence:web-new", "upsert:occurrence:old", "upsert:status_event:mark"]);
+    expect(result.localWrites).toEqual([]);
   });
 
   // A Mac offline past the 30-day generation horizon makes its own row for a day the
   // hosted account also generated, and the person writes a Note on it.
-  // Correct (docs/DESKTOP_DATA_MODEL.md, Ticket 130: "Any duplicate with existing data
-  // stops synchronization for review"): the plan returns a reviewable conflict, or keeps
-  // the annotated row and drops the clean hosted twin. Today it throws, so the app shows
-  // a failed sync and no review.
-  it("known bug: a Mac-only annotated twin of a hosted generated Occurrence throws instead of opening a review", () => {
-    const baseline = graph();
-    const local = graph(slotRow("mac-own", { note: "from the Mac" }));
-    const hosted = graph(slotRow("web-own"));
-    expect(() => resolveAccountSync({ accountLinkId: "link", baseline, local, hosted }))
+  it("a Mac-only annotated twin of a hosted generated Occurrence is kept and the clean hosted twin leaves", () => {
+    const result = resolveAccountSync({ accountLinkId: "link", baseline: graph(), local: graph(slotRow("mac-own", { note: "from the Mac" })), hosted: graph(slotRow("web-own")) });
+    expect(result.conflicts).toEqual([]);
+    expect(ops(result.hostedWrites)).toEqual(["delete:occurrence:web-own", "upsert:occurrence:mac-own"]);
+    expect(result.localWrites).toEqual([]);
+  });
+
+  it("two copies that both hold data still stop synchronization for review", () => {
+    expect(() => resolveAccountSync({ accountLinkId: "link", baseline: graph(), local: graph(slotRow("mac-own", { note: "from the Mac" })), hosted: graph(slotRow("web-own", { note: "from the web" })) }))
       .toThrow("Duplicate scheduled Occurrences contain existing data; review is required before synchronization.");
   });
 });

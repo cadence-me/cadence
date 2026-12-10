@@ -398,9 +398,10 @@ fn validate_write(
                 | AccountSyncEntityKind::ImportRun
                 | AccountSyncEntityKind::ImportedNote
                 | AccountSyncEntityKind::ImportedIntervention
-                | AccountSyncEntityKind::TimeSession
         )
     {
+        // Ticket 405 (B21): a time session may leave (Reset tracked time); its Occurrence
+        // still refuses deletion while it holds one, so no deletion takes tracked time along.
         return Err(
             "Account sync cannot delete synchronized provenance or delivery history.".into(),
         );
