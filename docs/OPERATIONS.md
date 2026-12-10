@@ -1713,10 +1713,18 @@ files whose imports, directly or through other files, reach the control: at
 least one interactive file of the top-level `implementation`, and every shared
 file the desktop record cites. To find the file, follow the imports from
 `apps/desktop/src/main.tsx` through `apps/desktop/src/product.tsx` to the screen
-that renders or wires the control. When the Mac control lives only in an
-`apps/desktop` file (for example the account row in `desktop-app.tsx`), add that
-file to the top-level `implementation` too. Drop a shared file from the desktop
-record when the Mac does not render it. There is no exception list. If no
+that renders or wires the control. A type-only import (`import type`, or a list
+whose every name is marked `type`) does not count: the compiler erases it, so it
+renders nothing. Drop a shared file from the desktop record when the Mac does not
+render it.
+
+When the Mac control lives only in an `apps/desktop` file (for example the
+account row in `desktop-app.tsx`), add that file to the top-level
+`implementation` too, and only then. Know the limit: a file cited in both lists
+witnesses itself, so the check confirms only that the file exists and holds
+controls. It cannot catch a wrong citation there. Read the file and find the
+control before you cite it. `tests/desktop-parity.test.ts` records this limit as
+a known pass. There is no exception list. If no
 `apps/desktop` file reaches the control, the desktop claim is wrong: do not cite
 an unrelated file and do not change the status; report the evidence to the
 owner.
