@@ -447,8 +447,11 @@ export function importGraph({ read, isFile }) {
  * cites. "Interactive" means scanned and not in source_exclusions. The
  * top-level list and the import graph are written independently of the
  * desktop record, so citing an unrelated desktop screen fails.
- * desktop_import_exceptions ({ id, reason }) lists the records the owner
- * accepts without this witness; an exception that is no longer needed fails.
+ * desktop_import_exceptions ({ id, desktop_files, reason }) lists the records
+ * the owner accepts without this witness. For those, the witness is the old
+ * two-place agreement: the record's apps/desktop citations must equal
+ * desktop_files, so citing another desktop screen still fails. An exception
+ * that is no longer needed fails.
  */
 export function inspectDesktopReach({ interactions, files, exclusions, exceptions, graph, registryPath = "interaction-registry.json" }) {
   const failures = [];
@@ -458,16 +461,20 @@ export function inspectDesktopReach({ interactions, files, exclusions, exception
   for (const exception of exceptions) {
     const id = exception?.id;
     if (typeof id !== "string" || !INTERACTION_ID.test(id)) {
-      failures.push(`Every desktop_import_exceptions entry in ${registryPath} needs an interaction id. Fix: write { "id": "INT-...", "reason": "<why the Mac's imports do not show this interaction>" }.`);
+      failures.push(`Every desktop_import_exceptions entry in ${registryPath} needs an interaction id. Fix: write { "id": "INT-...", "desktop_files": ["apps/desktop/..."], "reason": "<why the Mac's imports do not show this interaction>" }.`);
       continue;
     }
     if (excepted.has(id)) failures.push(`Duplicate desktop_import_exceptions id: ${id}. Fix: keep one entry.`);
-    excepted.set(id, false);
+    const desktopFiles = Array.isArray(exception.desktop_files) ? exception.desktop_files : [];
+    excepted.set(id, { used: false, desktopFiles: [...new Set(desktopFiles)].sort(compare) });
+    if (desktopFiles.length === 0 || desktopFiles.some((file) => typeof file !== "string" || !file.startsWith("apps/desktop/"))) {
+      failures.push(`${id} desktop import exception needs desktop_files: the apps/desktop files its desktop record cites. Rule: an excepted claim is held to the files the owner accepted. Fix: list them in "desktop_files".`);
+    }
     if (typeof exception.reason !== "string" || exception.reason.trim() === "") {
       failures.push(`${id} desktop import exception needs a reason. Rule: a desktop claim goes without its import witness only for a stated reason. Fix: add "reason" to its desktop_import_exceptions entry.`);
     }
-    if (Object.keys(exception).some((key) => key !== "id" && key !== "reason")) {
-      failures.push(`${id} desktop import exception must have exactly id and reason. Fix: remove the other keys.`);
+    if (Object.keys(exception).some((key) => !["id", "desktop_files", "reason"].includes(key))) {
+      failures.push(`${id} desktop import exception must have exactly id, desktop_files and reason. Fix: remove the other keys.`);
     }
   }
   for (const interaction of interactions) {
@@ -484,20 +491,25 @@ export function inspectDesktopReach({ interactions, files, exclusions, exception
     }
     const unreached = shared.filter((file) => !reached.has(file));
     if (unreached.length > 0) gaps.push(`they do not import the desktop record's shared files ${unreached.join(", ")}`);
-    if (excepted.has(interaction.id)) {
-      excepted.set(interaction.id, true);
+    const exception = excepted.get(interaction.id);
+    if (exception) {
+      exception.used = true;
       if (gaps.length === 0) {
         failures.push(`${interaction.id} is in desktop_import_exceptions, but the Mac's imports now reach its control. Fix: remove the entry from desktop_import_exceptions in ${registryPath}.`);
+      }
+      const cited = [...new Set(starts)].sort(compare);
+      if (cited.join("\n") !== exception.desktopFiles.join("\n")) {
+        failures.push(`${interaction.id} desktop cites ${cited.join(", ")}, but its desktop_import_exceptions entry accepts ${exception.desktopFiles.join(", ")}. Rule: a claim excepted from the import witness keeps the apps/desktop files the owner accepted. Fix: cite the apps/desktop file whose imports reach the control and remove the exception, or, when the owner accepts the new files, update desktop_files and the reason.`);
       }
       continue;
     }
     if (gaps.length > 0) {
       failures.push(
-        `${interaction.id} desktop needs its cited apps/desktop files (${starts.join(", ")}) to reach the control: ${gaps.join("; ")}. Rule: an implemented desktop record cites the apps/desktop files whose imports, direct or through other files, reach the interaction's control: at least one interactive file of its top-level implementation, and every interactive shared file the desktop record cites. Fix: cite the apps/desktop file that renders the control, correct the implementation lists, or, when the claim is right but the imports cannot show it, add { "id": "${interaction.id}", "reason": "..." } to desktop_import_exceptions.`,
+        `${interaction.id} desktop needs its cited apps/desktop files (${starts.join(", ")}) to reach the control: ${gaps.join("; ")}. Rule: an implemented desktop record cites the apps/desktop files whose imports, direct or through other files, reach the interaction's control: at least one interactive file of its top-level implementation, and every interactive shared file the desktop record cites. Fix: cite the apps/desktop file that renders the control, correct the implementation lists, or, when the claim is right but the imports cannot show it, add { "id": "${interaction.id}", "desktop_files": [the cited apps/desktop files], "reason": "..." } to desktop_import_exceptions.`,
       );
     }
   }
-  for (const [id, used] of excepted) {
+  for (const [id, { used }] of excepted) {
     if (!used) failures.push(`${id} is in desktop_import_exceptions, but it is not an interaction implemented on desktop. Fix: remove the entry from desktop_import_exceptions in ${registryPath}.`);
   }
   return failures;

@@ -337,13 +337,22 @@ describe("desktop import witness", () => {
     expect(unreached).toContain("they do not import the desktop record's shared files components/B.tsx.");
   });
 
-  it("accepts an exception with a reason, and fails one that is stale, unknown or without a reason", () => {
-    const crossWired = desktopImplemented("INT-A-001", ["components/A.tsx"], ["apps/desktop/src/b-screen.tsx"]);
-    expect(inspect([crossWired], [{ id: "INT-A-001", reason: "Owner decision pending." }])).toEqual([]);
+  it("holds an excepted record to its accepted desktop files, and fails an exception that is stale, unknown or incomplete", () => {
+    const unreached = desktopImplemented("INT-A-001", ["components/A.tsx"], ["apps/desktop/src/b-screen.tsx"]);
+    const accepted = { id: "INT-A-001", desktop_files: ["apps/desktop/src/b-screen.tsx"], reason: "Owner decision pending." };
+    expect(inspect([unreached], [accepted])).toEqual([]);
+    // Citing another desktop screen still fails: the exception keeps the old two-place agreement.
+    const moved = desktopImplemented("INT-A-001", ["components/B.tsx"], ["apps/desktop/src/a-screen.tsx"]);
+    expect(inspect([moved], [accepted])).toEqual([
+      expect.stringContaining("INT-A-001 desktop cites apps/desktop/src/a-screen.tsx, but its desktop_import_exceptions entry accepts apps/desktop/src/b-screen.tsx."),
+    ]);
     const fine = desktopImplemented("INT-A-001", ["components/A.tsx"], ["apps/desktop/src/a-screen.tsx"]);
-    expect(inspect([fine], [{ id: "INT-A-001", reason: "Old." }])).toEqual([expect.stringContaining("INT-A-001 is in desktop_import_exceptions, but the Mac's imports now reach its control.")]);
-    expect(inspect([fine], [{ id: "INT-B-001", reason: "Old." }])).toEqual([expect.stringContaining("INT-B-001 is in desktop_import_exceptions, but it is not an interaction implemented on desktop.")]);
-    expect(inspect([crossWired], [{ id: "INT-A-001", reason: "" }])).toEqual([expect.stringContaining("INT-A-001 desktop import exception needs a reason.")]);
+    expect(inspect([fine], [{ ...accepted, desktop_files: ["apps/desktop/src/a-screen.tsx"] }])).toEqual([
+      expect.stringContaining("INT-A-001 is in desktop_import_exceptions, but the Mac's imports now reach its control."),
+    ]);
+    expect(inspect([fine], [{ ...accepted, id: "INT-B-001" }])).toEqual([expect.stringContaining("INT-B-001 is in desktop_import_exceptions, but it is not an interaction implemented on desktop.")]);
+    expect(inspect([unreached], [{ ...accepted, reason: "" }])).toEqual([expect.stringContaining("INT-A-001 desktop import exception needs a reason.")]);
+    expect(inspect([unreached], [{ id: "INT-A-001", reason: "No files." }])).toContainEqual(expect.stringContaining("INT-A-001 desktop import exception needs desktop_files"));
   });
 });
 

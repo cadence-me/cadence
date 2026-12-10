@@ -14,7 +14,7 @@ type Platform = {
   reason?: string;
 };
 type Registry = {
-  desktop_import_exceptions: Array<{ id: string; reason: string }>;
+  desktop_import_exceptions: Array<{ id: string; desktop_files: string[]; reason: string }>;
   interactions: Array<{ id: string; platforms: Record<string, Platform> }>;
 };
 
@@ -115,7 +115,7 @@ describe("desktop interaction parity gate", { timeout: 30_000 }, () => {
 
   it.concurrent("rejects a desktop record that cites a desktop screen which does not import the control", async () => {
     const entry = (registry: Registry, id: string) => registry.interactions.find((interaction) => interaction.id === id)!.platforms.desktop;
-    const [crossWired, falseClaim, staleException, missingException] = await Promise.all([
+    const [crossWired, falseClaim, staleException, missingException, crossWiredException] = await Promise.all([
       // The Mac Export screen is cataloged, but it does not import the behavior list that INT-BEHAVIOR-001 renders.
       check((registry) => {
         entry(registry, "INT-BEHAVIOR-001").implementation = ["apps/desktop/src/export-screen.tsx"];
@@ -133,10 +133,14 @@ describe("desktop interaction parity gate", { timeout: 30_000 }, () => {
         });
       }, true),
       check((registry) => {
-        registry.desktop_import_exceptions.push({ id: "INT-EXPORT-009", reason: "Not needed." });
+        registry.desktop_import_exceptions.push({ id: "INT-EXPORT-009", desktop_files: ["apps/desktop/src/export-screen.tsx"], reason: "Not needed." });
       }),
       check((registry) => {
         registry.desktop_import_exceptions = registry.desktop_import_exceptions.filter((exception) => exception.id !== "INT-SETTINGS-004");
+      }),
+      // An excepted record still may not move to another desktop screen.
+      check((registry) => {
+        entry(registry, "INT-SETTINGS-004").implementation = ["apps/desktop/src/export-screen.tsx", "components/settings/NotificationPermissionPanel.tsx"];
       }),
     ]);
     expect(crossWired.status).toBe(1);
@@ -147,5 +151,7 @@ describe("desktop interaction parity gate", { timeout: 30_000 }, () => {
     expect(staleException.output).toContain("INT-EXPORT-009 is in desktop_import_exceptions, but the Mac's imports now reach its control.");
     expect(missingException.status).toBe(1);
     expect(missingException.output).toContain("they do not import the desktop record's shared files components/settings/NotificationPermissionPanel.tsx");
+    expect(crossWiredException.status).toBe(1);
+    expect(crossWiredException.output).toContain("INT-SETTINGS-004 desktop cites apps/desktop/src/export-screen.tsx, but its desktop_import_exceptions entry accepts apps/desktop/src/settings-screen.tsx.");
   });
 });
