@@ -48,6 +48,7 @@ Check the cited entry before acting on a row.
 
 | Ticket or area | State | Next action or blocker | Source |
 | --- | --- | --- | --- |
+| Ticket 395: sync chaos simulator | Complete; 39 bugs found, none fixed | Owner decides which fixes to schedule; the five critical ones (B1–B5) stop a linked Mac's sync for good | TICKETS; `docs/qa/2026-12-09-sync-chaos-simulator.md` |
 | Ticket 392 | In review (PR #487) | Owner decides the merge | TICKETS |
 | Ticket 390 | Complete | Dependency audit fixes verified | TICKETS |
 | Tickets 383–386: alongside follow-ups after the audit (D37) | 383 (web + Mac, SQLite schema 30, account sync contract 11), 384, 385 (`do-it-during-something-else` reviewed and active, 2026-11-28) and 386 complete in PR #407; hosted migrations `20261126200000`–`20261126260000` pushed November 28, 2026; PR #407 merged November 28, 2026 | Finish Ticket 365 acceptance | TICKETS, Tickets 383–386; DECISIONS, 2026-11-25 (D37) |
@@ -104,6 +105,21 @@ Check the cited entry before acting on a row.
 | Operations (grouped): Tickets 091, 104, 105, 128 | 091 and 105 in progress; 104 and 128 blocked; reconciled October 27 | 104: operator diagnostics or an authorized route test; 105: verify deployed browser-push delivery after the reviewed web-push 4.0.0 upgrade; 128: a revised candidate needs a new measured gate | TICKETS, Tickets 091, 104, 105, 128 |
 
 ## Recent entries
+
+## Ticket 395 complete: multi-device sync chaos simulator, 39 bugs with repros — December 9, 2026
+
+- **Built:** `npm run sync:chaos` plays seeded seven-day weeks on two real SQLite stores (the
+  `local-store-contract` binary) and the web against a local Supabase stack with all 183
+  migrations, with offline spells, lost requests and replies, and crashes around sync.
+  Gated behind `CADENCE_SYNC_CHAOS=1`; `docs/OPERATIONS.md` has the steps.
+- **Result:** 500 seeds; 56 converged cleanly. Every failure in the other 444 traces to a
+  confirmed bug; none diverged silently (both Macs "current" with different rows).
+- **Bugs:** 39 confirmed (B1–B39, 5 critical), each with a standalone "known bug" repro in
+  `tests/sync-known-bugs.*`; findings in `docs/qa/2026-12-09-sync-chaos-simulator.md`. The
+  November 28 mirror case (entry below) is B6 and still stops sync. No fix is included;
+  the owner decides which to schedule.
+
+Platform impact: Ticket 395 table (no product behavior change). Messaging impact: none.
 
 ## Ticket 394 complete: test runtime cut 70% and low-signal test noise pruned — December 7, 2026
 

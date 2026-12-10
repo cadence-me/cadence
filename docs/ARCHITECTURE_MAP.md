@@ -334,6 +334,9 @@ Gotchas:
 - `tests/desktop-*-contract.test.ts` skip without `CADENCE_SQLITE_CONTRACT`. A passing
   `npm run test` does not show that the SQLite adapters work. Run
   `npm run desktop:contract:test` (needs Rust). No CI workflow runs it.
+- The sync simulator (`npm run sync:chaos`) reaches the `auth_*` account commands
+  through `contract_command` in `src-tauri/src/auth.rs`. A new account command that
+  the sync path calls must be added there too. No CI workflow runs the simulator.
 - The `Desktop native` workflow triggers on `apps/desktop/src-tauri/**`, not on
   `apps/desktop/src/**`.
 - Tauri npm packages and crates must move together
@@ -384,6 +387,7 @@ Use Node 24 (`engines.node`). A new worktree needs `npm ci` before any check run
 | `npm run desktop:build` | Dependency check, `tsc`, `vite build` for the Mac frontend |
 | `npm run desktop:native:test` | `cargo test` |
 | `npm run desktop:contract:test` | Real SQLite contract tests |
+| `npm run sync:chaos` | Multi-device sync simulator: two SQLite stores and a local Supabase stack (`docs/OPERATIONS.md`) |
 | `npm run marketing:build`, then `npm run marketing:check` | Astro check, build, developer reference and agent-readability checks |
 | `npm run public-source:check` | Secret scan of tracked files and all-ref history. Fails on a shallow clone |
 | `npm run design-system:check` | Needs `python3` and the design-system-bench skill directory. Not in CI |

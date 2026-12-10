@@ -54,6 +54,10 @@ if (!hasExplicitTestArg) {
   if (process.env.CADENCE_SUPABASE_CONTRACT !== "1") {
     gatedExcludes.push("tests/behavior-store-supabase.contract.test.ts");
   }
+  if (process.env.CADENCE_SYNC_CHAOS !== "1") {
+    // The sync chaos simulator and its repros need a loopback Supabase stack and the SQLite contract binary.
+    gatedExcludes.push("tests/**/*.sim.test.*");
+  }
   if (process.env.CADENCE_RELEASE_CRYPTO !== "1") {
     gatedExcludes.push("tests/desktop-release-signature.test.ts");
   }
