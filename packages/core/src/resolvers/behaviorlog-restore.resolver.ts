@@ -25,6 +25,7 @@ import type {
   BehaviorLogRestoreStatusHistoryPolicy,
   ResolveBehaviorLogRestorePreviewInput,
 } from "../types/behaviorlog-restore";
+import { compareCodePoints, comparePinnedEnglishOrder, foldCase } from "../text-order";
 
 const RESTORE_ACTION_KINDS: BehaviorLogRestoreActionKind[] = [
   "create",
@@ -1292,9 +1293,7 @@ function buildContext(
       compareById,
     ),
     mappings: [...(existing?.mappings ?? [])].sort((a, b) =>
-      `${a.recordType}:${a.externalId}`.localeCompare(
-        `${b.recordType}:${b.externalId}`,
-      ),
+      compareCodePoints(`${a.recordType}:${a.externalId}`, `${b.recordType}:${b.externalId}`),
     ),
   };
   const context: RestoreContext = {
@@ -1485,17 +1484,15 @@ function compareActions(
   a: BehaviorLogRestoreAction,
   b: BehaviorLogRestoreAction,
 ): number {
-  return `${a.recordType}:${a.externalId ?? ""}:${a.localId ?? ""}:${a.action}`.localeCompare(
-    `${b.recordType}:${b.externalId ?? ""}:${b.localId ?? ""}:${b.action}`,
-  );
+  return compareCodePoints(`${a.recordType}:${a.externalId ?? ""}:${a.localId ?? ""}:${a.action}`, `${b.recordType}:${b.externalId ?? ""}:${b.localId ?? ""}:${b.action}`);
 }
 
 function compareById<T extends { id: string }>(a: T, b: T): number {
-  return a.id.localeCompare(b.id);
+  return compareCodePoints(a.id, b.id);
 }
 
 function normalizeText(value: string): string {
-  return value.trim().toLocaleLowerCase();
+  return foldCase(value.trim());
 }
 
 function normalizeNullableText(value: string | null | undefined): string | null {
@@ -1518,7 +1515,7 @@ function sortForStableStringify(value: unknown): unknown {
   if (value && typeof value === "object") {
     return Object.fromEntries(
       Object.entries(value)
-        .sort(([a], [b]) => a.localeCompare(b))
+        .sort(([a], [b]) => comparePinnedEnglishOrder(a, b))
         .map(([key, child]) => [key, sortForStableStringify(child)]),
     );
   }

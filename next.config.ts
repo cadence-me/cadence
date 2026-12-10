@@ -12,6 +12,13 @@ const devAllowedOrigins = (process.env.CADENCE_DEV_ALLOWED_ORIGINS ?? "")
 const nextConfig: NextConfig = {
   ...(devAllowedOrigins.length > 0 ? { allowedDevOrigins: devAllowedOrigins } : {}),
   transpilePackages: ["@cadence/core", "@cadence/ui"],
+  turbopack: {
+    resolveAlias: {
+      // Ticket 401: @js-temporal/polyfill on native BigInt instead of the JSBI emulation
+      // (packages/core/src/temporal-native-bigint.ts explains why and what proves it).
+      jsbi: "./packages/core/src/temporal-native-bigint.ts",
+    },
+  },
   experimental: {
     // Keep framework checks on the compiler API; standalone typecheck uses TypeScript 7.
     useTypeScriptCli: false,

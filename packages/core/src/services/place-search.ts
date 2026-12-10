@@ -1,5 +1,6 @@
 import { travelPlaceKey } from "./travel-place-key";
 import type { PlaceSearchCoordinates, PlaceSearchSuggestion } from "../types/place-search";
+import { compareDisplayText } from "../text-order";
 
 export const PLACE_SEARCH_MIN_QUERY_LENGTH = 3;
 export const PLACE_SEARCH_MAX_QUERY_LENGTH = 120;
@@ -42,7 +43,7 @@ export function collectSavedBehaviorPlaces(
     seen.add(key);
     places.push(text);
   }
-  return places.sort((left, right) => left.localeCompare(right));
+  return places.sort((left, right) => compareDisplayText(left, right));
 }
 
 /** Instant, zero-cost local matching against places already saved on the user's Behaviors. */

@@ -30,6 +30,7 @@ import {
   type BriefMoveTravelInput,
 } from "./brief-move.resolver";
 import { COACH_SIGNAL_V2_THRESHOLDS } from "./coach-signals-v2.resolver";
+import { compareCodePoints } from "../text-order";
 
 /**
  * Ticket 361 (docs/DECISIONS.md, 2026-11-25, D33, "Pairing for today"): the one rule
@@ -126,7 +127,7 @@ export function planAlongsidePairings(input: AlongsidePairingInputs): AlongsideP
   const placed = (item: BriefMoveDayItem) => !!item.where && item.where.kind !== "unknown";
   const followsRoutine = (item: BriefMoveDayItem) => item.routine?.inheritParentSchedule === true;
   const byStart = (left: BriefMoveDayItem, right: BriefMoveDayItem) =>
-    Temporal.Instant.compare(left.start, right.start) || left.occurrenceId.localeCompare(right.occurrenceId);
+    Temporal.Instant.compare(left.start, right.start) || compareCodePoints(left.occurrenceId, right.occurrenceId);
 
   const guests = today.filter((item) => open(item) && item.alongside && placed(item) && !followsRoutine(item)
     && !positions.has(item.occurrenceId)

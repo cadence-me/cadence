@@ -14,6 +14,7 @@ import type {
   NormalizedExternalEvent,
   NormalizedTimedExternalEvent,
 } from "../types/day-progress";
+import { compareCodePoints } from "../text-order";
 
 export const DAY_PROGRESS_MAX_ICON_LANES = 1;
 export const DAY_PROGRESS_DEFAULT_ICON_SPACING = 44;
@@ -226,7 +227,7 @@ function resolveDay(
   ).sort((left, right) =>
     left.startPosition - right.startPosition ||
     Temporal.Instant.compare(left.actualStart, right.actualStart) ||
-    left.eventId.localeCompare(right.eventId)
+    compareCodePoints(left.eventId, right.eventId)
   );
   const {
     spans: timedEventSpans,

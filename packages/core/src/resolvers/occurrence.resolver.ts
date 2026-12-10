@@ -11,6 +11,7 @@ import type {
   ScheduleKind,
   TimeRangePreset,
 } from "../types/schedule";
+import { compareCodePoints } from "../text-order";
 
 export const DEFAULT_OCCURRENCE_HORIZON_DAYS = 30;
 
@@ -561,7 +562,7 @@ function resolveGenerationSchedules(
           return sortComparison;
         }
 
-        return (left.id ?? "").localeCompare(right.id ?? "");
+        return compareCodePoints(left.id ?? "", right.id ?? "");
       })
       .map((schedule) => ({
         ...schedule,
@@ -594,7 +595,7 @@ function sortGenerationScheduleSlots(
       return sortComparison;
     }
 
-    return (left.id ?? "").localeCompare(right.id ?? "");
+    return compareCodePoints(left.id ?? "", right.id ?? "");
   });
 }
 

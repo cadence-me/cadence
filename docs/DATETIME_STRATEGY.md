@@ -38,6 +38,8 @@ Use both an instant and a local calendar date:
 
 Use Temporal for timezone-aware calculations. Until native Temporal is universally available in the app runtime, future implementation should add `@js-temporal/polyfill` and import from it in resolver/service code that performs timezone math.
 
+The polyfill runs on native BigInt (Ticket 401). Version 0.5.1 ships prebuilt and imports `jsbi`, a BigInt emulation; its README recommends rewriting JSBI calls to native BigInt where native BigInt exists. Web, the Mac and Vitest alias `jsbi` to `packages/core/src/temporal-native-bigint.ts`, which performs the same operations with native operators. Output is identical and tracking runs about twice as fast. Scripts run directly by Node (outside Vitest and the two builds), and the marketing build, still use JSBI with the same results. `tests/temporal-native-bigint.test.ts` fails if the JSBI path is in use.
+
 Do not introduce Moment, Luxon, date-fns, date-fns-tz, Day.js, or ad hoc `Date` arithmetic for recurrence or day-boundary logic unless this document is explicitly changed.
 
 Allowed uses of JavaScript `Date`:
@@ -97,6 +99,7 @@ For nonexistent local times during spring-forward, prefer the next valid local t
 - Store `local_date` as ISO calendar date string `YYYY-MM-DD`.
 - Do not store locale-formatted dates.
 - UI may format display dates with `Intl.DateTimeFormat`, using the explicit user timezone.
+- Core never reads the host's default locale: every `Intl` formatter and `toLocale*String` call in `packages/core/src` names a locale (`core:check` enforces it). Clock times in labels and notification text go through `formatClockTimeLabel(value, formatClockTime?)`: 12-hour English by default, byte-identical on web and the Mac, and a host may pass its own pure `ClockTimeFormatter` (for example a phone's 24-hour setting).
 
 ## Time helper
 

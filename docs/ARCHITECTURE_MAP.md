@@ -163,6 +163,19 @@ one on differs:
   - Forbidden identifiers: `window document navigator localStorage sessionStorage Notification fetch process Buffer global globalThis require eval Function`.
     The check matches names, not usage. A local variable named `process` or `window`
     fails.
+  - No host-locale reads (Ticket 401): `localeCompare` without a locale argument,
+    `toLocaleLowerCase()`, `toLocaleUpperCase()`, `toLocaleString()`-style calls and
+    `Intl` constructors without a locale. Core runs where the default locale is the
+    person's, so these change orders and fingerprints. Use `src/text-order.ts`:
+    `compareCodePoints` for ids, timestamps, keys, persisted or synced orders and new
+    fingerprints (Unicode code-point order, as PostgreSQL `COLLATE "C"` and SQLite
+    `BINARY`); `compareDisplayText` for orders a person reads (fixed `en-US`);
+    `comparePinnedEnglishOrder` only for the existing BehaviorLog bundle, restore and
+    configuration canonical orders whose stored fingerprints were made with English
+    collation; `foldCase` for case-insensitive matching.
+- `src/temporal-native-bigint.ts` is not imported by core. Web (`next.config.ts`
+  `turbopack.resolveAlias`), the Mac (`apps/desktop/vite.config.ts`) and Vitest alias the
+  `jsbi` package to it, so `@js-temporal/polyfill` runs on native BigInt.
 - Nine service names exist in both `lib/services` (I/O) and `packages/core/src/services`
   (pure): `behavior`, `timeline`, `occurrence`, `settings`, `category`, `day-note`,
   `time-tracking`, `note-shortcut`, `period`. Check the import path.
@@ -232,6 +245,10 @@ under RLS. Writes claim an idempotency key first.
   (`CadenceClock`, `fixedClock`, `localDateAt`, `todayIn`, `localDayBounds`).
 - Services default `options.now ?? Temporal.Now.instant()` and pass `now` down.
 - `core:check` is the only enforcement. ESLint has no date rule.
+- Clock-time labels: `formatClockTimeLabel(value, formatClockTime?)` in
+  `packages/core/src/services/schedule.ts`. The default, `formatEnglishClockTime`, is
+  12-hour English ("7:05 AM"). A host passes its own `ClockTimeFormatter` through the
+  schedule label functions and `planNativeReminderRequests({ formatClockTime })`.
 
 ### Connector credentials
 
@@ -423,6 +440,8 @@ Dagger checks (`.dagger/modules/cadence/main.dang`): `agents`, `interactions`,
 | A file in `packages/mcp-views` that the view imports, or `packages/core/src/notices/catalog/day-view.json` | Run `npm run mcp-views:build` and commit `lib/mcp/apps/day-view-html.ts`. `tests/mcp-apps-show-day.test.ts` fails on a stale file |
 | A user-facing interaction | An `INT-<DOMAIN>-NNN` entry with feature, journey, implementation references, a `docs/user-guide` anchor, test coverage and platform records |
 | A file in `packages/core/src/resolvers` | The `resolverRegistry` array in `scripts/check-resolvers.mjs`, and a paired test |
+| A `packages/core` file the marketing build reaches | Its path in `PATHS` in `scripts/vercel-ignore-marketing.sh`; `tests/vercel-ignore.test.ts` fails without it |
+| The `jsbi` alias or the `@js-temporal/polyfill` version | All three of `next.config.ts`, `apps/desktop/vite.config.ts` and `vitest.config.ts` (`server.deps.inline`); `tests/temporal-native-bigint.test.ts` fails on the JSBI path or a missing method |
 | A registered `lib/resolvers/*.ts` file | Nothing. It must stay exactly `export * from "@cadence/core/resolvers/<name>";` |
 | An environment variable read in `app`, `components`, `lib`, `apps` or `scripts` | `NAME=` in `.env.example`, with an empty value for secrets |
 | A notice | `packages/core/src/notices/catalog/*.json`, then `npm run map:build` and commit `docs/NOTICES.md` |

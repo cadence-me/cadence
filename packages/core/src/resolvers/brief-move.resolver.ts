@@ -15,6 +15,7 @@ import type { EffectiveWhere } from "./effective-where.resolver";
 import { localDateAt, localDayBounds } from "./time.resolver";
 import { trackedDurationWins } from "./time-tracking.resolver";
 import type { BehaviorDurationEstimate } from "../types/day-progress";
+import { compareCodePoints } from "../text-order";
 
 /**
  * Advisor Phase 3A1: the one free-slot rule. The Daily Brief's lines, Other time,
@@ -111,7 +112,7 @@ export function briefMoveRoutineBlocks(items: readonly BriefMoveDayItem[]): Read
   const byMember = new Map<string, BriefMoveRoutineBlock>();
   for (const [key, members] of groups) {
     if (members.length < 2) continue;
-    const ordered = [...members].sort((left, right) => left.routine!.stepOrder - right.routine!.stepOrder || left.occurrenceId.localeCompare(right.occurrenceId));
+    const ordered = [...members].sort((left, right) => left.routine!.stepOrder - right.routine!.stepOrder || compareCodePoints(left.occurrenceId, right.occurrenceId));
     const block = { key, parentBehaviorId: ordered[0]!.routine!.parentBehaviorId, title: ordered[0]!.routine!.parentTitle, members: ordered };
     for (const member of ordered) byMember.set(member.occurrenceId, block);
   }
@@ -293,7 +294,7 @@ export function briefMoveItemBlocks(
   });
   const placed: BriefMoveBlock[] = [...exact];
   const ranges = open.filter((item) => item.scheduleKind === "range")
-    .sort((left, right) => Temporal.Instant.compare(left.start, right.start) || left.occurrenceId.localeCompare(right.occurrenceId));
+    .sort((left, right) => Temporal.Instant.compare(left.start, right.start) || compareCodePoints(left.occurrenceId, right.occurrenceId));
   for (const item of ranges) {
     const seconds = item.length.minutes * 60;
     let start = item.start;
@@ -325,10 +326,10 @@ export function briefMoveConflicts(items: readonly BriefMoveDayItem[], movedIds:
       const own = { start: moved.start, end: later(moved.end, moved.start) };
       const collision = briefMoveItemBlocks(items, moved.occurrenceId)
         .filter((block) => overlaps(own, block))
-        .sort((left, right) => Temporal.Instant.compare(left.start, right.start) || left.ref.localeCompare(right.ref))[0];
+        .sort((left, right) => Temporal.Instant.compare(left.start, right.start) || compareCodePoints(left.ref, right.ref))[0];
       return collision ? [{ occurrence_id: moved.occurrenceId, conflicting_occurrence_id: collision.ref }] : [];
     })
-    .sort((left, right) => left.occurrence_id.localeCompare(right.occurrence_id));
+    .sort((left, right) => compareCodePoints(left.occurrence_id, right.occurrence_id));
 }
 
 /** Is `interval` (padded by the item's own travel) free of every block, with the gap? */
@@ -490,7 +491,7 @@ export function planBriefMoveLinesFromInputs(input: BriefMovePlanInputs): BriefM
   const movable = (item: BriefMoveDayItem) => item.status === "unresolved" && item.scheduleKind === "exact" && !item.alongside
     && membersOf(item).every((member) => !input.neverMoveBehaviorIds.has(member.behaviorId) && !input.declinedToday.has(member.occurrenceId))
     && !(item.routine && input.neverMoveBehaviorIds.has(item.routine.parentBehaviorId));
-  const ordered = [...today].sort((left, right) => Temporal.Instant.compare(left.start, right.start) || left.occurrenceId.localeCompare(right.occurrenceId));
+  const ordered = [...today].sort((left, right) => Temporal.Instant.compare(left.start, right.start) || compareCodePoints(left.occurrenceId, right.occurrenceId));
   const calendarBlocks: BriefMoveBlock[] = briefMoveCalendarBlocks(input.calendarBusy);
   const candidates: BriefMoveCandidate[] = [];
 
