@@ -3135,4 +3135,18 @@ mod tests {
             1
         );
     }
+
+    #[test]
+    fn an_intervention_expects_its_deleted_occurrence_cleared() {
+        let write = |occurrence: &str| AccountSyncWrite {
+            kind: AccountSyncEntityKind::ImportedIntervention,
+            id: "intervention".into(),
+            operation: AccountSyncOperation::Upsert,
+            expected: Some(json!({"id": "intervention", "occurrence_id": occurrence})),
+            value: Some(json!({"id": "intervention", "occurrence_id": null})),
+        };
+        let deletes = HashSet::from(["gone".to_string()]);
+        assert_eq!(after_occurrence_deletes(&write("gone"), &deletes).expected, Some(json!({"id": "intervention", "occurrence_id": null})));
+        assert_eq!(after_occurrence_deletes(&write("kept"), &deletes).expected, write("kept").expected);
+    }
 }

@@ -1603,7 +1603,7 @@ describe("sub-behavior links (contract 9)", () => {
   });
 
   it("reviews a step linked on one side to a parent the other side archived (Ticket 405, B27)", () => {
-    const archived = (entity: AccountSyncEntity): AccountSyncEntity => ({ ...entity, value: { ...(entity.value as Record<string, unknown> as never), active: false } });
+    const archived = (entity: AccountSyncEntity): AccountSyncEntity => ({ ...entity, value: { ...(entity.value as Record<string, string | boolean | null>), active: false } });
     const baseline = snapshot([linked("p", "Routine", null), linked("c", "Floss", null)]);
     const local = snapshot([linked("p", "Routine", null), linked("c", "Floss", "p")]);
     const hosted = snapshot([archived(linked("p", "Routine", null)), linked("c", "Floss", null)]);
@@ -1616,7 +1616,7 @@ describe("sub-behavior links (contract 9)", () => {
     expect(merged("hosted")).toMatchObject({ p: { active: false }, c: { parent_behavior_id: null } });
     // A step that was already in the archived group before the last sync is not asked about.
     expect(plan(snapshot([archived(linked("p", "Routine", null)), linked("c", "Floss", "p")]), snapshot([archived(linked("p", "Routine", null)), linked("c", "Floss", "p")]),
-      snapshot([archived(linked("p", "Routine", null)), { ...linked("c", "Floss", "p"), value: { ...(linked("c", "Floss", "p").value as never), title: "Floss daily" } }])).conflicts).toEqual([]);
+      snapshot([archived(linked("p", "Routine", null)), { ...linked("c", "Floss", "p"), value: { ...(linked("c", "Floss", "p").value as Record<string, string | boolean | null>), title: "Floss daily" } }])).conflicts).toEqual([]);
   });
 
   it("points an Occurrence one side generated at the configuration the merged Behavior keeps (Ticket 405, B26)", () => {
