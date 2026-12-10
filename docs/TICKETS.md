@@ -21359,8 +21359,10 @@ Verification: each subcommand run for real from a cold stack: `up` (cold 23 s, w
 
 ## Ticket 397: Generate three manual registries from one source with `npm run codegen`
 
-Status: in progress. December 10, 2026. Ships as three pull requests: the MCP contract
-generator first, then the interaction marker lock and the account sync contract.
+Status: complete. December 10, 2026. Shipped as #504 (orchestrator and MCP contract
+generator), #508 (the lock refuses a rollback to an older published version), #506
+(interaction marker lock) and #507 (account sync contract). Two flaky tests found on the
+way were fixed in #505 and #513; #506 also dropped two widened test timeouts.
 
 Section 9 of `docs/ARCHITECTURE_MAP.md` lists edits that must happen together. In a
 repository where agents write all code, each such list is a place where an agent can

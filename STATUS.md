@@ -106,6 +106,17 @@ Check the cited entry before acting on a row.
 
 ## Recent entries
 
+## Ticket 397 complete: generated registries replace three section 9 rituals — December 10, 2026
+
+`npm run codegen` writes, and `codegen:check` (the first `verify` step) byte-compares, the
+MCP contract outputs and lock (#504, #508), the interaction marker lock (#506) and the
+account sync Rust types, shape files and SQL shape smoke (#507). Adding an MCP read tool
+went from 21 files to 14, with no copy-keeping edits left. A button and a synced column
+keep their file count, but their hand-typed copies are now generated or checked.
+Two flaky tests found on the way were fixed in #505 and #513.
+
+Platform impact: Ticket 397 table (no run-time change). Messaging impact: none.
+
 ## Ticket 401 complete: core gives the same results in every locale — December 10, 2026
 
 Pre-iOS foundation program, Wave 1 (plan step `IOS-190a`). Core no longer reads the host's default locale: `packages/core/src/text-order.ts` replaces every bare `localeCompare` and locale case call, and `npm run core:check` rejects new ones. The Temporal polyfill runs on native BigInt through a `jsbi` alias in the Next.js, Mac and Vitest configurations, and `formatClockTimeLabel` accepts an injected formatter. No pinned fingerprint or export changed. Lists sorted in the browser or the Mac now use English collation whatever the person's language. `npm run verify` passed except load timeouts in three files that pass alone. Platform impact: Ticket 401 table. Messaging impact: none.
@@ -121,15 +132,6 @@ Pre-iOS foundation program, Wave 0. Closes the Ticket 396 follow-up (Rust bootst
 ## Ticket 398 complete: typed Behavior form validation in core — December 10, 2026
 
 Pre-iOS foundation program, Wave 0 (plan step `IOS-190b`). The Behavior form's rules and limits moved from `lib/services/behavior-form.ts` to the pure `packages/core/src/services/behavior-form-validation.ts`; the lib file only reads `FormData`. No behavior or message changed. `npm run verify` passed. Platform impact: Ticket 398 table. Messaging impact: none.
-
-## Ticket 397 started: generated registries replace three section 9 rituals — December 10, 2026
-
-`npm run codegen` and `codegen:check` generate the MCP contract outputs and lock, the
-interaction marker lock, and the account sync Rust types and shape files, each from one
-source. Three pull requests, MCP first. Adding an MCP read tool goes from 21 files to
-14; the other two changes keep their file count but lose their hand-typed copies.
-
-Platform impact: Ticket 397 table (no run-time change). Messaging impact: none.
 
 ## Ticket 396 complete: local self-verification tools for agents — December 9, 2026
 
