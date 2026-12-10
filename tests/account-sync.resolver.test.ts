@@ -1634,6 +1634,29 @@ describe("sub-behavior links (contract 9)", () => {
     expect(pointer("hosted")).toBe("eWeb");
   });
 
+  it("takes the chosen side's whole row when a field-by-field answer would keep the other side's link (Ticket 405, B28)", () => {
+    const withOffset = (entity: AccountSyncEntity, offset: number): AccountSyncEntity => ({ ...entity, value: { ...(entity.value as Record<string, string | boolean | null>), reminder_offset_minutes: offset } });
+    const baseline = snapshot([linked("p", "Routine", null), withOffset(linked("c", "Floss", null), 0)]);
+    const local = snapshot([linked("p", "Routine", null), withOffset(linked("c", "Floss", "p"), 5)]);
+    const hosted = snapshot([linked("p", "Routine", null), withOffset(linked("c", "Floss", null), 15)]);
+    const review = plan(baseline, local, hosted);
+    expect(review.conflicts.map(({ kind, id }) => [kind, id])).toEqual([["behavior", "c"]]);
+    const merged = resolveReviewedAccountSync({ accountLinkId: "link", baseline, local, hosted, reviewedFingerprints: review.fingerprints,
+      decisions: [{ kind: "behavior", id: "c", choice: "hosted" }] }).mergedEntities.find(({ kind, id }) => kind === "behavior" && id === "c")!.value;
+    expect(merged).toMatchObject({ parent_behavior_id: null, reminder_offset_minutes: 15 });
+  });
+
+  it("keeps a step the other side created when the answer takes its parent's group from the side without it (Ticket 405, B18)", () => {
+    const baseline = snapshot([linked("p", "Routine", null), linked("q", "Evening", null)]);
+    const local = snapshot([linked("p", "Routine", null), linked("q", "Evening", null), linked("c", "New step", "p")]);
+    const hosted = snapshot([linked("p", "Routine", "q"), linked("q", "Evening", null)]);
+    const review = plan(baseline, local, hosted);
+    expect(review.conflicts.map(({ kind, id }) => [kind, id])).toEqual([["behavior", "p"]]);
+    const parents = Object.fromEntries(resolveReviewedAccountSync({ accountLinkId: "link", baseline, local, hosted, reviewedFingerprints: review.fingerprints,
+      decisions: [{ kind: "behavior", id: "p", choice: "hosted" }] }).mergedEntities.filter(({ kind }) => kind === "behavior").map(({ id, value }) => [id, (value as { parent_behavior_id: string | null }).parent_behavior_id]));
+    expect(parents).toEqual({ c: null, p: "q", q: null });
+  });
+
   it("rejects invalid links and links to a missing parent", () => {
     expect(() => plan(empty, snapshot([linked("s", "Self", "s")]), empty)).toThrow("sub-behavior link is invalid");
     expect(() => plan(empty, snapshot([linked("s", "Solo", null, true)]), empty)).toThrow("sub-behavior link is invalid");
@@ -1650,6 +1673,19 @@ describe("sub-behavior links (contract 9)", () => {
       reviewedFingerprints: review.fingerprints, decisions: [{ kind: "behavior", id: "c", choice: "local" }] });
     expect(withoutMintedHistory(resolved.hostedWrites).map(({ id }) => id)).toEqual(["c", "p"]);
     expect(resolved.mergedEntities.find(({ id }) => id === "c")?.value).toMatchObject({ parent_behavior_id: "p" });
+  });
+});
+
+describe("Occurrence whose time both sides removed (Ticket 405, B6)", () => {
+  it("takes the side that also moved it, with no review", () => {
+    const slot: AccountSyncEntity = { kind: "schedule_slot", id: "s1", value: { id: "s1", behavior_id: "b", start_time: "09:00:00" } };
+    const row = (fields: Record<string, string | null>): AccountSyncEntity => ({ kind: "occurrence", id: "o", value: {
+      id: "o", behavior_id: "b", origin: "scheduled", status: "unresolved", note: null, local_date: "2026-12-12", schedule_kind: "exact",
+      schedule_start_time: "09:00:00", behavior_schedule_slot_id: "s1", scheduled_for: "2026-12-12T14:00:00Z", ...fields } });
+    const result = plan(snapshot([slot, row({})]), snapshot([row({ behavior_schedule_slot_id: null })]),
+      snapshot([row({ behavior_schedule_slot_id: null, scheduled_for: "2026-12-12T08:00:00Z" })]));
+    expect(result.conflicts).toEqual([]);
+    expect(result.mergedEntities.find(({ id }) => id === "o")!.value).toMatchObject({ behavior_schedule_slot_id: null, scheduled_for: "2026-12-12T08:00:00.000000Z" });
   });
 });
 
