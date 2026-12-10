@@ -28,7 +28,7 @@ vi.mock("../apps/desktop/src/account/auth", () => ({
     async dispose() {}
   },
 }));
-vi.mock("../apps/desktop/src/account/account-sync", () => ({ synchronizeAccount: mocks.sync, planAccountSync: mocks.plan, synchronizeReviewedAccount: mocks.reviewed }));
+vi.mock("../apps/desktop/src/account/account-sync", () => ({ synchronizeAccount: mocks.sync, planAccountSync: mocks.plan, synchronizeReviewedAccount: mocks.reviewed, forgetPendingAccountSyncApply: vi.fn() }));
 vi.mock("../apps/desktop/src/native-spike", () => ({ readNativeEvents: mocks.events }));
 vi.mock("../apps/desktop/src/local-timeline.service", () => ({ loadLocalTimeline: mocks.timeline }));
 vi.mock("../apps/desktop/src/local-behaviors-read.service", () => ({ getLocalBehaviorsPageData: mocks.behaviors }));
@@ -127,13 +127,21 @@ describe("known sync bugs: the conflict review itself (Cadence for Mac shell)", 
   });
   afterEach(async () => { await act(() => root.unmount()); container.remove(); vi.restoreAllMocks(); });
 
-  // Correct: after "The synchronization conflict review is stale. Review the current changes
-  // again." the app plans the review again (or Sync now / online / resume does), so the person
-  // can answer the current conflicts. Today `conflictReview` is only cleared by a successful
-  // review or a disconnect (product.tsx:742,755), `syncAccount` returns early while it is set
-  // (product.tsx:585-587), and Apply resends the decisions against the inputs planned when the
-  // review opened (product.tsx:739). Sync stays paused until Cadence is quit and reopened.
-  it("known bug: a stale review is never planned again; Apply, Sync now and the online event all keep it", async () => {
+  // B15, fixed by Ticket 406. A review is planned again on every sync (Sync now, the online
+  // event, a resume), against the current data, and keeps the answers being chosen while the
+  // conflicts are the same. An answer that went stale is planned again too: the same conflicts
+  // take the same answers against the current data, so sync never stays paused.
+  it("a stale review is planned again: Sync now, the online event and a resume re-plan it, and Apply answers the current data", async () => {
+    let current = 0;
+    const planned: unknown[] = [];
+    mocks.plan.mockImplementation(async () => {
+      const inputs = { marker: ++current };
+      planned.push(inputs);
+      return { inputs, plan: { conflicts: [conflict] } };
+    });
+    // The account accepts an answer only against the data as it is now.
+    mocks.reviewed.mockImplementation(async (_profile: string, _client: unknown, inputs: { marker: number }) =>
+      inputs.marker === current ? { state: "current", completedAt: now.toString() } : { state: "failed", message: STALE });
     await act(() => root.render(createElement(Product)));
     await settle();
     await vi.waitFor(() => expect(mocks.plan).toHaveBeenCalledTimes(1));
@@ -143,23 +151,30 @@ describe("known sync bugs: the conflict review itself (Cadence for Mac shell)", 
     await settle();
     expect(container.textContent).toContain("Review conflicts (1)");
     await act(() => radio("Use account version")!.click());
-    await act(() => button("Apply choices")!.click());
-    await settle();
-    expect(mocks.reviewed).toHaveBeenCalledTimes(1);
-    expect(mocks.reviewed.mock.calls[0]![2]).toBe(reviewedInputs);
-    expect(Array.from(container.querySelectorAll('[role="alert"]')).map((node) => node.textContent)).toContain(STALE);
 
     await act(() => button("Sync now")!.click());
+    await settle();
+    expect([mocks.sync.mock.calls.length, mocks.plan.mock.calls.length]).toEqual([2, 2]);
     await act(async () => { window.dispatchEvent(new Event("online")); });
+    await settle();
+    expect([mocks.sync.mock.calls.length, mocks.plan.mock.calls.length]).toEqual([3, 3]);
+    mocks.events.mockResolvedValueOnce([{ kind: "resume" }]);
     await act(async () => { mocks.listen.mock.calls[0]![1]({ payload: null }); });
     await settle();
+    await vi.waitFor(() => expect([mocks.sync.mock.calls.length, mocks.plan.mock.calls.length]).toEqual([4, 4]));
+    // The same conflict after each re-plan: the answer being chosen is still selected.
+    expect(radio("Use account version")!.checked).toBe(true);
+
+    // The data changes once more after the last plan (midnight, an edit on the web).
+    current++;
     await act(() => button("Apply choices")!.click());
     await settle();
-
-    expect(mocks.sync).toHaveBeenCalledTimes(1);
-    expect(mocks.plan).toHaveBeenCalledTimes(1);
-    expect(mocks.reviewed).toHaveBeenCalledTimes(2);
-    expect(mocks.reviewed.mock.calls[1]![2]).toBe(reviewedInputs);
-    expect(container.textContent).toContain("Review conflicts (1)");
+    await vi.waitFor(() => expect(mocks.reviewed).toHaveBeenCalledTimes(2));
+    expect(mocks.reviewed.mock.calls[0]![2]).toBe(planned[3]);
+    expect(mocks.reviewed.mock.calls[0]![3]).toEqual([{ kind: "behavior", id: "b", choice: "hosted" }]);
+    expect(mocks.reviewed.mock.calls[1]![2]).toBe(planned[4]);
+    expect(mocks.reviewed.mock.calls[1]![3]).toEqual([{ kind: "behavior", id: "b", choice: "hosted" }]);
+    expect(container.textContent).not.toContain("Review conflicts");
+    expect(Array.from(container.querySelectorAll('[role="alert"]')).map((node) => node.textContent)).not.toContain(STALE);
   });
 });

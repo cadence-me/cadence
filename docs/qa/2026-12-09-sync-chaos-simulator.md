@@ -71,7 +71,7 @@ confuses the person but leaves a working path.
 | B29 | high | Changes a routine's shared time on an offline Mac while the web adds a step that follows it. The sync never answers: the routine check refuses with SQLSTATE `40001`, which PostgREST retries until the gateway gives up (60 s), and the database keeps retrying after the Mac has gone. `docs/SUPABASE_WORKFLOW.md` forbids `40001` for this. | Every sync, until the routine is edited elsewhere | routine-shared-time |
 | B37 | high | Archives one step of a routine, then changes the timezone. The change moves only active Behaviors, but both routine checks compare the archived step's zone with its parent's. Changed on the web: every Mac's sync fails with "The shared time and its followers must be updated together." Changed on a Mac: every later Behavior save on that Mac fails the same way. | Web: until the routine is saved again on the web. Mac: no way out in the app | routine-ops |
 | B38 | high | On the Mac, a paused Behavior comes back and that day's early Occurrences pass unmarked; the person then saves a timezone further west. Settings shows "An occurrence delete target changed or is protected.", the timezone saves anyway, and every later Timeline load on that Mac fails with the same message. | Until the timezone moves back east | timezone-ops |
-| B15 | medium | Leaves a conflict review open while anything changes (another edit, the web, or midnight). Every answer fails with "The synchronization conflict review is stale." and sync stays paused. | Until the app is quit and reopened | review-dead-ends |
+| B15 | medium | Leaves a conflict review open while anything changes (another edit, the web, or midnight). Every answer fails with "The synchronization conflict review is stale." and sync stays paused. **Fixed by Ticket 406.** | Until the app is quit and reopened | review-dead-ends |
 | B16 | medium | Edits different fields of one Behavior on the Mac and the web (or archives on one side). "Use this Mac version" always fails with an append-only history error, so keeping the Mac's edit is impossible. | That answer, always | slots-routines, review-dead-ends |
 | B17 | medium | The web marks an Occurrence while an offline Mac adds a Note to it. "Use this Mac version" is always refused; "Use account version" leaves status and history disagreeing. | That answer, always | status-time-history |
 | B18 | medium | Makes X a sub-behavior of Y on an offline Mac while making Y a sub-behavior of Z on the web. Neither review answer applies. | Until X is detached on the Mac | slots-routines |
@@ -80,7 +80,7 @@ confuses the person but leaves a working path.
 | B21 | medium | Resets tracked time on a linked account. The next sync brings the session back, even on a single Mac. | Every reset | status-time-history |
 | B22 | medium | Writes a Note on an Occurrence the backup lacks, then restores the backup. The restore always fails with "An import plan writes or deletes the same record more than once." | That backup | restore |
 | B23 | medium | Changes the timezone and edits a routine step after a backup. That backup can no longer be restored ("The shared time and its followers must be updated together."). | That backup | restore |
-| B24 | medium | Loses the connection just as a sync finishes, then edits the same row again before reconnecting. The review shows a conflict between the person's own two edits. | Until answered | review-dead-ends |
+| B24 | medium | Loses the connection just as a sync finishes, then edits the same row again before reconnecting. The review shows a conflict between the person's own two edits. **Fixed by Ticket 406** (within one app session; see the cause). | Until answered | review-dead-ends |
 | B28 | medium | Changes or removes a routine's shared time on one device while the other adds a step that follows it (or adds a time to the parent). The merge takes each row on its own and builds a routine the account refuses, with no review, so that Mac's sync fails every time. When a review does open, "Use this Mac version" on the parent is refused ("A shared time must belong to the parent schedule."). | Until the routine is edited on that Mac | routine-shared-time |
 | B31 | medium | Gives a Behavior two schedules that share a start time (daily 07:00 and 10:30, weekends 10:30), which the form allows. Every BehaviorLog restore over current data passes Preview and fails on Apply with "A time entry has a duplicate ID or a different schedule owner." or "A schedule has a duplicate ID or different Behavior." | While two schedules share a time | restore-apply |
 | B32 | medium | Clears a Behavior's description after downloading a backup. Restoring that backup passes Preview and fails on Apply with "An imported definition change requires its append-only history event." | That backup, until the description is filled in | restore-apply |
@@ -142,7 +142,9 @@ Fixes are the owner's decision; none is implemented here.
   configuration event, and the server refuses the lone write that follows.
 - **B15.** `apps/desktop/src/product.tsx` skips sync while a review is open and keeps the
   stale inputs after a failed answer; nothing plans the review again. Fix: re-plan on a
-  stale result.
+  stale result. Fixed by Ticket 406: every sync plans an open review again, and a stale
+  answer is planned again and applied when the questions are the same
+  (`runAccountSyncRound`, `answerAccountSyncReview` in `apps/desktop/src/sync-engine.ts`).
 - **B16, B17.** A reviewed "Use this Mac version" copies the whole Mac row over the
   account's, reverting fields tracked by definition, configuration or status history
   without appending an event. Fix: append the events, or merge field-wise.
@@ -152,7 +154,11 @@ Fixes are the owner's decision; none is implemented here.
 - **B21.** `time_session` deletes are protected history in the merge and in both applies,
   which contradicts `docs/DESKTOP_DATA_MODEL.md` (reset writes deletion tombstones).
 - **B24.** A lost `apply_account_sync_plan` reply leaves the baseline behind; receipt
-  recovery exists only for day notes (`apps/desktop/src/account/account-sync.ts`).
+  recovery exists only for day notes (`apps/desktop/src/account/account-sync.ts`). Fixed
+  by Ticket 406 for every kind: the Mac remembers the plan it sent and, on the next sync,
+  records the baseline the lost reply would have given once the account's receipt proves
+  the plan committed. The plan is kept in memory, so quitting Cadence before the next sync
+  still forgets it; a persisted sync journal (the delta-sync ticket) closes that.
 - **B27.** The routine check (`verify_behavior_routine_schedule`,
   `supabase/migrations/20261130204833_parent_behavior_shared_schedules.sql`) is a trigger on
   `behaviors` columns only, so a plan that writes only schedule times and Occurrences is
