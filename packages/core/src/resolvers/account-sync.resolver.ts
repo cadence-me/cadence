@@ -134,7 +134,7 @@ export function resolveAccountSync(input: Readonly<{ accountLinkId?: string; bas
       mergedEntities.push(left ?? right ?? base);
       return;
     }
-    if (base?.kind === "occurrence" && (!left || !right) && regeneratedTwin(base, !left ? local : hosted, left ?? right)) {
+    if (base?.kind === "occurrence" && (!left || !right) && (left || right) && !same(left ?? right, base) && regeneratedTwin(base, !left ? local : hosted, left ?? right)) {
       // B8: the deleting side regenerated the same scheduled time under a new id (End now,
       // then Start again). The edited copy stays; coalescing then drops the clean twin.
       mergedEntities.push((left ?? right)!);
