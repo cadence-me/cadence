@@ -317,7 +317,8 @@ export function checkLock({ committed, base, current, entryFor, deliberateReorde
         const fallback = now.toolsListSha256 !== frozenEntry.toolsListSha256 ? "the served tools/list bytes changed" : "the entry computes differently";
         failures.push(`${label} ${entry.version} is frozen (its lock entry is on origin/main) but the ${label} changed: ${listed(changes) || fallback}. ` +
           `Rule R1: a merged contract version never changes; a change takes a new version, here at least a ${needed} bump (${POLICY}). ` +
-          `Fix: set ${SOURCE[sequence]} to ${suggestion} or higher${sequence === "published" && changes.some((text) => text.startsWith("added tool")) ? `, give each added tool since: "${suggestion}"` : ""}, then run "npm run codegen".`);
+          `Fix: set ${SOURCE[sequence]} to ${suggestion} or higher${sequence === "published" && changes.some((text) => text.startsWith("added tool")) ? `, give each added tool since: "${suggestion}"` : ""}, then run "npm run codegen". ` +
+          `If you changed how scripts/codegen/mcp-contract-lock.mjs computes entries, not the contract, add a recipe to RECIPES and leave recipe ${frozenEntry.recipe} as it is.`);
         continue;
       }
     } else if (newest && compareVersions(entry.version, newest.version) <= 0) {
