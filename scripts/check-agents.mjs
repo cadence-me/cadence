@@ -219,6 +219,7 @@ function runAgentsCheck() {
     "docs/DECISIONS.md",
     "interaction-registry.json",
     "interaction-registry.schema.json",
+    "interaction-markers.lock.json",
     "scripts/check-interactions.mjs",
     "scripts/check-load-test-interactions.mjs",
     "scripts/check-load-test-mutation-evidence.mjs",

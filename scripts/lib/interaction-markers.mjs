@@ -1,0 +1,338 @@
+// Finds the interaction markers in the product's source and states the rules
+// that tie them to interaction-registry.json. scripts/check-interactions.mjs
+// (the check) and scripts/codegen/interaction-markers.generator.mjs (the
+// writer of interaction-markers.lock.json) both use this module, so they
+// cannot disagree about what a marker is.
+//
+// A marker is a counted element (<button>, <a>, <Link>, <form>, <input>,
+// <select>, <textarea>, <summary>), a counted handler attribute (onClick and
+// the others in COUNTED_HANDLERS), or the service worker's notificationclick
+// listener. The marker set is the one schema 1.4.0 counted with a regular
+// expression; tests/interaction-markers.test.ts holds the two equal.
+//
+// A control is one element with its counted handlers, written as a label:
+// "button[onClick]" (2 markers), "input" (1), "ActionLink[onClick]" (1: the
+// handler; a component is not a counted element).
+//
+// A control may name its interaction in source (opt-in):
+//
+//   <button type="button" data-interaction="INT-EXPORT-009" onClick={copy}>
+//
+// The attribute sits on the control itself; it is not inherited from an
+// ancestor. The check verifies that the id exists and that the interaction
+// cites the file, and the control gets no line in the lock. A file whose
+// controls all name their interaction has no lines in the lock, so a new
+// control there cannot pass without either naming an interaction or adding a
+// lock line.
+import fs from "node:fs";
+import path from "node:path";
+
+import ts from "typescript";
+
+export const LOCK_PATH = "interaction-markers.lock.json";
+/** Scanned when present, in this order. */
+export const SOURCE_ROOTS = ["app", "components", "apps/marketing/src", "public", "apps/desktop/src", "packages/mcp-views/src"];
+export const SOURCE_EXTENSIONS = /\.(?:tsx|astro|js)$/;
+export const COUNTED_TAGS = ["Link", "a", "button", "form", "input", "select", "textarea", "summary"];
+export const COUNTED_HANDLERS = ["onClick", "onSubmit", "onChange", "onKeyDown", "onMouseDown", "onPointerDown", "onTouchStart", "onTouchMove", "onTouchEnd", "onToggle"];
+export const ID_ATTRIBUTE = "data-interaction";
+export const INTERACTION_ID = /^INT-[A-Z]+-\d{3}$/;
+const LISTENER_LABEL = "self.addEventListener[notificationclick]";
+/** An Astro handler match: the text scan cannot attach it to its element. */
+const UNATTACHED = "?";
+const TIED_ID_LIMIT = 12;
+
+const tags = new Set(COUNTED_TAGS);
+const handlers = new Set(COUNTED_HANDLERS);
+const compare = (left, right) => (left < right ? -1 : left > right ? 1 : 0);
+
+/**
+ * The marker definition of schema 1.4.0: every match of this expression in a
+ * file's text. The Astro templates still use it (no Astro parser is installed
+ * here); for .tsx and .js the syntax-tree scan must find the same number.
+ */
+export function legacyMarkerMatches(content) {
+  return (
+    content.match(
+      /<(?:Link|a|button|form|input|select|textarea|summary)\b|\bon(?:Click|Submit|Change|KeyDown|MouseDown|PointerDown|TouchStart|TouchMove|TouchEnd|Toggle)=|\bself\.addEventListener\(\s*["']notificationclick["']/g,
+    ) ?? []
+  );
+}
+
+/** Markers in one control label: 1 for a counted element plus 1 per handler or listener in brackets. */
+export function markersInLabel(label) {
+  const open = label.indexOf("[");
+  const tag = open === -1 ? label : label.slice(0, open);
+  const attached = open === -1 ? 0 : label.slice(open + 1, -1).split(",").length;
+  return (tags.has(tag) ? 1 : 0) + attached;
+}
+
+export const markerTotal = (labels) => labels.reduce((total, label) => total + markersInLabel(label), 0);
+
+function controlLabel(tag, attached) {
+  return attached.length === 0 ? tag : `${tag}[${[...attached].sort().join(",")}]`;
+}
+
+/** An Astro template: one control per text match. A handler is not attached to its element. */
+function scanAstro(file, content) {
+  const controls = legacyMarkerMatches(content).map((match) => {
+    if (match.startsWith("<")) return { label: match.slice(1), ids: [] };
+    if (match.startsWith("self.")) return { label: LISTENER_LABEL, ids: [] };
+    return { label: controlLabel(UNATTACHED, [match.slice(0, -1)]), ids: [] };
+  });
+  const problems = content.includes(ID_ATTRIBUTE)
+    ? [`${file} uses ${ID_ATTRIBUTE}. Rule: an Astro template is scanned as text, so the check cannot tie an id to a control there. Fix: remove the attribute; the lock lists this file's controls.`]
+    : [];
+  return { controls, problems };
+}
+
+/** A .tsx or .js file: one control per JSX element that is counted or carries a counted handler, in source order. */
+function scanScript(file, content) {
+  const kind = file.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.JSX;
+  const source = ts.createSourceFile(file, content, ts.ScriptTarget.Latest, false, kind);
+  const controls = [];
+  const problems = [];
+  const visit = (node) => {
+    if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
+      const tag = node.tagName.getText(source);
+      const attached = [];
+      let ids = null;
+      for (const attribute of node.attributes.properties) {
+        if (!ts.isJsxAttribute(attribute)) continue;
+        const name = attribute.name.getText(source);
+        if (handlers.has(name) && attribute.initializer) attached.push(name);
+        if (name !== ID_ATTRIBUTE) continue;
+        const value = attribute.initializer && ts.isStringLiteral(attribute.initializer) ? attribute.initializer.text.trim() : "";
+        ids = value === "" ? [] : value.split(/\s+/);
+        if (ids.length === 0 || ids.some((id) => !INTERACTION_ID.test(id)) || new Set(ids).size !== ids.length) {
+          problems.push(`${file} <${tag}> has an invalid ${ID_ATTRIBUTE}. Rule: the value is a string literal of one or more different INT-<DOMAIN>-NNN ids separated by spaces, so the check can read it. Fix: write ${ID_ATTRIBUTE}="INT-EXAMPLE-001".`);
+          ids = [];
+        }
+      }
+      const markers = (tags.has(tag) ? 1 : 0) + attached.length;
+      if (markers > 0) controls.push({ label: controlLabel(tag, attached), ids: ids ?? [] });
+      else if (ids !== null) {
+        problems.push(`${file} <${tag}> has ${ID_ATTRIBUTE} but no interaction marker. Rule: the id sits on the control itself (a counted element, or the element that carries the counted handler); it is not inherited. Fix: move the attribute to the control or remove it.`);
+      }
+    } else if (
+      ts.isCallExpression(node) &&
+      ts.isPropertyAccessExpression(node.expression) &&
+      ts.isIdentifier(node.expression.expression) &&
+      node.expression.expression.text === "self" &&
+      node.expression.name.text === "addEventListener" &&
+      node.arguments[0] &&
+      ts.isStringLiteral(node.arguments[0]) &&
+      node.arguments[0].text === "notificationclick"
+    ) {
+      controls.push({ label: LISTENER_LABEL, ids: [] });
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  return { controls, problems };
+}
+
+/** The controls of one source file: { controls: [{ label, ids }], problems: string[] }. Pure. */
+export function scanSource(file, content) {
+  return file.endsWith(".astro") ? scanAstro(file, content) : scanScript(file, content);
+}
+
+/** { read, list } over a directory on disk, in the shape scanSources takes (codegen's ctx has the same shape). */
+export function diskReader(root) {
+  const list = (relDir) => {
+    const directory = path.join(root, relDir);
+    if (!fs.existsSync(directory)) return [];
+    return fs.readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
+      const child = `${relDir}/${entry.name}`;
+      if (entry.isDirectory()) return entry.name === "node_modules" ? [] : list(child);
+      return [child];
+    });
+  };
+  return { list, read: (relPath) => fs.readFileSync(path.join(root, relPath), "utf8") };
+}
+
+/**
+ * Scans every root. Returns { files: [{ path, controls }], problems }, sorted by
+ * path, holding only the files that have at least one control.
+ */
+export function scanSources({ read, list }) {
+  const files = [];
+  const problems = [];
+  const candidates = SOURCE_ROOTS.flatMap((root) => list(root)).filter((file) => SOURCE_EXTENSIONS.test(file));
+  for (const file of [...new Set(candidates)].sort(compare)) {
+    const scanned = scanSource(file, read(file) ?? "");
+    problems.push(...scanned.problems);
+    if (scanned.controls.length > 0) files.push({ path: file, controls: scanned.controls });
+  }
+  return { files, problems };
+}
+
+/**
+ * The lock's lines for a scan: "<path> <label>" for each control that does not
+ * name its interaction in source. Sorted by path, then label, so moving a
+ * control inside a file changes nothing and adding one adds one line.
+ */
+export function lockLines(files) {
+  return files
+    .flatMap((file) => file.controls.filter((control) => control.ids.length === 0).map((control) => [file.path, control.label]))
+    .sort(([pathA, labelA], [pathB, labelB]) => compare(pathA, pathB) || compare(labelA, labelB))
+    .map(([file, label]) => `${file} ${label}`);
+}
+
+export const LOCK_HEADER =
+  "Generated by `npm run codegen` from the interaction markers in app, components, apps/marketing/src, public, apps/desktop/src and packages/mcp-views/src (scripts/lib/interaction-markers.mjs). Do not edit. One line per control that does not name its interaction in source: \"<file> <element>[<counted handlers>]\". scripts/check-interactions.mjs fails when this file differs from the source.";
+
+/** The text of interaction-markers.lock.json for a scan. */
+export function renderLock(files) {
+  return `${JSON.stringify({ generatedFrom: LOCK_HEADER, markers: lockLines(files) }, null, 2)}\n`;
+}
+
+/** Parses lock text into Map<path, label[]>; null when the text is not a lock. */
+export function parseLock(text) {
+  let value;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  if (!Array.isArray(value?.markers) || value.markers.some((line) => typeof line !== "string" || !line.includes(" "))) return null;
+  const byFile = new Map();
+  for (const line of value.markers) {
+    const split = line.lastIndexOf(" ");
+    const file = line.slice(0, split);
+    if (!byFile.has(file)) byFile.set(file, []);
+    byFile.get(file).push(line.slice(split + 1));
+  }
+  return byFile;
+}
+
+/** "a x2, b" for the labels in `left` that `right` lacks, as multisets; "none" when there are none. */
+function surplus(left, right) {
+  const counts = new Map();
+  for (const label of left) counts.set(label, (counts.get(label) ?? 0) + 1);
+  for (const label of right) counts.set(label, (counts.get(label) ?? 0) - 1);
+  const extra = [...counts].filter(([, count]) => count > 0).sort(([a], [b]) => compare(a, b));
+  return extra.length === 0 ? "none" : extra.map(([label, count]) => (count > 1 ? `${label} x${count}` : label)).join(", ");
+}
+
+/** Map<file, Set<id>> from interactions[].implementation and interactions[].platforms.*.implementation. */
+export function interactionIdsByFile(interactions) {
+  const byFile = new Map();
+  for (const interaction of interactions) {
+    if (typeof interaction?.id !== "string") continue;
+    const records = interaction.platforms && typeof interaction.platforms === "object" ? Object.values(interaction.platforms) : [];
+    const references = [interaction.implementation, ...records.map((record) => record?.implementation)].flatMap((list) => (Array.isArray(list) ? list : []));
+    for (const reference of references) {
+      if (typeof reference !== "string") continue;
+      const file = reference.split("#")[0];
+      if (!byFile.has(file)) byFile.set(file, new Set());
+      byFile.get(file).add(interaction.id);
+    }
+  }
+  return byFile;
+}
+
+function tiedSentence(file, idsByFile, excluded) {
+  if (excluded.has(file)) return "This file is listed in source_exclusions, so no interaction text needs a review.";
+  const ids = [...(idsByFile.get(file) ?? [])].sort(compare);
+  if (ids.length === 0) return "No interaction ids are tied to this file.";
+  const more = ids.length > TIED_ID_LIMIT ? ` and ${ids.length - TIED_ID_LIMIT} more` : "";
+  return `Interactions tied to this file: ${ids.slice(0, TIED_ID_LIMIT).join(", ")}${more}.`;
+}
+
+/**
+ * Compares the committed lock (parseLock's result) with a fresh scan. One
+ * message per file whose unlinked controls differ: what was added and removed,
+ * the interactions tied to the file, and the fix.
+ */
+export function describeLockDrift({ lock, files, interactions, exclusions, lockPath = LOCK_PATH }) {
+  const idsByFile = interactionIdsByFile(interactions);
+  const excluded = new Set(exclusions.map((exclusion) => exclusion?.path));
+  const fresh = parseLock(renderLock(files));
+  const messages = [];
+  for (const file of [...new Set([...lock.keys(), ...fresh.keys()])].sort(compare)) {
+    const before = [...(lock.get(file) ?? [])].sort(compare);
+    const after = fresh.get(file) ?? [];
+    if (before.length === after.length && before.every((label, index) => label === after[index])) continue;
+    const added = surplus(after, before);
+    const removed = surplus(before, after);
+    const change =
+      markerTotal(before) === markerTotal(after)
+        ? `${file} interaction markers changed with the same count (${markerTotal(after)}). Added: ${added}. Removed: ${removed}.`
+        : `${file} interaction marker count changed: lock=${markerTotal(before)}, source=${markerTotal(after)}. Added: ${added}. Removed: ${removed}.`;
+    messages.push(
+      `${change} ${tiedSentence(file, idsByFile, excluded)} A control was added or removed: review those entries' text (name, triggers, effects, platforms), not only the lock, then run "npm run codegen" and commit ${lockPath}.`,
+    );
+  }
+  return messages;
+}
+
+/**
+ * The rules between the scan, the registry's source_exclusions and its
+ * interactions. Returns failures; each states the rule and the fix. Pure.
+ */
+export function inspectSourceLinks({ files, exclusions, interactions, registryPath = "interaction-registry.json" }) {
+  const failures = [];
+  const scanned = new Map(files.map((file) => [file.path, file]));
+  const idsByFile = interactionIdsByFile(interactions);
+  const knownIds = new Set(interactions.map((interaction) => interaction?.id));
+  const excluded = new Set();
+
+  for (const exclusion of exclusions) {
+    const file = exclusion?.path;
+    if (typeof file !== "string" || file.trim() === "") {
+      failures.push(`Every source_exclusions entry in ${registryPath} needs a path. Fix: write { "path": "<file>", "reason": "<why its controls are not user interactions>" }.`);
+      continue;
+    }
+    if (excluded.has(file)) failures.push(`Duplicate source_exclusions path: ${file}. Fix: keep one entry.`);
+    excluded.add(file);
+    if (typeof exclusion.reason !== "string" || exclusion.reason.trim() === "") {
+      failures.push(`${file} exclusion needs a reason. Rule: a file with controls is left out of the catalog only for a stated reason. Fix: add "reason" to its source_exclusions entry.`);
+    }
+    if (Object.keys(exclusion).some((key) => key !== "path" && key !== "reason")) {
+      failures.push(`${file} exclusion must have exactly path and reason. Fix: remove the other keys.`);
+    }
+    if (!scanned.has(file)) {
+      failures.push(`source_exclusions path no longer contains a recognized interaction marker: ${file}. Rule: an exclusion names a file that has controls now. Fix: remove the entry from source_exclusions in ${registryPath}.`);
+    }
+  }
+
+  for (const file of files) {
+    const ids = idsByFile.get(file.path) ?? new Set();
+    if (excluded.has(file.path)) {
+      if (ids.size > 0) {
+        failures.push(`${file.path} is excluded and must not be cited by an interaction: ${[...ids].sort(compare).join(", ")}. Rule: a file is either listed in source_exclusions or cited by interactions, never both. Fix: remove the exclusion, or remove the path from those entries' implementation lists.`);
+      }
+      if (file.controls.some((control) => control.ids.length > 0)) {
+        failures.push(`${file.path} is excluded and must not use ${ID_ATTRIBUTE}. Fix: remove the attribute, or remove the exclusion and cite the file from the interaction.`);
+      }
+      continue;
+    }
+    if (ids.size === 0) {
+      failures.push(`Interactive source is not cataloged: ${file.path}. Rule: every file with an interaction marker is cited by the implementation list of at least one interaction, or listed in source_exclusions with a reason. Fix: add the path to the implementation of the INT-* entry its controls belong to (a new entry for a new user intent), or add { "path", "reason" } to source_exclusions when it is a developer bench.`);
+    }
+    for (const id of [...new Set(file.controls.flatMap((control) => control.ids))].sort(compare)) {
+      if (!knownIds.has(id)) {
+        failures.push(`${file.path} names unknown interaction ${id} in ${ID_ATTRIBUTE}. Rule: an id in source is an entry in ${registryPath}. Fix: correct the id, or add the entry.`);
+      } else if (!ids.has(id)) {
+        failures.push(`${file.path} names ${id} in ${ID_ATTRIBUTE}, but ${id} does not cite this file. Rule: a control and its interaction point at each other. Fix: add "${file.path}" to the implementation list of ${id}, or correct the id.`);
+      }
+    }
+  }
+
+  const citedBy = new Map();
+  for (const [file, ids] of idsByFile) for (const id of ids) citedBy.set(id, [...(citedBy.get(id) ?? []), file]);
+  for (const interaction of interactions) {
+    if (typeof interaction?.id !== "string") continue;
+    if (!(citedBy.get(interaction.id) ?? []).some((file) => scanned.has(file) && !excluded.has(file))) {
+      failures.push(`${interaction.id} cites no interactive source. Rule: an interaction's implementation names at least one file that holds a control and is not listed in source_exclusions. Fix: add the file that renders its control to "implementation".`);
+    }
+  }
+  return failures;
+}
+
+/** Paths that can witness an implemented platform record: scanned and not excluded. */
+export function catalogedSourcePaths(files, exclusions) {
+  const excluded = new Set(exclusions.map((exclusion) => exclusion?.path));
+  return new Set(files.map((file) => file.path).filter((file) => !excluded.has(file)));
+}
