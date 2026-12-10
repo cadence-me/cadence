@@ -306,6 +306,13 @@ export function checkLock({ committed, base, current, entryFor, deliberateReorde
           `If you changed how scripts/codegen/mcp-contract-lock.mjs computes entries, not the contract, add a recipe to RECIPES and leave recipe ${publishedEntry.recipe} as it is.`);
         return;
       }
+      if (compareVersions(current.version, newest.version) < 0) {
+        // A rollback: the entry matches, but a later published contract would disappear.
+        failures.push(`contract ${current.version} is older than ${newest.version}, the newest published version in ${LOCK_PATH}. ` +
+          `Rule: the served contract never moves back; going back to ${current.version} would take away what ${newest.version} published. ` +
+          `Fix: set ${SOURCE} to ${newest.version} or higher and restore the registry in packages/core/src/integration/operations.ts to that contract or a later one; to withdraw something, publish a new version that removes it.`);
+        return;
+      }
     } else if (newest && compareVersions(current.version, newest.version) <= 0) {
       // A new version moves forward from every published entry (R3 needs an order).
       failures.push(`contract version ${current.version} is not above ${newest.version}, the newest published version in ${LOCK_PATH}. Rule: versions only move forward. Fix: set ${SOURCE} above ${newest.version}.`);
