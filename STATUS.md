@@ -106,6 +106,12 @@ Check the cited entry before acting on a row.
 
 ## Recent entries
 
+## Ticket 396 complete: local self-verification tools for agents — December 9, 2026
+
+- Three new tools let an agent verify its work end to end on its own machine. `npm run local` runs a safe, seeded local Supabase with drift checks, an ES256 signing key, a proven app environment, a `psql` shim and a ~75 s local `rehearse`. `npm run local:see -- <route>` renders a signed-in page as png, text, aria tree and report. `npm run local:mcp -- smoke` runs every MCP tool on the working tree with real OAuth. All of it lives in `scripts/local/`; no product code changed.
+- Verified for real from a cold stack. Three reviews (cold path, safety, code) and a re-verification ran, and every blocker and major finding was fixed. 228 local and governance tests pass.
+- Follow-ups recorded in Ticket 396: the "Could not load recent chats." sidebar error when AI is off; migration `20261202051349` cannot be re-run; a Rust toolchain bootstrap and an `auth.rs` cfg gate for the desktop contract harness on Linux; parallel `npm run verify`.
+
 ## Ticket 395 complete: multi-device sync chaos simulator, 39 bugs with repros — December 9, 2026
 
 - **Built:** `npm run sync:chaos` plays seeded seven-day weeks on two real SQLite stores (the

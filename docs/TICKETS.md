@@ -21321,3 +21321,38 @@ Build a deterministic simulator that runs two real `local-store-contract` SQLite
 Messaging impact: none.
 
 Verification: `npm run verify` passed every step (December 9, 2026). The 25 repro files (102 tests) passed three runs in a row against the local stack and once more on the final contract binary; without `CADENCE_SYNC_CHAOS` the 39 pure repro tests pass and the rest are skipped. In the `cadence-native-dependency-audit:1.100.1` image: `cargo check` with and without `contract-harness`, `cargo test --lib` (194 passed) and rustfmt (no diff); clippy is not in that image. An independent review found no shipped behavior change in `auth.rs` after input checks were moved back ahead of the lock.
+## Ticket 396: Local self-verification tools for agents (`npm run local`, `local:see`, `local:mcp`)
+
+Status: complete. December 9, 2026.
+
+An audit asked what stops an agent from working for two hours or more and checking its own work end to end without the owner. Before this ticket, the documented local Supabase start failed on this Linux host in three ways. The default local stack refused the app's ES256 integration token, so every MCP `tools/call` returned `service_unavailable`. No helper blanked the hosted and provider keys in `.env.local` before running the app. Nothing rendered a signed-in page against seeded data. Without host `psql`, two smokes exited 127. Three tools under `scripts/local/` close these gaps. They change no product code.
+
+- **`npm run local -- up|status|env|seed|exec|psql|rehearse|reset|down`.**
+  - `up` handles any state: never started, stale or exited containers, the wrong configuration, or healthy. It leaves a stack that is loopback only, started with a generated ES256 signing key, and in sync with this worktree's migrations, with accounts `cadence-local-main@example.invalid` and `cadence-local-mcp@example.invalid` seeded. A cold start takes about 23 s; when the stack is already healthy it returns in 0.2 s.
+  - Drift in both directions is detected. Pending migrations are applied. When the database holds migrations this worktree lacks, `up` exits 1 and names `reset` as the fix.
+  - A machine-wide lock covers up, reset, seed and rehearse, with atomic recovery from a dead holder.
+  - `env` builds the app environment and proves it: every key named in `.env*` or `.env.example` is blank or local, and the result is loaded through `@next/env` in development, production and test modes. Values are never printed.
+  - `seed` goes through the product's own services, converges on a rerun, and builds about ten days of history: every schedule kind, a routine, notes, a moved Occurrence, a Period and day notes. The first-run AI features question is already answered.
+  - `psql` is a checked `docker exec` shim. It refuses any host, port or reconnect other than the local database.
+  - `rehearse` runs CI's database gate on this machine in about 75 s: reset, exact migration match, 77 SQL fixtures, 5 smokes, the BehaviorStore contract and the 16 integration test files.
+- **`npm run local:see -- <route>`.** Starts this worktree's `next dev` on 127.0.0.1 with only the proven environment and signs in by cookie as a seeded account. It renders the route in headless Chrome and writes `page.png`, `page.txt`, `page.aria.yml` and `report.json`: Timeline rows, headings, console and network findings against a small benign-noise allowlist, overlays covering rows, and known product issues. Options: `--mobile`, `--script` for interactions (example: `scripts/local/examples/timeline-complete.mjs`), `--keep` for repeat runs of 2–4 s, and `--stop`. A cold `/timeline` takes about 4.7 s. Tracked files that `next dev` rewrites are restored only when the change is exactly next's own.
+- **`npm run local:mcp -- list|call|smoke|diff`.** Calls the working tree's MCP operations in-process with real OAuth: `registerOAuthClient`, `approveOAuthConsent` and `exchangeAuthorizationCode`, then ES256 integration tokens. `--via executor` calls `executeMcpOperation`; `--via route` speaks JSON-RPC to `app/mcp/route.ts`. Every result is checked against the registry's validators. `smoke` covers all 30 registry tools plus `show_day` and five must-fail probes in about 3.5 s, and fails when the registry gains a tool it has no recipe for. Output is normalised, so two runs diff clean.
+- Supporting changes: two `.env.example` comment lines (`CADENCE_LOCAL_LOCK_WAIT_SECONDS`) and three local-only entries in the service-role governance allowlist. The new tests are `tests/local-env.test.mjs`, `tests/local-stack.test.mjs`, `tests/local-see.test.mjs` and `tests/local-mcp.test.mjs` (182 tests, about 2 s).
+- Found while building, not fixed here (product code):
+  - The sidebar shows "Could not load recent chats." on every signed-in page while AI features are off, because `components/layout/ChatNavRecents.tsx` gets 403 `chat_off`. `local:see` reports it as a known issue.
+  - Migration `20261202051349_completion_time_shift_proposals.sql` cannot be re-run. When it is the only pending migration, `up` fails and `reset` is the fix.
+  - `executeMcpOperation` throws, rather than returning an error, for a name outside the registry.
+- Next steps, not built:
+  - A sudo-free Rust toolchain bootstrap for the desktop contract harness on Linux, plus a macOS `cfg` gate on the `extern "C"` block in `apps/desktop/src-tauri/src/auth.rs` so `cargo test` links on Linux.
+  - Parallel `npm run verify` steps (measured 115 s serial and 49 s in parallel), a `test:changed` script, and an `npm run doctor` for toolchains.
+
+| Platform | Impact |
+| --- | --- |
+| Web | No product change. Agents can render signed-in routes against seeded local data and run the database gate locally. |
+| Desktop | No change. The contract harness still needs a Rust toolchain on this host (next step above). |
+| Marketing | None. |
+| Future mobile | None. |
+
+Messaging impact: none.
+
+Verification: each subcommand run for real from a cold stack: `up` (cold 23 s, warm 0.2 s), stale-container and drift recovery, lock contention and kill -9 recovery, the 5 smokes and the contract test through `exec`, `rehearse` 12/12 phases in 75 s, `local:see` on desktop and mobile, the example script, an unknown route (exit 1), `local:mcp smoke` through executor and route, and a deliberately broken handler (caught, exit 1, then restored). Three independent reviews (cold path, safety, code) and a re-verification were run; every blocker and major finding was fixed. `npx vitest run tests/local-*.test.mjs tests/governance-*.test.ts` passes (228 tests). `npm run verify` passed every step after rebasing on PR #501. An earlier run timed out once in `tests/advisor-coach-eval.test.ts` under load; that test also fails that way on a clean main, and it passes on its own.
