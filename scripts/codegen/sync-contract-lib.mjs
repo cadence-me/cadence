@@ -433,7 +433,7 @@ export function shapeOf(schema, contract = schema.contract) {
   return {
     contract,
     rowRules: schema.rowRules.filter((rule) => rule.contract === contract).map(ruleShape),
-    kinds: schema.kinds.filter((kind) => kind.since === contract).map((kind) => kindShape(kind, kind.fields)),
+    kinds: schema.kinds.filter((kind) => kind.since === contract).map((kind) => kindShape(kind, kind.fields.filter((field) => fieldSince(kind, field) <= contract))),
     fields: schema.kinds.filter((kind) => kind.since < contract).flatMap((kind) => [...kind.fields].filter((field) => field.since === contract).sort(byName).map((field) => ({ kind: kind.kind, ...fieldShape(field) }))),
   };
 }

@@ -29,6 +29,7 @@ import {
   checkPublishedShapes,
   renderRust,
   renderShape,
+  shapeOf,
   renderShapeSmoke,
   shapePath,
   upsertRequired,
@@ -394,6 +395,20 @@ describe("add-only shape files (the versioning guard)", () => {
   it("says why it skipped without Git data or without a published shape file", () => {
     expect(checkPublishedShapes(schema(), { files: [], baseText: null, workingText: () => null }).skipped).toContain("no Git data");
     expect(checkPublishedShapes(schema(), { files: [], baseText: () => null, workingText: () => null }).skipped).toContain("origin/main holds no shape file");
+  });
+
+  it("keeps a later field of a new kind out of that kind's first shape file", () => {
+    const first = original.contract + 1;
+    const copy = schema();
+    const base = kindOf(copy, "category");
+    const goal = { ...structuredClone(base), kind: "codegen_goal", table: "codegen_goals", since: first };
+    goal.fields = goal.fields.map((field) => ({ ...field, since: undefined }));
+    goal.fields.push({ ...structuredClone(base.fields.find((field) => !field.owner)!), name: "codegen_color", since: first + 1, default: null });
+    copy.kinds.push(goal);
+    const published = shapeOf(copy, first);
+    const goalShape = published.kinds.find((kind) => kind.kind === "codegen_goal")!;
+    expect(goalShape.fields.map((field) => field.name)).not.toContain("codegen_color");
+    expect(shapeOf(copy, first + 1).fields).toEqual([expect.objectContaining({ kind: "codegen_goal", name: "codegen_color" })]);
   });
 
   it("does not count a field reorder as a shape change", () => {
