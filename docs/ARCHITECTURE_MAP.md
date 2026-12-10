@@ -34,7 +34,7 @@ Read this file when a task touches an area you have not worked in.
 | `.agentic/`, `.claude/skills/`, `.agents/skills/` | Test-access preflight, project skills, the impeccable design workflow |
 | `.dagger/`, `.github/`, `.githooks/` | Dagger module, CI workflows, the branch guard hook |
 
-Large committed data files: `interaction-registry.json` (832 KB), `product-map.json`
+Large committed data files: `interaction-registry.json` (862 KB), `product-map.json`
 (2.8 MB), `design-system.*.json`, `DESIGN.md` (112 KB). Search them; do not read them
 in full.
 
@@ -419,7 +419,8 @@ Dagger checks (`.dagger/modules/cadence/main.dang`): `agents`, `interactions`,
 
 | When you add or change | Also change |
 |---|---|
-| A `<button>`, `<a>`, `<Link>`, `<form>`, `<input>`, `<select>`, `<textarea>`, `<summary>` or an `onClick`-style handler in `app`, `components`, `apps/desktop/src`, `apps/marketing/src` or `public` | `source_inventory[].interaction_marker_count` for that file in `interaction-registry.json`, and the text of the interactions that cite it |
+| A `<button>`, `<a>`, `<Link>`, `<form>`, `<input>`, `<select>`, `<textarea>`, `<summary>` or an `onClick`-style handler in `app`, `components`, `apps/desktop/src`, `apps/marketing/src`, `public` or `packages/mcp-views/src` | Run `npm run codegen`. It rewrites `interaction-markers.lock.json` and prints, per file, the controls added or removed and the interactions that cite the file. Re-read those entries' text, then commit the lock. A new interactive file must be cited by an interaction's `implementation` list, or listed with a reason in `source_exclusions` in `interaction-registry.json`. A file that uses `data-interaction` names the interaction on every control (`docs/OPERATIONS.md`, "Interaction registry") |
+| A desktop record (`platforms.desktop`) marked implemented | Cite the `apps/desktop` file that renders or wires the control, so that its imports reach the control: at least one interactive file of the top-level `implementation`, and every shared file the desktop record cites. Type-only imports do not count. Add an `apps/desktop` file to the top-level `implementation` only when that file itself renders the control (a Mac-only control); the file then witnesses itself, so the check confirms only that it exists and holds controls. Read the file before citing it. There is no exception list: if no Mac file reaches the control, report it to the owner and leave the status alone |
 | A file in `packages/mcp-views` that the view imports, or `packages/core/src/notices/catalog/day-view.json` | Run `npm run mcp-views:build` and commit `lib/mcp/apps/day-view-html.ts`. `tests/mcp-apps-show-day.test.ts` fails on a stale file |
 | A user-facing interaction | An `INT-<DOMAIN>-NNN` entry with feature, journey, implementation references, a `docs/user-guide` anchor, test coverage and platform records |
 | A file in `packages/core/src/resolvers` | The `resolverRegistry` array in `scripts/check-resolvers.mjs`, and a paired test |
@@ -448,6 +449,7 @@ Generated files. Do not edit them by hand. `npm run codegen` runs every generato
 
 | File | Regenerate with |
 |---|---|
+| `interaction-markers.lock.json` | `npm run codegen` |
 | The marked block in `docs/MCP_CONTRACT.md`, `apps/marketing/src/data/developer-reference.json`, `scripts/acceptance/registry.generated.json`, `packages/core/src/integration/contract-lock.json` (append-only once merged) | `npm run codegen` |
 | `docs/NOTICES.md`, `product-map.json`, `docs/PRODUCT_MAP.md` | `npm run map:build` |
 | `lib/db/database.types.ts` | The `gen types` command in section 4 |

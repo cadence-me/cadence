@@ -36,6 +36,8 @@ export interface CodegenGenerator {
   sources: string[];
   generate(ctx: CodegenContext): { outputs: CodegenOutput[] } | Promise<{ outputs: CodegenOutput[] }>;
   verify?(ctx: CodegenContext): string[] | Promise<string[]>;
+  /** Lines printed under a stale output in both modes: what changed and what to review. */
+  describeStale?(ctx: CodegenContext, output: CodegenOutput): string[] | Promise<string[]>;
 }
 
 export interface CodegenResult {

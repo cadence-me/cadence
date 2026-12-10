@@ -12,13 +12,13 @@
     "updated",
     "scope",
     "surfaces",
-    "source_inventory",
+    "source_exclusions",
     "features",
     "interactions"
   ],
   "properties": {
     "$schema": { "type": "string" },
-    "schema_version": { "const": "1.4.0" },
+    "schema_version": { "const": "1.5.0" },
     "registry_id": { "const": "cadence.user-interactions" },
     "product": { "const": "Cadence" },
     "updated": { "type": "string", "format": "date" },
@@ -49,22 +49,15 @@
         }
       }
     },
-    "source_inventory": {
+    "source_exclusions": {
+      "description": "Files that hold interaction markers but no user interaction (developer benches, fixtures). Every other scanned file must be cited by an interaction's implementation. Marker lines live in interaction-markers.lock.json, which npm run codegen writes.",
       "type": "array",
-      "minItems": 1,
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["path", "classification", "interaction_marker_count", "interaction_ids"],
+        "required": ["path", "reason"],
         "properties": {
           "path": { "type": "string", "minLength": 1 },
-          "classification": { "enum": ["cataloged", "excluded"] },
-          "interaction_marker_count": { "type": "integer", "minimum": 1 },
-          "interaction_ids": {
-            "type": "array",
-            "items": { "$ref": "#/$defs/interactionId" },
-            "uniqueItems": true
-          },
           "reason": { "type": "string", "minLength": 1 }
         }
       }

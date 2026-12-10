@@ -21391,6 +21391,23 @@ writes committed outputs (`npm run codegen`) and byte-compares them
   add-only shape files per contract. Adding a synced column: 12 files before, 13 after;
   the gain is that drift between TypeScript, Rust and hosted SQL fails a check.
 
+Interaction marker pull request: registry schema 1.5.0 drops `source_inventory`;
+`source_exclusions` lists the 22 developer benches. Eight desktop records
+now cite the Mac files that render or wire their controls, found by tracing imports:
+INT-SETTINGS-004 drops the web `NotificationPermissionPanel.tsx` (the Mac's controls are
+in `settings-screen.tsx`); INT-SETTINGS-010 to 013 cite `product.tsx`, which renders
+`CategoryPanel`; INT-SHELL-003 adds `desktop-app.tsx` (the account row) and
+INT-TIMELINE-010 adds `timeline-screen.tsx` (the wheel gesture) to the top-level list;
+INT-TIMELINE-009 cites `behaviors-screen.tsx`. The import graph no longer counts
+type-only imports, so a screen that only imports a type no longer passes as the
+witness. That found two more false citations: INT-BEHAVIOR-029 and INT-SETTINGS-018
+dropped `NoteShortcutControls.tsx`, which the Mac imports only for a type; both still
+reach `NoteEditor.tsx`. No platform status changed, and there is no exception list.
+Limit: a Mac file cited in both the top-level and the desktop list witnesses itself,
+so for INT-SHELL-003, INT-TIMELINE-010 and 24 other records the check confirms only
+that the file exists and holds controls. Before, INT-SHELL-003's exception entry held
+it to three named files.
+
 Owner decisions (December 10, 2026):
 
 1. Fix the 8 desktop records that failed the import rule so they cite the real Mac

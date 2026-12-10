@@ -66,7 +66,7 @@ describe("ci-classify-changes: path allowlist", () => {
     ...["tests/ci-classify-changes.test.ts", "scripts/ci-classify-changes.mjs", ".github/workflows/ci.yml", ".agentic/test-access.json"],
     ...[".claude/skills/mcp-acceptance/SKILL.md", "integrations/skills/daily-check-in/SKILL.md", "package.json", "package-lock.json"],
     ...["tsconfig.json", "vitest.config.ts", "eslint.config.mjs", "next.config.ts", "vercel.json", ".env.example"],
-    ...["interaction-registry.json", "supabase/migrations/20261128120000_account_sync_periods.sql"],
+    ...["interaction-registry.json", "interaction-markers.lock.json", "supabase/migrations/20261128120000_account_sync_periods.sql"],
     // Malformed / traversal / unknown paths
     ...["", "/docs/IOS_PLAN.md", "docs/../app/page.tsx", "docs/./IOS_PLAN.md", "docs//IOS_PLAN.md", "docs/.md", "docs/qa/.md"],
     ...["docs\\IOS_PLAN.md", "docs/IOS_PLAN.md\n", "UNKNOWN_ROOT.md"],

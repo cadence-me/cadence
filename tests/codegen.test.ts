@@ -287,6 +287,22 @@ describe("codegen failures", () => {
     expect(fresh).toMatchObject({ exitCode: 1, stale: [] });
   });
 
+  it("prints describeStale() lines under a stale output in both modes, and never for a fresh one", async () => {
+    const described = fake("described", [{ path: "out/list.ts", content: FILE_TEXT }], {
+      describeStale: (_ctx, output) => [`${output.path}: one entry was added; review its readers.`],
+    });
+    const root = makeRoot({ "out/list.ts": STALE_FILE_TEXT });
+    const checked = await runCodegen({ root, check: true, generators: [described] });
+    expect(checked.stderr).toContain("- out/list.ts [file] by described from src/list.json: line 2 differs.\n  out/list.ts: one entry was added; review its readers.");
+    const written = await runCodegen({ root, generators: [described] });
+    expect(written.stdout).toContain("codegen: wrote out/list.ts\n  out/list.ts: one entry was added; review its readers.");
+    const fresh = await runCodegen({ root, check: true, generators: [described] });
+    expect(fresh.stdout).not.toContain("review its readers");
+    const broken = fake("broken", [{ path: "out/list.ts", content: FILE_TEXT }], { describeStale: () => { throw new Error("no registry"); } });
+    write(root, "out/list.ts", STALE_FILE_TEXT);
+    expect((await runCodegen({ root, check: true, generators: [broken] })).stderr).toContain("  describeStale() threw: no registry");
+  });
+
   it("rejects a generator of the wrong shape and an unknown --only name", async () => {
     const root = makeRoot();
     const shapeless = { name: "shapeless", description: "No sources.", sources: [], generate: () => ({ outputs: [] }) };
