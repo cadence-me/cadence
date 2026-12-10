@@ -106,6 +106,10 @@ Check the cited entry before acting on a row.
 
 ## Recent entries
 
+## Ticket 399 complete: eight restore, export and web generation defects fixed — December 10, 2026
+
+Pre-iOS foundation program, Wave 0. Fixes B12 (web generation after a westward timezone change), B13, B22, B23 (restore write plan), B31, B33 (restore matching), B32 (cleared description) and B34 (export timezone of an Occurrence with no configuration event) from `docs/qa/2026-12-09-sync-chaos-simulator.md`; each "known bug" repro is now a regression test. Review added: status events ordered by instant, and a provenance mapping reserves a time entry only for rows the backup holds. B33 covers one unmatched shared time and one entry to create. `npm run verify`, `npm run local -- rehearse` and the restore sim repros passed. Web and Mac share the planners. Platform impact: Ticket 399 table. Messaging impact: none.
+
 ## Ticket 400 complete: Rust and the desktop contract harness run on Linux — December 10, 2026
 
 Pre-iOS foundation program, Wave 0. Closes the Ticket 396 follow-up (Rust bootstrap and the `auth.rs` cfg gate). `npm run desktop:cargo` runs cargo natively or in the `cadence-native-dependency-audit:1.100.1` image with no sudo; `scripts/legacy-zoneinfo.mjs` supplies legacy zone names. On the Linux host: `cargo test --lib` 194 passed, `npm run desktop:contract:test` passed, a 4-seed `sync:chaos` smoke ran. Not verified: the macOS build (CI covers it). The simulator still needs its own stack (HS256 tokens). Platform impact: Ticket 400 table. Messaging impact: none.

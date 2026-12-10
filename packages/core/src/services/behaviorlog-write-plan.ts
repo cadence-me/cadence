@@ -106,6 +106,11 @@ export function planBehaviorLogRestoreWrite(context: PortabilityPlanContext & { 
           ? { alongside: typeof source.alongside === "boolean" ? source.alongside : null } : {}),
         created_at: previous?.behavior.created_at ?? nullable(source.created_at) ?? context.now, updated_at: context.now };
       }
+      // Ticket 399 (B23): a replaced routine step takes its parent's timezone, so a backup
+      // taken before a timezone change cannot split a parent and its followers.
+      const parentTimezone = behaviorAction !== "keep" && graph.behavior.parent_behavior_id
+        ? restoredTimezone(context, payload, graph.behavior.parent_behavior_id) : null;
+      if (parentTimezone) graph.behavior.timezone = parentTimezone;
       if (graph.behavior.active && behaviorAction !== "keep") {
         // A restored end that has passed stays: the Behavior comes back as Ended.
         graph.behavior.auto_archived_at = null;
@@ -155,10 +160,13 @@ export function planBehaviorLogRestoreWrite(context: PortabilityPlanContext & { 
       status: string(row.status), completed_at: nullable(row.completed_at), status_marked_at: nullable(row.status_marked_at), note: nullable(row.note), created_at: previous?.created_at ?? nullable(row.created_at) ?? context.now, updated_at: context.now });
   }
   for (const occurrenceId of payload.clear_occurrence_note_ids) {
+    // Ticket 399 (B22): a deleted Occurrence goes with its Note; never also write it.
+    if (payload.delete_occurrence_ids.includes(occurrenceId)) continue;
     const row = plannedOccurrence(plan, context, occurrenceId); if (!row) throw new Error("Restored note target is missing."); writeOccurrence(plan, context, { ...row, note: null, updated_at: context.now });
   }
   plan.occurrenceDeletes = context.snapshot.occurrences.filter(({ id }) => payload.delete_occurrence_ids.includes(id));
   plan.statusEvents = payload.status_events.map((row) => ({ id: string(row.id), user_id, occurrence_id: string(row.occurrence_id), behavior_id: string(row.behavior_id), previous_status: nullable(row.previous_status), status: string(row.status), status_semantics: string(row.status_semantics), recorded_at: string(row.recorded_at), effective_at: nullable(row.effective_at), local_date: string(row.local_date), timezone: string(row.timezone), source_capture_method: string(row.source_capture_method), source_confidence: string(row.source_confidence), revises_event_id: nullable(row.revises_event_id), reason_code: nullable(row.reason_code), created_at: context.now, updated_at: context.now }));
+  appendRestoreStatusEvents(plan, context);
   plan.timeSessionWrites = payload.time_sessions.map((row) => { const expected = context.snapshot.timeSessions.find(({ id }) => id === row.id) ?? null;
     return { expected, next: { id: string(row.id), user_id, occurrence_id: string(row.occurrence_id), behavior_id: string(row.behavior_id), started_at: string(row.started_at), stopped_at: nullable(row.stopped_at), created_at: expected?.created_at ?? context.now, updated_at: context.now } }; });
   plan.importedNoteWrites = payload.imported_notes.filter((row) => !context.preview.actions.importedNotes.some((action) => action.localId === row.id && action.action === "keep")).map((row) => { const expected = context.snapshot.importedNotes.find(({ id }) => id === row.id) ?? null; return { expected, next: { ...row, user_id, created_at: expected?.created_at ?? context.now, updated_at: context.now } as LocalImportWritePlan["importedNoteWrites"][number]["next"] }; });
@@ -169,5 +177,41 @@ export function planBehaviorLogRestoreWrite(context: PortabilityPlanContext & { 
   plan.result = { behaviors: payload.behaviors.length, archived_behaviors: payload.archive_behavior_ids.length, schedules: payload.schedules.length, deleted_schedules: payload.delete_schedule_ids.length, occurrences: payload.occurrences.length, deleted_occurrences: plan.occurrenceDeletes.length, status_events: plan.statusEvents.length, behavior_definition_events: plan.definitionEvents.length, behavior_configuration_events: plan.graphWrites.reduce((total, write) => total + write.configurationEvents.length, 0), time_sessions: plan.timeSessionWrites.length, imported_notes: plan.importedNoteWrites.length, imported_interventions: plan.importedInterventionWrites.length, provenance_mappings: plan.mappings.length };
   return plan;
 }
+type RestorePayload = ReturnType<typeof buildRestorePayload>["payload"];
+
+/** The timezone a Behavior ends the restore with: the backup's when it is replaced, else the stored one. */
+function restoredTimezone(context: PortabilityPlanContext & { preview: BehaviorLogRestorePreview }, payload: RestorePayload, behaviorId: string): string | null {
+  const source = payload.behaviors.find((row) => row.id === behaviorId);
+  const action = context.preview.actions.behaviors.find((entry) => entry.localId === behaviorId || (source && entry.externalId === source.external_id))?.action;
+  const stored = context.snapshot.graphs.find(({ behavior }) => behavior.id === behaviorId)?.behavior.timezone ?? null;
+  if (source && (action !== "keep" || !stored)) return string(source.timezone);
+  return stored;
+}
+
+/**
+ * Ticket 399 (B13): status history is append-only (preserve_append_only_history), so an
+ * Occurrence the restore returns to another status gets a status event for that change
+ * when the backup does not already supply one.
+ */
+function appendRestoreStatusEvents(plan: LocalImportWritePlan, context: PortabilityPlanContext) {
+  for (const { expected, next } of plan.occurrenceWrites) {
+    if (!expected || expected.status === next.status) continue;
+    if (plan.statusEvents.some((event) => event.occurrence_id === next.id && event.status === next.status)) continue;
+    const behavior = plan.graphWrites.find(({ graph }) => graph.behavior.id === next.behavior_id)?.graph.behavior
+      ?? context.snapshot.graphs.find(({ behavior: row }) => row.id === next.behavior_id)?.behavior;
+    // Status history is one chain per Occurrence: the new event revises the latest one.
+    const latest = context.snapshot.statusEvents.filter((event) => event.occurrence_id === next.id)
+      .sort((left, right) => compareInstants(left.recorded_at, right.recorded_at) || compareInstants(left.created_at, right.created_at) || (left.id < right.id ? -1 : left.id > right.id ? 1 : 0)).at(-1);
+    plan.statusEvents.push({ id: context.newId(), user_id: context.snapshot.profile.id, occurrence_id: next.id, behavior_id: next.behavior_id,
+      previous_status: expected.status, status: next.status,
+      status_semantics: expected.status === "unresolved" && !latest ? "explicit_user_mark" : "explicit_user_correction",
+      recorded_at: context.now, effective_at: next.status === "completed" ? next.completed_at : next.status_marked_at,
+      local_date: next.local_date, timezone: behavior?.timezone ?? context.snapshot.profile.timezone,
+      source_capture_method: "imported", source_confidence: "high", revises_event_id: latest?.id ?? null, reason_code: "behaviorlog_restore",
+      created_at: context.now, updated_at: context.now });
+  }
+}
+/** Timestamps are compared as instants: stored text differs in precision, so it does not sort. */
+function compareInstants(left: string, right: string): number { return Temporal.Instant.compare(Temporal.Instant.from(left), Temporal.Instant.from(right)); }
 function string(value: unknown): string { if (typeof value !== "string") throw new Error("A reviewed restore row is missing a required value."); return value; }
 function nullable(value: unknown): string | null { return typeof value === "string" ? value : null; }

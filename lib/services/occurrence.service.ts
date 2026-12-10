@@ -230,7 +230,7 @@ export async function syncUserOccurrences(
               const schedules = schedulesByBehaviorId.get(behavior.id) ?? [];
               const behaviorOccurrences = occurrencesFromWindowStart(
                 existingOccurrencesByBehaviorId.get(behavior.id) ?? [],
-                generationWindow.rangeStart,
+                generationWindow,
               );
 
               return planOccurrenceGeneration({
@@ -332,7 +332,7 @@ export async function syncUserOccurrences(
             behavior,
             occurrences: occurrencesFromWindowStart(
               reminderOccurrencesByBehaviorId.get(behavior.id) ?? [],
-              generationWindow.rangeStart,
+              generationWindow,
             ),
           }),
         );
@@ -535,7 +535,7 @@ async function syncCoveredReminderDeliveries(
       behavior,
       occurrences: occurrencesFromWindowStart(
         occurrencesByBehaviorId.get(behavior.id) ?? [],
-        generationWindow.rangeStart,
+        generationWindow,
       ),
     })),
     { now: options.now },
@@ -870,7 +870,7 @@ async function listExistingOccurrencesForBehaviorWindows(
               supabase,
               userId,
               behavior.id,
-              generationWindow.rangeStart.toString(),
+              existingReadStart(generationWindow).toString(),
             ),
           ] as const,
       ),
@@ -878,15 +878,35 @@ async function listExistingOccurrencesForBehaviorWindows(
   );
 }
 
+/**
+ * Zone offsets span 26 hours (UTC-12 to UTC+14). An Occurrence generated in the zone in force
+ * before a timezone change keeps its local date, so after a westward change today's row can
+ * be scheduled before the new zone's day starts. Reading this much earlier always sees it.
+ */
+const ZONE_CHANGE_READ_MARGIN = { hours: 26 } as const;
+
+function existingReadStart(
+  generationWindow: ReturnType<typeof resolveGenerationWindow>,
+): Temporal.Instant {
+  return generationWindow.rangeStart.subtract(ZONE_CHANGE_READ_MARGIN);
+}
+
+/**
+ * The existing Occurrences of a generation window: scheduled from its start, or (Ticket 399,
+ * B12) on one of its local days though scheduled earlier because they were generated in the
+ * previous zone. The planner then re-times such a row instead of planning a second one for
+ * the same day and time, which the insert would refuse.
+ */
 function occurrencesFromWindowStart(
   occurrences: Occurrence[],
-  rangeStart: Temporal.Instant,
+  generationWindow: ReturnType<typeof resolveGenerationWindow>,
 ): Occurrence[] {
   return occurrences.filter(
     (occurrence) =>
+      occurrence.local_date >= generationWindow.startLocalDate ||
       Temporal.Instant.compare(
         Temporal.Instant.from(occurrence.scheduled_for),
-        rangeStart,
+        generationWindow.rangeStart,
       ) >= 0,
   );
 }

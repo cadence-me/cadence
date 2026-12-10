@@ -244,6 +244,9 @@ export function resolveExportBundle(input: ResolveExportInput): ExportBundle {
   const behaviorConfigurationEventById = new Map(
     behaviorConfigurationEvents.map((event) => [event.id, event]),
   );
+  const behaviorConfigurationEventsByBehaviorId = configurationEventsByBehavior(
+    behaviorConfigurationEvents,
+  );
   const retainedHistory = retainedBehaviorLogHistory(input, { behaviorConfigurationEvents, behaviors, categories, profile: input.profile });
   const includedOccurrences = input.occurrences
     .filter((occurrence) => behaviorById.has(occurrence.behaviorId))
@@ -268,6 +271,7 @@ export function resolveExportBundle(input: ResolveExportInput): ExportBundle {
         occurrence,
         behaviorById,
         behaviorConfigurationEventById,
+        behaviorConfigurationEventsByBehaviorId,
         includeNotes,
       }),
     );
@@ -276,6 +280,8 @@ export function resolveExportBundle(input: ResolveExportInput): ExportBundle {
       occurrence,
       behaviorById,
       behaviorConfigurationEventById: new Map(),
+      // The legacy JSONL and CSV views stay byte-stable without configuration history.
+      behaviorConfigurationEventsByBehaviorId: new Map(),
       includeNotes,
     }),
   );
@@ -660,12 +666,15 @@ function toJsonOccurrence(input: {
     string,
     ExportJsonBehaviorConfigurationEvent
   >;
+  /** Each Behavior's configuration events, oldest first; used only for an Occurrence with no linked zone. */
+  behaviorConfigurationEventsByBehaviorId: ReadonlyMap<string, readonly ExportJsonBehaviorConfigurationEvent[]>;
   includeNotes: boolean;
 }): ExportJsonOccurrence {
   const {
     occurrence,
     behaviorById,
     behaviorConfigurationEventById,
+    behaviorConfigurationEventsByBehaviorId,
     includeNotes,
   } = input;
   const behavior = behaviorById.get(occurrence.behaviorId);
@@ -674,13 +683,18 @@ function toJsonOccurrence(input: {
         occurrence.behaviorConfigurationEventId,
       )
     : null;
-  const timezone =
+  const linkedTimezone =
     occurrence.timezone ||
     (configurationEvent?.behavior_id === occurrence.behaviorId
       ? configurationEvent.next_configuration.timezone
-      : null) ||
-    behavior?.timezone ||
-    DEFAULT_TIMEZONE;
+      : null);
+  const timezone =
+    linkedTimezone ||
+    generationTimezone(
+      occurrence,
+      behaviorConfigurationEventsByBehaviorId.get(occurrence.behaviorId) ?? [],
+      behavior?.timezone || DEFAULT_TIMEZONE,
+    );
 
   return {
     id: occurrence.id,
@@ -715,6 +729,56 @@ function toJsonOccurrence(input: {
     created_at: occurrence.createdAt,
     updated_at: occurrence.updatedAt,
   };
+}
+
+function configurationEventsByBehavior(
+  events: readonly ExportJsonBehaviorConfigurationEvent[],
+): Map<string, ExportJsonBehaviorConfigurationEvent[]> {
+  const byBehavior = new Map<string, ExportJsonBehaviorConfigurationEvent[]>();
+  for (const event of events) {
+    byBehavior.set(event.behavior_id, [...(byBehavior.get(event.behavior_id) ?? []), event]);
+  }
+  for (const list of byBehavior.values()) {
+    list.sort((left, right) =>
+      Temporal.Instant.compare(left.effective_at, right.effective_at) ||
+      left.recorded_at.localeCompare(right.recorded_at) ||
+      left.id.localeCompare(right.id),
+    );
+  }
+  return byBehavior;
+}
+
+/**
+ * Ticket 399 (B34): the zone an Occurrence with no configuration event was generated in.
+ * Its local date came from the zone in force when it was generated, which a later timezone
+ * change does not move, so the Behavior's current zone can contradict it. Candidates, in
+ * order: the zone in force when the Occurrence was created, the Behavior's current zone, then
+ * every zone in its configuration history, newest first. The first one in which the planned
+ * time falls on the Occurrence's local date wins; with none, the current zone.
+ */
+function generationTimezone(
+  occurrence: ExportOccurrenceInput,
+  ordered: readonly ExportJsonBehaviorConfigurationEvent[],
+  currentTimezone: string,
+): string {
+  if (ordered.length === 0) return currentTimezone;
+  // The planned time decides the local date, so it is meant here (not the effective start).
+  const [planned, generatedAt] = [occurrence.scheduledFor, occurrence.createdAt ?? occurrence.scheduledFor].map((value) => Temporal.Instant.from(value));
+  const inForce = ordered
+    .filter((event) => Temporal.Instant.compare(event.effective_at, generatedAt) <= 0)
+    .at(-1)?.next_configuration.timezone;
+  const history = ordered.toReversed().flatMap((event) => [
+    event.next_configuration.timezone,
+    event.previous_configuration?.timezone,
+  ]);
+  return (
+    [inForce, currentTimezone, ...history].find(
+      (zone): zone is string =>
+        Boolean(zone) &&
+        planned!.toZonedDateTimeISO(zone!).toPlainDate().toString() ===
+          occurrence.localDate,
+    ) ?? currentTimezone
+  );
 }
 
 function toJsonBackup(input: {
