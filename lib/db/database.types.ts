@@ -3092,6 +3092,10 @@ export type Database = {
         }
         Returns: Json
       }
+      apple_sign_in_forget_subject_tokens: {
+        Args: { apple_subject_digest: string }
+        Returns: number
+      }
       apple_sign_in_forget_token: {
         Args: { apple_subject_digest: string; owner_id: string }
         Returns: undefined
@@ -3109,6 +3113,17 @@ export type Database = {
         Returns: {
           sealed_refresh_token: string
           subject_digest: string
+        }[]
+      }
+      apple_sign_in_receive_notification: {
+        Args: {
+          apple_subject_digest: string
+          notification_jti_digest: string
+          notification_type: string
+        }
+        Returns: {
+          forgotten_count: number
+          replayed: boolean
         }[]
       }
       apply_account_sync_plan: { Args: { sync_payload: Json }; Returns: Json }

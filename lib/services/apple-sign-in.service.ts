@@ -11,7 +11,9 @@ import { InMemoryRateLimiter } from "@/lib/security/rate-limiter";
 import {
   forgetAppleSignInToken,
   readAppleSignInTokens,
+  receiveAppleNotification,
   storeAppleSignInToken,
+  type AppleNotificationReceipt,
 } from "@/lib/db/apple-sign-in.repo";
 import {
   openServerSecret,
@@ -408,26 +410,39 @@ export async function verifyAppleSignedJwt(
   }
 }
 
-/** Forgets every kept Apple token for one Apple subject, whichever account holds it. */
-export type ForgetAppleSubjectTokens = (subjectDigest: string) => Promise<"forgotten" | "pending_schema">;
-
 /**
- * Finding the account from Apple's `sub` needs a service-role database function that
- * does not exist yet (Ticket 404, pending migration
- * `apple_sign_in_forget_subject_tokens(apple_subject_digest)`). Until it ships the
- * notification is verified and recorded, and nothing is forgotten.
+ * Records one acting notification by its `jti` digest and, on its first delivery only,
+ * forgets every kept Apple token for its subject, whichever account holds it. One
+ * database transaction (`apple_sign_in_receive_notification`).
  */
-export const forgetAppleSubjectTokensPending: ForgetAppleSubjectTokens = async () => "pending_schema";
+export type ForgetAppleSubjectTokens = (input: Readonly<{
+  jtiDigest: string;
+  type: "consent-revoked" | "account-delete";
+  subjectDigest: string;
+}>) => Promise<AppleNotificationReceipt>;
+
+/** Apple's `jti` is kept only as this digest, so a receipt says nothing about the person. */
+export function appleNotificationJtiDigest(jti: string): string {
+  return createHash("sha256")
+    .update(JSON.stringify(["cadence-apple-notification-v1", jti]))
+    .digest("hex");
+}
+
+function readJti(claims: unknown): string | null {
+  const jti = (claims as Record<string, unknown>).jti;
+  return typeof jti === "string" && jti.length > 0 && jti.length <= 256 ? jti : null;
+}
 
 export type AppleNotificationOutcome =
-  | Readonly<{ status: "rejected"; reason: Exclude<AppleNotificationDecision, { ok: true }>["reason"] | "bad_signature" }>
-  | Readonly<{ status: "accepted"; type: Extract<AppleNotificationDecision, { ok: true }>["type"]; action: "forgotten" | "pending_schema" | "ignored" }>;
+  | Readonly<{ status: "rejected"; reason: Exclude<AppleNotificationDecision, { ok: true }>["reason"] | "bad_signature" | "missing_jti" }>
+  | Readonly<{ status: "accepted"; type: Extract<AppleNotificationDecision, { ok: true }>["type"]; action: AppleNotificationReceipt | "ignored" }>;
 
 /**
  * Handles one notification payload (Apple's signed JWT). Nothing personal is kept or
- * logged: the relay address in email events is dropped by the resolver, and Apple's
- * `sub` is only hashed into the token table's digest. Replays are harmless because
- * forgetting a token is idempotent; the resolver bounds a notification's age.
+ * logged: the relay address in email events is dropped by the resolver, Apple's `sub`
+ * is only hashed into the token table's digest and the `jti` into the receipt's. A
+ * notification without a `jti` is refused, because the receipt is what makes one act
+ * once: a replayed `consent-revoked` must not forget a token kept by a later sign-in.
  */
 export async function handleAppleNotificationPayload(
   payload: string,
@@ -444,9 +459,15 @@ export async function handleAppleNotificationPayload(
   if (claims === null) return { status: "rejected", reason: "bad_signature" };
   const decision = resolveAppleNotification({ claims, audiences: deps.audiences, nowSeconds: Math.floor(nowMs / 1000) });
   if (!decision.ok) return { status: "rejected", reason: decision.reason };
+  const jti = readJti(claims);
+  if (jti === null) return { status: "rejected", reason: "missing_jti" };
   if (decision.action === "ignore") return { status: "accepted", type: decision.type, action: "ignored" };
-  const forget = deps.forgetSubjectTokens ?? forgetAppleSubjectTokensPending;
-  const action = await forget(appleSubjectDigest(decision.subject));
+  const forget = deps.forgetSubjectTokens ?? receiveAppleNotification;
+  const action = await forget({
+    jtiDigest: appleNotificationJtiDigest(jti),
+    type: decision.type as "consent-revoked" | "account-delete",
+    subjectDigest: appleSubjectDigest(decision.subject),
+  });
   return { status: "accepted", type: decision.type, action };
 }
 
@@ -514,7 +535,7 @@ export async function handleAppleNotificationRequest(
   }
   reportMonitoringEvent({
     name: "apple_notification_received",
-    severity: outcome.action === "pending_schema" ? "warning" : "info",
+    severity: "info",
     context: { route: "/api/auth/apple-notifications", event_type: outcome.type, action: outcome.action },
   });
   return Response.json({ result: "accepted" }, { status: 200, headers: NOTIFICATION_HEADERS });
