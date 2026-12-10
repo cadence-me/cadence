@@ -3,6 +3,12 @@
 -- checked it is the one the device saw. No table, column, snapshot shape or function
 -- signature changes.
 --
+-- A pending reminder nothing claimed, sent or imported is a plan the account regenerates
+-- under a new id at the same Occurrence, channel and send time. When one store regenerated
+-- it, the other store's unchanged old row must leave on its own: keeping it breaks
+-- reminder_deliveries' unique key and refusing its delete stops every sync. Any other
+-- reminder still leaves only with its Occurrence.
+--
 -- Breaking (docs/DESKTOP_DATA_MODEL.md, "Sync contract"): account sync contract 14. A
 -- reviewed answer may leave both branches of one Occurrence's status history (B10), which
 -- a contract 13 reader refuses, and a contract 13 writer writes a reset time session back.
@@ -14,6 +20,12 @@ begin;
 do $migration$
 declare
   definition text := pg_get_functiondef('cadence_private.apply_account_sync_plan(jsonb)'::regprocedure);
+  reminder_marker text := $old$              and occurrence_write ->> 'id' = write #>> '{expected,occurrence_id}'
+              and occurrence_write ->> 'operation' = 'delete'
+          )
+        then
+          raise exception 'A reminder can be deleted only with its Occurrence.' using errcode = 'P0001';
+$old$;
   protected_marker text := $old$      if write_kind in (
         'behavior', 'import_run', 'imported_note', 'imported_intervention',
         'time_session'
@@ -23,6 +35,23 @@ begin
   if cardinality(string_to_array(definition, protected_marker)) <> 2 then
     raise exception 'Unexpected cadence_private.apply_account_sync_plan definition';
   end if;
+
+  if cardinality(string_to_array(definition, reminder_marker)) <> 2 then
+    raise exception 'Unexpected cadence_private.apply_account_sync_plan reminder guard';
+  end if;
+  definition := replace(definition, reminder_marker, $patch$              and occurrence_write ->> 'id' = write #>> '{expected,occurrence_id}'
+              and occurrence_write ->> 'operation' = 'delete'
+          )
+          and not (
+            write #>> '{expected,status}' = 'pending'
+            and write #>> '{expected,sent_at}' is null
+            and write #>> '{expected,processing_started_at}' is null
+            and write #>> '{expected,import_run_id}' is null
+            and write #>> '{expected,imported_intervention_id}' is null
+          )
+        then
+          raise exception 'A reminder can be deleted only with its Occurrence.' using errcode = 'P0001';
+$patch$);
 
   -- An Occurrence with tracked time still refuses deletion (the guard above reads the
   -- stored sessions), so this lets a session leave on its own and never takes data with it.

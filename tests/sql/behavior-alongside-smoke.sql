@@ -9,6 +9,11 @@
 -- history and a contract-10 write without it is refused.
 begin;
 
+-- Ticket 405 raised the minimum writer contract to 14. This fixture checks what older
+-- contracts read and write, so it lowers the minimum for its own transaction (rolled back).
+create or replace function cadence_private.account_sync_min_writer_contract()
+returns integer language sql immutable set search_path = '' as $$ select 8 $$;
+
 insert into auth.users (id, aud, role, email, raw_app_meta_data, raw_user_meta_data)
 values
   ('35600000-0000-4000-8000-000000000001', 'authenticated', 'authenticated', 'alongside-a@example.invalid', '{}', '{}'),

@@ -12,6 +12,11 @@
 
 begin;
 
+-- Ticket 405 raised the minimum writer contract to 14. This fixture checks what older
+-- contracts read and write, so it lowers the minimum for its own transaction (rolled back).
+create or replace function cadence_private.account_sync_min_writer_contract()
+returns integer language sql immutable set search_path = '' as $$ select 8 $$;
+
 insert into auth.users (id, aud, role, email, raw_app_meta_data, raw_user_meta_data)
 values ('37410000-0000-4000-8000-000000000001', 'authenticated', 'authenticated', 'period-sync@example.invalid', '{}', '{}'),
   ('37410000-0000-4000-8000-000000000002', 'authenticated', 'authenticated', 'period-sync-other@example.invalid', '{}', '{}');
@@ -89,8 +94,8 @@ declare
   value jsonb;
   applied jsonb;
 begin
-  if cadence_private.account_sync_current_contract() <> 13 then
-    raise exception 'Expected account sync contract 13, found %.', cadence_private.account_sync_current_contract();
+  if cadence_private.account_sync_current_contract() < 13 then
+    raise exception 'Expected account sync contract 13 or later, found %.', cadence_private.account_sync_current_contract();
   end if;
   if cadence_private.account_sync_min_writer_contract() <> 8 then
     raise exception 'The minimum writer contract moved.';

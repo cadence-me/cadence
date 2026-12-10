@@ -232,8 +232,10 @@ try {
   assert(deletionOccurrenceRow && deletionReminderRows.length === 4, "all-status deletion fixtures");
   const reminderDeletes = deletionReminderRows.map((row) => ({ kind: row.kind, id: row.id, operation: "delete", expected: row.value }));
   const occurrenceDelete = { kind: "occurrence", id: deletionOccurrenceId, operation: "delete", expected: deletionOccurrenceRow.value };
-  await rejects(clients[0].rpc("apply_account_sync_plan", { sync_payload: payload(deletionBase, [reminderDeletes[0]],
-    entityDigest(deletionBase.entities.filter((row) => row.id !== reminderDeletes[0].id)), digest("standalone-reminder-delete")) }), "standalone reminder deletion");
+  // A pending reminder may leave alone (a store regenerated it, Ticket 405); a failed one may not.
+  const failedReminderDelete = reminderDeletes.find((write) => write.expected.status === "failed");
+  await rejects(clients[0].rpc("apply_account_sync_plan", { sync_payload: payload(deletionBase, [failedReminderDelete],
+    entityDigest(deletionBase.entities.filter((row) => row.id !== failedReminderDelete.id)), digest("standalone-reminder-delete")) }), "standalone reminder deletion");
   await rejects(clients[0].rpc("apply_account_sync_plan", { sync_payload: payload(deletionBase, [occurrenceDelete],
     entityDigest(deletionBase.entities.filter((row) => row.id !== deletionOccurrenceId && !deletionDeliveryIds.includes(row.id))), digest("orphaning-occurrence-delete")) }), "Occurrence deletion without every reminder");
   const deletionWrites = [...reminderDeletes, occurrenceDelete];
@@ -297,22 +299,23 @@ try {
       scheduled_time: "07:00:00", timezone: "America/New_York", browser_reminder_enabled: false, email_reminder_enabled: false, reminder_offset_minutes: 0, active: true });
     if (inserted.error) throw inserted.error;
   }
-  const routineBase = await readSnapshot(clients[0], 9);
+  // Contract 14 is the writer floor (Ticket 405); the reorder rule is the same as at contract 9.
+  const routineBase = await readSnapshot(clients[0]);
   const step = routineBase.entities.find((row) => row.kind === "behavior" && row.id === childId);
-  assert(step?.value.parent_behavior_id === parentId, "contract 9 snapshot carries the step link");
+  assert(step?.value.parent_behavior_id === parentId, "the snapshot carries the step link");
   const stepWrite = (value, key) => {
     const entities = routineBase.entities.map((row) => row.id === childId && row.kind === "behavior" ? { ...row, value } : row);
-    return { ...payload(routineBase, [{ kind: "behavior", id: childId, operation: "upsert", expected: step.value, value }], entityDigest(entities), key), contract: 9 };
+    return payload(routineBase, [{ kind: "behavior", id: childId, operation: "upsert", expected: step.value, value }], entityDigest(entities), key);
   };
   const reordered = await applied(clients[0].rpc("apply_account_sync_plan", { sync_payload: stepWrite({ ...step.value, sub_behavior_sort_order: 1,
     updated_at: "2026-09-04T12:00:00.000000Z" }, digest("contract-9-reorder")) }));
-  assert(reordered.snapshot.entities.some((row) => row.id === childId && row.value.sub_behavior_sort_order === 1), "a contract 9 reorder applies without configuration history");
+  assert(reordered.snapshot.entities.some((row) => row.id === childId && row.value.sub_behavior_sort_order === 1), "a reorder applies without configuration history");
   const afterReorder = reordered.snapshot.entities.find((row) => row.kind === "behavior" && row.id === childId);
   const rescheduled = { ...afterReorder.value, scheduled_time: "08:00:00" };
   const rescheduledEntities = reordered.snapshot.entities.map((row) => row.id === childId && row.kind === "behavior" ? { ...row, value: rescheduled } : row);
-  await rejects(clients[0].rpc("apply_account_sync_plan", { sync_payload: { ...payload(reordered.snapshot,
-    [{ kind: "behavior", id: childId, operation: "upsert", expected: afterReorder.value, value: rescheduled }], entityDigest(rescheduledEntities), digest("contract-9-reschedule")), contract: 9 } }),
-  "a contract 9 schedule change without configuration history");
+  await rejects(clients[0].rpc("apply_account_sync_plan", { sync_payload: payload(reordered.snapshot,
+    [{ kind: "behavior", id: childId, operation: "upsert", expected: afterReorder.value, value: rescheduled }], entityDigest(rescheduledEntities), digest("contract-9-reschedule")) }),
+  "a schedule change without configuration history");
 
   const sameAccountBase = await readSnapshot(clients[1]);
   const sameAccountProfile = sameAccountBase.entities.find((row) => row.kind === "profile");
@@ -354,7 +357,7 @@ try {
   assert(c13.entities.some(row => row.kind === "behavior" && "routine_schedule" in row.value)
     && c12.entities.every(row => row.kind !== "behavior" || !("routine_schedule" in row.value)),
     "contract 13 carries routine metadata and contract 12 keeps its own shape");
-  console.log("Account sync RPC smoke passed: unauthenticated rejection, two-account isolation, stale and cross-account rejection, bounded receipt replay, serialized same-account plans and cross-account identities, timestamp precision, learned travel habits, contract 1 projection, the contract 8 writer floor and opportunity fields, the contract 4 day-note shortcut pool, compare-and-set rejection, dependency-safe all-status reminder deletion, occurrence history, the contract 9 reorder without configuration history, and idempotency substitution rejection.");
+  console.log("Account sync RPC smoke passed: unauthenticated rejection, two-account isolation, stale and cross-account rejection, bounded receipt replay, serialized same-account plans and cross-account identities, timestamp precision, learned travel habits, contract 1 projection, the contract 8 writer floor and opportunity fields, the contract 4 day-note shortcut pool, compare-and-set rejection, dependency-safe all-status reminder deletion, occurrence history, a reorder without configuration history, and idempotency substitution rejection.");
 } finally {
   await cleanupTemporaryUsers(admin, users);
 }

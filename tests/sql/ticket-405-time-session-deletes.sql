@@ -2,7 +2,9 @@
 -- Ticket 405 (B21): migration 20261210180833. Resetting an Occurrence's tracked time on one
 -- device deletes its time sessions; apply_account_sync_plan now accepts those deletes
 -- (time_session is no longer a protected delete), and the Occurrence stays. An Occurrence
--- that still has time sessions is still not deleted. Everything rolls back.
+-- that still has time sessions is still not deleted. A pending reminder nothing claimed or
+-- sent may leave without its Occurrence (a store regenerated it); any other reminder may
+-- not. The contract is 14. Everything rolls back.
 \set ON_ERROR_STOP on
 
 begin;
@@ -91,7 +93,8 @@ grant select, insert on pg_temp.ids to authenticated;
 
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"40500000-0000-4000-8000-000000000001","role":"authenticated"}', true);
-insert into pg_temp.ids values ('read', pg_temp.create_behavior('Read')), ('occurrence', gen_random_uuid()), ('session', gen_random_uuid());
+insert into pg_temp.ids values ('read', pg_temp.create_behavior('Read')), ('occurrence', gen_random_uuid()), ('session', gen_random_uuid()),
+  ('pending', gen_random_uuid()), ('failed', gen_random_uuid());
 reset role;
 
 -- An opportunity Occurrence with 30 minutes of tracked time.
@@ -104,6 +107,10 @@ insert into public.occurrence_time_sessions (id, user_id, occurrence_id, behavio
 select (select id from pg_temp.ids where name = 'session'), '40500000-0000-4000-8000-000000000001',
   (select id from pg_temp.ids where name = 'occurrence'), (select id from pg_temp.ids where name = 'read'),
   timestamptz '2026-12-10 11:00:00+00', timestamptz '2026-12-10 11:30:00+00';
+insert into public.reminder_deliveries (id, user_id, occurrence_id, channel, scheduled_send_at, status, error)
+select (select id from pg_temp.ids where name = state), '40500000-0000-4000-8000-000000000001',
+  (select id from pg_temp.ids where name = 'occurrence'), 'browser_push', send_at, state, case when state = 'failed' then 'error' end
+from (values ('pending', timestamptz '2026-12-10 16:50:00+00'), ('failed', timestamptz '2026-12-10 16:40:00+00')) reminder(state, send_at);
 
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"40500000-0000-4000-8000-000000000001","role":"authenticated"}', true);
@@ -118,15 +125,15 @@ declare
   occurrence jsonb;
   refused boolean := false;
 begin
-  if cadence_private.account_sync_current_contract() <> 13 then
-    raise exception 'Expected account sync contract 13, found %.', cadence_private.account_sync_current_contract();
+  if cadence_private.account_sync_current_contract() <> 14 then
+    raise exception 'Expected account sync contract 14, found %.', cadence_private.account_sync_current_contract();
   end if;
 
   -- An Occurrence that still has tracked time is not deleted.
-  snapshot := public.read_account_sync_snapshot(13);
+  snapshot := public.read_account_sync_snapshot(14);
   occurrence := pg_temp.entity(snapshot, 'occurrence', o::text);
   begin
-    perform public.apply_account_sync_plan(pg_temp.sync_payload(13, snapshot, jsonb_build_array(jsonb_build_object(
+    perform public.apply_account_sync_plan(pg_temp.sync_payload(14, snapshot, jsonb_build_array(jsonb_build_object(
         'kind', 'occurrence', 'id', o::text, 'operation', 'delete', 'expected', occurrence)),
       pg_temp.merged(snapshot, jsonb_build_array(jsonb_build_object('kind', 'occurrence', 'id', o::text, 'value', null))),
       repeat('4', 64)));
@@ -138,12 +145,12 @@ begin
   end if;
 
   -- Resetting tracked time on a device: the time session delete applies, the Occurrence stays.
-  snapshot := public.read_account_sync_snapshot(13);
+  snapshot := public.read_account_sync_snapshot(14);
   session := pg_temp.entity(snapshot, 'time_session', session_id::text);
   if session is null then
-    raise exception 'Contract 13 does not read the time session.';
+    raise exception 'Contract 14 does not read the time session.';
   end if;
-  perform public.apply_account_sync_plan(pg_temp.sync_payload(13, snapshot, jsonb_build_array(jsonb_build_object(
+  perform public.apply_account_sync_plan(pg_temp.sync_payload(14, snapshot, jsonb_build_array(jsonb_build_object(
       'kind', 'time_session', 'id', session_id::text, 'operation', 'delete', 'expected', session)),
     pg_temp.merged(snapshot, jsonb_build_array(jsonb_build_object('kind', 'time_session', 'id', session_id::text, 'value', null))),
     repeat('5', 64)));
@@ -154,11 +161,36 @@ begin
     raise exception 'Deleting a time session removed its Occurrence.';
   end if;
 
-  -- Behaviors and import rows stay protected.
-  snapshot := public.read_account_sync_snapshot(13);
+  -- A pending reminder leaves on its own; a failed one leaves only with its Occurrence.
+  snapshot := public.read_account_sync_snapshot(14);
   refused := false;
   begin
-    perform public.apply_account_sync_plan(pg_temp.sync_payload(13, snapshot, jsonb_build_array(jsonb_build_object(
+    perform public.apply_account_sync_plan(pg_temp.sync_payload(14, snapshot, jsonb_build_array(jsonb_build_object(
+        'kind', 'reminder_delivery', 'id', (select id from pg_temp.ids where name = 'failed')::text, 'operation', 'delete',
+        'expected', pg_temp.entity(snapshot, 'reminder_delivery', (select id from pg_temp.ids where name = 'failed')::text))),
+      pg_temp.merged(snapshot, jsonb_build_array(jsonb_build_object('kind', 'reminder_delivery', 'id', (select id from pg_temp.ids where name = 'failed')::text, 'value', null))),
+      repeat('7', 64)));
+  exception when others then
+    refused := sqlerrm = 'A reminder can be deleted only with its Occurrence.';
+  end;
+  if not refused then
+    raise exception 'A failed reminder left without its Occurrence.';
+  end if;
+  perform public.apply_account_sync_plan(pg_temp.sync_payload(14, snapshot, jsonb_build_array(jsonb_build_object(
+      'kind', 'reminder_delivery', 'id', (select id from pg_temp.ids where name = 'pending')::text, 'operation', 'delete',
+      'expected', pg_temp.entity(snapshot, 'reminder_delivery', (select id from pg_temp.ids where name = 'pending')::text))),
+    pg_temp.merged(snapshot, jsonb_build_array(jsonb_build_object('kind', 'reminder_delivery', 'id', (select id from pg_temp.ids where name = 'pending')::text, 'value', null))),
+    repeat('8', 64)));
+  if exists (select 1 from public.reminder_deliveries where id = (select id from pg_temp.ids where name = 'pending'))
+    or not exists (select 1 from public.occurrences where id = o) then
+    raise exception 'The pending reminder delete did not apply alone.';
+  end if;
+
+  -- Behaviors and import rows stay protected.
+  snapshot := public.read_account_sync_snapshot(14);
+  refused := false;
+  begin
+    perform public.apply_account_sync_plan(pg_temp.sync_payload(14, snapshot, jsonb_build_array(jsonb_build_object(
         'kind', 'behavior', 'id', b::text, 'operation', 'delete', 'expected', pg_temp.entity(snapshot, 'behavior', b::text))),
       pg_temp.merged(snapshot, jsonb_build_array(jsonb_build_object('kind', 'behavior', 'id', b::text, 'value', null))),
       repeat('6', 64)));

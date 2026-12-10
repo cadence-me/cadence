@@ -1967,6 +1967,8 @@ describe("review answers keep what only the other side changed (Ticket 405, roun
     expect(result.conflicts).toEqual([]);
     expect(result.mergedEntities.filter(({ kind }) => kind === "reminder_delivery").map(({ id }) => id)).toEqual(["delivery-2"]);
     expect(result.localWrites).toContainEqual(expect.objectContaining({ kind: "reminder_delivery", id: "delivery", operation: "delete" }));
+    const alone = plan(rows(delivery()), rows(delivery()), rows());
+    expect(alone.mergedEntities.filter(({ kind }) => kind === "reminder_delivery").map(({ id }) => id)).toEqual(["delivery"]);
     const sent = plan(rows(delivery(sentDelivery)), rows(delivery(sentDelivery)), rows());
     expect(sent.mergedEntities.filter(({ kind }) => kind === "reminder_delivery").map(({ id }) => id)).toEqual(["delivery"]);
   });

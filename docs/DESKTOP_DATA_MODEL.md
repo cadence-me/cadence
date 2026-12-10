@@ -1065,7 +1065,7 @@ account: both steps are the owner's. Idempotency keys include the contract, so n
 14 plan reuses a contract 13 receipt; a contract 13 receipt is only looked up to recover an
 attempt that already applied.
 
-Two changes in `sync_apply.rs`:
+Three changes in `sync_apply.rs`:
 
 1. **Time session deletes (B21).** "Reset tracked time" deletes an Occurrence's sessions;
    sync apply now accepts a `time_session` delete, as Postgres does after migration
@@ -1076,3 +1076,10 @@ Two changes in `sync_apply.rs`:
    first) already set the intervention's `occurrence_id` to null (`ON DELETE SET NULL`).
    The intervention's compare-and-set now expects that null instead of refusing with "A
    local record changed after sync planning."
+3. **Regenerated reminders.** A store that regenerates an Occurrence's reminders replaces
+   a pending row with a new one at the same send time, and the merge then deletes the
+   other store's old row. Sync apply now accepts a `reminder_delivery` delete without
+   its Occurrence when the expected row is pending, unsent, unclaimed and not imported
+   (Postgres does the same after migration `20261210180833`);
+   any other reminder still leaves only with its Occurrence ("Account sync can delete a
+   reminder only with its Occurrence.").

@@ -1581,7 +1581,25 @@ release must be available first.
   current configuration event, so a moved Occurrence keeps its lineage only when that is
   the current event. A Behavior detached from the parent the account's copy has gets no
   inheritance, position 0 and no selection of the parent's times
-  (`normalize_behavior_parent_link`).
+  (`normalize_behavior_parent_link`). A Behavior whose configuration snapshot the merge
+  leaves equal to the account's keeps the account's legacy mirror columns
+  (`recurrence_rule`, `scheduled_time`), since the account accepts a configuration column
+  change only with a configuration event.
+- **Regenerated reminders.** A pending reminder nothing has claimed, sent or imported is
+  a plan, not history. When one side replaced it with a new pending row at the same
+  Occurrence, channel and send time (the Occurrence stays there) and the other side left
+  the old row as it was, the old row leaves too: the account admits one reminder per
+  Occurrence, channel and send time. Both stores accept that delete without the
+  Occurrence: the Mac's apply and, in migration
+  `20261210180833_account_sync_time_session_deletes.sql`, `apply_account_sync_plan`
+  (its guard "A reminder can be deleted only with its Occurrence." now exempts such a
+  row). Without a replacement, a reminder one side removed still comes back, and a
+  claimed, sent, failed or cancelled reminder still leaves only with its Occurrence.
+- **Reviewed answers that move a step.** An answer that settles a step's place takes the
+  group of each parent it names from the chosen side, unless the parent has an answer of
+  its own; a parent only the other side has stays as that side made it. Where an answer
+  leaves an Unresolved Occurrence unchanged and only delete semantics cleared its removed
+  time on that side, it follows the other side's deletion.
 
 Fixture: `tests/sql/ticket-405-time-session-deletes.sql`. Hosted state (2026-12-10): not
 pushed to the hosted database; awaiting the owner.

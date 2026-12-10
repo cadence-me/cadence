@@ -141,9 +141,10 @@ export function resolveAccountSync(input: Readonly<{ accountLinkId?: string; bas
       return;
     }
     if (base?.kind === "reminder_delivery" && (!left || !right) && (left || right) && disposableReminder(base) && same(left ?? right, base)
-      && (!left ? local : hosted).has(`occurrence:${field(base.value, "occurrence_id")}`)) {
+      && regeneratedReminder(base, !left ? local : hosted)) {
       // A pending reminder nothing claimed or sent is a plan, not history: the side that
-      // regenerated its Occurrence's reminders deleted it, and the unchanged copy follows.
+      // regenerated it under a new id deleted it, and the unchanged copy follows (the
+      // account admits one reminder per Occurrence, channel and send time).
       return;
     }
     if (base?.kind === "time_session" && (!left || !right)) {
@@ -475,6 +476,16 @@ function referencedOrProtectedOccurrenceIds(baseline: Map<string, AccountSyncEnt
     if (entity.kind === "note_shortcut_state") for (const id of noteShortcutState(entity).excluded) protectedIds.add(id);
   }
   return protectedIds;
+}
+
+/** The deleting side holds a pending replacement at the reminder's Occurrence, channel and send time. */
+function regeneratedReminder(base: AccountSyncEntity, deleter: Map<string, AccountSyncEntity>): boolean {
+  const identity = (entity: AccountSyncEntity) => canonical(["occurrence_id", "channel", "scheduled_send_at"].map((name) => field(entity.value, name)));
+  if (!deleter.has(`occurrence:${field(base.value, "occurrence_id")}`)) return false;
+  for (const entity of deleter.values()) {
+    if (entity.kind === "reminder_delivery" && entity.id !== base.id && disposableReminder(entity) && identity(entity) === identity(base)) return true;
+  }
+  return false;
 }
 
 /** A planned reminder nothing has claimed or sent leaves with its Occurrence on both stores. */
