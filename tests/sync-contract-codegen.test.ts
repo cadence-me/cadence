@@ -191,10 +191,10 @@ describe("generated Rust (replaces the hand-written enum, row structs and upsert
     expect(rust).toMatch(/impl Behavior \{[^}]*UPSERT_REQUIRED[^\n]*"codegen_test_flag"/);
   });
 
-  it("keeps the Mac's two recorded upsert exceptions and requires every other later Behavior field", () => {
+  it("keeps the two owner-decided upsert exceptions and requires every other later Behavior field", () => {
     const behavior = kindOf(schema(), "behavior");
     const exceptions = behavior.fields.filter((field: { upsertMayOmit?: string }) => field.upsertMayOmit).map((field: { name: string }) => field.name);
-    // Drift found in the map: the hand-written list never named these two. Requiring them is an owner decision.
+    // Owner decision (Ticket 397): a Behavior upsert may omit these two. Not drift.
     expect(exceptions).toEqual(["archive_notes", "routine_schedule"]);
     const required = upsertRequired(behavior);
     expect(required).not.toContain("archive_notes");
@@ -202,6 +202,12 @@ describe("generated Rust (replaces the hand-written enum, row structs and upsert
     expect(required).toContain("where_kind");
     const later = behavior.fields.filter((field: { default?: unknown; upsertMayOmit?: string }) => field.default !== undefined && !field.upsertMayOmit).map((field: { name: string }) => field.name);
     expect(required).toEqual(expect.arrayContaining(later));
+  });
+
+  it("refuses an upsert exception that does not record an owner decision", () => {
+    const copy = schema();
+    kindOf(copy, "behavior").fields.find((field: { name: string }) => field.name === "end_on").upsertMayOmit = "The Mac would refuse older writes.";
+    expect(checkSchema(copy)).toEqual([expect.stringContaining('Field "behavior.end_on" has upsertMayOmit without an owner decision')]);
   });
 
   it("names a missing snapshot key", () => {
@@ -241,7 +247,7 @@ describe("kind flags against their hand-written Rust copies in sync_apply.rs", (
     copy.contract += 1;
     kindOf(copy, "period").fields.push({ name: "codegen_test_color", type: "string", nullable: true, since: copy.contract, default: null, serdeDefault: true });
     expect(renderRust(copy)).not.toContain("impl Period {");
-    kindOf(copy, "period").fields.at(-1).upsertMayOmit = "test";
+    kindOf(copy, "period").fields.at(-1).upsertMayOmit = "Owner decision (test)";
     expect(checkSchema(copy)).toEqual([expect.stringContaining('kind "period" has no upsertKeyCheck')]);
   });
 });

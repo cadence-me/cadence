@@ -44,7 +44,10 @@ export type AccountSyncFieldSpec = Readonly<{
   rust?: string;
   /** The Mac requires the key in an upsert although it has no `default`. */
   upsertRequired?: true;
-  /** The Mac accepts an upsert without the key although it has a `default`. States why. */
+  /**
+   * The Mac accepts an upsert without the key although it has a `default`. Only the owner relaxes
+   * the Mac's upsert check, so the text starts with "Owner decision" and names the ticket.
+   */
   upsertMayOmit?: string;
   /** The owner column; sync strips it and every client fills in its own owner. */
   owner?: true;
@@ -150,7 +153,7 @@ export const ACCOUNT_SYNC_SCHEMA = {
       fields: [
         { name: "active", type: "boolean" },
         { name: "alongside", type: "boolean", nullable: true, since: 10, default: null, serdeDefault: true, doc: ["/// D33 (migration 0029): the person's alongside answer; None is unanswered."] },
-        { name: "archive_notes", type: "json", default: [], rust: "Vec<BehaviorArchiveNote>", serdeDefault: true, upsertMayOmit: "Drift kept on purpose: the Mac has never required this key in a Behavior upsert (sync_apply.rs before the generated table). Requiring it would make the Mac stricter; an owner decision." },
+        { name: "archive_notes", type: "json", default: [], rust: "Vec<BehaviorArchiveNote>", serdeDefault: true, upsertMayOmit: "Owner decision (Ticket 397, December 10, 2026), not drift: a Behavior upsert may omit this key. The Mac has never required it, and requiring it would refuse writes the Mac accepts today." },
         { name: "archived_at", type: "string", nullable: true },
         { name: "auto_archived_at", type: "string", nullable: true, default: null },
         { name: "browser_reminder_enabled", type: "boolean" },
@@ -165,7 +168,7 @@ export const ACCOUNT_SYNC_SCHEMA = {
         { name: "id", type: "string" },
         { name: "is_opportunity", type: "boolean", since: 8, default: false, serdeDefault: true, doc: ["/// Behaviors of Opportunity: in the opportunity pool; may then have no schedules."] },
         { name: "inherit_parent_schedule", type: "boolean", since: 9, default: false, serdeDefault: true },
-        { name: "routine_schedule", type: "json", nullable: true, since: 13, default: null, serdeDefault: true, upsertMayOmit: "Drift kept on purpose: contract 13 added this field but the hand-written Mac list was not extended (commit c8aa987c). Requiring it would make the Mac stricter; an owner decision." },
+        { name: "routine_schedule", type: "json", nullable: true, since: 13, default: null, serdeDefault: true, upsertMayOmit: "Owner decision (Ticket 397, December 10, 2026), not drift: a Behavior upsert may omit this key although contract 13 added it. The Mac has not required it since contract 13 (commit c8aa987c), and requiring it would refuse writes the Mac accepts today." },
         { name: "location_text", type: "string", nullable: true, default: null, serdeDefault: true },
         { name: "parent_behavior_id", type: "string", nullable: true, since: 9, default: null, serdeDefault: true, doc: ["/// Sub-behaviors (migration 0028): the parent Behavior, one level deep."] },
         { name: "pause_back_on", type: "string", nullable: true, since: 7, default: null },

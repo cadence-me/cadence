@@ -72,6 +72,7 @@ export function checkSchema(schema) {
         if (field.default === undefined) fail(`Field "${kind.kind}.${field.name}" was added at contract ${field.since} but has no default. Rule: an older row must read as something.`);
       }
       if (typeof field.serdeDefault === "string" && typeof field.default !== "string") fail(`Field "${kind.kind}.${field.name}" names a serde default function but has no string default for it to return.`);
+      if (field.upsertMayOmit !== undefined && !String(field.upsertMayOmit).startsWith("Owner decision")) fail(`Field "${kind.kind}.${field.name}" has upsertMayOmit without an owner decision. Rule: only the owner lets a Mac upsert omit a later field; an agent never adds an exception to make a check pass. Fix: remove upsertMayOmit so the generated UPSERT_REQUIRED names the field, or ask the owner and record the answer as "Owner decision (Ticket <n>, <date>): <why>".`);
       if (field.upsertMayOmit !== undefined && field.default === undefined) fail(`Field "${kind.kind}.${field.name}" has upsertMayOmit but no default, so nothing requires it anyway. Remove upsertMayOmit.`);
       if ((field.upsertMayOmit !== undefined || field.upsertRequired) && kind.upsertKeyCheck !== true) fail(`Field "${kind.kind}.${field.name}" has upsertRequired or upsertMayOmit, but kind "${kind.kind}" has no upsertKeyCheck, so the Mac checks no upsert keys for it. Remove the field flag, or add upsertKeyCheck and read ${kind.rust}::UPSERT_REQUIRED in sync_apply.rs.`);
     }
