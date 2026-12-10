@@ -285,7 +285,9 @@ digest on every account and returns the count (a digest that is not 64 lowercase
 characters removes nothing). `apple_sign_in_receive_notification(notification_jti_digest,
 notification_type, apple_subject_digest)` returns `(replayed, forgotten_count)`: in one
 transaction it deletes receipts older than a day, records the receipt and, only when the
-`jti` digest is new, calls the forget function. Table
+`jti` digest is new, calls the forget function. A `jti` digest or subject digest that is
+not 64 lowercase hex characters, or another event type, is refused before a receipt is
+written. Table
 `cadence_calendar_private.apple_notification_receipts`: `jti_digest` (primary key, SHA-256
 of Apple's `jti` with a Cadence prefix), `event_type` (`consent-revoked` or
 `account-delete`), `received_at`. No Apple subject or email. RLS on, no grants to `anon` or

@@ -53,6 +53,11 @@ begin
   if notification_type is null or notification_type not in ('consent-revoked', 'account-delete') then
     raise exception 'invalid_notification_receipt';
   end if;
+  -- A malformed subject is refused before the receipt is written: a recorded receipt
+  -- that forgot nothing would answer the retry as a replay.
+  if apple_subject_digest is null or apple_subject_digest !~ '^[a-f0-9]{64}$' then
+    raise exception 'invalid_notification_receipt';
+  end if;
 
   delete from cadence_calendar_private.apple_notification_receipts r
     where r.received_at < now() - interval '1 day';

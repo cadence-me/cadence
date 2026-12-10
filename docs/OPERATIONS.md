@@ -1426,7 +1426,8 @@ verified notification is reported as `apple_notification_received` with `event_t
 `action` (`forgotten`, `replayed` or `ignored`); `forgotten` does not say whether any row
 existed. The migration `20261210174800_apple_sign_in_notification_receipts.sql` awaits the
 owner's approval to push to the hosted database; until it is pushed a forgetting event fails
-at the database and answers 503, and Apple retries. Other events: `apple_notification_rejected` (`reason`), `apple_notification_unavailable`
+at the database and answers 503, and Apple retries. Do not set
+`APPLE_SIGN_IN_NOTIFICATION_AUDIENCES` in production before that migration is pushed. Other events: `apple_notification_rejected` (`reason`), `apple_notification_unavailable`
 (503, so Apple may send it again). 20 rejected payloads a minute per address answer 429.
 
 **Client-secret rotation (every 5 months).** Apple rejects a client secret after its

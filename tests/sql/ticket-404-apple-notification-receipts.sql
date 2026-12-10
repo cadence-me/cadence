@@ -44,11 +44,23 @@ begin
     raise exception 'A null digest removed rows.';
   end if;
 
-  -- A malformed digest through the receipt function records the receipt and removes nothing.
-  select * into outcome from public.apple_sign_in_receive_notification(repeat('5', 64), 'account-delete', 'not-hex');
-  if outcome.replayed or outcome.forgotten_count <> 0 then
-    raise exception 'A malformed subject digest forgot tokens: %.', outcome;
-  end if;
+  -- A malformed or missing subject digest is refused before any receipt is written, so
+  -- the same notification can still act when it arrives with a valid subject.
+  foreach malformed in array array['not-hex', repeat('A', 64), '']
+  loop
+    begin
+      perform public.apple_sign_in_receive_notification(repeat('5', 64), 'account-delete', malformed);
+      raise exception 'A malformed subject digest was accepted.';
+    exception when raise_exception then
+      if sqlerrm <> 'invalid_notification_receipt' then raise; end if;
+    end;
+  end loop;
+  begin
+    perform public.apple_sign_in_receive_notification(repeat('5', 64), 'account-delete', null);
+    raise exception 'A null subject digest was accepted.';
+  exception when raise_exception then
+    if sqlerrm <> 'invalid_notification_receipt' then raise; end if;
+  end;
 
   -- First delivery of a consent-revoked for subject A removes exactly its two rows.
   select * into outcome from public.apple_sign_in_receive_notification(repeat('1', 64), 'consent-revoked', repeat('a', 64));
@@ -69,6 +81,9 @@ begin
   end if;
   if exists (select 1 from cadence_calendar_private.apple_notification_receipts where jti_digest = repeat('9', 64)) then
     raise exception 'A receipt older than a day was not pruned.';
+  end if;
+  if exists (select 1 from cadence_calendar_private.apple_notification_receipts where jti_digest = repeat('5', 64)) then
+    raise exception 'A refused subject digest recorded a receipt.';
   end if;
   if (select event_type from cadence_calendar_private.apple_notification_receipts where jti_digest = repeat('1', 64)) <> 'consent-revoked' then
     raise exception 'The receipt was not recorded.';
