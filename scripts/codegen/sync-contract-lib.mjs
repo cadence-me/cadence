@@ -34,7 +34,11 @@ export function storageOf(field) {
 
 const rowKinds = (schema) => schema.kinds.filter((kind) => kind.rust !== null);
 
-/** Keys a Mac must find in an upsert of the kind (fields added after it, minus the recorded exceptions). */
+/**
+ * Keys a Mac must find in an upsert of the kind: every field with a default (a field added after
+ * the kind) or upsertRequired, minus upsertMayOmit. Generated only for upsertKeyCheck kinds, whose
+ * validate_write arm reads it. A default on such a kind therefore also makes the Mac stricter.
+ */
 export function upsertRequired(kind) {
   return kind.fields.filter((field) => (field.default !== undefined || field.upsertRequired) && !field.upsertMayOmit).map((field) => field.name);
 }
@@ -69,6 +73,7 @@ export function checkSchema(schema) {
       }
       if (typeof field.serdeDefault === "string" && typeof field.default !== "string") fail(`Field "${kind.kind}.${field.name}" names a serde default function but has no string default for it to return.`);
       if (field.upsertMayOmit !== undefined && field.default === undefined) fail(`Field "${kind.kind}.${field.name}" has upsertMayOmit but no default, so nothing requires it anyway. Remove upsertMayOmit.`);
+      if ((field.upsertMayOmit !== undefined || field.upsertRequired) && kind.upsertKeyCheck !== true) fail(`Field "${kind.kind}.${field.name}" has upsertRequired or upsertMayOmit, but kind "${kind.kind}" has no upsertKeyCheck, so the Mac checks no upsert keys for it. Remove the field flag, or add upsertKeyCheck and read ${kind.rust}::UPSERT_REQUIRED in sync_apply.rs.`);
     }
     if (kind.rust !== null && !kind.fields.some((field) => field.owner)) fail(`Kind "${kind.kind}" has no owner field (user_id).`);
   }
@@ -271,98 +276,49 @@ export function checkDatabaseTypes(schema, tables) {
 }
 
 // ---------------------------------------------------------------------------
-// Parsers for Rust row types. The generated module is checked by byte comparison; these
-// parsers prove that the renderer's output means what the schema says (tests), and that
-// it equals the hand-written structs it replaced (the one-off equivalence script).
+// Hand-written Rust in sync_apply.rs that must agree with the schema's kind flags. The four
+// per-kind matches stay hand-written so the compiler forces a decision for a new kind; these
+// checks read their arguments so that a flag changed on one side only is reported.
 
-/** The AccountSyncEntityKind variants in order, or null when the enum is not in the text. */
-export function parseRustEnum(text) {
-  const body = /pub enum AccountSyncEntityKind \{([\s\S]*?)\n\}/.exec(text);
-  return body ? [...body[1].matchAll(/^\s*(\w+),$/gm)].map((match) => match[1]) : null;
-}
+export const RUST_SYNC_APPLY = "apps/desktop/src-tauri/src/local_store/sync_apply.rs";
+/** protectedDelete kinds that sync_apply.rs guards outside the shared delete refusal, and where. */
+export const RUST_PROTECTED_ELSEWHERE = new Map([
+  ["reminder_delivery", "validate_reminder_write accepts a reminder delete only together with its Occurrence's delete"],
+]);
 
-/** { Struct: { head: [lines above], fields: [{ name, rust, attrs, docs }] } } for every `pub struct` in the text. */
-export function parseRustStructs(text) {
-  const structs = {};
-  for (const match of text.matchAll(/((?:^(?:\/\/.*|#\[.*\])\n)*)pub struct (\w+) \{\n([\s\S]*?)\n\}/gm)) {
-    const fields = [];
-    let pending = [];
-    for (const line of match[3].split("\n")) {
-      const trimmed = line.trim();
-      const field = /^pub (\w+): (.+),$/.exec(trimmed);
-      if (field) {
-        fields.push({ name: field[1], rust: field[2], attrs: pending.filter((entry) => entry.startsWith("#[")), docs: pending.filter((entry) => entry.startsWith("//")) });
-        pending = [];
-      } else pending.push(trimmed);
-    }
-    structs[match[2]] = { head: match[1].split("\n").filter(Boolean), fields };
+/** appendOnly, protectedDelete and upsertKeyCheck against their Rust copies in sync_apply.rs. */
+export function checkRustKindFlags(schema, syncApply) {
+  const failures = [];
+  const fix = `Fix: make the flag in ${CONTRACT_MODULE} and the Rust in ${RUST_SYNC_APPLY} agree, or update checkRustKindFlags in scripts/codegen/sync-contract-lib.mjs if the Rust changed shape on purpose.`;
+  const byRust = new Map(rowKinds(schema).map((kind) => [kind.rust, kind.kind]));
+  const byVariant = new Map(schema.kinds.map((kind) => [variantOf(kind.kind), kind.kind]));
+  const compare = (what, found, want) => {
+    const missing = want.filter((kind) => !found.includes(kind));
+    const extra = found.filter((kind) => !want.includes(kind));
+    if (missing.length || extra.length) failures.push(`${RUST_SYNC_APPLY}: ${what} differs from the schema${missing.length ? `; the schema flags ${missing.join(", ")} and the Rust does not` : ""}${extra.length ? `; the Rust treats ${extra.join(", ")} so and the schema does not` : ""}. ${fix}`);
+  };
+  const sorted = (list) => [...new Set(list)].sort();
+  const flagged = (flag) => sorted(schema.kinds.filter((kind) => kind[flag] === true).map((kind) => kind.kind));
+  for (const call of ["row_write", "validate_row_write"]) {
+    const pattern = new RegExp(`(?<![\\w])${call}::<(\\w+)>\\(\\s*db,\\s*profile,\\s*write,\\s*!replacement,`, "g");
+    const history = sorted([...syncApply.matchAll(pattern)].map((match) => byRust.get(match[1]) ?? match[1]));
+    if (history.length === 0) failures.push(`${RUST_SYNC_APPLY}: cannot find a ${call} call with history = !replacement. ${fix}`);
+    else compare(`the ${call} calls that pass history = !replacement (appendOnly)`, history, flagged("appendOnly"));
   }
-  return structs;
-}
-
-/** { Struct: { table, json: [], bool: [] } } for every `impl StoredRow for`. */
-export function parseStoredRows(text) {
-  const stored = {};
-  const pattern = /impl StoredRow for (\w+) \{\s*const TABLE: &'static str = "(\w+)";\s*const JSON_COLUMNS: &'static \[&'static str\] = &\[([\s\S]*?)\];\s*const BOOL_COLUMNS: &'static \[&'static str\] = &\[([\s\S]*?)\];/g;
-  for (const match of text.matchAll(pattern)) {
-    stored[match[1]] = { table: match[2], json: [...match[3].matchAll(/"(\w+)"/g)].map((entry) => entry[1]), bool: [...match[4].matchAll(/"(\w+)"/g)].map((entry) => entry[1]) };
+  const guard = /&& write\.operation == AccountSyncOperation::Delete\s*&& matches!\(\s*write\.kind,([\s\S]*?)\)\s*\{/.exec(syncApply);
+  if (!guard) failures.push(`${RUST_SYNC_APPLY}: cannot find the delete refusal in validate_write. ${fix}`);
+  else {
+    const kinds = sorted([...guard[1].matchAll(/AccountSyncEntityKind::(\w+)/g)].map((match) => byVariant.get(match[1]) ?? match[1]));
+    compare("the delete refusal in validate_write (protectedDelete)", kinds, flagged("protectedDelete").filter((kind) => !RUST_PROTECTED_ELSEWHERE.has(kind)));
   }
-  return stored;
+  const upsert = sorted([...syncApply.matchAll(/(\w+)::UPSERT_REQUIRED/g)].map((match) => byRust.get(match[1]) ?? match[1]));
+  compare("the kinds whose UPSERT_REQUIRED the apply reads (upsertKeyCheck)", upsert, flagged("upsertKeyCheck"));
+  return failures;
 }
 
 const serdeAttr = (field) => (field.serdeDefault === true ? "#[serde(default)]" : typeof field.serdeDefault === "string" ? `#[serde(default = "${field.serdeDefault}")]` : null);
 const DERIVE = "#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]";
 const DENY = "#[serde(deny_unknown_fields)]";
-
-/**
- * The schema against parsed Rust: variant order, and per synced struct the derives,
- * deny_unknown_fields, field order, types, serde attributes, TABLE and the column lists.
- * Docs and comments are not compared.
- */
-export function compareRust(schema, { variants, structs, stored }, where) {
-  const failures = [];
-  const expected = schema.kinds.map((kind) => variantOf(kind.kind));
-  if (!variants) failures.push(`${where.enum}: cannot find "pub enum AccountSyncEntityKind".`);
-  else if (variants.join(",") !== expected.join(",")) {
-    const index = expected.findIndex((variant, position) => variants[position] !== variant);
-    const at = index === -1 ? expected.length : index;
-    failures.push(`${where.enum}: AccountSyncEntityKind differs from the schema's kinds at position ${at + 1} (Rust ${variants[at] ?? "(none)"}, schema ${expected[at] ?? "(none)"}). ${FIX_SCHEMA}`);
-  }
-  for (const kind of rowKinds(schema)) {
-    const struct = structs[kind.rust];
-    if (!struct) {
-      failures.push(`${where.rows}: no struct ${kind.rust} for kind "${kind.kind}". ${FIX_SCHEMA}`);
-      continue;
-    }
-    const attrs = struct.head.filter((line) => line.startsWith("#["));
-    if (attrs.join("\n") !== [DERIVE, DENY].join("\n")) failures.push(`${where.rows}: struct ${kind.rust} has attributes ${attrs.join(" ")}; expected ${DERIVE} ${DENY}. Rule: deny_unknown_fields is how an older Mac refuses a newer row.`);
-    const length = Math.max(struct.fields.length, kind.fields.length);
-    for (let index = 0; index < length; index += 1) {
-      const rust = struct.fields[index];
-      const field = kind.fields[index];
-      const label = `${kind.rust} field ${index + 1}`;
-      if (!rust || !field || rust.name !== field.name) {
-        failures.push(`${where.rows}: ${label} is ${rust?.name ?? "(none)"} in Rust and ${field?.name ?? "(none)"} in the schema ("${kind.kind}"). ${FIX_SCHEMA}`);
-        break;
-      }
-      if (rust.rust !== rustTypeOf(field)) failures.push(`${where.rows}: ${kind.rust}.${field.name} is ${rust.rust} in Rust and ${rustTypeOf(field)} from the schema. ${FIX_SCHEMA}`);
-      const attr = serdeAttr(field);
-      if (rust.attrs.join(" ") !== (attr ?? "")) failures.push(`${where.rows}: ${kind.rust}.${field.name} has serde attributes "${rust.attrs.join(" ")}" in Rust and "${attr ?? ""}" from the schema. ${FIX_SCHEMA}`);
-    }
-    const impl = stored[kind.rust];
-    if (!impl) {
-      failures.push(`${where.rows}: no "impl StoredRow for ${kind.rust}".`);
-      continue;
-    }
-    if (impl.table !== kind.table) failures.push(`${where.rows}: ${kind.rust}::TABLE is "${impl.table}", the schema says "${kind.table}". ${FIX_SCHEMA}`);
-    for (const [list, storage] of [["json", "json"], ["bool", "bool"]]) {
-      // db.rs only asks whether a column is in the list, so order does not matter here.
-      const want = kind.fields.filter((field) => storageOf(field) === storage).map((field) => field.name);
-      if ([...impl[list]].sort().join(",") !== [...want].sort().join(",")) failures.push(`${where.rows}: ${kind.rust}::${list.toUpperCase()}_COLUMNS is [${impl[list].join(", ")}], the schema's ${list} fields are [${want.join(", ")}]. ${FIX_SCHEMA}`);
-    }
-  }
-  return failures;
-}
 
 /** Keys of the JSON object built in import.rs snapshot(): every kind's snapshotKey must be one. */
 export function checkSnapshotKeys(schema, importRs) {
@@ -417,7 +373,7 @@ export function renderRust(schema) {
     lines.push(`    const BOOL_COLUMNS: &'static [&'static str] = ${rustList(kind.fields.filter((field) => storageOf(field) === "bool").map((field) => field.name))};`);
     lines.push("}");
     const required = upsertRequired(kind);
-    if (required.length > 0) {
+    if (kind.upsertKeyCheck === true) {
       lines.push(`impl ${kind.rust} {`);
       lines.push("    /// Keys an account sync upsert must name: each field added after the kind, minus recorded exceptions.");
       lines.push(`    pub const UPSERT_REQUIRED: &'static [&'static str] = ${rustList(required)};`);
@@ -433,69 +389,154 @@ export function renderRust(schema) {
 
 // ---------------------------------------------------------------------------
 // Add-only shape files: packages/core/src/sync-contract/shapes/contract-<n>.json.
-// The generator writes the current contract's file. Once a file is on origin/main it never
-// changes, so a shape edit without a new contract number fails here instead of being
-// regenerated consistently into every copy.
+// contract-13.json (the first) holds the whole shape a reader at contract 13 sees. Each later
+// file holds only what its contract added: new kinds, new fields and new row rules. The
+// generator writes every file from 13 to the current contract from the schema, so each one
+// is the schema seen at that contract. Once a file is on origin/main its content never
+// changes: a shape edit without a new contract fails here instead of being regenerated into
+// every copy, and so does an edit to a field that an older contract already published.
 
 export const SHAPES_DIRECTORY = "packages/core/src/sync-contract/shapes";
+/** The first contract with a shape file. */
+export const SHAPES_BASELINE = 13;
 export const shapePath = (contract) => `${SHAPES_DIRECTORY}/contract-${contract}.json`;
+const SHAPE_FILE = /^contract-(\d+)\.json$/;
 
-/** What a reader at the schema's contract sees: kinds, fields, defaults and row rules. No Rust or docs. */
-export function shapeOf(schema) {
-  const field = (entry) => ({
-    name: entry.name,
-    type: entry.type,
-    ...(entry.nullable ? { nullable: true } : {}),
-    ...(entry.since !== undefined ? { since: entry.since } : {}),
-    ...(entry.default !== undefined ? { default: entry.default } : {}),
-    ...(entry.owner ? { owner: true } : {}),
-    ...(entry.localOnly ? { localOnly: true } : {}),
-  });
+const byName = (left, right) => (left.name < right.name ? -1 : left.name > right.name ? 1 : 0);
+const fieldShape = (entry) => ({
+  name: entry.name,
+  type: entry.type,
+  ...(entry.nullable ? { nullable: true } : {}),
+  ...(entry.since !== undefined ? { since: entry.since } : {}),
+  ...(entry.default !== undefined ? { default: entry.default } : {}),
+  ...(entry.owner ? { owner: true } : {}),
+  ...(entry.localOnly ? { localOnly: true } : {}),
+});
+const ruleShape = (rule) => ({ contract: rule.contract, kind: rule.kind, rule: rule.rule });
+// Fields sorted by name: reordering a Rust struct is not a shape change.
+const kindShape = (kind, fields) => ({ kind: kind.kind, since: kind.since, table: kind.table, fields: [...fields].sort(byName).map(fieldShape) });
+const fieldSince = (kind, field) => field.since ?? kind.since;
+
+/**
+ * Contract n's shape file as data. At SHAPES_BASELINE: every kind, field and row rule a reader
+ * at that contract sees. Later: only what contract n added (kinds, fields of older kinds, row rules).
+ */
+export function shapeOf(schema, contract = schema.contract) {
+  if (contract === SHAPES_BASELINE) {
+    return {
+      contract,
+      rowRules: schema.rowRules.filter((rule) => rule.contract <= contract).map(ruleShape),
+      kinds: schema.kinds.filter((kind) => kind.since <= contract).map((kind) => kindShape(kind, kind.fields.filter((field) => fieldSince(kind, field) <= contract))),
+    };
+  }
   return {
-    contract: schema.contract,
-    rowRules: schema.rowRules.map((rule) => ({ contract: rule.contract, kind: rule.kind, rule: rule.rule })),
-    // Fields sorted by name: reordering a Rust struct is not a shape change.
-    kinds: schema.kinds.map((kind) => ({ kind: kind.kind, since: kind.since, table: kind.table, fields: [...kind.fields].sort((left, right) => (left.name < right.name ? -1 : left.name > right.name ? 1 : 0)).map(field) })),
+    contract,
+    rowRules: schema.rowRules.filter((rule) => rule.contract === contract).map(ruleShape),
+    kinds: schema.kinds.filter((kind) => kind.since === contract).map((kind) => kindShape(kind, kind.fields)),
+    fields: schema.kinds.filter((kind) => kind.since < contract).flatMap((kind) => [...kind.fields].filter((field) => field.since === contract).sort(byName).map((field) => ({ kind: kind.kind, ...fieldShape(field) }))),
   };
 }
 
-/** The shape file text: one kind header per line group and one field per line, so a diff names the field. */
-export function renderShape(schema) {
-  const shape = shapeOf(schema);
+const HEADER = {
+  baseline: `Generated by \`npm run codegen\` from ${CONTRACT_MODULE}. Do not edit. Add-only: once on origin/main this file never changes; a shape change needs a new contract.`,
+  delta: `Generated by \`npm run codegen\` from ${CONTRACT_MODULE}. Do not edit. Holds only what this contract added to the one before it. Add-only: once on origin/main this file never changes; a shape change needs a new contract.`,
+};
+
+/** Contract n's shape file text: one entry per line, so a diff names the kind or field. */
+export function renderShape(schema, contract = schema.contract) {
+  const shape = shapeOf(schema, contract);
+  const list = (key, entries, indent, render) => {
+    if (entries.length === 0) return [`${indent}${JSON.stringify(key)}: [],`];
+    return [`${indent}${JSON.stringify(key)}: [`, ...entries.flatMap((entry, index) => render(entry, index < entries.length - 1 ? "," : "")), `${indent}],`];
+  };
+  const kind = (entry, comma) => [
+    "    {", `      "kind": ${JSON.stringify(entry.kind)},`, `      "since": ${entry.since},`, `      "table": ${JSON.stringify(entry.table)},`,
+    ...list("fields", entry.fields, "      ", (field, after) => [`        ${JSON.stringify(field)}${after}`]).map((line, index, all) => (index === all.length - 1 ? line.replace(/,$/, "") : line)),
+    `    }${comma}`,
+  ];
   const lines = [
     "{",
-    `  "generatedFrom": ${JSON.stringify(`Generated by \`npm run codegen\` from ${CONTRACT_MODULE}. Do not edit. Add-only: once on origin/main this file never changes; a shape change needs a new contract.`)},`,
+    `  "generatedFrom": ${JSON.stringify(contract === SHAPES_BASELINE ? HEADER.baseline : HEADER.delta)},`,
     `  "contract": ${shape.contract},`,
-    '  "rowRules": [',
-    ...shape.rowRules.map((rule, index) => `    ${JSON.stringify(rule)}${index < shape.rowRules.length - 1 ? "," : ""}`),
-    "  ],",
-    '  "kinds": [',
+    ...list("rowRules", shape.rowRules, "  ", (rule, after) => [`    ${JSON.stringify(rule)}${after}`]),
+    ...list("kinds", shape.kinds, "  ", kind),
+    ...(shape.fields ? list("fields", shape.fields, "  ", (field, after) => [`    ${JSON.stringify(field)}${after}`]) : []),
   ];
-  shape.kinds.forEach((kind, index) => {
-    lines.push("    {", `      "kind": ${JSON.stringify(kind.kind)},`, `      "since": ${kind.since},`, `      "table": ${JSON.stringify(kind.table)},`, '      "fields": [');
-    kind.fields.forEach((entry, position) => lines.push(`        ${JSON.stringify(entry)}${position < kind.fields.length - 1 ? "," : ""}`));
-    lines.push("      ]", `    }${index < shape.kinds.length - 1 ? "," : ""}`);
-  });
-  lines.push("  ]", "}", "");
+  lines[lines.length - 1] = lines[lines.length - 1].replace(/,$/, "");
+  lines.push("}", "");
   return lines.join("\n");
 }
 
+/** JSON with sorted object keys and without generatedFrom: what a shape file means, not how it is laid out. */
+function shapeMeaning(value) {
+  if (Array.isArray(value)) return `[${value.map(shapeMeaning).join(",")}]`;
+  if (value && typeof value === "object") return `{${Object.keys(value).filter((key) => key !== "generatedFrom").sort().map((key) => `${JSON.stringify(key)}:${shapeMeaning(value[key])}`).join(",")}}`;
+  return JSON.stringify(value);
+}
+
+/** Entry name to meaning, so a difference can name the kind, field or row rule. */
+function shapeEntries(shape) {
+  const entries = new Map();
+  for (const rule of shape?.rowRules ?? []) entries.set(`row rule ${rule.kind}.${rule.rule}`, shapeMeaning(rule));
+  for (const kind of shape?.kinds ?? []) {
+    entries.set(`kind ${kind.kind}`, shapeMeaning({ ...kind, fields: undefined }));
+    for (const field of kind.fields ?? []) entries.set(`field ${kind.kind}.${field.name}`, shapeMeaning(field));
+  }
+  for (const field of shape?.fields ?? []) entries.set(`field ${field.kind}.${field.name}`, shapeMeaning(field));
+  return entries;
+}
+
+/** The entries that differ between two shapes, at most five, as one phrase. */
+function describeShapeDifference(published, expected) {
+  const left = shapeEntries(published);
+  const right = shapeEntries(expected);
+  const names = [...new Set([...left.keys(), ...right.keys()])].sort().filter((name) => left.get(name) !== right.get(name));
+  const phrase = (name) => (!left.has(name) ? `${name} added` : !right.has(name) ? `${name} removed` : `${name} changed`);
+  return names.length === 0 ? "the layout of the entries" : `${names.slice(0, 5).map(phrase).join(", ")}${names.length > 5 ? ` and ${names.length - 5} more` : ""}`;
+}
+
+function parseShape(text) {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+}
+
 /**
- * Published shapes stay as they were. `baseText(n)` is contract n's file at the merge base with
- * origin/main (null when absent there), `workingText(n)` the file in the working tree, and
- * `current` the text the schema renders for its own contract.
+ * The add-only rule. `files` lists the shapes directory (posix paths), `baseText(n)` is contract
+ * n's file at the merge base with origin/main (null when absent there) and `workingText(n)` the
+ * file in the working tree. Pass `baseText: null` when there is no Git data or no origin/main;
+ * the result then has a `skipped` reason. Returns { failures, skipped }.
  */
-export function checkPublishedShapes(schema, { baseText, workingText, current }) {
+export function checkPublishedShapes(schema, { files, baseText, workingText }) {
   const failures = [];
-  for (let contract = 1; contract <= schema.contract; contract += 1) {
-    const published = baseText(contract);
-    if (published === null) continue;
-    const file = shapePath(contract);
-    if (contract === schema.contract && current !== published) {
-      failures.push(`${file}: the shape of contract ${contract} changed (a kind, field, type, default or row rule), but contract ${contract} is already on origin/main. Rule: a published contract never changes shape; a Mac built for it reads every row by that shape. Fix: raise ACCOUNT_SYNC_CONTRACT to ${contract + 1} in ${CONTRACT_MODULE} (take the number from npm run ids:next), give the change since: ${contract + 1}, and run npm run codegen.`);
-    } else if (workingText(contract) !== published) {
-      failures.push(`${file} differs from origin/main or is missing. Rule: shape files are add-only; a published one never changes. Fix: restore it with "git checkout origin/main -- ${file}".`);
+  for (const file of files) {
+    const match = SHAPE_FILE.exec(file.slice(SHAPES_DIRECTORY.length + 1));
+    const contract = match ? Number(match[1]) : null;
+    if (!file.startsWith(`${SHAPES_DIRECTORY}/`) || contract === null || contract < SHAPES_BASELINE || contract > schema.contract || file !== shapePath(contract)) {
+      failures.push(`${file}: not a shape file of a contract from ${SHAPES_BASELINE} to ${schema.contract} (ACCOUNT_SYNC_CONTRACT). Rule: ${SHAPES_DIRECTORY} holds only contract-<n>.json files that the generator writes. Fix: delete the file; if it came from a renumbered branch, the generator writes the right one.`);
     }
   }
-  return failures;
+  if (baseText === null) return { failures, skipped: "no Git data or no refs/remotes/origin/main, so published shape files were not compared" };
+  let published = 0;
+  for (let contract = SHAPES_BASELINE; contract <= schema.contract; contract += 1) {
+    const text = baseText(contract);
+    if (text === null) continue;
+    published += 1;
+    const file = shapePath(contract);
+    const base = parseShape(text);
+    const expected = shapeOf(schema, contract);
+    if (shapeMeaning(base) !== shapeMeaning(expected)) {
+      const what = describeShapeDifference(base, expected);
+      failures.push(contract === schema.contract
+        ? `${file}: the shape of contract ${contract} changed (${what}), but contract ${contract} is already on origin/main. Rule: a published contract never changes shape; a Mac built for it reads every row by that shape. Fix: raise ACCOUNT_SYNC_CONTRACT to ${contract + 1} in ${CONTRACT_MODULE} (take the number from npm run ids:next), give the change since: ${contract + 1}, and run npm run codegen.`
+        : `${file}: the schema changes what contract ${contract} published (${what}), and contract ${contract} is already on origin/main. Rule: a published contract never changes shape; raising the contract cannot fix this, because a Mac built for ${contract} still reads by it. Fix: undo that change in ${CONTRACT_MODULE}; record new data as a new field or kind with since: ${schema.contract + 1}.`);
+    }
+    const working = workingText(contract);
+    if (working === null || shapeMeaning(parseShape(working)) !== shapeMeaning(base)) {
+      failures.push(`${file} differs from origin/main or is missing. Rule: shape files are add-only; a published one never changes meaning. Fix: restore it with "git checkout origin/main -- ${file}".`);
+    }
+  }
+  return { failures, skipped: published === 0 ? `origin/main holds no shape file for ${SHAPES_BASELINE === schema.contract ? `contract ${schema.contract}` : `contracts ${SHAPES_BASELINE} to ${schema.contract}`} yet, so the rule starts once ${shapePath(SHAPES_BASELINE)} is merged` : null };
 }

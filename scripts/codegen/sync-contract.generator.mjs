@@ -2,26 +2,33 @@
 //
 // generate() writes the Rust side: AccountSyncEntityKind, the synced row structs with their
 // StoredRow impls, the upsert key lists and the SQLite shape table
-// (apps/desktop/src-tauri/src/local_store/sync_contract.generated.rs), and the current
-// contract's add-only shape file (packages/core/src/sync-contract/shapes/contract-<n>.json).
+// (apps/desktop/src-tauri/src/local_store/sync_contract.generated.rs), and one add-only shape
+// file per contract from 13 to the current one (packages/core/src/sync-contract/shapes/).
 // TypeScript imports the contract module directly, so no TypeScript is generated.
 //
 // verify() compares the schema with every copy that stays hand-written because it is
 // immutable or produced elsewhere: the hosted registry rows in supabase/migrations, the
-// frozen column list in the contract smoke, lib/db/database.types.ts, and the import.rs
-// snapshot keys, and it refuses a change to a shape file that is already on origin/main.
-// It never writes a migration; it prints the registry INSERT to paste.
+// frozen column list in the contract smoke, lib/db/database.types.ts, the import.rs snapshot
+// keys and the kind flags in sync_apply.rs. Under `npm run codegen` those disagreements are
+// printed as warnings and the outputs are still written, because the outputs depend on the
+// schema alone; under `npm run codegen:check` they fail. A schema that breaks its own rules,
+// and a change to a shape file that is already on origin/main, fail in both modes and block
+// writing. It never writes a migration; it prints the registry INSERT to paste.
 import {
   CONTRACT_MODULE,
   CONTRACT_SMOKE,
   DATABASE_TYPES,
   RUST_GENERATED,
   RUST_IMPORT,
+  RUST_SYNC_APPLY,
+  SHAPES_BASELINE,
+  SHAPES_DIRECTORY,
   SUPABASE_MIGRATIONS,
   checkDatabaseTypes,
   checkFrozenSmoke,
-  checkRegistry,
   checkPublishedShapes,
+  checkRegistry,
+  checkRustKindFlags,
   checkSchema,
   checkSnapshotKeys,
   parseDatabaseTables,
@@ -38,37 +45,47 @@ export async function loadSchema(ctx) {
   return contract.ACCOUNT_SYNC_SCHEMA;
 }
 
+/** Disagreements with the hand-written copies (hosted registry, smoke, database types, Rust). */
+export function copyFailures(schema, ctx) {
+  const migrations = ctx.list(SUPABASE_MIGRATIONS).filter((file) => file.endsWith(".sql")).map((file) => ({ name: file, text: ctx.read(file) }));
+  return [
+    ...checkRegistry(schema, parseRegistry(migrations)),
+    ...checkFrozenSmoke(schema, parseFrozenSmoke(ctx.read(CONTRACT_SMOKE) ?? "")),
+    ...checkDatabaseTypes(schema, parseDatabaseTables(ctx.read(DATABASE_TYPES) ?? "")),
+    ...checkSnapshotKeys(schema, ctx.read(RUST_IMPORT) ?? ""),
+    ...checkRustKindFlags(schema, ctx.read(RUST_SYNC_APPLY) ?? ""),
+  ];
+}
+
+/** The add-only rule against origin/main. Without Git data (the Dagger containers) or origin/main it reports why it skipped. */
+export function shapeResult(schema, ctx) {
+  const base = ctx.git?.mergeBase() ?? null;
+  return checkPublishedShapes(schema, {
+    files: ctx.list(SHAPES_DIRECTORY),
+    baseText: base === null ? null : (contract) => ctx.git.show(base, shapePath(contract)),
+    workingText: (contract) => ctx.read(shapePath(contract)),
+  });
+}
+
 export const generator = {
   name: "sync-contract",
-  description: "Account sync contract: Rust row types and the add-only shape file from the schema; checks the hosted registry, SQL smoke and database types against it",
+  description: "Account sync contract: Rust row types and the add-only shape files from the schema; checks the hosted registry, SQL smoke, database types and sync_apply.rs against it",
   sources: [CONTRACT_MODULE],
   async generate(ctx) {
     const schema = await loadSchema(ctx);
-    return {
-      outputs: [
-        { path: RUST_GENERATED, content: renderRust(schema) },
-        { path: shapePath(schema.contract), content: renderShape(schema) },
-      ],
-    };
+    const shapes = [];
+    for (let contract = SHAPES_BASELINE; contract <= schema.contract; contract += 1) shapes.push({ path: shapePath(contract), content: renderShape(schema, contract) });
+    return { outputs: [{ path: RUST_GENERATED, content: renderRust(schema) }, ...shapes] };
   },
   async verify(ctx) {
     const schema = await loadSchema(ctx);
-    const failures = checkSchema(schema);
-    const migrations = ctx.list(SUPABASE_MIGRATIONS).filter((file) => file.endsWith(".sql")).map((file) => ({ name: file, text: ctx.read(file) }));
-    failures.push(...checkRegistry(schema, parseRegistry(migrations)));
-    failures.push(...checkFrozenSmoke(schema, parseFrozenSmoke(ctx.read(CONTRACT_SMOKE) ?? "")));
-    failures.push(...checkDatabaseTypes(schema, parseDatabaseTables(ctx.read(DATABASE_TYPES) ?? "")));
-    failures.push(...checkSnapshotKeys(schema, ctx.read(RUST_IMPORT) ?? ""));
-    // Without Git data (the Dagger containers) or origin/main, the add-only rule cannot be checked here;
-    // the CI verify job has both.
-    const base = ctx.git?.mergeBase() ?? null;
-    if (base !== null) {
-      failures.push(...checkPublishedShapes(schema, {
-        baseText: (contract) => ctx.git.show(base, shapePath(contract)),
-        workingText: (contract) => ctx.read(shapePath(contract)),
-        current: renderShape(schema),
-      }));
+    const shapes = shapeResult(schema, ctx);
+    if (shapes.skipped) console.warn(`sync-contract: note: the published-shape rule was skipped: ${shapes.skipped}.`);
+    const copies = copyFailures(schema, ctx);
+    if (!ctx.check && copies.length > 0) {
+      console.warn([`sync-contract: warning: ${copies.length} hand-written cop(ies) still disagree with the schema; npm run codegen:check fails until they agree.`, ...copies.map((failure) => `- ${failure}`)].join("\n"));
+      return [...checkSchema(schema), ...shapes.failures];
     }
-    return failures;
+    return [...checkSchema(schema), ...shapes.failures, ...copies];
   },
 };

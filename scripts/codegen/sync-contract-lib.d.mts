@@ -1,7 +1,6 @@
 // Types for the pure functions in sync-contract-lib.mjs (tests import them).
 /* eslint-disable @typescript-eslint/no-explicit-any -- the schema is checked at run time; tests pass mutated copies */
 type Schema = any;
-type RustFacts = { variants: string[] | null; structs: Record<string, { head: string[]; fields: { name: string; rust: string; attrs: string[]; docs: string[] }[] }>; stored: Record<string, { table: string; json: string[]; bool: string[] }> };
 export const CONTRACT_MODULE: string;
 export const RUST_GENERATED: string;
 export const RUST_IMPORT: string;
@@ -22,14 +21,14 @@ export function parseFrozenSmoke(text: string): { frozen: Record<string, string[
 export function checkFrozenSmoke(schema: Schema, parsed: ReturnType<typeof parseFrozenSmoke>): string[];
 export function parseDatabaseTables(text: string): Record<string, Record<string, string>>;
 export function checkDatabaseTypes(schema: Schema, tables: Record<string, Record<string, string>>): string[];
-export function parseRustEnum(text: string): string[] | null;
-export function parseRustStructs(text: string): RustFacts["structs"];
-export function parseStoredRows(text: string): RustFacts["stored"];
-export function compareRust(schema: Schema, facts: RustFacts, where: { enum: string; rows: string }): string[];
+export const RUST_SYNC_APPLY: string;
+export const RUST_PROTECTED_ELSEWHERE: Map<string, string>;
+export function checkRustKindFlags(schema: Schema, syncApply: string): string[];
 export function checkSnapshotKeys(schema: Schema, importRs: string): string[];
 export function renderRust(schema: Schema): string;
 export const SHAPES_DIRECTORY: string;
+export const SHAPES_BASELINE: number;
 export function shapePath(contract: number): string;
-export function shapeOf(schema: Schema): unknown;
-export function renderShape(schema: Schema): string;
-export function checkPublishedShapes(schema: Schema, sources: { baseText(contract: number): string | null; workingText(contract: number): string | null; current: string }): string[];
+export function shapeOf(schema: Schema, contract?: number): unknown;
+export function renderShape(schema: Schema, contract?: number): string;
+export function checkPublishedShapes(schema: Schema, sources: { files: string[]; baseText: ((contract: number) => string | null) | null; workingText(contract: number): string | null }): { failures: string[]; skipped: string | null };

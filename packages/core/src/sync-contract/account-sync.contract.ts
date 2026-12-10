@@ -8,12 +8,17 @@
 // To add a synced column to an existing kind:
 // 1. Add the field below with `since: <new contract>` and `default: <value an older row reads as>`.
 // 2. Raise ACCOUNT_SYNC_CONTRACT to that contract (take the number from `npm run ids:next`).
-// 3. Write the hosted migration (ALTER TABLE plus the registry row that
-//    `node scripts/codegen.mjs --only sync-contract --check` prints) and the SQLite migration,
-//    then regenerate lib/db/database.types.ts. Codegen writes nothing while the schema and the
-//    hosted types disagree.
-// 4. Run `npm run codegen` and commit the generated Rust and the new shapes/contract-<n>.json.
+// 3. Run `npm run codegen`. It writes the generated Rust and the new shapes/contract-<n>.json,
+//    and warns about every hand-written copy that still disagrees, with the registry INSERT to
+//    paste into the new hosted migration.
+// 4. Write the hosted migration (ALTER TABLE plus that INSERT) and the SQLite migration, then
+//    regenerate lib/db/database.types.ts. `npm run codegen:check` (in `npm run verify`) fails
+//    until every copy agrees.
 // The migrations, validators and merge rules stay hand-written; this module holds no rules.
+// The kind flags drive TypeScript directly. Their Rust copies stay hand-written in
+// sync_apply.rs (the history argument, the delete refusal, the UPSERT_REQUIRED reads);
+// codegen:check compares them with appendOnly, protectedDelete and upsertKeyCheck. readOnly,
+// privateFirstLink and exactShape have no Rust copy.
 //
 // No runtime imports: scripts load this file on its own.
 
@@ -72,6 +77,8 @@ export type AccountSyncKindSpec = Readonly<{
   privateFirstLink?: true;
   /** TypeScript refuses a row whose keys differ from `fields` (minus the owner). */
   exactShape?: true;
+  /** The Mac refuses an upsert without a key of the generated `UPSERT_REQUIRED` (see upsertRequired in the generator library). */
+  upsertKeyCheck?: true;
   /** Rust comment lines above the struct, verbatim. */
   rustComment?: readonly string[];
   /** Columns that refer to another synced row. `optional` parents may be null. */
@@ -137,7 +144,7 @@ export const ACCOUNT_SYNC_SCHEMA = {
     },
     {
       kind: "behavior", since: 1, table: "behaviors", rust: "Behavior", snapshotKey: "graphs", snapshotMember: "behavior",
-      protectedDelete: true,
+      protectedDelete: true, upsertKeyCheck: true,
       parents: [{ field: "category_id", kind: "category", optional: true }, { field: "current_configuration_event_id", kind: "configuration_event", optional: true }, { field: "parent_behavior_id", kind: "behavior", optional: true }],
       hostedOnly: [],
       fields: [
@@ -251,7 +258,7 @@ export const ACCOUNT_SYNC_SCHEMA = {
       ],
     },
     {
-      kind: "occurrence", since: 1, table: "occurrences", rust: "Occurrence", snapshotKey: "occurrences",
+      kind: "occurrence", since: 1, table: "occurrences", rust: "Occurrence", snapshotKey: "occurrences", upsertKeyCheck: true,
       parents: [{ field: "behavior_id", kind: "behavior" }, { field: "behavior_configuration_event_id", kind: "configuration_event", optional: true }, { field: "behavior_schedule_slot_id", kind: "schedule_slot", optional: true }],
       hostedOnly: ["effective_end_at", "effective_start_at"],
       fields: [
