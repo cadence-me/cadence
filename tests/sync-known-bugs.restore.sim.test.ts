@@ -77,34 +77,34 @@ describe.skipIf(!config)("known sync bugs: BehaviorLog restore on a Mac", () => 
     });
   }, 120_000);
 
-  // Correct behavior: both stores set imported_interventions.occurrence_id to null when the
-  // Occurrence is deleted, so the merge should accept the web's delete and keep the restored
-  // passive intervention with no Occurrence. Today the merged graph keeps the dangling id and
-  // resolveAccountSync throws on every attempt.
-  it("known bug: a restored reminder history row pointing at an Occurrence the web deleted stops sync for good", async () => {
-    await withScript(config!, "known-restore-intervention", "2026-12-01T15:00:00Z", async ({ world, macA, macB, web, sync }) => {
+  // Fixed by Ticket 405 (B6): both stores set imported_interventions.occurrence_id to null
+  // when the Occurrence is deleted, and so does the merge: it accepts the web's delete and
+  // keeps the restored passive intervention with no Occurrence.
+  it("a restored reminder history row pointing at an Occurrence the web deleted keeps the row without it", async () => {
+    await withScript(config!, "restore-intervention", "2026-12-01T15:00:00Z", async ({ world, macA, macB, web, sync }) => {
       await web.createBehavior(dailyBehavior("water", ["09:00"]));
-      // The hosted reminder job plans deliveries; the Mac receives them with the account.
       await web.planReminders();
       expect((await sync(macA)).state).toBe("current");
       const bytes = await backUp(world, macA);
-      // Restoring the Mac's own fresh backup turns every reminder delivery into a passive
-      // imported intervention that points at its Occurrence.
       expect((await restore(world, macA, bytes)).status).toBe("applied");
-      expect((await world.macEntities(macA)).filter((row) => row.kind === "imported_intervention").length).toBeGreaterThan(0);
-      // Before the Mac syncs (offline), the person moves the time on the web with the edit
-      // form, which posts the same schedule and slot ids; the 09:00 Occurrences go.
+      const restored = (await world.macEntities(macA)).filter((row) => row.kind === "imported_intervention").map((row) => row.id).sort();
+      expect(restored.length).toBeGreaterThan(0);
       const [water] = await web.behaviors();
       const retimed = valuesFromGraph(water!);
       retimed.scheduledTime = "10:00";
       retimed.schedules[0]!.timeEntries[0]!.startTime = "10:00";
       await web.updateBehavior(water!, retimed);
-      const first = await sync(macA);
-      expect(first.state).toBe("failed");
-      expect(first.state === "failed" && first.message).toMatch(/^The account imported_intervention [0-9a-f-]{36} references missing occurrence [0-9a-f-]{36}; read a complete graph before synchronizing\.$/);
+      expect(await sync(macA)).toMatchObject({ state: "current" });
+      const hosted = (await world.hostedEnvelope()).entities;
+      const occurrences = new Set(hosted.filter((row) => row.kind === "occurrence").map((row) => row.id));
+      const interventions = hosted.filter((row) => row.kind === "imported_intervention");
+      expect(interventions.map((row) => row.id).sort()).toEqual(restored);
+      for (const row of interventions) {
+        const occurrenceId = (row.value as { occurrence_id: string | null }).occurrence_id;
+        if (occurrenceId !== null) expect(occurrences.has(occurrenceId)).toBe(true);
+      }
       await world.restart(macA);
-      expect(await sync(macA)).toEqual(first);
-      // The other Mac is unaffected, and never receives the restore.
+      expect(await sync(macA)).toMatchObject({ state: "current" });
       expect((await sync(macB)).state).toBe("current");
     });
   }, 120_000);

@@ -205,9 +205,11 @@ fn apply_mode(
             AccountSyncEntityKind::ImportedNote => {
                 row_write::<ImportedNote>(db, profile, write, false, false)?
             }
-            AccountSyncEntityKind::ImportedIntervention => {
-                row_write::<ImportedIntervention>(db, profile, write, false, false)?
-            }
+            // Ticket 405 (B6): deleting the Occurrence earlier in this plan already set the
+            // row's occurrence_id to null (ON DELETE SET NULL), as the plan expects next.
+            AccountSyncEntityKind::ImportedIntervention => row_write::<ImportedIntervention>(
+                db, profile, &after_occurrence_deletes(write, &occurrence_deletes), false, false,
+            )?,
             AccountSyncEntityKind::ReminderDelivery => {
                 row_write::<ReminderDelivery>(db, profile, write, false, false)?
             }
@@ -1059,6 +1061,18 @@ where
             Ok(())
         }
     }
+}
+
+/// The expected row once this plan's Occurrence deletes have run: a reference to a deleted
+/// Occurrence reads as null, as the foreign key's ON DELETE SET NULL leaves it.
+fn after_occurrence_deletes(write: &AccountSyncWrite, occurrence_deletes: &HashSet<String>) -> AccountSyncWrite {
+    let mut next = write.clone();
+    if let Some(Value::Object(expected)) = next.expected.as_mut() {
+        if expected.get("occurrence_id").and_then(Value::as_str).is_some_and(|id| occurrence_deletes.contains(id)) {
+            expected.insert("occurrence_id".into(), Value::Null);
+        }
+    }
+    next
 }
 
 fn owned_value(profile: &str, value: &Value) -> db::Result<Value> {

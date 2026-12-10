@@ -80,39 +80,34 @@ describe.skipIf(!config)("known sync bugs: timezone", () => {
     }
   }, 60_000);
 
-  it("known bug: a Mac timezone change saved before a Behavior added on the web reaches it fails every sync with the server timezone rule", async () => {
-    await withScript(config!, "tz-known-rule", "2026-12-01T15:00:00Z", async ({ world, macA, a, web, wait, sync }) => {
+  // Fixed by Ticket 405 (B11): the merge moves the Behavior the web added meanwhile to the
+  // Mac's new timezone, with its configuration event, and the sync completes.
+  it("a Mac timezone change saved before a Behavior added on the web reaches it moves that Behavior too", async () => {
+    await withScript(config!, "tz-rule", "2026-12-01T15:00:00Z", async ({ macA, a, web, wait, sync }) => {
       await a.setTimezone("Europe/Madrid");
       await web.createBehavior(dailyBehavior("Walk", ["18:00"]));
       wait({ minutes: 5 });
-      // Correct: the merge moves the new Walk to Madrid (or asks) and the sync completes.
-      // Today every attempt, a restart, and saving the timezone again all fail the same way;
-      // only saving the same timezone on the web clears it.
-      const rule = { state: "failed", message: "A profile timezone change requires a timezone write for every active Behavior." };
-      expect(await sync(macA)).toEqual(rule);
-      await world.restart(macA);
-      wait({ hours: 24 });
-      expect(await sync(macA)).toEqual(rule);
-      await a.setTimezone("Europe/Madrid");
-      expect(await sync(macA)).toEqual(rule);
-      expect((await web.profile()).timezone).toBe("America/New_York");
+      expect(await sync(macA)).toMatchObject({ state: "current" });
+      expect((await web.profile()).timezone).toBe("Europe/Madrid");
+      expect(zones(await web.behaviors())).toEqual([["Walk", true, "Europe/Madrid"]]);
+      expect(zones(await a.behaviors())).toEqual([["Walk", true, "Europe/Madrid"]]);
+      expect(await sync(macA)).toMatchObject({ state: "current" });
     });
   }, 60_000);
 
-  it("known bug: a Behavior created on a Mac in the old timezone merges after a timezone change and that Mac's Timeline fails", async () => {
-    await withScript(config!, "tz-known-old-zone-create", "2026-12-01T15:00:00Z", async ({ world, macA, macB, a, b, web, wait, sync }) => {
+  it("a Behavior created on a Mac in the old timezone moves to the new one and that Mac's Timeline loads", async () => {
+    await withScript(config!, "tz-old-zone-create", "2026-12-01T15:00:00Z", async ({ world, macA, macB, a, b, web, wait, sync }) => {
       await a.setTimezone("Europe/Madrid");
       expect((await sync(macA)).state).toBe("current");
       wait({ minutes: 5 });
       // Mac B has not synced since, so it still holds New York.
       await b.createBehavior(dailyBehavior("Walk", ["18:00"]));
       expect((await sync(macB)).state).toBe("current");
-      // Correct: the merged Walk is in Madrid. Today it stays in New York everywhere while the
-      // profile is Madrid, and Mac B's Timeline fails until someone saves a timezone again.
+      // Fixed by Ticket 405 (B11): the merged Walk is in Madrid on every copy.
       expect((await web.profile()).timezone).toBe("Europe/Madrid");
-      expect(zones(await web.behaviors())).toEqual([["Walk", true, "America/New_York"]]);
+      expect(zones(await web.behaviors())).toEqual([["Walk", true, "Europe/Madrid"]]);
       world.use(macB);
-      expect(await outcome(() => loadLocalTimeline(7, world.now))).toBe(MAC_COVERAGE);
+      expect(await outcome(() => loadLocalTimeline(7, world.now))).toBe("ok");
     });
   }, 60_000);
 
