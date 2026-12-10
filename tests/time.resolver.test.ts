@@ -1,4 +1,3 @@
-import { Temporal } from "@js-temporal/polyfill";
 import { describe, expect, it } from "vitest";
 import {
   currentInstant,
@@ -40,9 +39,14 @@ describe("time helper: now and today", () => {
   });
 
   it("reads the system clock only through the web runtime's clock", () => {
-    const before = Temporal.Now.instant();
+    // The Temporal polyfill adds a sub-millisecond offset carried over from an
+    // earlier call, so two instants can step backwards within one millisecond.
+    // Compare whole milliseconds against Date.now(), which never does.
+    const before = Date.now();
     const now = currentInstant(systemClock);
-    expect(Temporal.Instant.compare(now, before)).toBeGreaterThanOrEqual(0);
+    const after = Date.now();
+    expect(now.epochMilliseconds).toBeGreaterThanOrEqual(before);
+    expect(now.epochMilliseconds).toBeLessThanOrEqual(after);
   });
 });
 
