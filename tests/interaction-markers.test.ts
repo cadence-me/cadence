@@ -9,6 +9,8 @@ import { generator } from "../scripts/codegen/interaction-markers.generator.mjs"
 import {
   describeLockDrift,
   diskReader,
+  importGraph,
+  inspectDesktopReach,
   inspectSourceLinks,
   legacyMarkerMatches,
   LOCK_PATH,
@@ -94,7 +96,7 @@ describe("interaction-markers generator", () => {
     expect(result.exitCode).toBe(0);
   });
 
-  it("writes one sorted line per unlinked control, excluded files included", async () => {
+  it("writes one sorted line per control, excluded files included, with an empty line between files", async () => {
     const { outputs } = await generator.generate(createContext({ root: repoRoot, check: true }));
     expect(outputs).toHaveLength(1);
     expect(outputs[0].path).toBe(LOCK_PATH);
@@ -103,24 +105,40 @@ describe("interaction-markers generator", () => {
     expect(value.markers).toEqual([...value.markers].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)));
     expect(value.markers).toContain("apps/desktop/src/settings-bench.tsx input[onChange]");
     expect(outputs[0].content.endsWith("}\n")).toBe(true);
+    // An empty line between files: a change to one file's lines stays one unchanged line away from the next file's, so Git merges both.
+    const lines = renderLock([
+      { path: "components/A.tsx", controls: [{ label: "input", ids: [] }, { label: "a", ids: [] }] },
+      { path: "components/B.tsx", controls: [{ label: "button", ids: [] }] },
+    ]).split("\n");
+    expect(lines.slice(2)).toEqual(['  "markers": [', '    "components/A.tsx a",', '    "components/A.tsx input",', "", '    "components/B.tsx button"', "  ]", "}", ""]);
+    expect(renderLock([])).toBe(`{\n  "generatedFrom": ${JSON.stringify(value.generatedFrom)},\n  "markers": []\n}\n`);
   });
 
-  it("leaves a fully self-linked file out, and a new unnamed control there fails even after regeneration", async () => {
+  it("keeps a line with its ids for each named control, and a new unnamed control in a named file fails even after regeneration", async () => {
     const file = "components/export/Copy.tsx";
     const annotated = `const a = (<><button data-interaction="INT-EXPORT-009" onClick={copy}>Copy</button><a data-interaction="INT-EXPORT-009" href="/">Help</a></>);`;
     const before = scanSource(file, annotated);
     expect(before.problems).toEqual([]);
-    expect(lockLines([{ path: file, controls: before.controls }])).toEqual([]);
+    expect(lockLines([{ path: file, controls: before.controls }])).toEqual([`${file} a@INT-EXPORT-009`, `${file} button[onClick]@INT-EXPORT-009`]);
+    const lock = parseLock(renderLock([{ path: file, controls: before.controls }]))!;
+    const driftTo = (text: string) =>
+      describeLockDrift({ lock, files: [{ path: file, controls: scanSource(file, text).controls }], interactions: [interaction("INT-EXPORT-009", [file])], exclusions: [] });
 
     const unnamed = scanSource(file, annotated.replace("</>", `<button type="button" onClick={clear}>Clear</button></>`));
     expect(unnamed.problems).toEqual([expect.stringContaining(`${file} names its interaction in source on 2 of 3 controls. Rule:`)]);
-    const drift = describeLockDrift({
-      lock: parseLock(renderLock([{ path: file, controls: before.controls }]))!,
-      files: [{ path: file, controls: unnamed.controls }],
-      interactions: [interaction("INT-EXPORT-009", [file])],
-      exclusions: [],
-    });
-    expect(drift[0]).toContain(`${file} interaction marker count changed: lock=0, source=2. Added: button[onClick]. Removed: none.`);
+    expect(driftTo(annotated.replace("</>", `<button type="button" onClick={clear}>Clear</button></>`))[0]).toContain(
+      `${file} interaction marker count changed: lock=3, source=5. Added: button[onClick]. Removed: none.`,
+    );
+    // Removing a named control, changing its kind, or changing its id still changes the lock.
+    expect(driftTo(`const a = (<><a data-interaction="INT-EXPORT-009" href="/">Help</a></>);`)[0]).toContain(
+      "lock=3, source=1. Added: none. Removed: button[onClick]@INT-EXPORT-009.",
+    );
+    expect(driftTo(annotated.replace("<a data-interaction", "<summary data-interaction").replace("</a>", "</summary>"))[0]).toContain(
+      "changed with the same count (3). Added: summary@INT-EXPORT-009. Removed: a@INT-EXPORT-009.",
+    );
+    expect(driftTo(annotated.replace('<a data-interaction="INT-EXPORT-009"', '<a data-interaction="INT-EXPORT-010"'))[0]).toContain(
+      "Added: a@INT-EXPORT-010. Removed: a@INT-EXPORT-009.",
+    );
 
     // The generator's verify() reports the same problem, so "npm run codegen" refuses to write a lock for it.
     const root = fs.mkdtempSync(path.join(os.tmpdir(), "cadence-interaction-markers-"));
@@ -134,7 +152,32 @@ describe("interaction-markers generator", () => {
 
       const named = scanSource(file, annotated.replace("</>", `<button type="button" data-interaction="INT-EXPORT-009" onClick={clear}>Clear</button></>`));
       expect(named.problems).toEqual([]);
-      expect(lockLines([{ path: file, controls: named.controls }])).toEqual([]);
+      expect(lockLines([{ path: file, controls: named.controls }])).toHaveLength(3);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("interaction-markers generator messages", () => {
+  it("names the tied interactions when codegen finds the lock stale or rewrites it", async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "cadence-interaction-markers-"));
+    try {
+      const write = (file: string, text: string) => {
+        fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+        fs.writeFileSync(path.join(root, file), text);
+      };
+      write("components/A.tsx", `const a = <button type="button" onClick={go}>Go</button>;`);
+      write("interaction-registry.json", JSON.stringify({ interactions: [interaction("INT-A-001", ["components/A.tsx"])], source_exclusions: [] }));
+      write(LOCK_PATH, renderLock([{ path: "components/A.tsx", controls: [] }]));
+      const checked = await runCodegen({ root, check: true, git: null, generators: [generator] });
+      expect(checked.exitCode).toBe(1);
+      expect(checked.stderr).toContain("  components/A.tsx interaction marker count changed: lock=0, source=2. Added: button[onClick]. Removed: none. Interactions tied to this file: INT-A-001.");
+      expect(checked.stderr).toContain(`then run "npm run codegen" and commit ${LOCK_PATH}.`);
+      const written = await runCodegen({ root, git: null, generators: [generator] });
+      expect(written.written).toEqual([LOCK_PATH]);
+      expect(written.stdout).toContain("Interactions tied to this file: INT-A-001.");
+      expect(written.stdout).toContain(`then commit ${LOCK_PATH}, which "npm run codegen" just rewrote.`);
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
     }
@@ -186,6 +229,16 @@ describe("interaction marker lock drift", () => {
     const messages = describeLockDrift({ lock: parseLock(renderLock(before))!, files: after, interactions, exclusions: [] });
     expect(messages.map((message) => message.split(" interaction")[0])).toEqual(["app/design-system/Bench.tsx", "components/New.tsx"]);
     expect(messages[1]).toContain("No interaction ids are tied to this file.");
+  });
+
+  it("says when a cited file enters the lock or leaves it", () => {
+    const entering: ScannedFile[] = [...before, { path: "components/Page.tsx", controls: [{ label: "button[onClick]", ids: [] }] }];
+    const tied = [...interactions, interaction("INT-P-001", ["components/Page.tsx"])];
+    const [entered] = describeLockDrift({ lock: parseLock(renderLock(before))!, files: entering, interactions: tied, exclusions: [] });
+    expect(entered).toContain("Interactions tied to this file: INT-P-001. This file had no control in the lock: it counts as cataloged only because those interactions cite it.");
+    const [left] = describeLockDrift({ lock: parseLock(renderLock(entering))!, files: before, interactions: tied, exclusions: [] });
+    expect(left).toContain("lock=2, source=0. Added: none. Removed: button[onClick].");
+    expect(left).toContain("This file no longer holds a control: remove it from those interactions' implementation lists unless it still renders them.");
   });
 
   it("rejects text that is not a lock", () => {
@@ -241,6 +294,56 @@ describe("interaction source links", () => {
     expect(notCiting).toContainEqual(expect.stringContaining("components/A.tsx names INT-B-001 in data-interaction, but INT-B-001 does not cite this file."));
     const excludedNamed = inspect({ files: [files[0], { path: "app/design-system/Bench.tsx", controls: [{ label: "button", ids: ["INT-A-001"] }] }] });
     expect(excludedNamed).toContainEqual(expect.stringContaining("app/design-system/Bench.tsx is excluded and must not use data-interaction."));
+  });
+});
+
+describe("desktop import witness", () => {
+  const files: ScannedFile[] = [
+    { path: "components/A.tsx", controls: [{ label: "button[onClick]", ids: [] }] },
+    { path: "components/B.tsx", controls: [{ label: "input", ids: [] }] },
+    { path: "apps/desktop/src/a-screen.tsx", controls: [{ label: "button", ids: [] }] },
+    { path: "apps/desktop/src/b-screen.tsx", controls: [{ label: "button", ids: [] }] },
+  ];
+  // a-screen imports A through a plain module; b-screen imports B.
+  const graph = importGraph({
+    isFile: (file) => ["components/A.tsx", "components/B.tsx", "lib/a.ts", "apps/desktop/src/a-screen.tsx", "apps/desktop/src/b-screen.tsx"].includes(file),
+    read: (file) =>
+      ({
+        "apps/desktop/src/a-screen.tsx": `import { a } from "@/lib/a";\nimport type { X } from "@cadence/core/types/x";`,
+        "lib/a.ts": `export { A } from "../components/A";`,
+        "apps/desktop/src/b-screen.tsx": `const B = () => import("@/components/B");`,
+      })[file] ?? "",
+  });
+  const desktopImplemented = (id: string, implementation: string[], desktop: string[]) => ({
+    id,
+    implementation,
+    platforms: { desktop: { applicability: "applicable", status: "implemented", implementation: desktop } },
+  });
+  const inspect = (interactions: unknown[], exceptions: unknown[] = []) => inspectDesktopReach({ interactions, files, exclusions: [], exceptions, graph });
+
+  it("follows relative, @/ and dynamic imports", () => {
+    expect([...graph.reach("apps/desktop/src/a-screen.tsx")].sort()).toEqual(["apps/desktop/src/a-screen.tsx", "components/A.tsx", "lib/a.ts"]);
+    expect(graph.reach("apps/desktop/src/b-screen.tsx").has("components/B.tsx")).toBe(true);
+  });
+
+  it("passes when a cited desktop file imports the control", () => {
+    expect(inspect([desktopImplemented("INT-A-001", ["components/A.tsx"], ["apps/desktop/src/a-screen.tsx", "components/A.tsx"])])).toEqual([]);
+  });
+
+  it("fails for a desktop record that cites an unrelated desktop screen, or a shared file the Mac does not import", () => {
+    const [crossWired] = inspect([desktopImplemented("INT-A-001", ["components/A.tsx"], ["apps/desktop/src/b-screen.tsx"])]);
+    expect(crossWired).toContain("INT-A-001 desktop needs its cited apps/desktop files (apps/desktop/src/b-screen.tsx) to reach the control: they import none of the top-level implementation's interactive files (components/A.tsx). Rule:");
+    const [unreached] = inspect([desktopImplemented("INT-A-001", ["components/A.tsx"], ["apps/desktop/src/a-screen.tsx", "components/B.tsx"])]);
+    expect(unreached).toContain("they do not import the desktop record's shared files components/B.tsx.");
+  });
+
+  it("accepts an exception with a reason, and fails one that is stale, unknown or without a reason", () => {
+    const crossWired = desktopImplemented("INT-A-001", ["components/A.tsx"], ["apps/desktop/src/b-screen.tsx"]);
+    expect(inspect([crossWired], [{ id: "INT-A-001", reason: "Owner decision pending." }])).toEqual([]);
+    const fine = desktopImplemented("INT-A-001", ["components/A.tsx"], ["apps/desktop/src/a-screen.tsx"]);
+    expect(inspect([fine], [{ id: "INT-A-001", reason: "Old." }])).toEqual([expect.stringContaining("INT-A-001 is in desktop_import_exceptions, but the Mac's imports now reach its control.")]);
+    expect(inspect([fine], [{ id: "INT-B-001", reason: "Old." }])).toEqual([expect.stringContaining("INT-B-001 is in desktop_import_exceptions, but it is not an interaction implemented on desktop.")]);
+    expect(inspect([crossWired], [{ id: "INT-A-001", reason: "" }])).toEqual([expect.stringContaining("INT-A-001 desktop import exception needs a reason.")]);
   });
 });
 

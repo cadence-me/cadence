@@ -3,11 +3,16 @@ import path from "node:path";
 
 import {
   catalogedSourcePaths,
+  COUNTED_HANDLERS,
+  COUNTED_TAGS,
   describeLockDrift,
   diskReader,
+  importGraph,
+  inspectDesktopReach,
   inspectSourceLinks,
   LOCK_PATH,
   parseLock,
+  renderLock,
   scanSources,
 } from "./lib/interaction-markers.mjs";
 
@@ -24,6 +29,10 @@ const lockPath = pathArgument("--lock", LOCK_PATH);
 const schemaPath = "interaction-registry.schema.json";
 const journeyPath = "docs/UX_JOURNEY_INVENTORY.md";
 const userGuideDirectory = "docs/user-guide";
+// The marker definition, pinned: narrowing or widening what counts as a
+// control rewrites lock lines, so it also needs this deliberate edit.
+const pinnedMarkerTags = "Link a button form input select textarea summary";
+const pinnedMarkerHandlers = "onClick onSubmit onChange onKeyDown onMouseDown onPointerDown onTouchStart onTouchMove onTouchEnd onToggle";
 const internalQaInteractionIds = new Set(["INT-AUTH-002", "INT-SHELL-007", "INT-SETTINGS-019", "INT-SETTINGS-020", "INT-SETTINGS-021"]);
 const failures = [];
 const mechanicallyCheckedEntries = [];
@@ -365,6 +374,10 @@ assert(
   `${registryPath} source_exclusions must be an array.`,
 );
 assert(
+  Array.isArray(registry.desktop_import_exceptions),
+  `${registryPath} desktop_import_exceptions must be an array.`,
+);
+assert(
   registry.source_inventory === undefined,
   `${registryPath} must not have source_inventory (removed in schema 1.5.0). Fix: list developer benches in source_exclusions with a reason, cite every other interactive file from an interaction's implementation, and run "npm run codegen" for ${LOCK_PATH}.`,
 );
@@ -380,8 +393,13 @@ const sourceExclusions = Array.isArray(registry.source_exclusions)
 // Every .tsx, .astro and .js file under the source roots that holds a control
 // (scripts/lib/interaction-markers.mjs). Scanned before the entries, because
 // the desktop parity rule reads it.
-const scan = scanSources(diskReader(root));
+const reader = diskReader(root);
+const scan = scanSources(reader);
 failures.push(...scan.problems);
+assert(
+  COUNTED_TAGS.join(" ") === pinnedMarkerTags && COUNTED_HANDLERS.join(" ") === pinnedMarkerHandlers,
+  `The interaction marker definition in scripts/lib/interaction-markers.mjs (COUNTED_TAGS, COUNTED_HANDLERS) differs from the copy pinned in scripts/check-interactions.mjs. Rule: changing what counts as a control is a deliberate change to every file's lock lines. Fix: update both, then run "npm run codegen" and review the lock diff.`,
+);
 const catalogedSources = catalogedSourcePaths(scan.files, sourceExclusions);
 const interactions = Array.isArray(registry.interactions)
   ? registry.interactions
@@ -657,6 +675,17 @@ for (const interaction of interactions) {
 // cataloged file, plus data-interaction ids in source.
 failures.push(...inspectSourceLinks({ files: scan.files, exclusions: sourceExclusions, interactions, registryPath }));
 
+// G6 desktop parity witness: the cited apps/desktop files must import the
+// interaction's control (scripts/lib/interaction-markers.mjs inspectDesktopReach).
+failures.push(...inspectDesktopReach({
+  interactions,
+  files: scan.files,
+  exclusions: sourceExclusions,
+  exceptions: Array.isArray(registry.desktop_import_exceptions) ? registry.desktop_import_exceptions : [],
+  graph: importGraph(reader),
+  registryPath,
+}));
+
 // The committed lock records the controls at the last acknowledgement. A
 // difference names what changed and the interactions to re-read.
 if (!exists(lockPath)) {
@@ -666,7 +695,13 @@ if (!exists(lockPath)) {
   if (!lock) {
     failures.push(`${lockPath} is not an interaction marker lock (a JSON object with a "markers" array of "<file> <control>" strings). Fix: run "npm run codegen" and commit ${LOCK_PATH}.`);
   } else {
-    failures.push(...describeLockDrift({ lock, files: scan.files, interactions, exclusions: sourceExclusions, lockPath: LOCK_PATH }));
+    const drift = describeLockDrift({ lock, files: scan.files, interactions, exclusions: sourceExclusions, lockPath: LOCK_PATH });
+    failures.push(...drift);
+    // Same controls, other bytes (order, spacing, header): the release preflight runs only this check, so it holds the generated form too.
+    assert(
+      drift.length > 0 || read(lockPath) === renderLock(scan.files),
+      `${lockPath} lists the right controls but is not in its generated form (line order, spacing or header differ). Rule: the lock is written only by "npm run codegen". Fix: run "npm run codegen" and commit ${LOCK_PATH}.`,
+    );
   }
 }
 

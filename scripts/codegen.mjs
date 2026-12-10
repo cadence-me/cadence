@@ -24,6 +24,8 @@
 //     sources,       // repository paths a person edits; printed when an output is stale
 //     generate(ctx), // { outputs: [{ path, content } | { path, block, content }] }, may be async
 //     verify(ctx),   // optional: string[] of failures that regeneration cannot fix
+//     describeStale(ctx, output), // optional: string[] printed under a stale output, in
+//                    // both modes: what changed and what a person should review
 //   };
 //
 // { path, content } is a whole file, written exactly as returned, so the
@@ -165,6 +167,7 @@ function shapeProblem(generator, fileName) {
   if (!Array.isArray(generator.sources) || generator.sources.length === 0 || generator.sources.some((source) => typeof source !== "string")) return "`sources` must list at least one repository path";
   if (typeof generator.generate !== "function") return "`generate` must be a function";
   if (generator.verify !== undefined && typeof generator.verify !== "function") return "`verify` must be a function when present";
+  if (generator.describeStale !== undefined && typeof generator.describeStale !== "function") return "`describeStale` must be a function when present";
   return null;
 }
 
@@ -318,6 +321,17 @@ export async function runCodegen({ root, check = false, only = null, list = fals
     }
   }
   for (const entry of plan) failures.push(...entry.failures.map((failure) => `${entry.generator.name}: ${failure}`));
+  // What changed, in the generator's words: printed under the stale line (check) or the written file (write).
+  for (const item of stale) {
+    if (!item.entry.generator.describeStale) continue;
+    try {
+      const notes = await item.entry.generator.describeStale(ctx, item.output);
+      item.notes = Array.isArray(notes) ? notes.filter((note) => typeof note === "string") : [];
+    } catch (error) {
+      item.notes = [`describeStale() threw: ${error?.message ?? error}`];
+    }
+  }
+  const notesFor = (file) => stale.filter((item) => item.output.path === file).flatMap((item) => item.notes ?? []).map((note) => `  ${note}`);
 
   const written = [];
   if (!readOnly) {
@@ -344,9 +358,9 @@ export async function runCodegen({ root, check = false, only = null, list = fals
       out.push(`  outputs: ${entry.outputs.map((output) => `${output.path} [${output.block === undefined ? "file" : `block ${output.block}`}]`).join(", ") || "none"}`);
     }
   }
-  out.push(...written.map((file) => `codegen: wrote ${file}`));
+  out.push(...written.flatMap((file) => [`codegen: wrote ${file}`, ...notesFor(file)]));
   if (check && !list && stale.length > 0) {
-    err.push(`${label} failed: ${stale.length} generated output(s) are out of date.`, ...stale.map((item) => `- ${item.line}`), STALE_RULE, STALE_FIX);
+    err.push(`${label} failed: ${stale.length} generated output(s) are out of date.`, ...stale.flatMap((item) => [`- ${item.line}`, ...(item.notes ?? []).map((note) => `  ${note}`)]), STALE_RULE, STALE_FIX);
   }
   if (failures.length > 0) {
     err.push(`${label} failed: ${failures.length} problem(s) that regeneration cannot fix. Nothing is written for a generator named here.`, ...failures.map((failure) => `- ${failure}`));

@@ -234,6 +234,40 @@
       "reason": "Synthetic developer-only Settings fixtures; no native updates or file mutations."
     }
   ],
+  "desktop_import_exceptions": [
+    {
+      "id": "INT-SETTINGS-004",
+      "reason": "The desktop record cites components/settings/NotificationPermissionPanel.tsx, which no apps/desktop file imports. Recorded as found when the import witness was added on 2026-12-09; the owner decides whether to drop that citation or to cite the Mac file that renders this control."
+    },
+    {
+      "id": "INT-SETTINGS-010",
+      "reason": "components/settings/CategoryPanel.tsx is imported by apps/desktop/src/product.tsx, which the desktop record does not cite; the cited settings-screen.tsx does not import it. Recorded as found when the import witness was added on 2026-12-09; the owner decides whether to cite product.tsx."
+    },
+    {
+      "id": "INT-SETTINGS-011",
+      "reason": "components/settings/CategoryPanel.tsx is imported by apps/desktop/src/product.tsx, which the desktop record does not cite; the cited settings-screen.tsx does not import it. Recorded as found when the import witness was added on 2026-12-09; the owner decides whether to cite product.tsx."
+    },
+    {
+      "id": "INT-SETTINGS-012",
+      "reason": "components/settings/CategoryPanel.tsx is imported by apps/desktop/src/product.tsx, which the desktop record does not cite; the cited settings-screen.tsx does not import it. Recorded as found when the import witness was added on 2026-12-09; the owner decides whether to cite product.tsx."
+    },
+    {
+      "id": "INT-SETTINGS-013",
+      "reason": "components/settings/CategoryPanel.tsx is imported by apps/desktop/src/product.tsx, which the desktop record does not cite; the cited settings-screen.tsx does not import it. Recorded as found when the import witness was added on 2026-12-09; the owner decides whether to cite product.tsx."
+    },
+    {
+      "id": "INT-SHELL-003",
+      "reason": "The top-level implementation cites only components/layout/AppShell.tsx, which the Mac does not import; the desktop record cites the Mac's own shell (desktop-app.tsx, product.tsx). Recorded as found when the import witness was added on 2026-12-09; the owner decides whether the top-level list should also cite the Mac's shell file."
+    },
+    {
+      "id": "INT-TIMELINE-009",
+      "reason": "The desktop record cites components/behaviors/BehaviorReviewTimeReset.tsx, which no apps/desktop file imports. Recorded as found when the import witness was added on 2026-12-09; the owner decides whether to drop that citation."
+    },
+    {
+      "id": "INT-TIMELINE-010",
+      "reason": "The Mac refreshes with the wheel gesture in lib/ui/timeline-wheel-reload.ts, which holds no counted control; the top-level interactive files (MobileTimelinePullToRefresh.tsx, Timeline.tsx) are web only. Recorded as found when the import witness was added on 2026-12-09; the owner decides whether the top-level list should cite the Mac's timeline screen."
+    }
+  ],
   "features": [
     {
       "id": "marketing-site",

@@ -28,7 +28,7 @@ export function legacyMarkerMatches(content: string): string[];
 export function markersInLabel(label: string): number;
 export function markerTotal(labels: string[]): number;
 export function scanSource(file: string, content: string): { controls: InteractionControl[]; problems: string[] };
-export function diskReader(root: string): { list(relDir: string): string[]; read(relPath: string): string };
+export function diskReader(root: string): { list(relDir: string): string[]; read(relPath: string): string; isFile(relPath: string): boolean };
 export function scanSources(reader: { list(relDir: string): string[]; read(relPath: string): string | null }): { files: ScannedFile[]; problems: string[] };
 export function lockLines(files: ScannedFile[]): string[];
 export function renderLock(files: ScannedFile[]): string;
@@ -40,6 +40,8 @@ export function describeLockDrift(options: {
   interactions: Interaction[];
   exclusions: SourceExclusion[];
   lockPath?: string;
+  /** What the message asks for after the review; defaults to running codegen and committing the lock. */
+  afterReview?: string;
 }): string[];
 export function inspectSourceLinks(options: {
   files: ScannedFile[];
@@ -48,3 +50,12 @@ export function inspectSourceLinks(options: {
   registryPath?: string;
 }): string[];
 export function catalogedSourcePaths(files: ScannedFile[], exclusions: SourceExclusion[]): Set<string>;
+export function importGraph(reader: { read(relPath: string): string | null; isFile(relPath: string): boolean }): { reach(file: string): Set<string> };
+export function inspectDesktopReach(options: {
+  interactions: Interaction[];
+  files: ScannedFile[];
+  exclusions: SourceExclusion[];
+  exceptions: unknown[];
+  graph: { reach(file: string): Set<string> };
+  registryPath?: string;
+}): string[];
