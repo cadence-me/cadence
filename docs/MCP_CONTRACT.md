@@ -88,11 +88,18 @@ the transport (Ticket 228), and OAuth (Ticket 226) consume this contract.
    through the deprecation path: a new tool is a minor version; a renamed or
    removed tool is marked deprecated for at least one minor release (a rename
    adds the new name beside the old one), then removed in the next major version.
-3. Add or update fixtures in `tests/fixtures/integration/`.
-4. Regenerate this document:
-   `UPDATE_MCP_CONTRACT_DOC=1 npx vitest run tests/integration-contract.test.ts`.
-5. Run `npm run core:check` and `npm run test`. The drift test fails when the
-   generated section below differs from the registry.
+3. Add or update fixtures in `tests/fixtures/integration/`. A fixture writes the
+   contract version as `"$INTEGRATION_CONTRACT_VERSION"`, so a bump edits none.
+4. Run `npm run codegen`. It rewrites the generated section below,
+   `apps/marketing/src/data/developer-reference.json`,
+   `scripts/acceptance/registry.generated.json`, and appends the new version to
+   `packages/core/src/integration/contract-lock.json`.
+5. Run `npm run verify -- --fast`. `npm run codegen:check` fails when a generated
+   file is stale, when the contract changed under a version that is already on
+   `origin/main`, when the bump is smaller than the change needs (a new tool needs
+   a minor bump and `since` equal to the new version; a removed or renamed tool a
+   major bump), and when the alongside edition is not numbered above the published
+   contract. Lock entries on `origin/main` never change.
 
 <!-- BEGIN GENERATED: integration contract reference. Do not edit by hand. -->
 
