@@ -1,5 +1,6 @@
 import { Temporal } from "@js-temporal/polyfill";
 import type { SyncStatus } from "../../../apps/desktop/src/sync-engine";
+import { forgetPendingAccountSyncApply } from "../../../apps/desktop/src/account/account-sync";
 import type { HostedConfig } from "./hosted";
 import { INJECTED_NETWORK_FAULT } from "./hosted";
 import { classifyError, compareShapes, compareSnapshots, signatureOf, sqliteIntegrity, type StoreView, type Violation } from "./invariants";
@@ -142,7 +143,7 @@ export async function runScenario(options: ScenarioOptions): Promise<ScenarioRes
         world.record(mac.name, "sync", status.state === "current" ? "ok" : armed && !unused ? "fault" : "error",
           `${statusText(status)}${armed ? ` [${armed.layer} ${armed.phase} ${armed.target}${"crash" in armed && armed.crash ? " crash" : ""}${unused ? " unused" : ""}]` : ""}`);
         // A crash loses the app's memory of an open review along with everything else in React.
-        if (armed && !unused && "crash" in armed && armed.crash) mac.review = null;
+        if (armed && !unused && "crash" in armed && armed.crash) { mac.review = null; forgetPendingAccountSyncApply(mac.client); }
         if (status.state === "conflict") { stats.conflicts += 1; break; }
         if (status.state !== "failed" && status.state !== "offline") break;
         if (mac.actor.offline) break;
@@ -165,7 +166,7 @@ export async function runScenario(options: ScenarioOptions): Promise<ScenarioRes
         const faulted = injected(message);
         world.record(surface.name, op.name, faulted ? "fault" : "error", message);
         if (!faulted) note(`op ${op.name}: ${signatureOf(message)}`);
-        if (faulted) { stats.faults += 1; if (mac) mac.review = null; }
+        if (faulted) { stats.faults += 1; if (mac) { mac.review = null; forgetPendingAccountSyncApply(mac.client); } }
       } finally {
         mac?.store.clearFault();
       }

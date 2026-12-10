@@ -85,7 +85,7 @@ import { AccountConflictReview, AccountDisconnectPanel, AccountPanel, AccountSyn
 import { DesktopAuth, readDesktopAuthConfig, type DesktopAccountState } from "./account/auth";
 import { fetchDesktopSignInMethods, GOOGLE_ONLY_SIGN_IN, type DesktopSignInMethods } from "./account/sign-in-methods";
 import { planAccountSync, synchronizeAccount, synchronizeReviewedAccount, type AccountSyncInputs } from "./account/account-sync";
-import { shouldRetryAccountSync, type SyncStatus } from "./sync-engine";
+import { ACCOUNT_DELETED_MESSAGE, accountSyncReviewKey, answerAccountSyncReview, runAccountSyncRound, shouldRetryAccountSync, type AccountSyncLoopOperations, type SyncStatus } from "./sync-engine";
 import type { AccountSyncConflict, AccountSyncConflictDecision } from "@cadence/core/resolvers/account-sync.resolver";
 import { hasRecognizedLocalData } from "@cadence/core/services/first-account-link";
 import { completedFirstLinkState, finishFirstAccountLink, finishReviewedFirstAccountLink, firstLinkFailureBackupPath, recoverRejectedFirstLinkReview, type FirstLinkConflict } from "./account/first-link";
@@ -96,6 +96,13 @@ type Bundle = { timeline: Awaited<ReturnType<typeof loadLocalTimeline>>;
   periodList: LocalPeriodList;
   shortcuts: { day: NoteShortcutView; accepted: Record<string, import("@cadence/core/types/note-shortcut").NoteShortcut[]>; views: Record<string, NoteShortcutView> } };
 type SyncCompletion = Readonly<{ status: SyncStatus; localCurrent: boolean }>;
+type AccountClient = ReturnType<DesktopAuth["accountClient"]>;
+// Ticket 406: the loop rules live in sync-engine; these are the adapter calls they drive.
+const accountSyncLoop = (profileId: string, client: AccountClient): AccountSyncLoopOperations<AccountSyncInputs> => ({
+  synchronize: () => synchronizeAccount(profileId, client),
+  plan: () => planAccountSync(profileId, client),
+  answer: (inputs, decisions) => synchronizeReviewedAccount(profileId, client, inputs, decisions),
+});
 const AVAILABLE_SCREENS: DesktopScreen[] = ["timeline", "chat", "behaviors", "export", "settings"];
 
 export function Product() {
@@ -132,6 +139,7 @@ export function Product() {
   const syncWaiters = useRef<Array<(completion: SyncCompletion) => void>>([]);
   const syncRetry = useRef(0);
   const syncRetryTimer = useRef<number | null>(null);
+  const accountDeletedHandled = useRef(false);
   const auth = useRef<DesktopAuth | null>(null);
   const [travelCorrections, setTravelCorrections] = useState<{ accountId: string | null; items: readonly TravelCorrection[] }>({ accountId: null, items: [] });
   const [calendarClient, setCalendarClient] = useState<ReturnType<DesktopAuth["accountClient"]> | null>(null);
@@ -578,13 +586,36 @@ export function Product() {
     ...desktopTimelineFreshness({ snapshot: calendar.snapshot, stale: calendar.stale, label: calendar.label, error: calendar.error }, outlookTimeline, icloudTimeline),
     recordedActivity: connectors.hevy,
   };
+  // Only this, not the account review, is read by syncAccount: a re-planned review must not
+  // recreate syncAccount, which would start another sync.
+  const firstLinkReviewCount = conflictReview?.firstLink ? conflictReview.conflicts.length : 0;
+  // Ticket 406: the account was deleted elsewhere. Stop syncing for good, drop the link the way
+  // "Disconnect, keep local copy" does, keep every local row, and say so once in the account panel.
+  const accountDeleted = useCallback(() => {
+    if (accountDeletedHandled.current) return;
+    accountDeletedHandled.current = true;
+    if (syncRetryTimer.current !== null) { window.clearTimeout(syncRetryTimer.current); syncRetryTimer.current = null; }
+    syncRetry.current = 0;
+    setSyncReady(false); setConflictReview(null); setSyncStatus({ state: "offline" });
+    const service = auth.current;
+    const finish = () => {
+      chatGptAccountScope.setAccount(null);
+      setAccount({ status: "error", message: ACCOUNT_DELETED_MESSAGE });
+      accountDeletedHandled.current = false;
+      refresh();
+    };
+    if (!service || !chatGptAccountScope.beginTransition()) { finish(); return; }
+    setAccountBusy(true);
+    void service.disconnect("keep").then(finish, finish)
+      .finally(() => { chatGptAccountScope.endTransition(); setAccountBusy(false); });
+  }, [chatGptAccountScope, refresh]);
   const syncAccount = useCallback((): Promise<SyncCompletion> => {
     if (!syncReady || !accountUserId || !profileId || !auth.current) {
       return Promise.resolve({ status: { state: "offline" }, localCurrent: false });
     }
-    if (conflictReview) {
-      return Promise.resolve({ status: { state: "conflict", count: conflictReview.conflicts.length }, localCurrent: false });
-    }
+    // Ticket 406: an open account review is planned again on every sync. The first-link
+    // review is its own flow and still waits for its answer.
+    if (firstLinkReviewCount) return Promise.resolve({ status: { state: "conflict", count: firstLinkReviewCount }, localCurrent: false });
     const completion = new Promise<SyncCompletion>((resolve) => syncWaiters.current.push(resolve));
     if (syncRunning.current) { syncPending.current = true; return completion; }
     syncRunning.current = true;
@@ -593,21 +624,19 @@ export function Product() {
     setSyncStatus({ state: "syncing" });
     let completedStatus: SyncStatus = { state: "failed", message: "Synchronization did not complete." };
     let localCurrent = false;
-    void synchronizeAccount(profileId, auth.current.accountClient()).then(async (status) => {
+    void runAccountSyncRound(accountSyncLoop(profileId, auth.current.accountClient())).then(async ({ status, review }) => {
       completedStatus = status;
       if (!mounted.current) return;
       setSyncStatus(status);
+      // Keep an error shown on the same conflicts; a new plan of other conflicts starts clean.
+      if (review !== undefined) setConflictReview((previous) => review && previous && !previous.firstLink && previous.error
+        && accountSyncReviewKey(previous.conflicts) === accountSyncReviewKey(review.conflicts) ? { ...review, error: previous.error } : review);
       if (status.state === "current") {
         syncRetry.current = 0;
-        setConflictReview(null);
         localCurrent = await refreshScreen();
       }
-      else if (status.state === "conflict") {
-        syncRetry.current = 0;
-        void planAccountSync(profileId, auth.current!.accountClient()).then(({ inputs, plan }) => {
-          if (mounted.current) setConflictReview({ inputs, conflicts: plan.conflicts });
-        }).catch((failure) => { if (mounted.current) setSyncStatus({ state: "failed", message: localErrorMessage(failure) }); });
-      }
+      else if (status.state === "conflict") syncRetry.current = 0;
+      else if (status.state === "deleted") accountDeleted();
       else if (shouldRetryAccountSync(status, syncRetry.current)) {
         const attempt = syncRetry.current++;
         const delay = Math.min(30_000, 1_000 * 2 ** attempt) * (0.75 + Math.random() * 0.5);
@@ -628,7 +657,7 @@ export function Product() {
       syncWaiters.current.splice(0).forEach((resolve) => resolve(completed));
     });
     return completion;
-  }, [accountUserId, conflictReview, profileId, refreshScreen, syncReady]);
+  }, [accountDeleted, accountUserId, firstLinkReviewCount, profileId, refreshScreen, syncReady]);
   // Ticket 330: Complete from Hevy edits hosted links; only a linked Mac shows it.
   const connectorBroker = connectors.broker;
   /* eslint-disable react-hooks/refs -- syncAccount reads refs only when a save runs from an event handler, never during render. */
@@ -728,24 +757,31 @@ export function Product() {
     if (!conflictReview || !profile || !auth.current) return;
     setAccountBusy(true); setConflictReview((value) => value ? { ...value, error: undefined } : value);
     const firstLinkReview = conflictReview.firstLink;
-    const reviewed = firstLinkReview
-      ? finishReviewedFirstAccountLink({ client: auth.current.accountClient(), profileId: profile.id, reviewed: firstLinkReview, decisions })
-          .then((result): SyncStatus => {
-            const completion = completedFirstLinkState(result);
-            setFirstLink(completion.firstLink);
-            setSyncReady(completion.syncReady);
-            return { state: "current", completedAt: Temporal.Now.instant().toString() };
-          })
-      : synchronizeReviewedAccount(profile.id, auth.current.accountClient(), conflictReview.inputs, decisions);
+    if (!firstLinkReview) {
+      // Ticket 406: a stale answer is planned again (answerAccountSyncReview); the review shows what is current.
+      void answerAccountSyncReview(accountSyncLoop(profile.id, auth.current.accountClient()), conflictReview, decisions).then(({ status, review }) => {
+        setSyncStatus(status);
+        if (review !== undefined) setConflictReview(review);
+        if (status.state === "current") refreshScreen();
+        else if (status.state === "deleted") accountDeleted();
+      }).catch((failure) => setConflictReview((value) => value ? { ...value, error: localErrorMessage(failure) } : value))
+        .finally(() => setAccountBusy(false));
+      return;
+    }
+    const reviewed = finishReviewedFirstAccountLink({ client: auth.current.accountClient(), profileId: profile.id, reviewed: firstLinkReview, decisions })
+      .then((result): SyncStatus => {
+        const completion = completedFirstLinkState(result);
+        setFirstLink(completion.firstLink);
+        setSyncReady(completion.syncReady);
+        return { state: "current", completedAt: Temporal.Now.instant().toString() };
+      });
     void reviewed.then((status) => {
       setSyncStatus(status);
       if (status.state === "current") { setConflictReview(null); refreshScreen(); }
       else if (status.state === "failed") setConflictReview((value) => value ? { ...value, error: status.message } : value);
     }).catch((failure) => {
-      if (firstLinkReview) {
-        setConflictReview(null);
-        setFirstLink(recoverRejectedFirstLinkReview(firstLinkReview, localErrorMessage(failure)));
-      } else setConflictReview((value) => value ? { ...value, error: localErrorMessage(failure) } : value);
+      setConflictReview(null);
+      setFirstLink(recoverRejectedFirstLinkReview(firstLinkReview, localErrorMessage(failure)));
     }).finally(() => setAccountBusy(false));
   };
   const disconnect = (mode: "keep" | "remove") => {
@@ -758,8 +794,10 @@ export function Product() {
     }).catch((failure) => setDisconnectError(localErrorMessage(failure)))
       .finally(() => { chatGptAccountScope.endTransition(); setAccountBusy(false); });
   };
+  // A re-planned review with the same conflicts keeps the answers being chosen; other conflicts start fresh.
+  const conflictReviewKey = useMemo(() => conflictReview ? accountSyncReviewKey(conflictReview.conflicts) : "", [conflictReview]);
   const completeAccountControls = <>{accountControls}
-    {conflictReview ? <AccountConflictReview conflicts={conflictReview.conflicts} busy={accountBusy} error={conflictReview.error} onResolve={resolveConflicts} /> : null}
+    {conflictReview ? <AccountConflictReview key={conflictReviewKey} conflicts={conflictReview.conflicts} busy={accountBusy} error={conflictReview.error} onResolve={resolveConflicts} /> : null}
     {account.status === "linked" || syncReady || disconnectResult ? <AccountDisconnectPanel busy={accountBusy} result={disconnectResult} error={disconnectError} onDisconnect={disconnect} /> : null}</>;
 
   return <DevelopmentBuildProvider value={import.meta.env.DEV}><DesktopApp account={account} activeScreen={activeScreen} onNavigate={navigate} availableScreens={AVAILABLE_SCREENS} conflictCount={conflictReview?.conflicts.length ?? 0} chat={chatNav}>

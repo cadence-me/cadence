@@ -984,3 +984,51 @@ close the Mac's half of seven defects the sync chaos simulator found
    the summary zone "multiple" and `commitSyncState` accepts the commit.
 
 B37 and B38 are recorded with the routine and the end-and-pause rules above.
+
+## Account sync loop (Ticket 406)
+
+The loop around the account merge lives in `apps/desktop/src/sync-engine.ts`
+(`runAccountSyncRound`, `answerAccountSyncReview`); `product.tsx` and the sync simulator both
+call it. Three rules close two defects the sync chaos simulator found
+(`docs/qa/2026-12-09-sync-chaos-simulator.md`) and add one terminal state.
+
+1. **A review is planned again (B15).** An open account review no longer stops sync. Every
+   sync (a save, Sync now, the online event, the retry timer, a resume) plans against the
+   current local and account data: no conflict left applies the sync and closes the review;
+   otherwise the review shows the current conflicts. Nothing is written while a conflict
+   remains. An answer refused as stale ("The synchronization conflict review is stale.
+   Review the current changes again.") is planned again the same way: when the new plan asks
+   the same questions (the same rows, reasons and both versions), the same answers are
+   applied to the current data; when the questions changed, the review shows them with that
+   message, and earlier answers are not applied. The review keeps the answers being chosen
+   while its questions stay the same; new questions start unanswered. The first-link review
+   keeps its own flow.
+2. **A lost apply reply is recovered (B24).** Before `apply_account_sync_plan` is sent, the
+   Mac remembers the plan; it forgets it once it records the result. While it remembers one,
+   the next sync first reads that plan's receipt (`account_sync_apply_receipts`, by
+   idempotency key, as the day-note recovery does). No receipt, or a result fingerprint
+   other than the plan's merged fingerprint: the plan did not commit, and the sync plans
+   afresh. A matching receipt: the Mac records the baseline the lost reply would have given
+   it, which is the merged rows, except the rows the plan still had to write on this Mac,
+   which keep this Mac's version so that the next plan brings the account's version in. The
+   person's newer edits then sync as ordinary changes, with no conflict against the Mac's
+   own earlier write. The CAS on the saved baseline refuses the recovery after any later
+   sync. Contract 13 is unchanged. Limits: the plan is kept in memory, so quitting Cadence
+   between the lost reply and the next sync forgets it (the next edit of a row the lost
+   plan wrote can then still show a conflict, as before); and a plan that merged day notes
+   keeps the persisted day-note checkpoint recovery instead. A durable journal of the
+   attempted plan, which a restart would keep, is left to the delta-sync ticket.
+3. **A deleted account is terminal.** After the account is deleted elsewhere (Ticket 404),
+   its access token stays valid until it expires and `read_account_sync_snapshot` answers a
+   snapshot with no rows at all, not even the profile. The Mac never plans against a
+   snapshot without the profile row. It asks Supabase Auth (`GET /auth/v1/user`), which
+   answers 403 `user_not_found` for a deleted account (checked on the local stack); any
+   error with that code is the `deleted` sync status, checked before `revoked`. Any other
+   profile-less snapshot fails as invalid and retries. `deleted` never retries and opens no
+   review: the Mac drops the link as "Disconnect, keep local copy" does
+   (`disconnect_keep_local_copy`), keeps every local row, and the account panel says once:
+   "Your Cadence account was deleted. This Mac stopped syncing and keeps all its data." The
+   closed account drawer reads "Account deleted". The person may sign in again; that is a
+   first link like any other. Once the access token has expired, a deleted account cannot
+   be told apart from an expired session, and the Mac shows the existing revoked state
+   ("Reconnect account").

@@ -8,7 +8,7 @@ import type { Json } from "@cadence/core/types/json";
 import type { PortabilitySnapshot } from "@cadence/core/types/portability-rows";
 import type { NoteShortcutState } from "@cadence/core/types/note-shortcut";
 import { localCommand } from "../local-store";
-import { runAccountSync, syncFailureStatus, type AccountSyncOperations, type SyncStatus } from "../sync-engine";
+import { ACCOUNT_DELETED_CODE, runAccountSync, syncFailureStatus, type AccountSyncOperations, type SyncStatus } from "../sync-engine";
 import { canonicalJson } from "./canonical-json";
 
 type SyncContext = {
@@ -61,6 +61,7 @@ async function readAccountSyncInputsWithin(profileId: string, client: SupabaseCl
   ]);
   const hosted = hostedEnvelope(hostedValue);
   if (hosted.userId !== context.hostedUserId) throw new Error("The hosted snapshot belongs to another account.");
+  if (!hosted.entities.some(({ kind }) => kind === "profile")) await refuseProfilelessSnapshot(client);
   return {
     accountLinkId: context.hostedUserId,
     baseline: baselineSnapshot(context.baselineJson),
@@ -71,6 +72,20 @@ async function readAccountSyncInputsWithin(profileId: string, client: SupabaseCl
     outboxHighWater: context.outboxHighWater,
     ...await dayNoteRecovery(client, hosted.userId, context.dayNoteCheckpoints ?? [], signal),
   };
+}
+
+/**
+ * Ticket 406. Every live account has a profile row. A deleted account's access token stays
+ * valid until it expires, and the snapshot RPC then answers an empty snapshot: planning
+ * against it would read as the account deleting every row. Never plan against it. Supabase
+ * Auth answers the same token with 403 `user_not_found` (checked on the local stack); that
+ * proves the deletion. Anything else is an invalid snapshot, which fails and retries.
+ */
+async function refuseProfilelessSnapshot(client: SupabaseClient): Promise<never> {
+  let code: unknown;
+  try { code = (await client.auth.getUser()).error?.code; } catch { code = undefined; }
+  if (code === ACCOUNT_DELETED_CODE) throw Object.assign(new Error("The Cadence account was deleted."), { code: ACCOUNT_DELETED_CODE });
+  throw new Error("The hosted account snapshot is invalid.");
 }
 
 /** A checkpoint is written before the RPC. Only the hosted account's receipt proves it committed. */
@@ -89,6 +104,71 @@ export async function dayNoteRecovery(client: SupabaseClient, hostedUserId: stri
   }
   confirmed.sort((a, b) => Temporal.Instant.compare(a.createdAt, b.createdAt));
   return { committedDayNoteCheckpoints: confirmed.map(({ checkpoint }) => checkpoint), dayNoteCheckpointKeys: pending.map(checkpoint => checkpoint.idempotencyKey) };
+}
+
+// ---- Ticket 406: a lost apply reply (B24) ---------------------------------------------------
+// The plan is remembered before apply_account_sync_plan is sent and forgotten once the Mac
+// records the result. While it is remembered, the next sync first asks the account's receipt
+// whether that plan committed (the receipt's result fingerprint is the plan's merged
+// fingerprint, as the day-note recovery checks). If it did, the Mac records the baseline the
+// lost reply would have given it: the merged rows, except the rows the plan still had to
+// write on this Mac, which keep this Mac's version so the next plan brings them in. The
+// person's newer edits then sync as ordinary changes. Day-note plans keep their own
+// persisted checkpoint recovery (dayNoteRecovery). Kept in memory, per account client: a
+// restart forgets it (see docs/DESKTOP_DATA_MODEL.md, Ticket 406).
+type PendingApply = { inputs: AccountSyncInputs; plan: AccountSyncPlan };
+const pendingApplies = new WeakMap<SupabaseClient, PendingApply>();
+
+/** Quitting the app forgets an unconfirmed apply; the simulator calls this when it restarts a Mac. */
+export function forgetPendingAccountSyncApply(client: SupabaseClient) { pendingApplies.delete(client); }
+
+/** The baseline a lost reply would have recorded, minus the rows this Mac has not written yet. */
+export function lostReplyBaseline(plan: AccountSyncPlan, local: AccountSyncSnapshot): AccountSyncEntity[] {
+  const key = (row: { kind: string; id: string }) => `${row.kind}:${row.id}`;
+  const unwritten = new Set(plan.localWrites.map(key));
+  const localRows = new Map(local.entities.map((row) => [key(row), row]));
+  return [...plan.mergedEntities.filter((row) => !unwritten.has(key(row))),
+    ...[...unwritten].flatMap((rowKey) => localRows.get(rowKey) ?? [])];
+}
+
+export async function recoverLostAccountSyncApply(client: SupabaseClient, now: () => string = () => new Date().toISOString()): Promise<boolean> {
+  const pending = pendingApplies.get(client);
+  if (!pending || !pending.plan.idempotencyKey || !pending.plan.fingerprints.merged) return false;
+  const { inputs, plan } = pending;
+  const { data, error, status } = await client.from("account_sync_apply_receipts").select("result_fingerprint")
+    .eq("user_id", inputs.accountLinkId).eq("idempotency_key", plan.idempotencyKey).maybeSingle();
+  if (error) throw withSessionStatus(error, status);
+  // No receipt: the plan never committed. Another result: not this plan. Plan afresh.
+  if (!data || data.result_fingerprint !== plan.fingerprints.merged) { pendingApplies.delete(client); return false; }
+  const entities = lostReplyBaseline(plan, inputs.local);
+  const fingerprint = accountSyncFingerprint({ entities });
+  try {
+    await invoke("auth_complete_account_sync", {
+      hostedUserId: inputs.accountLinkId, expectedBaselineFingerprint: inputs.baselineFingerprint, idempotencyKey: plan.idempotencyKey,
+      baselineFingerprint: fingerprint, baselineJson: JSON.stringify({ schemaVersion: 1, userId: inputs.accountLinkId, fingerprint, entities }),
+      dayNoteCheckpointKeys: [], outboxHighWater: inputs.outboxHighWater, completedAt: now(),
+    });
+  } catch (failure) {
+    // The baseline moved on since (a later sync completed): nothing to recover.
+    if (/stale baseline/.test(failure instanceof Error ? failure.message : String(failure))) { pendingApplies.delete(client); return false; }
+    throw failure;
+  }
+  pendingApplies.delete(client);
+  return true;
+}
+
+async function completeAccountSync(client: SupabaseClient, inputs: AccountSyncInputs, plan: AccountSyncPlan, hosted: HostedApplyResult, completedAt: string) {
+  await invoke("auth_complete_account_sync", {
+    hostedUserId: inputs.accountLinkId,
+    expectedBaselineFingerprint: inputs.baselineFingerprint,
+    idempotencyKey: plan.idempotencyKey,
+    baselineFingerprint: hosted.fingerprint,
+    baselineJson: JSON.stringify(hosted.snapshot),
+    dayNoteCheckpointKeys: inputs.dayNoteCheckpointKeys ?? [],
+    outboxHighWater: inputs.outboxHighWater,
+    completedAt,
+  });
+  pendingApplies.delete(client);
 }
 
 // Supabase drops a revoked session after its refresh fails, so the next request runs
@@ -116,6 +196,7 @@ export async function readHostedAccountSyncEnvelope(client: SupabaseClient, sign
 export async function planAccountSync(profileId: string, client: SupabaseClient, operations?: Partial<AccountSyncReadOperations>): Promise<{ inputs: AccountSyncInputs; plan: AccountSyncPlan }> {
   const controller = new AbortController();
   return deadline((async () => {
+    await recoverLostAccountSyncApply(client);
     const inputs = await readAccountSyncInputsWithin(profileId, client, operations ?? {}, controller.signal);
     if (accountSyncFingerprint(inputs.hosted) !== inputs.hostedFingerprint) throw new Error("The hosted account snapshot fingerprint is invalid.");
     return { inputs, plan: resolveAccountSync(inputs) };
@@ -132,6 +213,7 @@ export async function applyHostedAccountSync(client: SupabaseClient, inputs: Acc
     await invoke("auth_stage_day_note_checkpoint", { hostedUserId: inputs.accountLinkId, attemptedAt,
       checkpoint: { idempotencyKey: plan.idempotencyKey, resultFingerprint: plan.fingerprints.merged, ...plan.dayNoteCheckpoint } });
   }
+  if (!plan.dayNoteCheckpoint) pendingApplies.set(client, { inputs, plan });
   const applied = await client.rpc("apply_account_sync_plan", { sync_payload: syncPayload });
   if (applied.error) throw withSessionStatus(applied.error, applied.status);
   const result = applied.data;
@@ -164,18 +246,10 @@ export async function synchronizeAccount(profileId: string, client: SupabaseClie
     applyLocal: async (plan) => {
       await localCommand("applyAccountSync", { profileId, writes: [...plan.localWrites] });
     },
-    complete: async ({ plan, fingerprint, outboxHighWater, completedAt }) => {
+    // runAccountSync passes the fingerprint and high-water these hold.
+    complete: async ({ plan, completedAt }) => {
       if (!inputs || !hosted || !plan.idempotencyKey) throw new Error("The synchronization result is unavailable.");
-      await invoke("auth_complete_account_sync", {
-        hostedUserId: inputs.accountLinkId,
-        expectedBaselineFingerprint: inputs.baselineFingerprint,
-        idempotencyKey: plan.idempotencyKey,
-        baselineFingerprint: fingerprint,
-        baselineJson: JSON.stringify(hosted.snapshot),
-        dayNoteCheckpointKeys: inputs.dayNoteCheckpointKeys ?? [],
-        outboxHighWater,
-        completedAt,
-      });
+      await completeAccountSync(client, inputs, plan, hosted, completedAt);
     },
     now,
   };
@@ -185,6 +259,7 @@ export async function synchronizeAccount(profileId: string, client: SupabaseClie
 export async function synchronizeReviewedAccount(profileId: string, client: SupabaseClient, reviewed: AccountSyncInputs,
   decisions: readonly AccountSyncConflictDecision[], now = () => new Date().toISOString()): Promise<SyncStatus> {
   try {
+    await recoverLostAccountSyncApply(client, now);
     const current = await readAccountSyncInputs(profileId, client);
     const plan = resolveReviewedAccountSync({ ...current, reviewedFingerprints: {
       baseline: accountSyncBaselineFingerprint(reviewed.baseline), local: accountSyncFingerprint(reviewed.local), hosted: reviewed.hostedFingerprint,
@@ -192,9 +267,7 @@ export async function synchronizeReviewedAccount(profileId: string, client: Supa
     const hosted = await applyHostedAccountSync(client, current, plan, now());
     await localCommand("applyAccountSync", { profileId, writes: [...plan.localWrites] });
     const completedAt = now();
-    await invoke("auth_complete_account_sync", { hostedUserId: current.accountLinkId, expectedBaselineFingerprint: current.baselineFingerprint,
-      idempotencyKey: plan.idempotencyKey, baselineFingerprint: hosted.fingerprint, baselineJson: JSON.stringify(hosted.snapshot),
-      dayNoteCheckpointKeys: current.dayNoteCheckpointKeys ?? [], outboxHighWater: current.outboxHighWater, completedAt });
+    await completeAccountSync(client, current, plan, hosted, completedAt);
     return { state: "current", completedAt };
   } catch (error) {
     return syncFailureStatus(error);

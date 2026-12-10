@@ -1,4 +1,5 @@
-import type { AccountSyncDayNoteCheckpoint, AccountSyncPlan, AccountSyncSnapshot } from "@cadence/core/resolvers/account-sync.resolver";
+import type { AccountSyncConflict, AccountSyncConflictDecision, AccountSyncDayNoteCheckpoint, AccountSyncPlan, AccountSyncSnapshot } from "@cadence/core/resolvers/account-sync.resolver";
+import { canonicalJson } from "./account/canonical-json";
 
 export type SyncStatus =
   | { state: "offline" }
@@ -7,7 +8,17 @@ export type SyncStatus =
   | { state: "failed"; message: string }
   | { state: "revoked" }
   | { state: "update_required"; message: string }
-  | { state: "conflict"; count: number };
+  | { state: "conflict"; count: number }
+  // Ticket 406: the account was deleted elsewhere. Terminal: no retry, no review; the link is
+  // dropped like a disconnect that keeps the local copy.
+  | { state: "deleted"; message: string };
+
+/** Ticket 406: shown once, in the account panel, after the link to a deleted account is dropped. */
+export const ACCOUNT_DELETED_MESSAGE = "Your Cadence account was deleted. This Mac stopped syncing and keeps all its data.";
+/** Supabase Auth's code for a genuine token whose user no longer exists (Ticket 404). */
+export const ACCOUNT_DELETED_CODE = "user_not_found";
+/** The planner's answer when the data changed after the review opened (resolveReviewedAccountSync). */
+export const STALE_ACCOUNT_SYNC_REVIEW = "The synchronization conflict review is stale. Review the current changes again.";
 
 type SyncInputs = { baseline: AccountSyncSnapshot; local: AccountSyncSnapshot; hosted: AccountSyncSnapshot; committedDayNoteCheckpoints?: readonly AccountSyncDayNoteCheckpoint[] };
 export type AccountSyncOperations = Readonly<{
@@ -48,6 +59,8 @@ export function syncFailureStatus(error: unknown): SyncStatus {
   if (error instanceof TypeError && /fetch|network|offline/i.test(error.message)) return { state: "offline" };
   const record = error && typeof error === "object" ? error as Record<string, unknown> : null;
   const status = record?.status, code = record?.code, message = error instanceof Error ? error.message : typeof record?.message === "string" ? record.message : "Synchronization failed.";
+  // Before the revoked check: Supabase Auth answers a deleted account's token with 403 user_not_found.
+  if (code === ACCOUNT_DELETED_CODE) return { state: "deleted", message: ACCOUNT_DELETED_MESSAGE };
   if (message === "Update Cadence before synchronizing account data." ||
     (code === "22023" && ["Update Cadence before synchronizing category changes.", "Update Cadence before synchronizing Behavior changes."].includes(message))) {
     return { state: "update_required", message: "Update required to synchronize" };
@@ -58,4 +71,74 @@ export function syncFailureStatus(error: unknown): SyncStatus {
 
 export function shouldRetryAccountSync(status: SyncStatus, attempts: number) {
   return (status.state === "offline" || status.state === "failed") && attempts < 5;
+}
+
+// ---- Ticket 406: the conflict review loop -------------------------------------------------
+// The Mac's loop around the planner, shared by product.tsx and the sync simulator so both run
+// the same rules. The operations are the account-sync adapter's entry points.
+
+export type AccountSyncReview<Inputs> = Readonly<{ inputs: Inputs; conflicts: readonly AccountSyncConflict[]; error?: string }>;
+export type AccountSyncLoopOperations<Inputs> = Readonly<{
+  /** One automatic sync: applies when nothing conflicts, otherwise answers `conflict` and writes nothing. */
+  synchronize: () => Promise<SyncStatus>;
+  /** Plans against the current local and account data, for the review. */
+  plan: () => Promise<{ inputs: Inputs; plan: { conflicts: readonly AccountSyncConflict[] } }>;
+  /** Applies the person's answers, checked against the inputs the review was planned from. */
+  answer: (inputs: Inputs, decisions: readonly AccountSyncConflictDecision[]) => Promise<SyncStatus>;
+}>;
+/** `review`: null closes the review, undefined leaves the open one as it is, a value replaces it. */
+export type AccountSyncRound<Inputs> = Readonly<{ status: SyncStatus; review: AccountSyncReview<Inputs> | null | undefined }>;
+
+/** Identity of what the person is asked: the same rows, reasons and both versions. */
+export function accountSyncReviewKey(conflicts: readonly AccountSyncConflict[]): string {
+  return canonicalJson(conflicts.map(({ kind, id, reason, local, hosted }) => ({ kind, id, reason, local, hosted }))
+    .sort((left, right) => `${left.kind}:${left.id}:${left.reason}`.localeCompare(`${right.kind}:${right.id}:${right.reason}`)));
+}
+
+/**
+ * One sync round, also while a review is open: the review is planned again against the
+ * current data each time, so a review that went stale (an edit on either side, the Mac's
+ * own midnight generation) never blocks sync. No conflict left: the sync applies and the
+ * review closes.
+ */
+export async function runAccountSyncRound<Inputs>(operations: AccountSyncLoopOperations<Inputs>): Promise<AccountSyncRound<Inputs>> {
+  for (let attempt = 0; ; attempt++) {
+    const status = await operations.synchronize();
+    if (status.state === "current" || status.state === "deleted") return { status, review: null };
+    if (status.state !== "conflict") return { status, review: undefined };
+    let planned: Awaited<ReturnType<AccountSyncLoopOperations<Inputs>["plan"]>>;
+    try { planned = await operations.plan(); } catch (error) {
+      const failure = syncFailureStatus(error);
+      return { status: failure, review: failure.state === "deleted" ? null : undefined };
+    }
+    // The conflict cleared between the two reads: sync again, once.
+    if (!planned.plan.conflicts.length && attempt === 0) continue;
+    return { status: { state: "conflict", count: planned.plan.conflicts.length }, review: { inputs: planned.inputs, conflicts: planned.plan.conflicts } };
+  }
+}
+
+/**
+ * The person answers the open review. When the answer is stale, plan again: no conflict
+ * left finishes the sync; the same conflicts (same rows, both versions unchanged) apply the
+ * same answers to the current data; different conflicts reopen the review with the stale
+ * message, so the person answers what is current.
+ */
+export async function answerAccountSyncReview<Inputs>(operations: AccountSyncLoopOperations<Inputs>, review: AccountSyncReview<Inputs>,
+  decisions: readonly AccountSyncConflictDecision[]): Promise<AccountSyncRound<Inputs>> {
+  const status = await operations.answer(review.inputs, decisions);
+  if (status.state === "current" || status.state === "deleted") return { status, review: null };
+  if (status.state !== "failed" || status.message !== STALE_ACCOUNT_SYNC_REVIEW) {
+    return { status, review: status.state === "failed" ? { ...review, error: status.message } : review };
+  }
+  const round = await runAccountSyncRound(operations);
+  if (round.review === null) return round;
+  if (round.review === undefined) {
+    return { status: round.status, review: { ...review, error: round.status.state === "failed" ? round.status.message : STALE_ACCOUNT_SYNC_REVIEW } };
+  }
+  if (accountSyncReviewKey(round.review.conflicts) !== accountSyncReviewKey(review.conflicts)) {
+    return { status: round.status, review: { ...round.review, error: STALE_ACCOUNT_SYNC_REVIEW } };
+  }
+  const retried = await operations.answer(round.review.inputs, decisions);
+  if (retried.state === "current" || retried.state === "deleted") return { status: retried, review: null };
+  return { status: retried, review: retried.state === "failed" ? { ...round.review, error: retried.message } : round.review };
 }

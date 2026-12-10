@@ -27,13 +27,11 @@ const shape = (review: Review) => {
 };
 
 describe.skipIf(!config)("known sync bugs: the conflict review itself", () => {
-  // Correct: a review planned against data that has since changed is planned again (or the
-  // app offers "Review again"), so the person can answer the current conflicts. Today the
-  // app keeps the old review in React state, `syncAccount` returns early while it is open
-  // (apps/desktop/src/product.tsx:585-587) and every answer is checked against the old
-  // fingerprints, so sync stays paused until Cadence is quit and reopened. The Mac's own
-  // midnight refresh generates the next day's Occurrences, which is enough to go stale.
-  it("known bug: a review left open past midnight is stale forever until the app is quit and reopened", async () => {
+  // B15, fixed by Ticket 406. A review planned against data that has since changed is planned
+  // again on the next sync (Sync now, the online event, the retry timer, a resume), and an
+  // answer that went stale is planned again too. The Mac's own midnight refresh generates the
+  // next day's Occurrences, which used to be enough to block sync until Cadence was reopened.
+  it("a review left open past midnight is planned again, and its answer applies", async () => {
     await withScript(config!, "review-dead-ends-stale", "2026-12-01T15:00:00Z", async ({ world, macA, a, web, wait, sync }) => {
       await a.createBehavior(dailyBehavior("Walk", ["09:00"]));
       expect(await sync(macA)).toMatchObject({ state: "current" });
@@ -44,27 +42,37 @@ describe.skipIf(!config)("known sync bugs: the conflict review itself", () => {
       await web.updateBehavior(onWeb, { ...valuesFromGraph(onWeb), title: "Walk the dog" });
       expect(await sync(macA)).toEqual({ state: "conflict", count: 1 });
       expect(shape(macA.review)).toEqual({ "behavior concurrent_update": 1 });
+      const opened = macA.review!;
 
       // Nobody edits anything; the Mac's day refresh brings the next day's Occurrences in.
       wait({ hours: 24 });
       await a.open();
-      expect(await world.resolveReview(macA, world.rng, "hosted")).toEqual(failed(STALE));
-      expect(await world.resolveReview(macA, world.rng, "local")).toEqual(failed(STALE));
-      // Sync now, the online event and the retry timer all return the open review unchanged.
+      // Sync now plans the review again against the current data: the same question.
       expect(await sync(macA)).toEqual({ state: "conflict", count: 1 });
-      expect(await world.resolveReview(macA, world.rng, "hosted")).toEqual(failed(STALE));
-
-      // Only quitting and reopening the app plans the review again; the same answer then applies.
-      await world.restart(macA);
-      expect(await sync(macA)).toEqual({ state: "conflict", count: 1 });
+      expect(macA.review!.inputs).not.toBe(opened.inputs);
+      expect(shape(macA.review)).toEqual({ "behavior concurrent_update": 1 });
       expect(await world.resolveReview(macA, world.rng, "hosted")).toMatchObject({ state: "current" });
+      expect(macA.review).toBeNull();
+      expect(await sync(macA)).toMatchObject({ state: "current" });
+      expect((await a.behaviors())[0]).toMatchObject({ title: "Walk the dog" });
+
+      // An answer given to the review opened before midnight applies too, with no restart.
+      wait({ minutes: 5 });
+      await a.updateBehavior((await a.behaviors())[0]!, { ...valuesFromGraph((await a.behaviors())[0]!), title: "Walk at dawn" });
+      await web.updateBehavior((await web.behaviors())[0]!, { ...valuesFromGraph((await web.behaviors())[0]!), title: "Walk at dusk" });
+      expect(await sync(macA)).toEqual({ state: "conflict", count: 1 });
+      wait({ hours: 24 });
+      await a.open();
+      expect(await world.resolveReview(macA, world.rng, "local")).toMatchObject({ state: "current" });
+      expect(macA.review).toBeNull();
+      expect((await web.behaviors())[0]).toMatchObject({ title: "Walk at dawn" });
     });
   }, 120_000);
 
-  // Correct: an unrelated change on either side does not invalidate answers about rows it did
-  // not touch, or the review is re-planned. Today any web or Mac write anywhere in the account
-  // makes the open review unanswerable (same dead end as above).
-  it("known bug: an unrelated web edit while the review is open makes every answer stale", async () => {
+  // B15, fixed by Ticket 406. An unrelated change on either side while the review is open
+  // makes the answer stale; the answer is planned again against the current data, asks the
+  // same question, and applies.
+  it("an unrelated web edit while the review is open does not block the answer", async () => {
     await withScript(config!, "review-dead-ends-stale-web", "2026-12-01T15:00:00Z", async ({ world, macA, a, web, wait, sync }) => {
       await a.createBehavior(dailyBehavior("Walk", ["09:00"]));
       await a.createBehavior(dailyBehavior("Read", ["20:00"]));
@@ -78,9 +86,12 @@ describe.skipIf(!config)("known sync bugs: the conflict review itself", () => {
 
       const read = (await web.behaviors()).find((row) => row.title === "Read")!;
       await web.updateBehavior(read, { ...valuesFromGraph(read), description: "Before bed" });
-      expect(await world.resolveReview(macA, world.rng, "local")).toEqual(failed(STALE));
-      expect(await world.resolveReview(macA, world.rng, "local")).toEqual(failed(STALE));
-      expect(await sync(macA)).toEqual({ state: "conflict", count: 1 });
+      expect(await world.resolveReview(macA, world.rng, "local")).toMatchObject({ state: "current" });
+      expect(macA.review).toBeNull();
+      expect(await sync(macA)).toMatchObject({ state: "current" });
+      const titles = (rows: { title: string; description: string | null }[]) => rows.map(({ title, description }) => `${title}: ${description ?? ""}`).sort();
+      expect(titles(await web.behaviors())).toEqual(["Read: Before bed", "Walk outside: "]);
+      expect(titles(await a.behaviors())).toEqual(["Read: Before bed", "Walk outside: "]);
     });
   }, 120_000);
 
@@ -213,11 +224,10 @@ describe.skipIf(!config)("known sync bugs: the conflict review itself", () => {
     });
   }, 120_000);
 
-  // Correct: after a lost reply the next sync recognises the Mac's own committed write (the
-  // hosted receipt or the unchanged local outbox) and simply sends the newer Note. Today the
-  // Mac's own earlier write sits on the account side of a conflict the person never made, and
-  // "Use account version" there throws away the newer Note.
-  it("known bug: after a lost apply reply, the Mac's next edit of the same row conflicts with its own earlier write", async () => {
+  // B24, fixed by Ticket 406. After a lost reply the next sync asks the account's receipt
+  // whether the Mac's plan committed, records the baseline the reply would have given, and
+  // simply sends the newer Note. The Mac's own earlier write is no longer a conflict.
+  it("after a lost apply reply, the Mac's next edit of the same row syncs without a review", async () => {
     await withScript(config!, "review-dead-ends-lost-reply", "2026-12-01T15:00:00Z", async ({ macA, a, web, wait, sync }) => {
       await a.createBehavior(dailyBehavior("Walk", ["09:00"]));
       expect(await sync(macA)).toMatchObject({ state: "current" });
@@ -229,9 +239,11 @@ describe.skipIf(!config)("known sync bugs: the conflict review itself", () => {
 
       wait({ minutes: 1 });
       await a.note((await a.occurrences("2026-12-01", "2026-12-01"))[0]!, "second");
-      expect(await sync(macA)).toEqual({ state: "conflict", count: 1 });
-      const [conflict] = macA.review!.conflicts;
-      expect(conflict).toMatchObject({ kind: "occurrence", reason: "concurrent_update", local: { note: "second" }, hosted: { note: "first" } });
+      expect(await sync(macA)).toMatchObject({ state: "current" });
+      expect(macA.review).toBeNull();
+      expect((await web.occurrences("2026-12-01", "2026-12-01")).map((row) => row.note)).toEqual(["second"]);
+      expect((await a.occurrences("2026-12-01", "2026-12-01")).map((row) => row.note)).toEqual(["second"]);
+      expect(await sync(macA)).toMatchObject({ state: "current" });
     });
   }, 120_000);
 });

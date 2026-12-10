@@ -1,5 +1,5 @@
 import { SETTINGS_SECTION_CHECKING, type SettingsSectionState } from "@/lib/ui/settings-sections";
-import type { SyncStatus } from "../sync-engine";
+import { ACCOUNT_DELETED_MESSAGE, type SyncStatus } from "../sync-engine";
 import type { DesktopAccountState } from "./auth";
 
 // Ticket 302. The Mac's Cadence account drawer shows one line of state while it
@@ -45,7 +45,8 @@ export function desktopAccountSectionState(input: DesktopAccountSectionInput): S
     case "waiting": return state("Waiting for sign-in", false);
     // Ticket 336: the code is typed in this drawer, so it opens.
     case "code": return state("Waiting for the email code", false, true);
-    case "error": return state("Sign-in did not finish", false, true);
+    // Ticket 406: the link to an account deleted elsewhere was dropped; the panel says why.
+    case "error": return state(input.account.message === ACCOUNT_DELETED_MESSAGE ? "Account deleted" : "Sign-in did not finish", false, true);
     // Linked but not yet synchronizing: the link is still being set up.
     case "linked": return SETTINGS_SECTION_CHECKING;
     case "local": return input.configured ? state("Not linked", false) : state("Not in this version", false);

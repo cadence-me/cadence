@@ -3,12 +3,12 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { vi } from "vitest";
 import type { AccountSyncConflict, AccountSyncEntity } from "@cadence/core/resolvers/account-sync.resolver";
 import {
-  planAccountSync, portabilityEntities, synchronizeAccount, synchronizeReviewedAccount, type AccountSyncInputs,
+  forgetPendingAccountSyncApply, planAccountSync, portabilityEntities, synchronizeAccount, synchronizeReviewedAccount, type AccountSyncInputs,
 } from "../../../apps/desktop/src/account/account-sync";
 import { finishFirstAccountLink } from "../../../apps/desktop/src/account/first-link";
 import { ensureLocalOccurrencesFresh } from "../../../apps/desktop/src/local-generation.service";
 import { localCommand } from "../../../apps/desktop/src/local-store";
-import type { SyncStatus } from "../../../apps/desktop/src/sync-engine";
+import { answerAccountSyncReview, runAccountSyncRound, type AccountSyncLoopOperations, type SyncStatus } from "../../../apps/desktop/src/sync-engine";
 import { HostedAccount, type HostedActor, type HostedConfig } from "./hosted";
 import { MacStore } from "./mac-store";
 import { createPrng, type Prng } from "./prng";
@@ -17,9 +17,10 @@ import { releaseTauriBridge, tauriBridge } from "./tauri-bridge";
 /**
  * The world of one chaos scenario: one hosted account, two Macs with their own SQLite
  * stores, the web, and one simulated clock. Steps run one at a time; the clock moves
- * between them. The Mac's sync loop lives in React, so `sync` and `review` reproduce what
- * `product.tsx` does around `synchronizeAccount`: a conflict opens a review that blocks
- * further syncs, and a finished sync reloads the screen, which generates Occurrences.
+ * between them. The Mac's sync loop lives in React; `sync` and `resolveReview` call the same
+ * loop functions `product.tsx` calls (`runAccountSyncRound`, `answerAccountSyncReview`): a
+ * conflict opens a review that each later sync plans again, and a finished sync reloads the
+ * screen, which generates Occurrences.
  */
 /** How a person answers a review: one side throughout, row by row at random, or keeping every row one side deleted. */
 export type ReviewStrategy = "hosted" | "local" | "mixed" | "keep-hosted" | "keep-local";
@@ -137,24 +138,23 @@ export class World {
     await ensureLocalOccurrencesFresh(await localCommand("readProfile", {}), this.now);
   }
 
+  /** The adapter calls the app's loop drives (product.tsx `accountSyncLoop`). */
+  private loop(mac: Mac): AccountSyncLoopOperations<AccountSyncInputs> {
+    return {
+      synchronize: () => synchronizeAccount(mac.profileId, mac.client, () => this.now.toString()),
+      plan: () => planAccountSync(mac.profileId, mac.client),
+      answer: (inputs, decisions) => synchronizeReviewedAccount(mac.profileId, mac.client, inputs, decisions, () => this.now.toString()),
+    };
+  }
+
   /** One sync attempt, as `syncAccount` in the app makes it. */
   async sync(mac: Mac, faulted = false): Promise<SyncStatus> {
     this.use(mac);
-    let status: SyncStatus;
-    if (mac.review) {
-      status = { state: "conflict", count: mac.review.conflicts.length };
-    } else {
-      status = await synchronizeAccount(mac.profileId, mac.client, () => this.now.toString());
-      if (status.state === "conflict") {
-        try {
-          const { inputs, plan } = await planAccountSync(mac.profileId, mac.client);
-          mac.review = { inputs, conflicts: plan.conflicts };
-        } catch (error) {
-          status = { state: "failed", message: errorMessage(error) };
-        }
-      } else if (status.state === "current") {
-        try { await this.refresh(mac); } catch (error) { this.record(mac.name, "refresh-after-sync", "error", errorMessage(error)); }
-      }
+    const round = await runAccountSyncRound(this.loop(mac));
+    const status = round.status;
+    if (round.review !== undefined) mac.review = round.review;
+    if (status.state === "current") {
+      try { await this.refresh(mac); } catch (error) { this.record(mac.name, "refresh-after-sync", "error", errorMessage(error)); }
     }
     mac.lastSync = status;
     if (status.state !== "current") this.syncFailures.push({ mac: mac.name, step: this.step, status, faulted });
@@ -177,14 +177,13 @@ export class World {
         : strategy === "keep-hosted" ? kept ?? "hosted" : strategy === "keep-local" ? kept ?? "local" : strategy;
       return { kind: conflict.kind, id: conflict.id, choice };
     });
-    const status = await synchronizeReviewedAccount(mac.profileId, mac.client, review.inputs, decisions, () => this.now.toString());
+    const round = await answerAccountSyncReview(this.loop(mac), review, decisions);
+    const status = round.status;
     mac.lastSync = status;
     mac.lastReview = strategy;
+    if (round.review !== undefined) mac.review = round.review;
     if (status.state === "current") {
-      mac.review = null;
       try { await this.refresh(mac); } catch (error) { this.record(mac.name, "refresh-after-review", "error", errorMessage(error)); }
-    } else if (status.state === "failed") {
-      mac.review = { ...review, error: status.message };
     }
     return status;
   }
@@ -193,6 +192,7 @@ export class World {
   async restart(mac: Mac) {
     await mac.store.crash();
     mac.review = null;
+    forgetPendingAccountSyncApply(mac.client);
   }
 
   async macEntities(mac: Mac): Promise<AccountSyncEntity[]> {
