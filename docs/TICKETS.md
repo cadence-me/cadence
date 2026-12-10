@@ -21398,8 +21398,15 @@ INT-SETTINGS-004 drops the web `NotificationPermissionPanel.tsx` (the Mac's cont
 in `settings-screen.tsx`); INT-SETTINGS-010 to 013 cite `product.tsx`, which renders
 `CategoryPanel`; INT-SHELL-003 adds `desktop-app.tsx` (the account row) and
 INT-TIMELINE-010 adds `timeline-screen.tsx` (the wheel gesture) to the top-level list;
-INT-TIMELINE-009 cites `behaviors-screen.tsx`. No platform status changed, and there is
-no exception list.
+INT-TIMELINE-009 cites `behaviors-screen.tsx`. The import graph no longer counts
+type-only imports, so a screen that only imports a type no longer passes as the
+witness. That found two more false citations: INT-BEHAVIOR-029 and INT-SETTINGS-018
+dropped `NoteShortcutControls.tsx`, which the Mac imports only for a type; both still
+reach `NoteEditor.tsx`. No platform status changed, and there is no exception list.
+Limit: a Mac file cited in both the top-level and the desktop list witnesses itself,
+so for INT-SHELL-003, INT-TIMELINE-010 and 24 other records the check confirms only
+that the file exists and holds controls. Before, INT-SHELL-003's exception entry held
+it to three named files.
 
 Owner decisions (December 10, 2026):
 
