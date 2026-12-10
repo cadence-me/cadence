@@ -304,10 +304,13 @@ Gotchas:
   `mutation_outbox` row. A repeated `mutationId` replays the stored result.
 - SQLite schema: `src-tauri/migrations/NNNN_*.sql`, listed in the `MIGRATIONS` array
   in `src-tauri/src/local_store/db.rs`.
-- Sync: the pure planner is `packages/core/src/resolvers/account-sync.resolver.ts`
-  (`ACCOUNT_SYNC_CONTRACT`). `src/sync-engine.ts` loops;
-  `src/account/account-sync.ts` calls hosted RPCs `read_account_sync_snapshot` and
-  `apply_account_sync_plan`; `src-tauri/src/local_store/sync_apply.rs` applies locally.
+- Sync: the pure planner is `packages/core/src/resolvers/account-sync.resolver.ts`.
+  The kinds, fields and `ACCOUNT_SYNC_CONTRACT` are in
+  `packages/core/src/sync-contract/account-sync.contract.ts`; the Rust row types are
+  generated from it (`src-tauri/src/local_store/sync_contract.generated.rs`).
+  `src/sync-engine.ts` loops; `src/account/account-sync.ts` calls hosted RPCs
+  `read_account_sync_snapshot` and `apply_account_sync_plan`;
+  `src-tauri/src/local_store/sync_apply.rs` applies locally.
 - Auth: Supabase PKCE with Keychain storage (`src/account/auth.ts`). Callbacks arrive
   on the `cadence://` scheme. Keychain item names are allowlisted in
   `src-tauri/src/auth.rs`.
@@ -426,7 +429,7 @@ Dagger checks (`.dagger/modules/cadence/main.dang`): `agents`, `interactions`,
 | A token in `packages/ui/tokens.css` | A description comment on the token, or `map:check` fails |
 | A reusable component | `design-system.manifest.json` with `notes`, and the bench in `app/design-system/` |
 | A Supabase migration | `docs/DATA_MODEL.md`, `lib/db/database.types.ts`, the RLS smoke lists for a new table or function, and a `tests/sql` smoke where useful |
-| The account sync contract | `ACCOUNT_SYNC_CONTRACT`, the hosted contract registry migration, the Rust `AccountSyncEntityKind` enum and row structs, `scripts/account-sync-rpc-smoke.mjs`, and the contract literals in `tests/sql/account-sync-contract-*.sql` |
+| The account sync contract (a synced kind or field) | The entry and `ACCOUNT_SYNC_CONTRACT` in `packages/core/src/sync-contract/account-sync.contract.ts`, then `npm run codegen`. It writes `sync_contract.generated.rs`, `shapes/contract-<n>.json` and `tests/sql/account-sync-contract-shape.generated.sql`, and prints the registry `INSERT` and every copy that still disagrees. Then: a hosted migration with that `INSERT`, the desktop SQLite migration, `lib/db/database.types.ts` (gen types), and `lib/types/database.ts` for a new Behavior field. Still by hand: the contract literals in `tests/sql/account-sync-contract-smoke.sql`, `tests/sql/account-sync-contract-write-smoke.sql` and `tests/sql/ticket-374-period-sync-smoke.sql`, the frozen list in the contract smoke for a new table, the four exhaustive matches in `sync_apply.rs`, the snapshot key in `import.rs`, and, for a new kind, its place in `REQUIRED_FLAT_KINDS` or `OPTIONAL_FLAT_KINDS` in `apps/desktop/src/account/account-sync.ts`. Run `npm run local -- rehearse`: it runs every `tests/sql` smoke, the generated shape smoke included, against all migrations |
 | A desktop SQLite migration | The file, the `MIGRATIONS` entry in `db.rs`, and `schema_version` in `local_store/tests.rs` |
 | An MCP tool | `operations.ts` (definition, `since` = the new version), a handler in `read/index.ts` or `write/index.ts` and its service function, `tests/fixtures/integration/operations/<name>.json`, the live call in `scripts/acceptance/protocol.mjs` (a write tool also needs its `writes` entry), a fake in `lib/services/chat-eval/fake-tools.ts`, a step in `SMOKE_PLAN` in `scripts/local/mcp.mjs`, `INTEGRATION_CONTRACT_VERSION` in `version.ts`, then `npm run codegen`. A read tool also needs its input in `tests/integration-read.test.ts` and `tests/integration-read.local-integration.test.ts`. A write tool also needs the scope and destructive lists in `tests/integration-contract.test.ts`, the chat classification in `lib/services/chat/chat-tools.ts`, and a migration when `integration_lock_write` must know it |
 | The MCP contract | `npm run codegen`. A contract version is published when its lock entry is on `origin/main`, and a published version never changes. `codegen:check` names the bump a change needs. It refuses a version that moves with no change, a move back to an older published version, and a reorder of existing tools unless the version is in `DELIBERATE_REORDERS` (`scripts/codegen/mcp-contract.generator.mjs`) |
@@ -450,6 +453,7 @@ Generated files. Do not edit them by hand. `npm run codegen` runs every generato
 | `lib/db/database.types.ts` | The `gen types` command in section 4 |
 | The index block in `docs/status/README.md` | `npm run status:archive -- --index` |
 | Avatar `.webp` renditions | `npm run avatar:build` |
+| `apps/desktop/src-tauri/src/local_store/sync_contract.generated.rs`, `packages/core/src/sync-contract/shapes/contract-<n>.json` (a file on `origin/main` never changes meaning), `tests/sql/account-sync-contract-shape.generated.sql` | `npm run codegen` |
 
 `product-map.json` and `docs/PRODUCT_MAP.md` are gitignored build output. Never
 commit them; `npm run agents:check` fails on any tracked file that `.gitignore`
@@ -461,7 +465,15 @@ and never raises it.
 two branches that each add an entry merge without a conflict. `agents:check` fails on
 a repeated ticket heading. `agents:check` also runs
 `scripts/check-contract-numbers.mjs`, which compares the sync contract and desktop
-migration numbers copied into tests with their sources.
+migration numbers copied into tests with their sources. It reads
+`ACCOUNT_SYNC_CONTRACT` from `packages/core/src/sync-contract/account-sync.contract.ts`
+and does not read `tests/sql/ticket-374-period-sync-smoke.sql`.
+`codegen:check` compares the account sync schema with the hosted registry rows, the
+contract smoke's frozen list, `lib/db/database.types.ts`, the `import.rs` snapshot
+keys and the kind flags in `sync_apply.rs`. It refuses a change to a published shape
+file or to a field an older published contract holds, and an `upsertMayOmit` that does
+not start with "Owner decision". No `verify` step runs SQL: the `tests/sql` smokes run
+only in the Local Supabase rehearsal (CI, or `npm run local -- rehearse`).
 
 ## 10. Words and strings the checks reject
 

@@ -21410,6 +21410,16 @@ Owner decisions (December 10, 2026):
 
 Messaging impact: none. `apps/marketing/src/data/developers.ts:171` ("All 16 Cadence MCP
 tools") is already stale; it belongs to the messaging track.
+
+Account sync pull request (decisions 4 and 5): `npm run codegen` also writes
+`tests/sql/account-sync-contract-shape.generated.sql`. The Local Supabase rehearsal runs
+it against all migrations; it checks the current contract, every synced table's exact
+columns, the three hosted registries, and what each contract from 1 to the current one
+reads through `project_account_sync_snapshot`. The hand-written frozen list now covers
+`occurrence_moves` and stays as an independent witness. `upsertMayOmit` must record an
+owner decision; `archive_notes` and `routine_schedule` carry one. The schema's comment
+lines are plain text, so a Swift renderer can reuse them.
+
 ## Ticket 398: Typed Behavior form validation in core
 
 Status: complete. December 10, 2026.

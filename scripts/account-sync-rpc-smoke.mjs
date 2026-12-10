@@ -7,7 +7,7 @@ import { buildSmokePassword, cleanupTemporaryUsers, readLocalSmokeConfig, readSm
 // Contract 8 (Behaviors of Opportunity) is also the writer floor: contracts 1-7 read but cannot write.
 const CURRENT_CONTRACT = 8;
 // The first contract the server does not know. Read from ACCOUNT_SYNC_CONTRACT so it cannot lag a contract bump.
-const UNKNOWN_CONTRACT = parseAccountSyncContract(readFileSync(new URL(`../${CONTRACT_FILES.resolver}`, import.meta.url), "utf8")) + 1;
+const UNKNOWN_CONTRACT = parseAccountSyncContract(readFileSync(new URL(`../${CONTRACT_FILES.contract}`, import.meta.url), "utf8")) + 1;
 const config = process.argv.includes("--local") ? readLocalSmokeConfig() : readSmokeConfig();
 const admin = createClient(config.url, config.serviceRoleKey, { auth: { persistSession: false } });
 const password = buildSmokePassword(randomUUID().slice(0, 8));

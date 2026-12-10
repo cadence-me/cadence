@@ -59,7 +59,8 @@ export const SEQUENCES = [
   { label: "decision", file: "docs/DECISIONS.md", parse: parseDecisionIds, format: (n) => `D${n}` },
   { label: "messaging entry", file: "docs/MESSAGING_CHANGES.md", parse: parseMessagingIds, format: (n) => `P-${String(n).padStart(3, "0")}` },
   { label: "legal entry", file: "docs/LEGAL.md", parse: parseLegalIds, format: (n) => `L-${String(n).padStart(3, "0")}` },
-  { label: "account sync contract", file: "packages/core/src/resolvers/account-sync.resolver.ts", parse: contractOrNull, format: (n) => `contract ${n}` },
+  // The number moved to the sync contract module; branches cut before the move hold it in the resolver.
+  { label: "account sync contract", files: ["packages/core/src/sync-contract/account-sync.contract.ts", "packages/core/src/resolvers/account-sync.resolver.ts"], parse: contractOrNull, format: (n) => `contract ${n}` },
   { label: "desktop SQLite migration", dir: "apps/desktop/src-tauri/migrations", parse: parseDesktopMigrationNumbers, format: (n) => String(n).padStart(4, "0") },
 ];
 
@@ -76,6 +77,11 @@ export function listRemoteRefs(root) {
 }
 
 function readSource(root, ref, sequence) {
+  if (sequence.files) {
+    // The first file that holds a value wins, so list the current location first.
+    const texts = sequence.files.map((file) => readSource(root, ref, { file })).filter((text) => text !== null);
+    return texts.length === 0 ? null : texts.join("\n");
+  }
   if (ref === WORKING_TREE) {
     const target = path.join(root, sequence.file ?? sequence.dir);
     if (!fs.existsSync(target)) return null;

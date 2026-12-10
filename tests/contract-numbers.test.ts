@@ -68,11 +68,11 @@ describe("contract numbers check", () => {
 
   it("fails on a lagging current-contract literal in the SQL smoke", () => {
     const root = copyRepository("lagging-current");
-    const contract = check.parseAccountSyncContract(fs.readFileSync(path.join(root, check.FILES.resolver), "utf8"));
+    const contract = check.parseAccountSyncContract(fs.readFileSync(path.join(root, check.FILES.contract), "utf8"));
     edit(root, check.FILES.contractSmoke, `account_sync_current_contract() <> ${contract}`, `account_sync_current_contract() <> ${contract - 1}`);
     const { errors } = check.checkContractNumbers(root);
     expect(errors).toEqual([expect.stringContaining(`${check.FILES.contractSmoke}: current contract guard is ${contract - 1}, expected ${contract}`)]);
-    expect(errors[0]).toContain("ACCOUNT_SYNC_CONTRACT in packages/core/src/resolvers/account-sync.resolver.ts");
+    expect(errors[0]).toContain("ACCOUNT_SYNC_CONTRACT in packages/core/src/sync-contract/account-sync.contract.ts");
   });
 
   it("fails on a lagging unknown-contract literal in the SQL write smoke", () => {
@@ -83,7 +83,7 @@ describe("contract numbers check", () => {
 
   it("flags every copied literal when ACCOUNT_SYNC_CONTRACT moves without them", () => {
     const root = copyRepository("contract-bump");
-    edit(root, check.FILES.resolver, /export const ACCOUNT_SYNC_CONTRACT = (\d+);/, "export const ACCOUNT_SYNC_CONTRACT = 40;");
+    edit(root, check.FILES.contract, /export const ACCOUNT_SYNC_CONTRACT = (\d+);/, "export const ACCOUNT_SYNC_CONTRACT = 40;");
     const { errors } = check.checkContractNumbers(root);
     expect(errors).toHaveLength(2);
     expect(errors.join("\n")).toContain("expected 40");

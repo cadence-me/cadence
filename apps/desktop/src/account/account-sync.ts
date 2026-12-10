@@ -1,7 +1,7 @@
 import { Temporal } from "@js-temporal/polyfill";
 import { invoke } from "@tauri-apps/api/core";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { ACCOUNT_SYNC_CONTRACT, ACCOUNT_SYNC_ENTITY_KINDS, ACCOUNT_SYNC_TIME_LIMIT_MS, accountSyncBaselineFingerprint, accountSyncFingerprint, resolveAccountSync, resolveReviewedAccountSync, type AccountSyncConflictDecision, type AccountSyncDayNoteCheckpoint, type AccountSyncEntity, type AccountSyncPlan, type AccountSyncSnapshot } from "@cadence/core/resolvers/account-sync.resolver";
+import { ACCOUNT_SYNC_CONTRACT, ACCOUNT_SYNC_ENTITY_KINDS, ACCOUNT_SYNC_TIME_LIMIT_MS, accountSyncBaselineFingerprint, accountSyncSnapshotKey, accountSyncFingerprint, resolveAccountSync, resolveReviewedAccountSync, type AccountSyncConflictDecision, type AccountSyncDayNoteCheckpoint, type AccountSyncEntity, type AccountSyncPlan, type AccountSyncSnapshot, type AccountSyncSnapshotKey } from "@cadence/core/resolvers/account-sync.resolver";
 import { sha256 } from "@cadence/core/hash";
 import { travelHabitSyncJson } from "@cadence/core/services/travel-habits";
 import type { Json } from "@cadence/core/types/json";
@@ -223,28 +223,32 @@ export function portabilityEntities(snapshot: AccountSyncPortabilitySnapshot): A
     add(entities, "schedule", graph.schedules);
     add(entities, "schedule_slot", graph.slots);
   }
-  add(entities, "definition_event", snapshot.definitionEvents);
-  add(entities, "configuration_event", snapshot.configurationEvents);
-  add(entities, "occurrence", snapshot.occurrences);
-  add(entities, "status_event", snapshot.statusEvents);
-  add(entities, "time_session", snapshot.timeSessions);
-  add(entities, "import_run", snapshot.importRuns);
-  add(entities, "mapping", snapshot.mappings);
-  add(entities, "imported_note", snapshot.importedNotes);
-  add(entities, "imported_intervention", snapshot.importedInterventions);
-  add(entities, "reminder_delivery", snapshot.reminderDeliveries ?? []);
-  add(entities, "note_shortcut_state", snapshot.noteShortcutStates ?? []);
-  add(entities, "place_label_settings", snapshot.placeLabelSettings ?? []);
-  add(entities, "place_marker", snapshot.placeMarkers ?? []);
-  add(entities, "completion_place_label", snapshot.completionPlaceLabels ?? []);
-  add(entities, "where_suggestion_dismissal", snapshot.whereSuggestionDismissals ?? []);
-  add(entities, "day_note", snapshot.dayNotes ?? []);
-  add(entities, "period", snapshot.periods ?? []);
-  add(entities, "behavior_source_link", snapshot.sourceLinks ?? []);
-  add(entities, "occurrence_source_match", snapshot.sourceMatches ?? []);
-  add(entities, "occurrence_move", snapshot.occurrenceMoves ?? []);
+  // The snapshot key of each kind comes from the account sync contract; tsc fails when it is
+  // not a key of the snapshot. The order is kept as it was, because the saved baseline JSON keeps it.
+  // A required collection has no fallback: a snapshot without it stops the sync (add() throws)
+  // instead of reading as empty. Only a collection that older snapshots lack reads as empty.
+  for (const kind of REQUIRED_FLAT_KINDS) add(entities, kind, snapshot[accountSyncSnapshotKey(kind)]);
+  for (const kind of OPTIONAL_FLAT_KINDS) add(entities, kind, snapshot[accountSyncSnapshotKey(kind)] ?? []);
   return entities;
 }
+
+// Every kind outside the profile and the Behavior graphs, split by whether the snapshot key is
+// optional. tsc fails when a kind is missing, or when a kind sits in the wrong list.
+type FlatKind = Exclude<AccountSyncEntity["kind"], "profile" | "category" | "behavior" | "schedule" | "schedule_slot">;
+type FlatKindWithOptionalKey = {
+  [K in FlatKind]: undefined extends AccountSyncPortabilitySnapshot[AccountSyncSnapshotKey<K>] ? K : never;
+}[FlatKind];
+const REQUIRED_FLAT_KINDS = [
+  "definition_event", "configuration_event", "occurrence", "status_event", "time_session", "import_run", "mapping",
+  "imported_note", "imported_intervention",
+] as const satisfies readonly Exclude<FlatKind, FlatKindWithOptionalKey>[];
+const OPTIONAL_FLAT_KINDS = [
+  "reminder_delivery", "note_shortcut_state", "place_label_settings",
+  "place_marker", "completion_place_label", "where_suggestion_dismissal", "day_note", "period",
+  "behavior_source_link", "occurrence_source_match", "occurrence_move",
+] as const satisfies readonly FlatKindWithOptionalKey[];
+type UnlistedKind = Exclude<FlatKind, (typeof REQUIRED_FLAT_KINDS)[number] | (typeof OPTIONAL_FLAT_KINDS)[number]>;
+export const everyKindReachesThePlanner: [UnlistedKind] extends [never] ? true : UnlistedKind = true;
 
 export function normalizeAccountSyncBaseline(snapshot: AccountSyncSnapshot | AccountSyncPortabilitySnapshot): AccountSyncSnapshot {
   return "entities" in snapshot ? { entities: snapshot.entities.map(entity) } : { entities: portabilityEntities(snapshot) };

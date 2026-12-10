@@ -3,8 +3,11 @@
 -- including older contracts. Each column outside the frozen contract 3 list must be
 -- registered in cadence_private.account_sync_contract_additions with a later contract.
 -- To add a synced column: register it (field and default), raise ACCOUNT_SYNC_CONTRACT
--- in packages/core/src/resolvers/account-sync.resolver.ts, then extend this file only
--- when the contract number moves.
+-- in packages/core/src/sync-contract/account-sync.contract.ts, then extend this file only
+-- when the contract number moves. npm run codegen:check reads the frozen list and the
+-- kinds map below and fails when a schema column would not pass this smoke.
+-- tests/sql/account-sync-contract-shape.generated.sql checks the same tables exactly from the
+-- schema; this file stays hand-written as an independent witness.
 begin;
 
 do $$
@@ -308,6 +311,32 @@ declare
         "import_run_id",
         "local_id",
         "record_type"
+    ],
+    "occurrence_moves": [
+        "behavior_id",
+        "chain_position",
+        "chain_root_id",
+        "client_ref",
+        "created_at",
+        "duration_source",
+        "from_end_at",
+        "from_planned",
+        "from_start_at",
+        "id",
+        "idempotency_key",
+        "kind",
+        "local_date",
+        "occurrence_id",
+        "proposal_id",
+        "reason",
+        "request_hash",
+        "revises_move_id",
+        "source",
+        "timezone",
+        "to_end_at",
+        "to_planned",
+        "to_start_at",
+        "weekday"
     ]
 }
 $frozen$::jsonb;
@@ -322,7 +351,8 @@ $frozen$::jsonb;
     "place_label_settings": "place_label_settings", "place_markers": "place_marker",
     "completion_place_labels": "completion_place_label", "where_suggestion_dismissals": "where_suggestion_dismissal",
     "day_notes": "day_note", "behavior_source_links": "behavior_source_link",
-    "occurrence_source_matches": "occurrence_source_match", "periods": "period"
+    "occurrence_source_matches": "occurrence_source_match", "periods": "period",
+    "occurrence_moves": "occurrence_move"
   }'::jsonb;
   unregistered text;
   missing_default text;

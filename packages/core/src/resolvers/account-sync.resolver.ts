@@ -8,10 +8,13 @@ import { travelHabitSyncJson, travelHabitsFromSyncValue } from "../services/trav
 import { legacyEndDateColumns } from "../services/behavior-run-fields";
 import { Temporal } from "@js-temporal/polyfill";
 import type { Json } from "../types/json";
+import { ACCOUNT_SYNC_CONTRACT, ACCOUNT_SYNC_KIND_NAMES, ACCOUNT_SYNC_SCHEMA, accountSyncFieldDefaults, accountSyncFieldNames, accountSyncKindsWith, accountSyncParents, type AccountSyncKindName } from "../sync-contract/account-sync.contract";
 
-export const ACCOUNT_SYNC_ENTITY_KINDS = ["profile", "category", "behavior", "schedule", "schedule_slot", "definition_event", "configuration_event", "occurrence", "status_event", "time_session", "import_run", "mapping", "imported_note", "imported_intervention", "reminder_delivery", "note_shortcut_state", "place_label_settings", "place_marker", "completion_place_label", "where_suggestion_dismissal", "day_note", "behavior_source_link", "occurrence_source_match", "occurrence_move", "period"] as const;
+/** Every kind, in contract order; the list lives in ../sync-contract/account-sync.contract.ts. */
+export const ACCOUNT_SYNC_ENTITY_KINDS = ACCOUNT_SYNC_KIND_NAMES;
 /**
- * Hosted sync shape this build understands. The server projects snapshots to it and
+ * Hosted sync shape this build understands (the number lives in
+ * ../sync-contract/account-sync.contract.ts). The server projects snapshots to it and
  * preserves fields added in later contracts. Raise it with every hosted
  * `cadence_private.account_sync_contract_additions`, `account_sync_contract_rows` or
  * `account_sync_contract_row_rules` entry; see docs/DESKTOP_DATA_MODEL.md. Contract 4 adds the `day_notes` Note shortcut state.
@@ -40,11 +43,12 @@ export const ACCOUNT_SYNC_ENTITY_KINDS = ["profile", "category", "behavior", "sc
  * It is additive, so the minimum writer contract stays 8.
  */
 /** Contract 13 adds named shared times, explicit followers and empty parent containers. */
-export const ACCOUNT_SYNC_CONTRACT = 13;
-export const ACCOUNT_SYNC_ROW_LIMIT = 100_000;
-export const ACCOUNT_SYNC_BYTE_LIMIT = 64 * 1024 * 1024;
+export { ACCOUNT_SYNC_CONTRACT };
+export { accountSyncSnapshotKey, type AccountSyncSnapshotKey } from "../sync-contract/account-sync.contract";
+export const ACCOUNT_SYNC_ROW_LIMIT = ACCOUNT_SYNC_SCHEMA.limits.rows;
+export const ACCOUNT_SYNC_BYTE_LIMIT = ACCOUNT_SYNC_SCHEMA.limits.bytes;
 export const ACCOUNT_SYNC_TIME_LIMIT_MS = 30_000;
-export type AccountSyncEntityKind = (typeof ACCOUNT_SYNC_ENTITY_KINDS)[number];
+export type AccountSyncEntityKind = AccountSyncKindName;
 export type AccountSyncEntity = Readonly<{ kind: AccountSyncEntityKind; id: string; value: Json }>;
 export type AccountSyncSnapshot = Readonly<{ fingerprint?: string; entities: readonly AccountSyncEntity[] }>;
 /** Inputs and result of a same-day merge whose two commits can be interrupted. */
@@ -63,7 +67,7 @@ export type NoteShortcutExclusionPolicy = "preserve" | "discard_local";
 // Ticket 216 rows. Conflicts resolve without review: a deletion wins, otherwise the later record.
 const PLACE_LABEL_KINDS = new Set<AccountSyncEntityKind>(["place_label_settings", "place_marker", "completion_place_label", "where_suggestion_dismissal"]);
 const PLACE_LABEL_RECORDED_AT: Readonly<Record<string, string>> = { place_label_settings: "updated_at", place_marker: "recorded_at", completion_place_label: "recorded_at", where_suggestion_dismissal: "dismissed_at" };
-const HISTORY = new Set<AccountSyncEntityKind>(["definition_event", "configuration_event", "status_event", "mapping"]);
+const HISTORY = new Set<AccountSyncEntityKind>(accountSyncKindsWith("appendOnly"));
 /**
  * Ticket 320 (D28): hosted connector completion records. Only the hosted link form and the
  * connector database functions write them, so the hosted row always wins, the plan never
@@ -71,8 +75,8 @@ const HISTORY = new Set<AccountSyncEntityKind>(["definition_event", "configurati
  * merge is dropped, as the hosted cascade drops it.
  */
 // Advisor Phase 2A: per-day moves reach a Mac read-only at contract 6; only the server writes them.
-const READ_ONLY_KINDS = new Set<AccountSyncEntityKind>(["behavior_source_link", "occurrence_source_match", "occurrence_move"]);
-const PROTECTED_DELETE = new Set<AccountSyncEntityKind>(["behavior", "import_run", "imported_note", "imported_intervention", "reminder_delivery", "time_session"]);
+const READ_ONLY_KINDS = new Set<AccountSyncEntityKind>(accountSyncKindsWith("readOnly"));
+const PROTECTED_DELETE = new Set<AccountSyncEntityKind>(accountSyncKindsWith("protectedDelete"));
 // Sync strips source ownership; this placeholder only enables shared state validation.
 const SYNC_NOTE_SHORTCUT_OWNER_ID = "00000000-0000-4000-8000-000000000000";
 
@@ -481,44 +485,17 @@ function validateSubBehaviorDepth(graph: ReadonlyMap<string, AccountSyncEntity>)
   }
 }
 
+// Parent references per kind (account-sync.contract.ts `parents`). A label's ID is its occurrence ID;
+// a dismissal's ID is its Behavior ID; a move outlives its Occurrence, so only the Behavior is a parent.
+const PARENTS = new Map(ACCOUNT_SYNC_ENTITY_KINDS.map((kind) => [kind, accountSyncParents(kind)] as const));
+const DEPENDENCIES = new Map(ACCOUNT_SYNC_ENTITY_KINDS.map((kind) => [kind, PARENTS.get(kind)!.map(([field, parent]) => [field, parent] as const)] as const));
+
 function requiredDependency(kind: AccountSyncEntityKind, fieldName: string): boolean {
-  return !(
-    (kind === "behavior" && (fieldName === "category_id" || fieldName === "current_configuration_event_id" || fieldName === "parent_behavior_id"))
-    || (kind === "schedule_slot" && fieldName === "behavior_schedule_id")
-    || (kind === "occurrence" && (fieldName === "behavior_configuration_event_id" || fieldName === "behavior_schedule_slot_id"))
-    || (kind === "status_event" && fieldName === "revises_event_id")
-    || (kind === "import_run" && fieldName === "accepted_preview_run_id")
-    || (kind === "imported_intervention" && (fieldName === "behavior_id" || fieldName === "occurrence_id"))
-    || (kind === "reminder_delivery" && (fieldName === "import_run_id" || fieldName === "imported_intervention_id"))
-    || kind === "note_shortcut_state"
-  );
+  return !PARENTS.get(kind)!.some(([field, , optional]) => field === fieldName && optional);
 }
 
 function dependencies(entity: AccountSyncEntity): readonly (readonly [string, AccountSyncEntityKind])[] {
-  switch (entity.kind) {
-    case "behavior": return [["category_id", "category"], ["current_configuration_event_id", "configuration_event"], ["parent_behavior_id", "behavior"]];
-    case "schedule":
-    case "definition_event":
-    case "configuration_event": return [["behavior_id", "behavior"]];
-    case "schedule_slot": return [["behavior_id", "behavior"], ["behavior_schedule_id", "schedule"]];
-    case "occurrence": return [["behavior_id", "behavior"], ["behavior_configuration_event_id", "configuration_event"], ["behavior_schedule_slot_id", "schedule_slot"]];
-    case "status_event": return [["behavior_id", "behavior"], ["occurrence_id", "occurrence"], ["revises_event_id", "status_event"]];
-    case "time_session": return [["behavior_id", "behavior"], ["occurrence_id", "occurrence"]];
-    case "import_run": return [["accepted_preview_run_id", "import_run"]];
-    case "mapping":
-    case "imported_note": return [["import_run_id", "import_run"]];
-    case "imported_intervention": return [["import_run_id", "import_run"], ["behavior_id", "behavior"], ["occurrence_id", "occurrence"]];
-    case "reminder_delivery": return [["occurrence_id", "occurrence"], ["import_run_id", "import_run"], ["imported_intervention_id", "imported_intervention"]];
-    case "note_shortcut_state": return [["behavior_id", "behavior"]];
-    // A label's ID is its occurrence ID; a dismissal's ID is its Behavior ID.
-    case "completion_place_label": return [["id", "occurrence"], ["behavior_id", "behavior"]];
-    case "where_suggestion_dismissal": return [["id", "behavior"]];
-    case "behavior_source_link": return [["behavior_id", "behavior"]];
-    case "occurrence_source_match": return [["behavior_id", "behavior"], ["occurrence_id", "occurrence"]];
-    // A move outlives its Occurrence as history, so only the Behavior is a parent.
-    case "occurrence_move": return [["behavior_id", "behavior"]];
-    default: return [];
-  }
+  return DEPENDENCIES.get(entity.kind) ?? [];
 }
 
 /**
@@ -602,27 +579,9 @@ function normalize(entity: AccountSyncEntity): AccountSyncEntity {
   if (entity.kind === "behavior" && value && !Array.isArray(value) && typeof value === "object") {
     // Older saved baselines predate these columns. Normalization keeps them
     // comparable while every generated write carries the complete row shape.
-    value = {
-      archive_notes: [],
-      default_duration_minutes: null,
-      end_on: null,
-      end_time: null,
-      pause_from_on: null,
-      pause_from_time: null,
-      pause_back_on: null,
-      auto_archived_at: null,
-      location_text: null,
-      // Contract 8: a Behavior saved before it was never an opportunity Behavior.
-      is_opportunity: false,
-      // Contract 9: rows written before sub-behaviors are standalone.
-      parent_behavior_id: null,
-      sub_behavior_sort_order: 0,
-      inherit_parent_schedule: false,
-      // Contract 10: a row saved before the alongside answer synced is unanswered.
-      alongside: null,
-      routine_schedule: null,
-      ...value,
-    };
+    // The defaults are each field's `default` in account-sync.contract.ts (contract 8: never an
+    // opportunity Behavior; 9: standalone; 10: unanswered alongside; 13: no routine schedule).
+    value = { ...BEHAVIOR_DEFAULTS(), ...value };
     // A baseline saved before contract 7 holds end_date; it reads as the new fields.
     if ("end_date" in value) {
       const { end_date: endDate, ...rest } = value as Record<string, Json>;
@@ -635,8 +594,8 @@ function normalize(entity: AccountSyncEntity): AccountSyncEntity {
     validateBehaviorPersistenceFields(value);
   }
   if (entity.kind === "occurrence" && value && !Array.isArray(value) && typeof value === "object") {
-    // Contract 8: an Occurrence saved before it was scheduled.
-    value = { origin: "scheduled", added_by: null, ...value };
+    // Contract 8: an Occurrence saved before it was scheduled (account-sync.contract.ts defaults).
+    value = { ...OCCURRENCE_DEFAULTS(), ...value };
     validateOccurrenceOrigin(value);
   }
   if (PLACE_LABEL_KINDS.has(entity.kind)) validatePlaceLabelRow(entity.kind, entity.id, value);
@@ -647,17 +606,16 @@ function normalize(entity: AccountSyncEntity): AccountSyncEntity {
   return { kind: entity.kind, id: entity.id, value };
 }
 
+const BEHAVIOR_DEFAULTS = () => accountSyncFieldDefaults("behavior") as Record<string, Json>;
+const OCCURRENCE_DEFAULTS = () => accountSyncFieldDefaults("occurrence") as Record<string, Json>;
+
 function profileTravelHabits(value: Readonly<Record<string, Json | undefined>>) {
   try { return travelHabitsFromSyncValue(value); }
   catch { throw new Error("The synced travel habits are invalid."); }
 }
 
-const PLACE_LABEL_FIELDS: Readonly<Record<string, readonly string[]>> = {
-  place_label_settings: ["id", "enabled", "retention", "enabled_at", "marker_prompt_dismissed_at", "updated_at"],
-  place_marker: ["id", "place_key", "latitude_e6", "longitude_e6", "accuracy_meters", "rule_version", "recorded_at"],
-  completion_place_label: ["id", "behavior_id", "local_date", "label", "rule_version", "recorded_at"],
-  where_suggestion_dismissal: ["id", "suggestion", "rule_version", "dismissed_at"],
-};
+// Exact synced shapes come from account-sync.contract.ts (kinds with exactShape).
+const PLACE_LABEL_FIELDS: Readonly<Record<string, readonly string[]>> = Object.fromEntries([...PLACE_LABEL_KINDS].map((kind) => [kind, accountSyncFieldNames(kind)]));
 const PLACE_KEY = /^[A-Za-z0-9_-]{43}$/;
 
 /** Mirrors the hosted and SQLite constraints so an invalid row never reaches either database. */
@@ -734,11 +692,11 @@ function retainPlaceLabelInvariants(
   });
 }
 
-const DAY_NOTE_FIELDS = ["id", "local_date", "note", "revision", "created_at", "updated_at"] as const;
+const DAY_NOTE_FIELDS = accountSyncFieldNames("day_note");
 
 const CONNECTOR_ROW_FIELDS: Readonly<Record<string, readonly string[]>> = {
-  behavior_source_link: ["id", "behavior_id", "source", "selector_kind", "enabled", "created_at", "updated_at"],
-  occurrence_source_match: ["id", "occurrence_id", "behavior_id", "source", "activity_start_at", "activity_end_at", "role", "state", "created_at", "updated_at"],
+  behavior_source_link: accountSyncFieldNames("behavior_source_link"),
+  occurrence_source_match: accountSyncFieldNames("occurrence_source_match"),
 };
 const SYNC_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -761,11 +719,7 @@ function validateConnectorRow(kind: AccountSyncEntityKind, id: string, value: Js
   if (!valid) throw new Error("The synced connector completion is invalid.");
 }
 
-export const OCCURRENCE_MOVE_SYNC_FIELDS = [
-  "id", "occurrence_id", "behavior_id", "local_date", "weekday", "timezone", "kind",
-  "from_start_at", "from_end_at", "from_planned", "to_start_at", "to_end_at", "to_planned", "duration_source",
-  "revises_move_id", "chain_root_id", "chain_position", "reason", "source", "created_at",
-] as const;
+export const OCCURRENCE_MOVE_SYNC_FIELDS = accountSyncFieldNames("occurrence_move");
 
 /** Advisor Phase 2A: mirrors the hosted occurrence_moves checks. The synced shape is exact. */
 function validateOccurrenceMoveRow(id: string, value: Json): void {
@@ -811,7 +765,7 @@ function validateDayNoteRow(id: string, value: Json): void {
   }
 }
 
-const PERIOD_FIELDS = ["id", "label", "start_on", "end_on", "note", "revision", "created_at", "updated_at"] as const;
+const PERIOD_FIELDS = accountSyncFieldNames("period");
 
 /**
  * Mirrors the hosted and SQLite `periods` table checks (Ticket 374). The synced shape is

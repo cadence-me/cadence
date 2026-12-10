@@ -18,6 +18,8 @@ mod repair_tests;
 pub mod rows;
 mod sub_behavior;
 mod sync_apply;
+#[path = "sync_contract.generated.rs"]
+mod sync_contract;
 mod travel;
 #[cfg(test)]
 mod tests;

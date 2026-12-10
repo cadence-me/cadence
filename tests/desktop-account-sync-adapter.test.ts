@@ -46,6 +46,17 @@ describe("desktop account sync adapter", () => {
     expect(entities.find(({ kind }) => kind === "note_shortcut_state")?.value).not.toHaveProperty("user_id");
     expect(entities.some(({ id }) => id === "native")).toBe(false);
   });
+  it("stops on a local snapshot without a required collection, and reads a missing later collection as empty", () => {
+    for (const key of ["definitionEvents", "occurrences", "importedNotes"] as const) {
+      const source: Record<string, unknown> = { ...emptyPortabilitySnapshot() };
+      delete source[key];
+      expect(() => portabilityEntities(source as never), key).toThrow(TypeError);
+    }
+    const older: Record<string, unknown> = { ...emptyPortabilitySnapshot() };
+    delete older.dayNotes;
+    delete older.periods;
+    expect(portabilityEntities(older as never).map(({ kind }) => kind)).toEqual(["profile"]);
+  });
 
   it("reads the saved baseline, local snapshot, hosted RPC envelope, and outbox high-water", async () => {
     const inputs = await readAccountSyncInputs("local", {} as never, { readContext: vi.fn(async () => context), readLocal: vi.fn(async () => emptyPortabilitySnapshot()), readHosted: vi.fn(async () => hosted) });
