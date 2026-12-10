@@ -12,14 +12,18 @@
 // The environment must already name the isolated loopback Supabase stack and the
 // contract binary (CADENCE_SYNC_CHAOS=1, CADENCE_LOCAL_SUPABASE_*,
 // CADENCE_SQLITE_CONTRACT_BINARY); see docs/OPERATIONS.md, "Multi-device sync chaos
-// simulator". Results go to --out (default .local/sync-chaos/<seeds>): summary.jsonl,
+// simulator". On Linux without tzdata-legacy, TZDIR is pointed at a zoneinfo copy with the
+// legacy zone names (scripts/legacy-zoneinfo.mjs). Results go to --out (default .local/sync-chaos/<seeds>): summary.jsonl,
 // one trace per failing seed, and one log per shard.
 
 import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { withLegacyZoneinfo } from "./legacy-zoneinfo.mjs";
 
+/** What the simulator reads to reach the stack (tests/helpers/sync-chaos/hosted.ts). */
+export const STACK_NAMES = Object.freeze(["CADENCE_LOCAL_SUPABASE_URL", "CADENCE_LOCAL_SUPABASE_SERVICE_KEY", "CADENCE_LOCAL_SUPABASE_PUBLISHABLE_KEY", "CADENCE_LOCAL_SUPABASE_JWT_SECRET"]);
 const SEED_SPEC = /^\d+(-\d+)?(,\d+(-\d+)?)*$/;
 
 export function parseArgs(argv) {
@@ -99,6 +103,9 @@ async function main(argv) {
     if (process.env.CADENCE_SYNC_CHAOS !== "1") {
       throw new Error("Set CADENCE_SYNC_CHAOS=1 and the CADENCE_LOCAL_SUPABASE_* names for the isolated stack first.");
     }
+    const missingNames = STACK_NAMES.filter((name) => !process.env[name]);
+    if (missingNames.length) throw new Error(`Export ${missingNames.join(", ")} for the isolated stack first, and build the contract binary (npm run desktop:cargo -- build --features contract-harness --bin local-store-contract); see docs/OPERATIONS.md, "Multi-device sync chaos simulator".`);
+    const shardEnv = withLegacyZoneinfo(process.env);
     fs.mkdirSync(options.out, { recursive: true });
     for (const name of fs.readdirSync(options.out)) {
       if (name === "summary.jsonl" || /^chaos-\d+\.json$/.test(name) || /^shard-\d+\.log$/.test(name)) fs.rmSync(path.join(options.out, name));
@@ -113,7 +120,7 @@ async function main(argv) {
       const log = fs.openSync(path.join(options.out, `shard-${shard}.log`), "w");
       const child = spawn(process.execPath, [vitest, "run", "tests/sync-chaos.sim.test.ts"], {
         env: {
-          ...process.env,
+          ...shardEnv,
           VITE_CONFIG_NATIVE_IGNORE_WARNING: "true",
           CADENCE_SYNC_CHAOS_SEEDS: options.seeds,
           CADENCE_SYNC_CHAOS_SHARD: `${shard}/${options.shards}`,

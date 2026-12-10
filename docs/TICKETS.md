@@ -21432,3 +21432,27 @@ The Behavior form's rules and limits lived in `lib/services/behavior-form.ts`, m
 Messaging impact: none.
 
 Verification: `tests/behavior-form-validation.test.ts` (new, 19 tests) covers every rule and limit with edge values, on both sides of each bound. `tests/behavior-form.test.ts` keeps all its earlier tests unchanged and gains three for the reader: entries read up to the limit, shared-time names by slot id with the first value winning, and a file in a text field reading as empty. `npm run core:check`, those two files and `npm run verify` pass.
+## Ticket 400: Linux Rust toolchain and desktop contract harness bootstrap
+
+Status: complete. December 10, 2026.
+
+Ticket 396 left two next steps for agents on Linux: the desktop crate did not link without macOS, and nothing checked in ran cargo on a host with no Rust toolchain. Ticket 395's simulator ran only through uncommitted helpers (a C stub object for the Keychain symbols, a hand-copied zoneinfo tree). This ticket replaces them with checked-in tooling that needs no sudo and leaves macOS unchanged.
+
+- **`apps/desktop/src-tauri/src/auth.rs`.** The `extern "C"` block for `native/auth.m` is behind `#[cfg(target_os = "macos")]`. On other targets five Rust functions with the same signatures fail the way a refused native call does (no browser, no Keychain item), so `cargo test` and the contract binary link without a stub. The macOS code path is unchanged.
+- **`scripts/desktop-cargo.mjs`** (`npm run desktop:cargo -- <cargo args>`). Uses the host's cargo on macOS, or on Linux with cargo and the Tauri libraries. Otherwise it runs the same command in `cadence-native-dependency-audit:1.100.1` as the calling user, with the repository mounted at its own path (output in the usual, ignored `apps/desktop/src-tauri/target`) and cargo's registry cached in `~/.cache/cadence-desktop-cargo`. A missing image prints the `docker build` command for the new `scripts/desktop-cargo.Dockerfile`, which reproduces the Ticket 390 image. `CADENCE_DESKTOP_CARGO=native|container` forces a mode. Both it and `TZDIR` are listed, blank, in `.env.example`. `desktop:native:test` and `desktop:contract:test` now call it; on macOS they run the same cargo command as before.
+- **`scripts/legacy-zoneinfo.mjs`.** When the zoneinfo lacks `Asia/Calcutta` (Linux without `tzdata-legacy`), it builds `.local/zoneinfo` from the system zoneinfo plus every link in its `tzdata.zi` and sets `TZDIR`. `desktop:contract:test` runs vitest through it and `sync:chaos` applies it to every shard. With the names present, nothing changes.
+- **`scripts/sync-chaos.mjs`.** Names any missing stack variable, and how to build the contract binary, before it starts shards.
+- `scripts/local` status now says the harness builds through Docker when cargo is missing. `docs/OPERATIONS.md` describes the wrapper, the zone names and one command sequence for the simulator.
+- Found, not changed: the `npm run local` stack signs sessions with a generated ES256 key and rejects the HS256 tokens the simulator mints from `CADENCE_LOCAL_SUPABASE_JWT_SECRET`, so the simulator still needs a second stack with the default configuration. Minting ES256 tokens from `CADENCE_LOCAL_INTEGRATION_SIGNING_KEY` in `tests/helpers/sync-chaos/hosted.ts` would let `npm run local -- exec -- npm run sync:chaos` work.
+- New test: `tests/desktop-cargo.test.mjs` (mode choice, manifest, container arguments, zoneinfo build, reuse and refusal).
+
+| Platform | Impact |
+| --- | --- |
+| Web | None. |
+| Desktop | No shipped change: the macOS build compiles the same native calls. Non-macOS builds, used only for tests and the contract harness, get failing stand-ins. Linux agents can run `cargo test`, the contract test and the simulator. |
+| Marketing | None. |
+| Future mobile | None. |
+
+Messaging impact: none.
+
+Verification on Linux x86_64 without cargo, sudo, `webkit2gtk-4.1` or `tzdata-legacy`: `npm run desktop:cargo -- test --locked --lib` built in the container with no stub object and passed 194 tests with no warnings. `npm run desktop:contract:test` passed (3 files, 30 passed, 1 skipped). `npm run sync:chaos -- --seeds 0-3 --shards 2` against an isolated loopback stack, with `TZDIR` unset, ran all four seeds in 152 s and reported them (none converged, from known product defects; `Asia/Calcutta` resolved). `npx vitest run tests/desktop-cargo.test.mjs tests/sync-chaos-runner.test.mjs` passed. `npm run verify -- --fast` passed. Not verified: the macOS build and its tests after the `cfg` change (CI's `desktop-native` job on Apple Silicon covers it), the native-Linux branch of the wrapper, and building the image from the Dockerfile.

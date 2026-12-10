@@ -217,7 +217,7 @@ export function hostCapabilities({ which, shimDir, nodeVersion = process.version
   return {
     node: { version: nodeVersion, ok: nodeVersion.split(".")[0] === "24", note: nodeVersion.split(".")[0] === "24" ? "Node 24" : `Node ${nodeVersion}; this repository needs Node 24` },
     psql: { path: psql, note: psql ? `host psql at ${psql}` : `host psql missing; \`npm run local -- exec\` puts the docker-exec shim ${join(shimDir, "psql")} on PATH` },
-    cargo: { path: cargo, note: cargo ? `cargo at ${cargo}` : "cargo missing; the desktop contract harness (apps/desktop/src-tauri) cannot run here" },
+    cargo: { path: cargo, note: cargo ? `cargo at ${cargo}` : "cargo missing; npm run desktop:cargo builds apps/desktop/src-tauri in Docker instead" },
     chrome: { path: chrome, note: chrome ? `Chrome at ${chrome}` : "Chrome missing; `npm run local:see` cannot render pages here" },
     docker: { path: which("docker"), note: which("docker") ? "docker on PATH" : "docker missing; the local stack cannot run here" },
   };
