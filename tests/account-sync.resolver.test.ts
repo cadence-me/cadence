@@ -115,9 +115,9 @@ describe("connector and manual first marks (Ticket 319)", () => {
     }
   });
 
-  it("still fails two connector marks for one Occurrence", () => {
+  it("puts two connector marks for one Occurrence in review (Ticket 405, B10)", () => {
     const one = mark("conn-1", "completed", earlier, "connector"), two = mark("conn-2", "completed", later, "connector");
-    expect(() => plan(baseline, snapshot([projection(one), one]), snapshot([projection(two), two]))).toThrow("branched status history");
+    expect(plan(baseline, snapshot([projection(one), one]), snapshot([projection(two), two])).conflicts).toMatchObject([{ kind: "occurrence", id: "o" }]);
   });
 
   describe("both marks already hosted (Ticket 341)", () => {
@@ -158,55 +158,54 @@ describe("connector and manual first marks (Ticket 319)", () => {
       }
     });
 
-    it("still refuses a local root mark of its own beside the hosted pair", () => {
+    it("reviews a local root mark of its own beside the hosted pair (Ticket 405, B10)", () => {
       const localMark = mark("local", "completed", later, "manual");
-      expect(() => resolveAccountSync({ accountLinkId: "link", baseline, local: snapshot([projection(localMark), localMark]), hosted, firstLink: true, firstHostedHydration: true }))
-        .toThrow("branched status history");
+      expect(resolveAccountSync({ accountLinkId: "link", baseline, local: snapshot([projection(localMark), localMark]), hosted, firstLink: true, firstHostedHydration: true }).conflicts)
+        .toMatchObject([{ kind: "occurrence", id: "o" }]);
     });
 
-    it("still refuses a local root mark already in the baseline beside the hosted pair", () => {
+    it("reviews a local root mark already in the baseline beside the hosted pair (Ticket 405, B10)", () => {
       const localMark = mark("local", "completed", later, "manual");
       const local = snapshot([projection(localMark), localMark]);
       for (const resolve of [
         () => resolveAccountSync({ accountLinkId: "link", baseline: local, local, hosted, firstLink: true, firstHostedHydration: true }),
         () => resolveAccountSync({ accountLinkId: "link", baseline: local, local, hosted, firstLink: true, noteShortcutExclusionPolicy: "preserve" }),
         () => plan(local, local, hosted),
-      ]) expect(resolve).toThrow("branched status history");
+      ]) expect(resolve().conflicts).toMatchObject([{ kind: "occurrence", id: "o" }]);
     });
 
-    it("still refuses two hosted manual roots with different statuses, two connector roots, and a third root", () => {
+    // Ticket 405 (B9): a branch only an accepted merge or review can have put on the account
+    // is taken as it is by a copy that adds nothing to it; refusing it stopped that copy for good.
+    it("takes any hosted branch the local copy adds nothing to (Ticket 405, B9)", () => {
       const done = mark("user-a", "completed", earlier, "manual"), notDone = mark("user-b", "not_completed", later, "manual");
       const manualPair = snapshot([projection(notDone), done, notDone]);
       for (const resolve of [
         () => resolveAccountSync({ accountLinkId: "link", baseline, local: baseline, hosted: manualPair, firstLink: true, firstHostedHydration: true }),
         () => resolveAccountSync({ accountLinkId: "link", baseline, local: baseline, hosted: manualPair, firstLink: true }),
         () => plan(baseline, baseline, manualPair),
-      ]) expect(resolve).toThrow("hosted account snapshot contains branched status history");
+      ]) expect(resolve()).toMatchObject({ conflicts: [], hostedWrites: [] });
       const second = mark("conn-2", "completed", later, "connector");
-      expect(() => plan(baseline, baseline, snapshot([projection(second), connector, second]))).toThrow("hosted account snapshot contains branched status history");
+      expect(plan(baseline, baseline, snapshot([projection(second), connector, second])).conflicts).toEqual([]);
       const third = mark("user-c", "completed", later, "manual");
-      expect(() => plan(baseline, baseline, snapshot([projection(manual), connector, manual, third]))).toThrow("hosted account snapshot contains branched status history");
-    });
-
-    it("still refuses the pair when the marks disagree on the Occurrence's day or one revises an event", () => {
+      expect(plan(baseline, baseline, snapshot([projection(manual), connector, manual, third])).conflicts).toEqual([]);
       const otherDay = { ...connector, value: { ...(connector.value as object), local_date: "2026-09-17" } };
-      expect(() => plan(baseline, baseline, snapshot([projection(manual), otherDay, manual]))).toThrow("hosted account snapshot contains branched status history");
+      expect(plan(baseline, baseline, snapshot([projection(manual), otherDay, manual])).conflicts).toEqual([]);
       const prior = mark("prior", "completed", earlier, "manual");
       const revising = { ...manual, value: { ...(manual.value as object), revises_event_id: "prior" } };
       const revisingConnector = { ...connector, value: { ...(connector.value as object), revises_event_id: "prior" } };
-      expect(() => plan(baseline, baseline, snapshot([projection(manual), prior, revisingConnector, revising]))).toThrow("hosted account snapshot contains branched status history");
+      expect(plan(baseline, baseline, snapshot([projection(manual), prior, revisingConnector, revising])).conflicts).toEqual([]);
     });
   });
 
-  it("fails when the connector mark is not a root mark or the projections disagree", () => {
+  it("reviews a connector mark that is not a root mark or whose projections disagree (Ticket 405, B10)", () => {
     const manual = mark("user", "completed", later, "manual");
     const connector = mark("conn", "completed", earlier, "connector");
     const notRoot = { ...connector, value: { ...(connector.value as object), revises_event_id: "x" } };
     expect(() => plan(baseline, snapshot([projection(manual), manual]), snapshot([projection(connector), notRoot]))).toThrow();
     const wrongProjection = { ...projection(connector), value: { ...(projection(connector).value as object), completed_at: later } };
-    expect(() => plan(baseline, snapshot([projection(manual), manual]), snapshot([wrongProjection, connector]))).toThrow("branched status history");
+    expect(plan(baseline, snapshot([projection(manual), manual]), snapshot([wrongProjection, connector])).conflicts).toMatchObject([{ kind: "occurrence", id: "o" }]);
     const otherDate = { ...connector, value: { ...(connector.value as object), local_date: "2026-09-17" } };
-    expect(() => plan(baseline, snapshot([projection(manual), manual]), snapshot([projection(connector), otherDate]))).toThrow("branched status history");
+    expect(plan(baseline, snapshot([projection(manual), manual]), snapshot([projection(connector), otherDate])).conflicts).toMatchObject([{ kind: "occurrence", id: "o" }]);
   });
 });
 
@@ -256,16 +255,17 @@ describe("resolveAccountSync", () => {
     const corrected = snapshot([...result.mergedEntities.filter(({ kind }) => kind !== "occurrence"), occurrence(correctedStatus), correction]);
     expect(plan(merged, corrected, merged).conflicts).toEqual([]);
     expect(resolveAccountSync({ baseline: empty, local: empty, hosted: corrected, firstHostedHydration: true }).conflicts).toEqual([]);
-    expect(() => plan(baseline, local, corrected)).toThrow("branched status history");
+    // Ticket 405 (B10): what Ticket 130 does not accept goes to review instead of stopping sync.
+    expect(plan(baseline, local, corrected).conflicts).toMatchObject([{ kind: "occurrence", id: "o" }]);
 
     for (const change of [{ status: correctedStatus }, { source_capture_method: "import" }, { behavior_id: "other" },
       { recorded_at: "invalid" }, { status_semantics: "explicit_user_correction" }]) {
       const changed = snapshot([projection(later), { ...b, value: { ...(b.value as object), ...change } }]);
-      expect(() => plan(baseline, local, changed)).toThrow("branched status history");
+      expect(plan(baseline, local, changed).conflicts).toMatchObject([{ kind: "occurrence", id: "o" }]);
     }
     for (const change of [{ note: "Different Note" }, { status_marked_at: earlier }, { completed_at: "invalid" }]) {
       const changed = snapshot([{ ...projection(later), value: { ...(projection(later).value as object), ...change } }, b]);
-      expect(() => plan(baseline, local, changed)).toThrow("branched status history");
+      expect(plan(baseline, local, changed).conflicts).toMatchObject([{ kind: "occurrence", id: "o" }]);
     }
     const rewrite = snapshot([projection(later), { ...a, value: { ...(a.value as object), recorded_at: later } }, b]);
     expect(() => plan(baseline, local, rewrite)).toThrow("incompatible append-only history");
@@ -446,7 +446,7 @@ describe("resolveAccountSync", () => {
     const protectedGraphs = [
       completeRows([occurrence("completed"), reminder("sent")]),
       completeRows([occurrence("unresolved", "User Note"), reminder("failed")]),
-      completeRows([occurrence(), { kind: "status_event", id: "s", value: { id: "s", behavior_id: "b", occurrence_id: "o", revises_event_id: null, status: "completed" } }, reminder("cancelled")]),
+      completeRows([{ ...occurrence(), value: { ...(occurrence().value as object), origin: "opportunity", added_by: "user" } }, { kind: "status_event", id: "s", value: { id: "s", behavior_id: "b", occurrence_id: "o", revises_event_id: null, status: "completed" } }, reminder("cancelled")]),
       completeRows([occurrence(), { kind: "time_session", id: "t", value: { id: "t", behavior_id: "b", occurrence_id: "o" } }, reminder("pending")]),
     ];
     for (const rows of protectedGraphs) {
@@ -473,23 +473,20 @@ describe("resolveAccountSync", () => {
     expect(resolved.localWrites).toEqual([]);
   });
 
-  it("does not let conflict review delete protected Occurrence content", () => {
+  // Ticket 405 (B25): neither store deletes protected Occurrence content, so the review never
+  // offers that deletion; the copy with the content comes back to the deleting side.
+  it("does not offer deleting protected Occurrence content", () => {
     const baseline = snapshot(completeRows([occurrence(), reminder()]));
     const local = snapshot(completeRows());
-    const hosted = snapshot(completeRows([occurrence("unresolved", "Account Note"), reminder()]));
-    const review = plan(baseline, local, hosted);
-    expect(() => resolveReviewedAccountSync({ accountLinkId: "link", baseline, local, hosted,
-      reviewedFingerprints: review.fingerprints, decisions: [{ kind: "occurrence", id: "o", choice: "local" }] }))
-      .toThrow("cannot be deleted during synchronization");
-  });
-
-  it("routes deletion versus newly tracked time through conflict review", () => {
-    const baseline = snapshot(completeRows([occurrence(), reminder()]));
-    const local = snapshot(completeRows());
-    const hosted = snapshot(completeRows([occurrence(), { kind: "time_session", id: "t", value: { id: "t", behavior_id: "b", occurrence_id: "o" } }, reminder()]));
-    expect(plan(baseline, local, hosted).conflicts).toMatchObject([
-      { kind: "occurrence", id: "o", reason: "delete_vs_update" },
-    ]);
+    for (const hosted of [
+      snapshot(completeRows([occurrence("unresolved", "Account Note"), reminder()])),
+      snapshot(completeRows([occurrence(), { kind: "time_session", id: "t", value: { id: "t", behavior_id: "b", occurrence_id: "o" } }, reminder()])),
+    ]) {
+      const result = plan(baseline, local, hosted);
+      expect(result.conflicts).toEqual([]);
+      expect(result.hostedWrites).toEqual([]);
+      expect(result.localWrites.map(({ kind, operation }) => `${operation}:${kind}`)).toEqual(expect.arrayContaining(["upsert:occurrence", "upsert:reminder_delivery"]));
+    }
   });
 
   it("synchronizes Note shortcut state as a mutable whole row", () => {
@@ -665,12 +662,16 @@ describe("resolveAccountSync", () => {
     ]);
   });
 
-  it("repairs deletion of a resolved Occurrence but reviews an unresolved Occurrence", () => {
+  it("repairs deletion of a resolved or annotated Occurrence and reviews another edited one", () => {
     const occurrence = (status: "unresolved" | "completed"): AccountSyncEntity => ({ kind: "occurrence", id: "o", value: { id: "o", status } });
     const resolved = snapshot([occurrence("completed")]);
     expect(plan(resolved, empty, resolved).localWrites).toContainEqual(expect.objectContaining({ kind: "occurrence", id: "o", operation: "upsert" }));
+    // Ticket 405 (B25): neither store deletes an Occurrence with a Note, so its deletion is not offered.
     const unresolved = snapshot([occurrence("unresolved")]), hosted = snapshot([{ ...occurrence("unresolved"), value: { id: "o", status: "unresolved", note: "changed" } }]);
-    expect(plan(unresolved, empty, hosted).conflicts).toMatchObject([{ kind: "occurrence", id: "o", reason: "delete_vs_update" }]);
+    expect(plan(unresolved, empty, hosted).conflicts).toEqual([]);
+    expect(plan(unresolved, empty, hosted).localWrites).toContainEqual(expect.objectContaining({ kind: "occurrence", id: "o", operation: "upsert" }));
+    const moved = snapshot([{ ...occurrence("unresolved"), value: { id: "o", status: "unresolved", scheduled_for: "2026-09-01T13:00:00Z" } }]);
+    expect(plan(unresolved, empty, moved).conflicts).toMatchObject([{ kind: "occurrence", id: "o", reason: "delete_vs_update" }]);
   });
 
   it("fails the whole plan on concurrent updates and delete versus update", () => {
@@ -683,9 +684,14 @@ describe("resolveAccountSync", () => {
   it("unions append-only history but rejects rewrites, deletions, id collisions, and branches", () => {
     const prior = history("prior", "occ", null), localNext = history("local", "occ", "prior"), hostedNext = history("hosted", "occ", "prior");
     expect(plan(snapshot([prior]), snapshot([prior, history("l", "other", null)]), snapshot([prior, history("h", "third", null)])).conflicts).toEqual([]);
-    expect(plan(snapshot([prior]), empty, snapshot([prior])).localWrites).toContainEqual(expect.objectContaining({ id: "prior", operation: "upsert" }));
+    // D39 (Ticket 405, B30): an Unresolved scheduled Occurrence leaves with its history; the
+    // account cascades the events, so its plan carries the Occurrence deletion alone.
+    const removed = plan(snapshot([prior]), empty, snapshot([prior]));
+    expect(removed.hostedWrites.map(({ kind, id, operation }) => `${operation}:${kind}:${id}`)).toEqual(["delete:occurrence:occ"]);
+    expect(removed.mergedEntities.some(({ kind }) => kind === "status_event")).toBe(false);
     expect(() => plan(empty, snapshot([history("same", "occ", null)]), snapshot([{ ...history("same", "occ", null), value: { id: "same", occurrence_id: "different" } }]))).toThrow("incompatible append-only history");
-    expect(() => plan(snapshot([prior]), snapshot([prior, localNext]), snapshot([prior, hostedNext]))).toThrow("branched status history");
+    // Ticket 405 (B10): two devices revising one event open a review of the Occurrence.
+    expect(plan(snapshot([prior]), snapshot([prior, localNext]), snapshot([prior, hostedNext])).conflicts).toMatchObject([{ kind: "occurrence", id: "occ", reason: "history_branch" }]);
   });
 
   it("accepts a linear multi-event status chain created on one side", () => {
@@ -701,12 +707,14 @@ describe("resolveAccountSync", () => {
     expect(hydrated.localWrites.filter(({ kind }) => kind === "status_event")).toMatchObject([{ id: "first", operation: "upsert" }, { id: "second", operation: "upsert" }]);
     expect(hydrated.mergedEntities.filter(({ kind }) => kind === "status_event").map(({ id }) => id)).toEqual(["first", "second"]);
 
-    expect(() => resolveAccountSync({ accountLinkId: "link", baseline: empty, local: empty,
-      hosted: snapshot([first, history("different", "occ", null, "not_completed")]), firstHostedHydration: true })).toThrow("hosted account snapshot contains branched status history");
-    expect(() => resolveAccountSync({ accountLinkId: "link", baseline: empty, local: snapshot([first, second]), hosted: empty, firstHostedHydration: true })).toThrow("local account snapshot contains branched status history");
+    // Ticket 405 (B9, B10): a hosted branch the local copy adds nothing to is taken; a local one is reviewed.
+    expect(resolveAccountSync({ accountLinkId: "link", baseline: empty, local: empty,
+      hosted: snapshot([first, history("different", "occ", null, "not_completed")]), firstHostedHydration: true }).conflicts).toEqual([]);
+    expect(resolveAccountSync({ accountLinkId: "link", baseline: empty, local: snapshot([first, second]), hosted: empty, firstHostedHydration: true }).conflicts)
+      .toMatchObject([{ kind: "occurrence", id: "occ", reason: "history_branch" }]);
     const prior = history("prior", "later", null);
-    expect(() => resolveAccountSync({ accountLinkId: "link", baseline: snapshot([prior]), local: snapshot([prior]),
-      hosted: snapshot([prior, history("next-a", "later", "prior"), history("next-b", "later", "prior")]), firstHostedHydration: true })).toThrow("hosted account snapshot contains branched status history");
+    expect(resolveAccountSync({ accountLinkId: "link", baseline: snapshot([prior]), local: snapshot([prior]),
+      hosted: snapshot([prior, history("next-a", "later", "prior"), history("next-b", "later", "prior")]), firstHostedHydration: true }).conflicts).toEqual([]);
   });
 
   it("produces stable fingerprints regardless of row, object-key, and owner order", () => {
@@ -776,7 +784,8 @@ describe("resolveAccountSync", () => {
   it("brings back a Category the other side deleted when a reviewed Behavior winner still uses it", () => {
     const category: AccountSyncEntity = { kind: "category", id: "c", value: { id: "c", name: "Health", user_id: "owner" } };
     const behavior = (title: string, categoryId: string | null): AccountSyncEntity => ({ kind: "behavior", id: "a", value: { id: "a", title, category_id: categoryId, user_id: "owner" } });
-    const base = snapshot([category, behavior("Running", "c")]);
+    // Ticket 405 (B16): the winner keeps the groups it changed, here its title and its Category.
+    const base = snapshot([category, behavior("Running", null)]);
     const kept = snapshot([category, behavior("Running on the Mac", "c")]);
     const deleted = snapshot([behavior("Running on the web", null)]);
     const keys = (list: readonly { kind: string; id: string }[]) => list.map(({ kind, id }) => `${kind}:${id}`).sort();
@@ -857,11 +866,11 @@ describe("resolveAccountSync", () => {
       reviewedFingerprints: review.fingerprints, decisions: [{ kind: "category", id: "c", choice: "both", duplicateId: "copy" }] })).toThrow("Keep both is unavailable");
   });
 
-  it("rejects invalid same-side and cross-side history branches before review", () => {
+  it("reviews local and cross-side history branches and takes a hosted one (Ticket 405, B9, B10)", () => {
     const prior = history("prior", "occ", null), first = history("first", "occ", "prior"), second = history("second", "occ", "prior");
-    expect(() => plan(snapshot([prior]), snapshot([prior, first, second]), snapshot([prior]))).toThrow("local account snapshot contains branched status history");
-    expect(() => plan(snapshot([prior]), snapshot([prior]), snapshot([prior, first, second]))).toThrow("hosted account snapshot contains branched status history");
-    expect(() => plan(snapshot([prior]), snapshot([prior, first]), snapshot([prior, second]))).toThrow("branched status history");
+    expect(plan(snapshot([prior]), snapshot([prior, first, second]), snapshot([prior])).conflicts).toMatchObject([{ kind: "occurrence", id: "occ", reason: "history_branch" }]);
+    expect(plan(snapshot([prior]), snapshot([prior]), snapshot([prior, first, second])).conflicts).toEqual([]);
+    expect(plan(snapshot([prior]), snapshot([prior, first]), snapshot([prior, second])).conflicts).toMatchObject([{ kind: "occurrence", id: "occ", reason: "history_branch" }]);
   });
 });
 
@@ -1007,15 +1016,32 @@ describe("independent occurrence generation", () => {
     expect(result.mergedEntities.filter(e => e.kind === "occurrence").map(e => e.id)).toEqual(["hosted"]);
     expect(plan(hosted, hosted, hosted).localWrites).toEqual([]);
   });
-  it.each<Record<string, Json>>([{ note: "keep" }, { status: "completed" }])("refuses to discard user data: %j", (extra) => {
-    expect(() => plan(base, snapshot([row("b", "Behavior"), generated("local", extra)]), snapshot([row("b", "Behavior"), generated("hosted")]))).toThrow("review is required");
+  // Ticket 405 (B8): the copy that holds data stays and the clean twin leaves, whichever side holds it.
+  const keepsLocal = (result: ReturnType<typeof plan>) => {
+    expect(result.conflicts).toEqual([]);
+    expect(result.mergedEntities.filter(e => e.kind === "occurrence").map(e => e.id)).toEqual(["local"]);
+    expect(result.hostedWrites).toEqual(expect.arrayContaining([
+      expect.objectContaining({ kind: "occurrence", id: "hosted", operation: "delete" }),
+      expect.objectContaining({ kind: "occurrence", id: "local", operation: "upsert" }),
+    ]));
+  };
+  it.each<Record<string, Json>>([{ note: "keep" }, { status: "completed" }])("keeps the duplicate that holds user data: %j", (extra) => {
+    keepsLocal(plan(base, snapshot([row("b", "Behavior"), generated("local", extra)]), snapshot([row("b", "Behavior"), generated("hosted")])));
+    const both = generated("hosted", { note: "also kept" });
+    expect(() => plan(base, snapshot([row("b", "Behavior"), generated("local", extra)]), snapshot([row("b", "Behavior"), both]))).toThrow("review is required");
   });
-  it("preserves attached status history and does not guess which history to keep", () => {
-    expect(() => plan(base, snapshot([row("b", "Behavior"), generated("local"), { ...history("event", "local", null), value: { ...(history("event", "local", null).value as object), behavior_id: "b" } }]), snapshot([row("b", "Behavior"), generated("hosted")]))).toThrow();
+  it("keeps the duplicate with attached status history", () => {
+    keepsLocal(plan(base, snapshot([row("b", "Behavior"), generated("local"), { ...history("event", "local", null), value: { ...(history("event", "local", null).value as object), behavior_id: "b" } }]), snapshot([row("b", "Behavior"), generated("hosted")])));
   });
-  it.each(["time_session", "reminder_delivery", "imported_intervention"] as const)("preserves a duplicate with an attached %s", (kind) => {
+  it.each(["time_session", "imported_intervention"] as const)("keeps a duplicate with an attached %s", (kind) => {
     const attachment: AccountSyncEntity = { kind, id: "attachment", value: { id: "attachment", occurrence_id: "local", behavior_id: "b", status: "pending" } };
-    expect(() => plan(base, snapshot([row("b", "Behavior"), generated("local"), attachment]), snapshot([row("b", "Behavior"), generated("hosted")]))).toThrow("review is required");
+    keepsLocal(plan(base, snapshot([row("b", "Behavior"), generated("local"), attachment]), snapshot([row("b", "Behavior"), generated("hosted")])));
+  });
+  it("drops a clean local duplicate with its pending reminder", () => {
+    const attachment: AccountSyncEntity = { kind: "reminder_delivery", id: "attachment", value: { id: "attachment", occurrence_id: "local", status: "pending" } };
+    const result = plan(base, snapshot([row("b", "Behavior"), generated("local"), attachment]), snapshot([row("b", "Behavior"), generated("hosted")]));
+    expect(result.mergedEntities.filter(e => e.kind === "occurrence" || e.kind === "reminder_delivery").map(e => e.id)).toEqual(["hosted"]);
+    expect(result.localWrites.filter(({ operation }) => operation === "delete").map(({ kind, id }) => `${kind}:${id}`).sort()).toEqual(["occurrence:local", "reminder_delivery:attachment"]);
   });
   it("keeps distinct overlapping exact and range schedule identities", () => {
     const result = plan(base, snapshot([row("b", "Behavior"), generated("local", { schedule_kind: "range", schedule_end_time: "11:00:00" })]), snapshot([row("b", "Behavior"), generated("hosted")]));
@@ -1773,12 +1799,17 @@ describe("generated Occurrences of a removed schedule slot", () => {
     expect(result.hostedWrites).toEqual([]);
   });
 
-  it("still refuses when that Occurrence holds a status, a Note or history", () => {
+  it("keeps an Occurrence that holds a status, a Note or history without its removed slot (Ticket 405, B6)", () => {
     for (const local of [
       rawSnapshot(completeRows([schedule, slot("old"), generated("late", "old", { status: "completed" })])),
       rawSnapshot(completeRows([schedule, slot("old"), generated("late", "old", { note: "kept" })])),
       rawSnapshot(completeRows([schedule, slot("old"), generated("late", "old"), { kind: "status_event", id: "e", value: { id: "e", behavior_id: "b", occurrence_id: "late", revises_event_id: null, status: "completed" } }])),
-    ]) expect(() => plan(baseline, local, hosted)).toThrow(/references missing schedule_slot old/u);
+    ]) {
+      const result = plan(baseline, local, hosted);
+      expect(result.conflicts).toEqual([]);
+      expect(result.mergedEntities.find(({ kind, id }) => kind === "occurrence" && id === "late")?.value).toMatchObject({ behavior_schedule_slot_id: null });
+      expect(result.hostedWrites).toContainEqual(expect.objectContaining({ kind: "occurrence", id: "late", operation: "upsert" }));
+    }
   });
 
   it("still fails for a slot the baseline never held", () => {

@@ -321,7 +321,7 @@ export const ACCOUNT_SYNC_SCHEMA = {
     },
     {
       kind: "time_session", since: 1, table: "occurrence_time_sessions", rust: "OccurrenceTimeSession", snapshotKey: "timeSessions",
-      protectedDelete: true,
+      // Ticket 405 (B21): Reset tracked time deletes sessions, and the deletion syncs.
       parents: [{ field: "behavior_id", kind: "behavior" }, { field: "occurrence_id", kind: "occurrence" }],
       hostedOnly: [],
       fields: [

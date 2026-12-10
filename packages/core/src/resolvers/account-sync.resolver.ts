@@ -101,7 +101,6 @@ export function resolveAccountSync(input: Readonly<{ accountLinkId?: string; bas
   validateInputGraphs(input.firstLink === true, baseline, local, hosted);
   validateOccurrenceOrigins(baseline, local, hosted);
   const compatibleMarks = compatibleInitialMarks(baseline, local, hosted);
-  const baselineProtectedOccurrences = protectedOccurrenceIds(baseline);
   const protectedOccurrences = protectedOccurrenceIds(baseline, local, hosted);
   const fingerprints = { baseline: fingerprint(baseline.values()), local: fingerprint(local.values()), hosted: fingerprint(hosted.values()) };
   const actualLocal = input.committedDayNoteCheckpoints?.length ? new Map(local) : local;
@@ -111,16 +110,35 @@ export function resolveAccountSync(input: Readonly<{ accountLinkId?: string; bas
   const collisions: AccountSyncDayNoteMerge[] = [];
   const dayNoteMerges = mergeDayNoteDateCollisions(baseline, local, hosted, collisions);
   for (const merge of collisions) dayNoteAliases.set(merge.local.id, merge.hosted.id);
+  const mergedSoFar = new Map<string, AccountSyncEntity>();
   for (const key of keys) {
+    const before = mergedEntities.length;
+    mergeKey(key);
+    for (const entity of mergedEntities.slice(before)) mergedSoFar.set(entityKey(entity), entity);
+  }
+  function mergeKey(key: string): void {
     const dayNoteMerge = dayNoteMerges.get(key);
-    if (dayNoteMerge !== undefined) { if (dayNoteMerge) mergedEntities.push(dayNoteMerge); continue; }
+    if (dayNoteMerge !== undefined) { if (dayNoteMerge) mergedEntities.push(dayNoteMerge); return; }
     const base = baseline.get(key) ?? null, left = local.get(key) ?? null, right = hosted.get(key) ?? null;
-    if (READ_ONLY_KINDS.has((base ?? left ?? right)!.kind)) { if (right) mergedEntities.push(right); continue; }
+    if (READ_ONLY_KINDS.has((base ?? left ?? right)!.kind)) { if (right) mergedEntities.push(right); return; }
     if (base?.kind === "occurrence" && (!left || !right) && protectedOccurrences.has(base.id)) {
-      const retained = left ?? right;
-      if (retained && (!same(retained, base) || !baselineProtectedOccurrences.has(base.id))) conflicts.push(conflict(base, left, right, "delete_vs_update"));
-      else mergedEntities.push(retained ?? base);
-      continue;
+      // B25: both stores refuse to delete an Occurrence with a Note, a mark, tracked time or
+      // protected status history, so a review offering the deletion could never apply.
+      // The copy that holds the data stays; a removal on the other side is not carried.
+      mergedEntities.push(left ?? right ?? base);
+      return;
+    }
+    if (base?.kind === "occurrence" && (!left || !right) && regeneratedTwin(base, !left ? local : hosted, left ?? right)) {
+      // B8: the deleting side regenerated the same scheduled time under a new id (End now,
+      // then Start again). The edited copy stays; coalescing then drops the clean twin.
+      mergedEntities.push((left ?? right)!);
+      return;
+    }
+    if (base?.kind === "time_session" && (!left || !right)) {
+      // B21: a reset deletes sessions and the deletion syncs. A session that left only
+      // because its Occurrence left on that side follows the Occurrence's own merge.
+      const deleter = !left ? local : hosted, occurrenceId = field(base.value, "occurrence_id");
+      if (!occurrenceId || !deleter.has(`occurrence:${occurrenceId}`)) { const kept = left ?? right; if (kept) mergedEntities.push(kept); return; }
     }
     const historyConflict = historyProblem(base, left, right);
     if (historyConflict === "history_rewrite" && base) {
@@ -135,17 +153,112 @@ export function resolveAccountSync(input: Readonly<{ accountLinkId?: string; bas
     else if (left?.kind === "occurrence" && compatibleMarks.has(left.id)) mergedEntities.push(compatibleMarks.get(left.id)!);
     else if (hostedSendSupersedesCancellation(base, left, right)) mergedEntities.push(right);
     else if (PLACE_LABEL_KINDS.has((left ?? right ?? base)!.kind)) { const winner = placeLabelConflictWinner(left, right); if (winner) mergedEntities.push(winner); }
-    else conflicts.push(conflict(base, left, right, !base ? "append_id_collision" : !left || !right ? "delete_vs_update" : "concurrent_update"));
+    else {
+      // B16, B17, B26: edits to different tracked groups of one row merge field by field.
+      const fieldwise = base && left && right ? mergeFieldGroups(base, left, right, mergedSoFar) : null;
+      if (fieldwise) mergedEntities.push(fieldwise);
+      else conflicts.push(conflict(base, left, right, !base ? "append_id_collision" : !left || !right ? "delete_vs_update" : "concurrent_update"));
+    }
   }
-  historyBranches(baseline, local, hosted, input.firstHostedHydration === true, compatibleMarks);
+  // B9, B10: divergent status history is a reviewable conflict on its Occurrence.
+  for (const occurrenceId of historyBranches(baseline, local, hosted, input.firstHostedHydration === true, compatibleMarks)) {
+    const key = `occurrence:${occurrenceId}`;
+    if (!conflicts.some((item) => item.kind === "occurrence" && item.id === occurrenceId)) {
+      conflicts.push(conflict(baseline.get(key) ?? null, local.get(key) ?? null, hosted.get(key) ?? null, "history_branch"));
+    }
+  }
+  // B8: a duplicate scheduled Occurrence that holds data on both sides is a reviewable conflict.
+  const coalesced = coalesceGeneratedOccurrences(mergedEntities, baseline, local, hosted, conflicts);
   if (conflicts.length) return { localWrites: [], hostedWrites: [], conflicts: uniqueConflicts(conflicts), mergedEntities: [], fingerprints: { ...fingerprints, merged: null }, idempotencyKey: null };
   const retained = retainPlaceLabelInvariants(reconcileOccurrenceReminders(
-    retainReminderProcessingClaims(retainNoteShortcutExclusions(coalesceGeneratedOccurrences(mergedEntities, baseline, local, hosted), exclusionSources(input.noteShortcutExclusionPolicy, baseline, local, hosted), dayNoteAliases), baseline, local, hosted),
+    retainReminderProcessingClaims(retainNoteShortcutExclusions(finishMergedGraph(coalesced, baseline, local, hosted), exclusionSources(input.noteShortcutExclusionPolicy, baseline, local, hosted), dayNoteAliases), baseline, local, hosted),
   ), local, hosted);
   const merged = prepare({ entities: withoutOrphanReadOnlyRows(retained) }), mergedRows = [...merged.values()].sort(compareEntity), mergedFingerprint = fingerprint(mergedRows);
   validateInputGraphs(false, merged);
-  return { localWrites: writesBetween(actualLocal, merged), hostedWrites: writesBetween(hosted, merged).filter(({ kind }) => !READ_ONLY_KINDS.has(kind)), conflicts: [], mergedEntities: mergedRows, fingerprints: { ...fingerprints, merged: mergedFingerprint }, idempotencyKey: sha256(`contract:${ACCOUNT_SYNC_CONTRACT}:${accountLinkId}:${fingerprints.baseline}:${fingerprints.local}:${fingerprints.hosted}:${mergedFingerprint}`),
+  return { localWrites: writesBetween(actualLocal, merged), hostedWrites: hostedPlanWrites(writesBetween(hosted, merged)), conflicts: [], mergedEntities: mergedRows, fingerprints: { ...fingerprints, merged: mergedFingerprint }, idempotencyKey: sha256(`contract:${ACCOUNT_SYNC_CONTRACT}:${accountLinkId}:${fingerprints.baseline}:${fingerprints.local}:${fingerprints.hosted}:${mergedFingerprint}`),
     ...dayNoteCheckpointFor(collisions, actualLocal, merged) };
+}
+
+/**
+ * The hosted apply deletes an Occurrence's status events with it (ON DELETE CASCADE) and
+ * refuses a status event delete of its own; the Mac's apply needs them listed (D39).
+ */
+function hostedPlanWrites(writes: readonly AccountSyncWrite[]): AccountSyncWrite[] {
+  const occurrenceDeletes = new Set(writes.filter(({ kind, operation }) => kind === "occurrence" && operation === "delete").map(({ id }) => id));
+  return writes.filter(({ kind, operation, expected }) => !READ_ONLY_KINDS.has(kind)
+    && !(kind === "status_event" && operation === "delete" && occurrenceDeletes.has(field(expected, "occurrence_id") ?? "")));
+}
+
+const BEHAVIOR_FIELD_GROUPS: readonly (readonly string[])[] = [["title", "description"], ["routine_schedule"], ["sub_behavior_sort_order"]];
+const OCCURRENCE_STATUS_FIELDS = ["status", "completed_at", "status_marked_at"] as const;
+const OCCURRENCE_GENERATION_FIELDS = ["behavior_schedule_slot_id", "scheduled_for", "local_date", "schedule_kind", "schedule_preset", "schedule_start_time", "schedule_end_time"] as const;
+const OCCURRENCE_FIELD_GROUPS: readonly (readonly string[])[] = [OCCURRENCE_STATUS_FIELDS, ["note"], [...OCCURRENCE_GENERATION_FIELDS, "behavior_configuration_event_id"]];
+const UNMERGED_FIELDS = new Set(["updated_at"]);
+
+/**
+ * Tracked field groups of a Behavior or an Occurrence: a Behavior's definition (title and
+ * description, definition history), its routine schedule, its sub-behavior position, and
+ * every other field together (configuration history, one current event); an Occurrence's
+ * status (status history), its Note, and its generated schedule with lineage. A group
+ * changed on one side only takes that side's values; a group changed on both sides to
+ * different values is a conflict. The later `updated_at` stays.
+ */
+function fieldGroups(kind: AccountSyncEntityKind, value: Record<string, Json>): (readonly string[])[] | null {
+  const listed = kind === "behavior" ? BEHAVIOR_FIELD_GROUPS : kind === "occurrence" ? OCCURRENCE_FIELD_GROUPS : null;
+  if (!listed) return null;
+  const named = new Set(listed.flat());
+  const rest = Object.keys(value).filter((name) => !named.has(name) && !UNMERGED_FIELDS.has(name)).sort(compareText);
+  return kind === "behavior" ? [...listed, rest] : [...listed, ...rest.map((name) => [name])];
+}
+
+function groupValue(value: Record<string, Json>, names: readonly string[]): string {
+  return canonical(Object.fromEntries(names.map((name) => [name, value[name] ?? null])));
+}
+
+/** B16, B17, B26: a field-by-field merge of one row, or null when a group truly conflicts. */
+function mergeFieldGroups(base: AccountSyncEntity, left: AccountSyncEntity, right: AccountSyncEntity, merged: ReadonlyMap<string, AccountSyncEntity>, winner?: "local" | "hosted"): AccountSyncEntity | null {
+  if (!isObject(base.value) || !isObject(left.value) || !isObject(right.value)) return null;
+  const groups = fieldGroups(left.kind, { ...base.value, ...left.value, ...right.value });
+  if (!groups) return null;
+  const result: Record<string, Json> = { ...base.value };
+  for (const names of groups) {
+    const leftChanged = groupValue(left.value, names) !== groupValue(base.value, names);
+    const rightChanged = groupValue(right.value, names) !== groupValue(base.value, names);
+    let source = leftChanged ? left.value : rightChanged ? right.value : base.value;
+    if (leftChanged && rightChanged && groupValue(left.value, names) !== groupValue(right.value, names)) {
+      const lineageOnly = left.kind === "occurrence" && names.includes("behavior_configuration_event_id")
+        && groupValue(left.value, OCCURRENCE_GENERATION_FIELDS) === groupValue(right.value, OCCURRENCE_GENERATION_FIELDS);
+      if (winner) source = winner === "local" ? left.value : right.value;
+      else if (lineageOnly) {
+        // B26: each store re-points its future Occurrences at its own configuration event;
+        // they follow whichever configuration the Behavior's own merge (or review) keeps.
+        const behavior = merged.get(`behavior:${field(left.value, "behavior_id")}`);
+        const current = behavior ? field(behavior.value, "current_configuration_event_id") : undefined;
+        if (current === undefined) source = left.value;
+        else if (current === field(left.value, "behavior_configuration_event_id")) source = left.value;
+        else if (current === field(right.value, "behavior_configuration_event_id")) source = right.value;
+        else return null;
+      }
+      else return null;
+    }
+    for (const name of names) { if (name in source) result[name] = source[name]!; else delete result[name]; }
+  }
+  for (const name of UNMERGED_FIELDS) {
+    const stamps = [base.value[name], left.value[name], right.value[name]].filter((item): item is string => typeof item === "string");
+    if (stamps.length) result[name] = stamps.sort(compareText)[stamps.length - 1]!;
+  }
+  return { ...left, value: result };
+}
+
+/** A new, clean scheduled Occurrence on the deleting side with the same schedule identity. */
+function regeneratedTwin(base: AccountSyncEntity, deleter: Map<string, AccountSyncEntity>, kept: AccountSyncEntity | null): boolean {
+  if (!kept) return false;
+  const identity = occurrenceScheduleIdentity(kept);
+  if (!identity) return false;
+  for (const entity of deleter.values()) {
+    if (entity.kind === "occurrence" && entity.id !== base.id && occurrenceScheduleIdentity(entity) === identity) return true;
+  }
+  return false;
 }
 
 export function canKeepBothAccountSyncConflict(_conflict: AccountSyncConflict): boolean {
@@ -170,6 +283,7 @@ export function resolveReviewedAccountSync(input: Readonly<{
   const baseline = prepare(upgradeRoutineBaseline(input.baseline)), local = prepare(input.local), hosted = prepare(input.hosted);
   const recoveredAliases = recoverDayNoteCheckpoints(baseline, local, input.committedDayNoteCheckpoints);
   const protectedOccurrences = protectedOccurrenceIds(baseline, local, hosted);
+  const branched = new Set(historyBranches(baseline, local, hosted, false, compatibleInitialMarks(baseline, local, hosted)));
   for (const conflict of initial.conflicts) {
     const key = `${conflict.kind}:${conflict.id}`, decision = decisions.get(key);
     if (!decision) throw new Error("Every synchronization conflict requires a decision.");
@@ -188,13 +302,31 @@ export function resolveReviewedAccountSync(input: Readonly<{
       local.set(key, raised); hosted.set(key, raised);
       continue;
     }
-    if (decision.choice === "hosted") { replace(local, key, hosted.get(key) ?? null); carryParents(local, hosted, key); }
-    else if (decision.choice === "local") { replace(hosted, key, local.get(key) ?? null); carryParents(hosted, local, key); }
-    else {
+    if (decision.choice === "both") {
       if (!canKeepBothAccountSyncConflict(conflict) || !decision.duplicateId) throw new Error("Keep both is unavailable for this synchronization conflict.");
       throw new Error("Keep both is unavailable for this synchronization conflict.");
     }
+    const [winner, loser] = decision.choice === "hosted" ? [hosted, local] : [local, hosted];
+    if (conflict.kind === "occurrence" && branched.has(conflict.id) && winner.get(key)) {
+      // B10: the chosen mark stands, both branches of history stay (they are append-only),
+      // and a correction to the chosen status closes every branch that ends elsewhere.
+      reconcileBranchedHistory(conflict.id, decision.choice, baseline, local, hosted);
+      continue;
+    }
+    const base = baseline.get(key), mine = winner.get(key), theirs = loser.get(key);
+    const fieldwise = base && mine && theirs ? mergeFieldGroups(base, local.get(key)!, hosted.get(key)!, new Map(), decision.choice as "local" | "hosted") : null;
+    if (fieldwise) {
+      // B16, B17: the chosen side wins only the groups both sides changed; a group the other
+      // side alone changed (with its own history event) stays, so no tracked field reverts.
+      local.set(key, fieldwise); hosted.set(key, fieldwise);
+      carryParents(local, hosted, key); carryParents(hosted, local, key);
+      continue;
+    }
+    replace(loser, key, mine ?? null); carryParents(loser, winner, key);
   }
+  // B6: a decision that removes a time entry or a schedule follows the databases' delete semantics.
+  applyDeleteSemantics(local);
+  applyDeleteSemantics(hosted);
   removeOrphanReminders(local);
   removeOrphanReminders(hosted);
   const resolved = resolveAccountSync({ ...input, committedDayNoteCheckpoints: undefined, baseline: { entities: [...baseline.values()] }, local: { entities: [...local.values()] }, hosted: { entities: [...hosted.values()] } });
@@ -207,34 +339,42 @@ export function resolveReviewedAccountSync(input: Readonly<{
   const merged = prepare({ entities: retained }), mergedEntities = [...merged.values()].sort(compareEntity);
   validateInputGraphs(false, merged);
   const fingerprints = { baseline: initial.fingerprints.baseline, local: initial.fingerprints.local, hosted: initial.fingerprints.hosted, merged: fingerprint(merged.values()) };
-  return { ...resolved, ...dayNoteCheckpointFor(resolved.dayNoteCheckpoint?.merges ?? [], actualLocal, merged), mergedEntities, localWrites: writesBetween(actualLocal, merged), hostedWrites: writesBetween(actualHosted, merged), fingerprints,
+  return { ...resolved, ...dayNoteCheckpointFor(resolved.dayNoteCheckpoint?.merges ?? [], actualLocal, merged), mergedEntities, localWrites: writesBetween(actualLocal, merged), hostedWrites: hostedPlanWrites(writesBetween(actualHosted, merged)), fingerprints,
     idempotencyKey: sha256(`contract:${ACCOUNT_SYNC_CONTRACT}:${input.accountLinkId ?? "account-link"}:${fingerprints.baseline}:${fingerprints.local}:${fingerprints.hosted}:${fingerprints.merged}`) };
 }
 
-/** Independently generated, untouched local Occurrences reuse the hosted schedule identity. */
-function coalesceGeneratedOccurrences(rows: readonly AccountSyncEntity[], baseline: Map<string, AccountSyncEntity>, local: Map<string, AccountSyncEntity>, hosted: Map<string, AccountSyncEntity>): AccountSyncEntity[] {
-  const retained = new Set(rows.map(entityKey));
-  const hostedByIdentity = new Map([...hosted.values()].flatMap(entity => {
-    const identity = occurrenceScheduleIdentity(entity);
-    return identity && retained.has(entityKey(entity)) ? [[identity, entity.id] as const] : [];
-  }));
+/**
+ * Independently generated Occurrences that share one schedule identity become one row
+ * (B8). The copy that holds data stays; with none, the hosted copy stays. Two copies that
+ * both hold data cannot both stay and neither store deletes one, so the merge stops.
+ */
+function coalesceGeneratedOccurrences(rows: readonly AccountSyncEntity[], baseline: Map<string, AccountSyncEntity>, local: Map<string, AccountSyncEntity>, hosted: Map<string, AccountSyncEntity>, conflicts: readonly AccountSyncConflict[]): AccountSyncEntity[] {
   const protectedIds = referencedOrProtectedOccurrenceIds(baseline, local, hosted);
-  const coalesced = rows.filter(entity => {
+  const groups = new Map<string, AccountSyncEntity[]>();
+  for (const entity of rows) {
     const identity = occurrenceScheduleIdentity(entity);
-    const hostedId = identity ? hostedByIdentity.get(identity) : undefined;
-    if (!hostedId || hostedId === entity.id) return true;
-    if (baseline.has(entityKey(entity)) || hosted.has(entityKey(entity)) || !local.has(entityKey(entity)) || protectedIds.has(entity.id)) {
+    if (identity) groups.set(identity, [...(groups.get(identity) ?? []), entity]);
+  }
+  const dropped = new Set<string>();
+  for (const members of groups.values()) {
+    if (members.length < 2) continue;
+    const holders = members.filter(({ id }) => protectedIds.has(id));
+    if (holders.length > 1) {
+      if (conflicts.length) continue;
       throw new Error("Duplicate scheduled Occurrences contain existing data; review is required before synchronization.");
     }
-    return false;
-  });
-  return withoutGeneratedOccurrencesOfRemovedSchedules(coalesced, baseline, protectedIds);
+    const keeper = holders[0] ?? members.find((entity) => hosted.has(entityKey(entity)))
+      ?? [...members].sort(compareEntity)[0]!;
+    for (const entity of members) if (entity !== keeper) dropped.add(entityKey(entity));
+  }
+  return rows.filter((entity) => !dropped.has(entityKey(entity)));
 }
 
-/** Occurrences that hold data, or that another row in any copy points to. */
+/** Occurrences that hold data, or that another row in any copy points to. A pending reminder is not data (B6). */
 function referencedOrProtectedOccurrenceIds(baseline: Map<string, AccountSyncEntity>, local: Map<string, AccountSyncEntity>, hosted: Map<string, AccountSyncEntity>): Set<string> {
   const protectedIds = protectedOccurrenceIds(baseline, local, hosted);
   for (const graph of [baseline, local, hosted]) for (const entity of graph.values()) {
+    if (entity.kind === "reminder_delivery" && disposableReminder(entity)) continue;
     for (const [name, kind] of dependencies(entity)) {
       const id = field(entity.value, name);
       if (kind === "occurrence" && id) protectedIds.add(id);
@@ -248,11 +388,18 @@ function referencedOrProtectedOccurrenceIds(baseline: Map<string, AccountSyncEnt
   return protectedIds;
 }
 
+/** A planned reminder nothing has claimed or sent leaves with its Occurrence on both stores. */
+function disposableReminder(entity: AccountSyncEntity): boolean {
+  return field(entity.value, "status") === "pending" && field(entity.value, "sent_at") === null
+    && field(entity.value, "processing_started_at") === null && field(entity.value, "import_run_id") === null
+    && field(entity.value, "imported_intervention_id") === null;
+}
+
 /**
  * One copy removed a schedule slot while the other, not yet synchronized, generated an
  * Occurrence for it. That Occurrence is new since the baseline, Unresolved, scheduled and
  * holds no data and no row points to it, so the merge drops it; generation makes the current schedule's rows again.
- * Anything else that lost a parent stays and fails graph validation.
+ * Anything else that lost its slot keeps its data and loses the slot (B6, finishMergedGraph).
  */
 function withoutGeneratedOccurrencesOfRemovedSchedules(rows: readonly AccountSyncEntity[], baseline: Map<string, AccountSyncEntity>, protectedIds: ReadonlySet<string>): AccountSyncEntity[] {
   const present = new Set(rows.map(entityKey));
@@ -263,6 +410,72 @@ function withoutGeneratedOccurrencesOfRemovedSchedules(rows: readonly AccountSyn
     return !slotId || present.has(`schedule_slot:${slotId}`) || !baseline.has(`schedule_slot:${slotId}`);
   });
 }
+
+/**
+ * The databases' delete semantics, applied to a merged or reviewed graph (B6): a time
+ * entry leaves with its schedule (CASCADE); an Occurrence whose time entry left keeps its
+ * data with no time entry and no captured lineage (SET NULL, and the lineage rule of
+ * Tickets 402 and 403); status history and tracked time leave with their Occurrence
+ * (CASCADE, D39); an imported intervention loses a deleted Occurrence or Behavior (SET NULL).
+ */
+function applyDeleteSemantics(rows: Map<string, AccountSyncEntity>): void {
+  for (let changed = true; changed;) {
+    changed = false;
+    for (const [key, entity] of [...rows]) {
+      const missing = (name: string, kind: AccountSyncEntityKind) => {
+        const id = field(entity.value, name);
+        return id !== null && !rows.has(`${kind}:${id}`);
+      };
+      const set = (patch: Record<string, Json>) => { rows.set(key, { ...entity, value: { ...(entity.value as Record<string, Json>), ...patch } }); changed = true; };
+      if (entity.kind === "schedule_slot" && missing("behavior_schedule_id", "schedule")) { rows.delete(key); changed = true; }
+      else if (entity.kind === "occurrence" && missing("behavior_schedule_slot_id", "schedule_slot")) {
+        set({ behavior_schedule_slot_id: null, ...(isObject(entity.value) && "behavior_configuration_event_id" in entity.value ? { behavior_configuration_event_id: null } : {}) });
+      }
+      else if ((entity.kind === "status_event" || entity.kind === "time_session") && missing("occurrence_id", "occurrence")) { rows.delete(key); changed = true; }
+      else if (entity.kind === "imported_intervention" && (missing("occurrence_id", "occurrence") || missing("behavior_id", "behavior"))) {
+        set({ ...(missing("occurrence_id", "occurrence") ? { occurrence_id: null } : {}), ...(missing("behavior_id", "behavior") ? { behavior_id: null } : {}) });
+      }
+    }
+  }
+}
+
+/** Rules that hold for the whole merged graph once each row is merged. */
+function finishMergedGraph(rows: readonly AccountSyncEntity[], baseline: Map<string, AccountSyncEntity>, local: Map<string, AccountSyncEntity>, hosted: Map<string, AccountSyncEntity>): AccountSyncEntity[] {
+  const kept = withoutGeneratedOccurrencesOfRemovedSchedules(rows, baseline, referencedOrProtectedOccurrenceIds(baseline, local, hosted));
+  const graph = new Map(kept.map((entity) => [entityKey(entity), entity]));
+  applyDeleteSemantics(graph);
+  oneRunningSessionPerOccurrence(graph);
+  return [...graph.values()].sort(compareEntity);
+}
+
+/**
+ * B20: both stores allow one running session per Occurrence. When two devices started
+ * one, the session with the greatest id keeps running and each other one stops where the
+ * kept one starts (or at once, when the kept one started first), so no tracked time is
+ * lost. Upserts run in id order on both stores, so each stop lands before the insert.
+ */
+function oneRunningSessionPerOccurrence(graph: Map<string, AccountSyncEntity>): void {
+  const running = new Map<string, AccountSyncEntity[]>();
+  for (const entity of graph.values()) {
+    if (entity.kind !== "time_session" || !isObject(entity.value) || entity.value.stopped_at !== null) continue;
+    const occurrenceId = field(entity.value, "occurrence_id") ?? "";
+    running.set(occurrenceId, [...(running.get(occurrenceId) ?? []), entity]);
+  }
+  for (const sessions of running.values()) {
+    if (sessions.length < 2) continue;
+    sessions.sort(compareEntity);
+    const keeper = sessions[sessions.length - 1]!, keptStart = field(keeper.value, "started_at")!;
+    for (const session of sessions.slice(0, -1)) {
+      const start = field(session.value, "started_at")!;
+      const stop = Temporal.Instant.compare(Temporal.Instant.from(keptStart), Temporal.Instant.from(start)) > 0 ? keptStart : start;
+      const updated = field(session.value, "updated_at");
+      graph.set(entityKey(session), { ...session, value: { ...(session.value as Record<string, Json>), stopped_at: stop,
+        ...(updated !== null ? { updated_at: compareText(updated, stop) < 0 ? stop : updated } : {}) } });
+    }
+  }
+}
+
+function isObject(value: Json): value is Record<string, Json> { return Boolean(value) && typeof value === "object" && !Array.isArray(value); }
 
 function occurrenceScheduleIdentity(entity: AccountSyncEntity): string | null {
   // Only scheduled rows hold a schedule identity; an added row may share a planned time.
@@ -341,6 +554,48 @@ function incrementRevision(revision: number): number {
 
 function sameStrings(left: readonly string[], right: readonly string[]): boolean {
   return left.length === right.length && left.every((value, index) => value === right[index]);
+}
+
+/**
+ * B10: keep both branches of an Occurrence's status history and the chosen Occurrence row
+ * on both copies. Each branch that ends in another status gets a correction to the chosen
+ * status, so the latest event of every branch agrees with the row. The correction's id
+ * and times derive from the history itself: the merge reads no clock.
+ */
+function reconcileBranchedHistory(occurrenceId: string, choice: "local" | "hosted", baseline: Map<string, AccountSyncEntity>, local: Map<string, AccountSyncEntity>, hosted: Map<string, AccountSyncEntity>): void {
+  const key = `occurrence:${occurrenceId}`, row = (choice === "local" ? local : hosted).get(key)!;
+  const status = field(row.value, "status");
+  const events = new Map<string, AccountSyncEntity>();
+  for (const graph of [baseline, local, hosted]) for (const entity of graph.values()) {
+    if (entity.kind === "status_event" && field(entity.value, "occurrence_id") === occurrenceId && !events.has(entityKey(entity))) events.set(entityKey(entity), entity);
+  }
+  const revised = new Set([...events.values()].map((entity) => field(entity.value, "revises_event_id")).filter((id): id is string => id !== null));
+  const leaves = [...events.values()].filter(({ id }) => !revised.has(id)).sort(compareEntity);
+  let latest = [...events.values()].flatMap((entity) => ["recorded_at", "created_at"].map((name) => field(entity.value, name)))
+    .filter((stamp): stamp is string => stamp !== null).map((stamp) => Temporal.Instant.from(stamp))
+    .reduce((max, stamp) => Temporal.Instant.compare(stamp, max) > 0 ? stamp : max, Temporal.Instant.from(field(row.value, "updated_at") ?? "1970-01-01T00:00:00Z"));
+  const chosenEffective = field(row.value, status === "completed" ? "completed_at" : "status_marked_at");
+  for (const leaf of leaves) {
+    if (field(leaf.value, "status") === status) continue;
+    latest = latest.add({ microseconds: 1 });
+    const at = latest.toString({ fractionalSecondDigits: 6 });
+    const id = deterministicUuid(`account-sync-branch:${occurrenceId}:${leaf.id}:${status}`);
+    const correction: AccountSyncEntity = { kind: "status_event", id, value: { ...(leaf.value as Record<string, Json>), id,
+      revises_event_id: leaf.id, previous_status: field(leaf.value, "status"), status, status_semantics: "explicit_user_correction",
+      source_capture_method: "manual_tap", source_confidence: "high", reason_code: null,
+      recorded_at: at, effective_at: chosenEffective ?? at, created_at: at, updated_at: at } };
+    events.set(entityKey(correction), correction);
+  }
+  for (const graph of [local, hosted]) {
+    graph.set(key, row);
+    for (const [eventKey, event] of events) graph.set(eventKey, event);
+  }
+}
+
+/** A stable UUID-shaped id from text, for a row the merge itself must add. */
+function deterministicUuid(text: string): string {
+  const hex = sha256(text);
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-5${hex.slice(13, 16)}-${((parseInt(hex[16]!, 16) & 0x3) | 0x8).toString(16)}${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
 }
 
 function replace(target: Map<string, AccountSyncEntity>, key: string, value: AccountSyncEntity | null) { if (value) target.set(key, value); else target.delete(key); }
@@ -440,16 +695,27 @@ function removeOrphanReminders(graph: Map<string, AccountSyncEntity>): void {
   }
 }
 
+/**
+ * Occurrences neither store deletes during synchronization: a resolved status, a Note,
+ * tracked time, or status history on an opportunity Occurrence. D39 (B30): the status
+ * history of a scheduled, Unresolved Occurrence (a mark and its undo) leaves with it, so
+ * it protects nothing here. The rule reads no clock (D39, "Where future is judged").
+ */
 function protectedOccurrenceIds(...graphs: readonly Map<string, AccountSyncEntity>[]): Set<string> {
   const protectedIds = new Set<string>();
+  const origins = new Map<string, string | null>();
+  for (const graph of graphs) for (const entity of graph.values()) if (entity.kind === "occurrence") origins.set(entity.id, field(entity.value, "origin"));
   for (const graph of graphs) for (const entity of graph.values()) {
     if (entity.kind === "occurrence") {
       const status = field(entity.value, "status");
       const note = field(entity.value, "note");
       if (status !== "unresolved" || (note !== null && note.trim() !== "")) protectedIds.add(entity.id);
-    } else if (entity.kind === "status_event" || entity.kind === "time_session") {
+    } else if (entity.kind === "time_session") {
       const occurrenceId = field(entity.value, "occurrence_id");
       if (occurrenceId) protectedIds.add(occurrenceId);
+    } else if (entity.kind === "status_event") {
+      const occurrenceId = field(entity.value, "occurrence_id");
+      if (occurrenceId && origins.get(occurrenceId) !== "scheduled") protectedIds.add(occurrenceId);
     }
   }
   return protectedIds;
@@ -1168,7 +1434,16 @@ function withoutFields(value: Json, excluded: readonly string[]): string {
   return canonical(Object.fromEntries(Object.entries(value as Record<string, Json>).filter(([key]) => !excluded.includes(key))));
 }
 
-function historyBranches(baseline: Map<string, AccountSyncEntity>, local: Map<string, AccountSyncEntity>, hosted: Map<string, AccountSyncEntity>, firstHostedHydration: boolean, compatibleMarks: ReadonlyMap<string, AccountSyncEntity>): void {
+/**
+ * Occurrences whose status history branches: two events revise the same event (or two
+ * root marks) and the merge cannot accept them on its own. Accepted on their own: equal
+ * first marks (Ticket 130), a connector and a manual root mark (Tickets 319 and 341), and
+ * any branch the hosted account already holds that the local copy adds nothing to (B9):
+ * only an accepted merge or review put it there. Every other branch is returned for review
+ * (B10, "Corrections and divergent descendants remain blocked": blocked from the automatic
+ * merge, answered in the review).
+ */
+function historyBranches(baseline: Map<string, AccountSyncEntity>, local: Map<string, AccountSyncEntity>, hosted: Map<string, AccountSyncEntity>, firstHostedHydration: boolean, compatibleMarks: ReadonlyMap<string, AccountSyncEntity>): string[] {
   const successors = (rows: Map<string, AccountSyncEntity>) => {
     const result = new Map<string, AccountSyncEntity[]>();
     for (const row of rows.values()) {
@@ -1179,8 +1454,20 @@ function historyBranches(baseline: Map<string, AccountSyncEntity>, local: Map<st
     return result;
   };
   const left = successors(local), right = successors(hosted);
+  const held = (rows: Map<string, AccountSyncEntity>) => {
+    const result = new Map<string, Set<string>>();
+    for (const row of rows.values()) {
+      if (row.kind !== "status_event") continue;
+      const predecessor = field(row.value, "revises_event_id") ?? `root:${field(row.value, "occurrence_id") ?? row.id}`;
+      if (!result.has(predecessor)) result.set(predecessor, new Set());
+      result.get(predecessor)!.add(row.id);
+    }
+    return result;
+  };
+  const localHeld = held(local), hostedHeld = held(hosted);
   const hasStatusBaseline = [...baseline.values()].some(({ kind }) => kind === "status_event");
-  for (const predecessor of new Set([...left.keys(), ...right.keys()])) {
+  const branched = new Set<string>();
+  for (const predecessor of [...new Set([...left.keys(), ...right.keys()])].sort(compareText)) {
     const localRows = [...new Map((left.get(predecessor) ?? []).map((row) => [row.id, row])).values()];
     const hostedRows = [...new Map((right.get(predecessor) ?? []).map((row) => [row.id, row])).values()];
     const hostedIds = new Set(hostedRows.map(({ id }) => id));
@@ -1190,10 +1477,15 @@ function historyBranches(baseline: Map<string, AccountSyncEntity>, local: Map<st
     if ([...localRows, ...hostedRows].every((row) => compatibleMarks.has(field(row.value, "occurrence_id") ?? ""))) continue;
     if (predecessor.startsWith("root:") && localRows.every(({ id }) => hostedIds.has(id)) && hostedConnectorAndManualRoots(hostedRows)
       && onlyRoots(predecessor.slice("root:".length), hostedIds, [baseline, local, hosted])) continue;
-    if (localRows.length > 1) throw new Error("The local account snapshot contains branched status history.");
-    if (hostedRows.length > 1) throw new Error("The hosted account snapshot contains branched status history.");
-    if (localRows[0] && hostedRows[0] && localRows[0].id !== hostedRows[0].id) throw new Error("The account snapshot contains branched status history.");
+    const occurrenceId = field((localRows[0] ?? hostedRows[0])!.value, "occurrence_id");
+    const hostedAll = hostedHeld.get(predecessor) ?? new Set<string>();
+    if ([...(localHeld.get(predecessor) ?? [])].every((id) => hostedAll.has(id))) continue;
+    const distinct = new Set([...localRows, ...hostedRows].map(({ id }) => id));
+    if (distinct.size < 2) continue;
+    if (!occurrenceId) throw new Error("The account snapshot contains branched status history.");
+    branched.add(occurrenceId);
   }
+  return [...branched].sort(compareText);
 }
 function field(value: Json, key: string): string | null {
   if (!value || Array.isArray(value) || typeof value !== "object") return null;
