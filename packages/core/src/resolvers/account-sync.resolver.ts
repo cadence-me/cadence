@@ -231,6 +231,9 @@ function groupValue(value: Record<string, Json>, names: readonly string[]): stri
   return canonical(Object.fromEntries(names.map((name) => [name, value[name] ?? null])));
 }
 
+/** A Behavior's place in a group: its parent, inheritance and routine schedule. */
+const GROUPING_FIELDS = ["routine_schedule", "parent_behavior_id", "inherit_parent_schedule"] as const;
+
 /** B16, B17, B26: a field-by-field merge of one row, or null when a group truly conflicts. */
 function mergeFieldGroups(base: AccountSyncEntity, left: AccountSyncEntity, right: AccountSyncEntity, merged: ReadonlyMap<string, AccountSyncEntity>, winner?: "local" | "hosted"): AccountSyncEntity | null {
   if (!isObject(base.value) || !isObject(left.value) || !isObject(right.value)) return null;
@@ -244,7 +247,9 @@ function mergeFieldGroups(base: AccountSyncEntity, left: AccountSyncEntity, righ
     if (leftChanged && rightChanged && groupValue(left.value, names) !== groupValue(right.value, names)) {
       const lineageOnly = left.kind === "occurrence" && names.includes("behavior_configuration_event_id")
         && groupValue(left.value, OCCURRENCE_GENERATION_FIELDS) === groupValue(right.value, OCCURRENCE_GENERATION_FIELDS);
-      if (winner) source = winner === "local" ? left.value : right.value;
+      const cleared = left.kind === "occurrence" && names.includes("behavior_schedule_slot_id") ? clearedOnBoth(base.value, left.value, right.value, names) : null;
+      if (cleared) source = cleared;
+      else if (winner) source = winner === "local" ? left.value : right.value;
       else if (lineageOnly) {
         // B26: each store re-points its future Occurrences at its own configuration event;
         // they follow whichever configuration the Behavior's own merge (or review) keeps.
@@ -264,6 +269,19 @@ function mergeFieldGroups(base: AccountSyncEntity, left: AccountSyncEntity, righ
     if (stamps.length) result[name] = stamps.sort(compareText)[stamps.length - 1]!;
   }
   return { ...left, value: result };
+}
+
+/**
+ * B6: both copies cleared an Occurrence's removed time (and with it its lineage), and one
+ * of them changed nothing else in the group: the other copy's values hold both changes.
+ */
+function clearedOnBoth(base: Record<string, Json>, left: Record<string, Json>, right: Record<string, Json>, names: readonly string[]): Record<string, Json> | null {
+  const cleared = ["behavior_schedule_slot_id", "behavior_configuration_event_id"].filter((name) => names.includes(name));
+  if (groupValue(left, cleared) !== groupValue(right, cleared)) return null;
+  const rest = names.filter((name) => !cleared.includes(name));
+  if (groupValue(left, rest) === groupValue(base, rest)) return right;
+  if (groupValue(right, rest) === groupValue(base, rest)) return left;
+  return null;
 }
 
 /** A new, clean scheduled Occurrence on the deleting side with the same schedule identity. */
@@ -300,6 +318,8 @@ export function resolveReviewedAccountSync(input: Readonly<{
   const recoveredAliases = recoverDayNoteCheckpoints(baseline, local, input.committedDayNoteCheckpoints);
   const protectedOccurrences = protectedOccurrenceIds(baseline, local, hosted);
   const branched = new Set(historyBranches(baseline, local, hosted, false, compatibleInitialMarks(baseline, local, hosted)));
+  // B28: Behaviors whose group (sub-behaviors, schedules and times) an answer took.
+  const takenGroups = new Set<string>();
   for (const conflict of initial.conflicts) {
     const key = `${conflict.kind}:${conflict.id}`, decision = decisions.get(key);
     if (!decision) throw new Error("Every synchronization conflict requires a decision.");
@@ -327,23 +347,28 @@ export function resolveReviewedAccountSync(input: Readonly<{
       // B10: the chosen mark stands, both branches of history stay (they are append-only),
       // and a correction to the chosen status closes every branch that ends elsewhere.
       reconcileBranchedHistory(conflict.id, decision.choice, baseline, local, hosted);
+      carryParents(local, hosted, key, takenGroups); carryParents(hosted, local, key, takenGroups);
       continue;
     }
     const base = baseline.get(key), mine = winner.get(key), theirs = loser.get(key);
+    const otherBefore = loser.get(key);
     // A row whose groups merge cleanly was reviewed for its place in the graph (B18): the
     // answer takes the whole chosen row.
     const structural = base && mine && theirs ? mergeFieldGroups(base, local.get(key)!, hosted.get(key)!, new Map()) !== null : false;
-    const fieldwise = base && mine && theirs && !structural ? mergeFieldGroups(base, local.get(key)!, hosted.get(key)!, new Map(), decision.choice as "local" | "hosted") : null;
+    let fieldwise = base && mine && theirs && !structural ? mergeFieldGroups(base, local.get(key)!, hosted.get(key)!, new Map(), decision.choice as "local" | "hosted") : null;
+    // A Behavior's place in a group travels with its schedule (the answer takes the chosen
+    // group's times): an answer that would keep the other side's link takes the whole row.
+    if (fieldwise && conflict.kind === "behavior" && groupValue(fieldwise.value as Record<string, Json>, GROUPING_FIELDS) !== groupValue(mine!.value as Record<string, Json>, GROUPING_FIELDS)) fieldwise = null;
     if (fieldwise) {
       // B16, B17: the chosen side wins only the groups both sides changed; a group the other
       // side alone changed (with its own history event) stays, so no tracked field reverts.
       local.set(key, fieldwise); hosted.set(key, fieldwise);
-      carryParents(local, hosted, key); carryParents(hosted, local, key);
-      if (conflict.kind === "behavior") takeChosenGroup(conflict.id, winner, loser);
+      carryParents(local, hosted, key, takenGroups); carryParents(hosted, local, key, takenGroups);
+      if (conflict.kind === "behavior") takeChosenGroup(conflict.id, winner, loser, takenGroups, otherBefore);
       continue;
     }
-    replace(loser, key, mine ?? null); carryParents(loser, winner, key);
-    if (conflict.kind === "behavior") takeChosenGroup(conflict.id, winner, loser);
+    replace(loser, key, mine ?? null); carryParents(loser, winner, key, takenGroups);
+    if (conflict.kind === "behavior") takeChosenGroup(conflict.id, winner, loser, takenGroups, otherBefore);
   }
   // B6: a decision that removes a time entry or a schedule follows the databases' delete semantics.
   applyDeleteSemantics(local);
@@ -713,24 +738,34 @@ function reconcileBranchedHistory(occurrenceId: string, choice: "local" | "hoste
  * levels deep or a follower out of step with the parent times it mirrors. Occurrences of a
  * time that leaves keep their data and lose the time (delete semantics, B6).
  */
-function takeChosenGroup(behaviorId: string, winner: Map<string, AccountSyncEntity>, loser: Map<string, AccountSyncEntity>): void {
-  const chosen = winner.get(`behavior:${behaviorId}`), other = loser.get(`behavior:${behaviorId}`);
-  const grouping = (entity: AccountSyncEntity | undefined) => entity ? groupValue(entity.value as Record<string, Json>, ["routine_schedule", "parent_behavior_id", "inherit_parent_schedule"]) : null;
+function takeChosenGroup(behaviorId: string, winner: Map<string, AccountSyncEntity>, loser: Map<string, AccountSyncEntity>, taken: Set<string>, other: AccountSyncEntity | undefined): void {
+  const chosen = winner.get(`behavior:${behaviorId}`);
+  const grouping = (entity: AccountSyncEntity | undefined) => entity ? groupValue(entity.value as Record<string, Json>, GROUPING_FIELDS) : null;
   const children = new Set([behaviorId]);
   for (const graph of [winner, loser]) for (const entity of graph.values()) {
     if (entity.kind === "behavior" && field(entity.value, "parent_behavior_id") === behaviorId) children.add(entity.id);
   }
   if (children.size === 1 && grouping(chosen) === grouping(other)) return;
+  // A sub-behavior the chosen side has never held (created on the other side) is not the
+  // chosen group's to remove: it stays, on its own, with its own times.
+  for (const id of [...children]) {
+    const own = loser.get(`behavior:${id}`);
+    if (id === behaviorId || winner.has(`behavior:${id}`) || !own || !isObject(own.value)) continue;
+    children.delete(id);
+    loser.set(`behavior:${id}`, { ...own, value: { ...own.value, parent_behavior_id: null, inherit_parent_schedule: false, routine_schedule: null } });
+  }
+  for (const id of children) taken.add(id);
   const keys = new Set<string>();
   for (const graph of [winner, loser]) for (const [key, entity] of graph) {
     if (entity.kind === "behavior" && children.has(entity.id) && entity.id !== behaviorId) keys.add(key);
     if ((entity.kind === "schedule" || entity.kind === "schedule_slot") && children.has(field(entity.value, "behavior_id") ?? "")) keys.add(key);
   }
-  // The group's clean generated Occurrences (Unresolved, no Note, nothing referring to
-  // them) follow the chosen schedules too; any other Occurrence stays on both sides.
+  // The group's clean generated Occurrences (Unresolved, no Note, nothing but reminders
+  // referring to them) follow the chosen schedules too; any other Occurrence stays on both
+  // sides. Reminders of a removed Occurrence leave with it (removeOrphanReminders).
   const referenced = new Set<string>();
   for (const graph of [winner, loser]) for (const entity of graph.values()) {
-    const occurrenceId = entity.kind === "occurrence" ? null : field(entity.value, "occurrence_id");
+    const occurrenceId = entity.kind === "occurrence" || entity.kind === "reminder_delivery" ? null : field(entity.value, "occurrence_id");
     if (occurrenceId) referenced.add(occurrenceId);
   }
   const clean = (entity: AccountSyncEntity | undefined) => !entity || (isObject(entity.value) && entity.value.status === "unresolved"
@@ -739,7 +774,7 @@ function takeChosenGroup(behaviorId: string, winner: Map<string, AccountSyncEnti
     if (entity.kind === "occurrence" && children.has(field(entity.value, "behavior_id") ?? "") && clean(winner.get(key)) && clean(loser.get(key))) keys.add(key);
   }
   for (const key of [...keys].sort()) replace(loser, key, winner.get(key) ?? null);
-  for (const key of [...keys].sort()) carryParents(loser, winner, key);
+  for (const key of [...keys].sort()) carryParents(loser, winner, key, taken);
 }
 
 /**
@@ -889,7 +924,19 @@ function replace(target: Map<string, AccountSyncEntity>, key: string, value: Acc
 // Behavior edit appended, or a Category the other side deleted. Copy those rows, and their own
 // parents, from the winner's side so the winner's graph stays complete. A deleted parent comes
 // back (decision 2026-11-21): restoring it is safer than losing the winner's reference.
-function carryParents(target: Map<string, AccountSyncEntity>, source: Map<string, AccountSyncEntity>, key: string): void {
+/**
+ * B28: a schedule or time of a Behavior whose group an answer took, or of a follower (whose
+ * times mirror its parent's), never comes back as a carried parent; the row that named it
+ * loses the reference instead (applyDeleteSemantics).
+ */
+function keepsGroupTimes(target: Map<string, AccountSyncEntity>, parent: AccountSyncEntity, takenGroups: ReadonlySet<string>): boolean {
+  if (parent.kind !== "schedule" && parent.kind !== "schedule_slot") return false;
+  const behaviorId = field(parent.value, "behavior_id") ?? "";
+  const behavior = target.get(`behavior:${behaviorId}`)?.value ?? null;
+  const routine = isObject(behavior) && isObject(behavior.routine_schedule ?? null) ? behavior.routine_schedule as Record<string, Json> : null;
+  return takenGroups.has(behaviorId) || routine?.kind === "follow";
+}
+function carryParents(target: Map<string, AccountSyncEntity>, source: Map<string, AccountSyncEntity>, key: string, takenGroups?: ReadonlySet<string>): void {
   const pending = [key];
   for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
     const entity = target.get(next);
@@ -899,7 +946,7 @@ function carryParents(target: Map<string, AccountSyncEntity>, source: Map<string
       const parentKey = parentId ? `${parentKind}:${parentId}` : null;
       if (!parentKey || target.has(parentKey)) continue;
       const parent = source.get(parentKey);
-      if (!parent) continue;
+      if (!parent || (takenGroups && keepsGroupTimes(target, parent, takenGroups))) continue;
       target.set(parentKey, parent);
       pending.push(parentKey);
     }
