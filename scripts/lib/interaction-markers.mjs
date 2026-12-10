@@ -20,10 +20,10 @@
 //
 // The attribute sits on the control itself; it is not inherited from an
 // ancestor. The check verifies that the id exists and that the interaction
-// cites the file, and the control gets no line in the lock. A file whose
-// controls all name their interaction has no lines in the lock, so a new
-// control there cannot pass without either naming an interaction or adding a
-// lock line.
+// cites the file, and the control gets no line in the lock. A file opts in as
+// a whole: once one control names its interaction, every control in the file
+// must, so the file has no lock lines and a new control there cannot pass
+// without naming an interaction (regenerating the lock does not help).
 import fs from "node:fs";
 import path from "node:path";
 
@@ -129,6 +129,12 @@ function scanScript(file, content) {
     ts.forEachChild(node, visit);
   };
   visit(source);
+  const unnamed = controls.filter((control) => control.ids.length === 0);
+  if (unnamed.length > 0 && unnamed.length < controls.length) {
+    problems.push(
+      `${file} names its interaction in source on ${controls.length - unnamed.length} of ${controls.length} controls. Rule: a file that uses ${ID_ATTRIBUTE} names the interaction on every control, so a new control there cannot pass without one. Fix: add ${ID_ATTRIBUTE}="INT-..." to ${unnamed.map((control) => control.label).join(", ")}, or remove the attribute from every control in the file.`,
+    );
+  }
   return { controls, problems };
 }
 
