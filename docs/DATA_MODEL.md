@@ -1574,6 +1574,14 @@ release must be available first.
   removes `time_session` from `apply_account_sync_plan`'s protected deletes, and a
   session edited on the other side meanwhile is a review. An Occurrence with a time
   session still refuses deletion.
+- **What the account does to a written row.** The plan predicts the rows the account
+  stores, since the account refuses a result that differs from the accepted merge. An
+  update that changes an Occurrence's schedule columns clears its captured lineage
+  (`clear_occurrence_configuration_lineage`) and the apply restores only the Behavior's
+  current configuration event, so a moved Occurrence keeps its lineage only when that is
+  the current event. A Behavior detached from the parent the account's copy has gets no
+  inheritance, position 0 and no selection of the parent's times
+  (`normalize_behavior_parent_link`).
 
 Fixture: `tests/sql/ticket-405-time-session-deletes.sql`. Hosted state (2026-12-10): not
 pushed to the hosted database; awaiting the owner.

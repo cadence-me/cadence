@@ -326,6 +326,20 @@ export function resolveReviewedAccountSync(input: Readonly<{
   const branched = new Set(historyBranches(baseline, local, hosted, false, compatibleInitialMarks(baseline, local, hosted)));
   // B28: Behaviors whose group (sub-behaviors, schedules and times) an answer took.
   const takenGroups = new Set<string>();
+  // B27, B28: an answer that settles a step's place in a routine (which parent, which of
+  // its times) decides that routine as a group: the parent's times and the other steps
+  // come from the same side, unless the parent has an answer of its own.
+  function takeStepParentGroup(winner: Map<string, AccountSyncEntity>, loser: Map<string, AccountSyncEntity>, mine: AccountSyncEntity | undefined, theirs: AccountSyncEntity | undefined): void {
+    if (!mine || !theirs || groupValue(mine.value as Record<string, Json>, GROUPING_FIELDS) === groupValue(theirs.value as Record<string, Json>, GROUPING_FIELDS)) return;
+    for (const parentId of new Set([field(mine.value, "parent_behavior_id"), field(theirs.value, "parent_behavior_id")])) {
+      if (!parentId || decisions.has(`behavior:${parentId}`) || takenGroups.has(parentId)) continue;
+      const chosenParent = winner.get(`behavior:${parentId}`), otherParent = loser.get(`behavior:${parentId}`);
+      if (chosenParent && otherParent && isObject(chosenParent.value) && isObject(otherParent.value)) {
+        loser.set(`behavior:${parentId}`, { ...otherParent, value: { ...otherParent.value, ...Object.fromEntries(GROUPING_FIELDS.map((name) => [name, (chosenParent.value as Record<string, Json>)[name] ?? null])) } });
+      }
+      takeChosenGroup(parentId, winner, loser, takenGroups, otherParent);
+    }
+  }
   for (const conflict of initial.conflicts) {
     const key = `${conflict.kind}:${conflict.id}`, decision = decisions.get(key);
     if (!decision) throw new Error("Every synchronization conflict requires a decision.");
@@ -372,15 +386,26 @@ export function resolveReviewedAccountSync(input: Readonly<{
       // side alone changed (with its own history event) stays, so no tracked field reverts.
       local.set(key, fieldwise); hosted.set(key, fieldwise);
       carryParents(local, hosted, key, takenGroups); carryParents(hosted, local, key, takenGroups);
-      if (conflict.kind === "behavior") takeChosenGroup(conflict.id, winner, loser, takenGroups, otherBefore);
+      if (conflict.kind === "behavior") { takeChosenGroup(conflict.id, winner, loser, takenGroups, otherBefore); takeStepParentGroup(winner, loser, mine, otherBefore); }
       continue;
     }
     replace(loser, key, mine ?? null); carryParents(loser, winner, key, takenGroups);
-    if (conflict.kind === "behavior") takeChosenGroup(conflict.id, winner, loser, takenGroups, otherBefore);
+    if (conflict.kind === "behavior") { takeChosenGroup(conflict.id, winner, loser, takenGroups, otherBefore); takeStepParentGroup(winner, loser, mine, otherBefore); }
   }
   // B6: a decision that removes a time entry or a schedule follows the databases' delete semantics.
+  const beforeSemantics = { local: new Map(local), hosted: new Map(hosted) };
   applyDeleteSemantics(local);
   applyDeleteSemantics(hosted);
+  // An unprotected Occurrence the other copy removed, which this copy left as it was until
+  // delete semantics cleared its removed time, leaves too: the answer did not edit it.
+  for (const [graph, other, before] of [[local, hosted, beforeSemantics.local], [hosted, local, beforeSemantics.hosted]] as const) {
+    for (const [key, entity] of [...graph]) {
+      const previous = before.get(key), base = baseline.get(key);
+      if (entity.kind !== "occurrence" || other.has(key) || !previous || previous === entity || !base || !same(previous, base) || protectedOccurrences.has(entity.id)) continue;
+      graph.delete(key);
+    }
+    applyDeleteSemantics(graph);
+  }
   removeOrphanReminders(local);
   removeOrphanReminders(hosted);
   const resolved = resolveAccountSync({ ...input, committedDayNoteCheckpoints: undefined, baseline: { entities: [...baseline.values()] }, local: { entities: [...local.values()] }, hosted: { entities: [...hosted.values()] } },
@@ -842,6 +867,15 @@ function takeChosenGroup(behaviorId: string, winner: Map<string, AccountSyncEnti
     if (key.startsWith("behavior:") && chosenRow && otherRow && isObject(chosenRow.value) && isObject(otherRow.value)) {
       loser.set(key, { ...otherRow, value: { ...otherRow.value, ...Object.fromEntries(GROUPING_FIELDS.map((name) => [name, (chosenRow.value as Record<string, Json>)[name] ?? null])) } });
     } else replace(loser, key, chosenRow ?? null);
+  }
+  // An Occurrence both sides keep whose time the answer removed takes its time and lineage
+  // from the chosen side, which moved it; its status and Note still merge as usual.
+  for (const [key, entity] of [...loser]) {
+    if (entity.kind !== "occurrence" || !isObject(entity.value) || !children.has(field(entity.value, "behavior_id") ?? "")) continue;
+    const slotId = field(entity.value, "behavior_schedule_slot_id"), chosenRow = winner.get(key);
+    if (!slotId || loser.has(`schedule_slot:${slotId}`) || !chosenRow || !isObject(chosenRow.value)) continue;
+    const generation = [...OCCURRENCE_GENERATION_FIELDS, "behavior_configuration_event_id"];
+    loser.set(key, { ...entity, value: { ...entity.value, ...Object.fromEntries(generation.map((name) => [name, (chosenRow.value as Record<string, Json>)[name] ?? null])) } });
   }
   for (const key of [...keys].sort()) carryParents(loser, winner, key, taken);
 }
