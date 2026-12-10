@@ -1688,8 +1688,64 @@ account-information surfaces, login, and authenticated app. Its contract is
 
 Update the registry whenever a user-facing interaction is added, removed,
 renamed, moved to another route, gated differently, or given a materially
-different side effect or test-coverage posture. New interactive UI source files
-must also be added to the registry's `source_inventory`.
+different side effect or test-coverage posture.
+
+Every file with a control (a counted element such as `<button>`, or a counted
+handler such as `onClick`) is cited by an interaction's `implementation` list, or
+listed in `source_exclusions` with a reason (developer benches and fixtures).
+
+`interaction-markers.lock.json` lists every control, one line each, with an empty
+line between files. It is generated: never edit it by hand. After adding,
+removing or changing a control:
+
+1. Run `npm run codegen`. It rewrites the lock and prints, per file, the controls
+   added or removed and the interactions that cite the file.
+2. Re-read those interactions' text (name, triggers, effects, platforms) and
+   correct it when the change alters what they say.
+3. Commit the lock with the source change.
+
+`npm run codegen:check` and `npm run interactions:check` fail on a stale lock and
+print the same per-file message. To resolve a merge conflict in the lock, merge
+the sources, then run `npm run codegen`.
+
+An implemented desktop record (`platforms.desktop`) must cite the `apps/desktop`
+files whose imports, directly or through other files, reach the control: at
+least one interactive file of the top-level `implementation`, and every shared
+file the desktop record cites. To find the file, follow the imports from
+`apps/desktop/src/main.tsx` through `apps/desktop/src/product.tsx` to the screen
+that renders or wires the control. When the Mac control lives only in an
+`apps/desktop` file (for example the account row in `desktop-app.tsx`), add that
+file to the top-level `implementation` too. Drop a shared file from the desktop
+record when the Mac does not render it. There is no exception list. If no
+`apps/desktop` file reaches the control, the desktop claim is wrong: do not cite
+an unrelated file and do not change the status; report the evidence to the
+owner.
+
+### Naming the interaction in source (`data-interaction`)
+
+A control may name its interaction:
+`<button type="button" data-interaction="INT-EXPORT-009" onClick={copy}>`. It is
+optional, and no product file uses it today. Opt a file in when the owner asks,
+or when the file holds controls for several interactions and a reviewer must
+know which interaction each control belongs to. Leave a file out when it is a
+`.astro` template (the check rejects the attribute there) or is listed in
+`source_exclusions`. On an HTML element the attribute renders into the page,
+so anyone who views the page source can read it.
+
+To opt a file in:
+
+1. Put `data-interaction` on every control in the file, on the element itself
+   (it is not inherited from an ancestor). The value is a string literal of one
+   or more `INT-<DOMAIN>-NNN` ids separated by spaces.
+2. Make sure each named interaction cites the file in its `implementation` list.
+3. Run `npm run codegen` and commit the lock. The file's lines gain the ids, for
+   example `components/export/PromptCopyAction.tsx button[onClick]@INT-EXPORT-009`.
+
+The opt-in covers the whole file. Once one control carries an id, a control
+without one fails the check, so every later control in that file must name its
+interaction. Removing a named control, or changing its kind or its id, changes
+the lock. To opt a file out, remove the attribute from every control and run
+`npm run codegen`.
 
 Run:
 
@@ -1697,8 +1753,9 @@ Run:
 npm run interactions:check
 ```
 
-The interaction validator is also invoked from `npm run agents:check`, so new
-interactive source files cannot silently bypass the inventory.
+`interactions:check` imports TypeScript, so run it after `npm ci`. The interaction
+validator is also invoked from `npm run agents:check`, so new interactive source
+files cannot silently bypass the catalog.
 
 ## Public Trust evidence contract
 
