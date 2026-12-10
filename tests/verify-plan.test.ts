@@ -12,6 +12,7 @@ describe("verify plan", () => {
   it("runs each check once for a shared code change", () => {
     const steps = ran(["components/Button.tsx"]);
     expect(steps).toEqual([
+      "codegen:check",
       "agents:check",
       "map:check",
       "resolvers:check",
@@ -32,6 +33,7 @@ describe("verify plan", () => {
 
   it("skips lint, tests and builds for a docs-only change, as CI does", () => {
     expect(ran(["docs/UI_SPEC.md", "STATUS.md"])).toEqual([
+      "codegen:check",
       "agents:check",
       "map:check",
       "resolvers:check",

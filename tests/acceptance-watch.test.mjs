@@ -2,9 +2,8 @@ import { existsSync, mkdtempSync, readFileSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { INTEGRATION_OPERATIONS } from '../packages/core/src/integration/operations.ts';
 import {
-  OPERATION_ACCESS, SCENARIOS, createSessionTokenFor, SOURCE_KINDS, TEST_ACCOUNTS, WatchError, assertLocalDbUrl, createDbSource, createDiffer,
+  SCENARIOS, createSessionTokenFor, SOURCE_KINDS, TEST_ACCOUNTS, WatchError, assertLocalDbUrl, createDbSource, createDiffer,
   createLedgerSink, createRpcSource, main, matchScenario, parseSince, parseWatchArgs, psqlQuery, publishableKeyFrom, watch,
 } from '../scripts/acceptance/watch.mjs';
 import { USERS } from '../scripts/mcp-acceptance-cleanup.mjs';
@@ -130,11 +129,7 @@ async function runWatch({ world, source = 'db', opts = {}, root, clock = fakeClo
 const expectNoSecrets = (...texts) => { for (const t of texts) for (const s of SECRETS) expect(t).not.toContain(s); };
 
 describe('registry parity', () => {
-  it('mirrors every integration operation and its access', () => {
-    const fromRegistry = Object.fromEntries(Object.entries(INTEGRATION_OPERATIONS).map(([name, op]) => [name, op.access]));
-    expect(OPERATION_ACCESS).toEqual(fromRegistry);
-    expect(Object.keys(OPERATION_ACCESS)).toHaveLength(30);
-  });
+  // OPERATION_ACCESS comes from scripts/acceptance/registry.generated.json; tests/mcp-contract-codegen.test.mjs keeps it fresh.
   it('uses the same production test accounts as Ticket 232', () => {
     expect(TEST_ACCOUNTS.A.userId).toBe(USERS.A);
     expect(TEST_ACCOUNTS.B.userId).toBe(USERS.B);

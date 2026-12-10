@@ -1,0 +1,43 @@
+{
+  "generatedFrom": "packages/core/src/integration/ and lib/mcp/apps/config.ts by `npm run codegen`. Do not edit.",
+  "contractVersion": "1.8.0",
+  "alongsideContractVersion": "1.9.0",
+  "scopes": ["cadence.read", "cadence.occurrences.write", "cadence.behaviors.write"],
+  "operations": [
+    { "name": "get_account_context", "access": "read", "scope": "cadence.read" },
+    { "name": "list_behaviors", "access": "read", "scope": "cadence.read" },
+    { "name": "get_behavior", "access": "read", "scope": "cadence.read" },
+    { "name": "list_categories", "access": "read", "scope": "cadence.read" },
+    { "name": "get_timeline", "access": "read", "scope": "cadence.read" },
+    { "name": "list_occurrences", "access": "read", "scope": "cadence.read" },
+    { "name": "get_occurrence", "access": "read", "scope": "cadence.read" },
+    { "name": "list_day_notes", "access": "read", "scope": "cadence.read" },
+    { "name": "list_periods", "access": "read", "scope": "cadence.read" },
+    { "name": "get_adherence_summary", "access": "read", "scope": "cadence.read" },
+    { "name": "search", "access": "read", "scope": "cadence.read" },
+    { "name": "fetch", "access": "read", "scope": "cadence.read" },
+    { "name": "set_occurrence_status", "access": "write", "scope": "cadence.occurrences.write" },
+    { "name": "set_parent_occurrence_status", "access": "write", "scope": "cadence.occurrences.write" },
+    { "name": "update_occurrence_note", "access": "write", "scope": "cadence.occurrences.write" },
+    { "name": "move_occurrence_for_day", "access": "write", "scope": "cadence.occurrences.write" },
+    { "name": "revert_occurrence_move", "access": "write", "scope": "cadence.occurrences.write" },
+    { "name": "update_day_note", "access": "write", "scope": "cadence.occurrences.write" },
+    { "name": "create_period", "access": "write", "scope": "cadence.occurrences.write" },
+    { "name": "update_period", "access": "write", "scope": "cadence.occurrences.write" },
+    { "name": "end_period", "access": "write", "scope": "cadence.occurrences.write" },
+    { "name": "add_opportunity_occurrence", "access": "write", "scope": "cadence.occurrences.write" },
+    { "name": "remove_opportunity_occurrence", "access": "write", "scope": "cadence.occurrences.write" },
+    { "name": "create_behavior", "access": "write", "scope": "cadence.behaviors.write" },
+    { "name": "update_behavior", "access": "write", "scope": "cadence.behaviors.write" },
+    { "name": "archive_behavior", "access": "write", "scope": "cadence.behaviors.write" },
+    { "name": "restore_behavior", "access": "write", "scope": "cadence.behaviors.write" },
+    { "name": "end_behavior", "access": "write", "scope": "cadence.behaviors.write" },
+    { "name": "pause_behavior", "access": "write", "scope": "cadence.behaviors.write" },
+    { "name": "resume_behavior", "access": "write", "scope": "cadence.behaviors.write" }
+  ],
+  "transport": {
+    "extension": "io.modelcontextprotocol/ui",
+    "tools": ["show_day"],
+    "activityLabels": ["show_day", "list_view_resources", "read_view_resource"]
+  }
+}

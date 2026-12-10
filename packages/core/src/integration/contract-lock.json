@@ -1,0 +1,49 @@
+{
+  "generatedFrom": "packages/core/src/integration/ by `npm run codegen`. Append-only: an entry on origin/main is published and never changes (scripts/codegen/mcp-contract-lock.mjs).",
+  "published": [
+    {
+      "version": "1.8.0",
+      "recipe": 1,
+      "contractSha256": "4e80c6ad3b2e714f6a51e2689e2ba39d43b33c3acd072be2546fd2c4bb838f70",
+      "toolsListSha256": "693fd4257b1aa436e0b3edb76a170a2c94fbf4b4697e4b2d29ce645d3c268425",
+      "sections": {
+        "errors": "527ec9bd740808a7",
+        "limits": "b1f5cdd8ff079905",
+        "scopes": "3d9e692aade70c54",
+        "data": "3c5c0f450973758b"
+      },
+      "tools": [
+        { "name": "get_account_context", "since": "1.0.0", "shape": "7a7278e326313975", "text": "9ceb3c6e08f3935a" },
+        { "name": "list_behaviors", "since": "1.0.0", "shape": "e5155a3a6a08b7b7", "text": "550ff1a480a896f4" },
+        { "name": "get_behavior", "since": "1.0.0", "shape": "11f18e4a9375de72", "text": "099e1af5e798fbd6" },
+        { "name": "list_categories", "since": "1.0.0", "shape": "025b8c6adcbc6bba", "text": "38fd037830b4ff46" },
+        { "name": "get_timeline", "since": "1.0.0", "shape": "6828884336cfd5c5", "text": "bd60fe8729c8b4ea" },
+        { "name": "list_occurrences", "since": "1.0.0", "shape": "0b882a75c7f107f8", "text": "666c54bc574b6a22" },
+        { "name": "get_occurrence", "since": "1.0.0", "shape": "2b7893bce02942fa", "text": "afaf375c2126f289" },
+        { "name": "list_day_notes", "since": "1.1.0", "shape": "4602093e9887086c", "text": "070a2200a152f179" },
+        { "name": "list_periods", "since": "1.8.0", "shape": "7de78fe9e748ebc3", "text": "ab7051c81513dddf" },
+        { "name": "get_adherence_summary", "since": "1.0.0", "shape": "a046e8ba73f8610c", "text": "da1eba5a8b8f4aab" },
+        { "name": "search", "since": "1.0.0", "shape": "bb5d8010eb2663e7", "text": "b7aabec46a8d8309" },
+        { "name": "fetch", "since": "1.0.0", "shape": "8d3a7a4f05a7be0e", "text": "cbdc710e58a8d8b6" },
+        { "name": "set_occurrence_status", "since": "1.0.0", "shape": "74d96464e2c4209c", "text": "844f232807d2f0e6" },
+        { "name": "set_parent_occurrence_status", "since": "1.7.0", "shape": "36e851d10b1ab42c", "text": "0ef10a66011ba9e5" },
+        { "name": "update_occurrence_note", "since": "1.0.0", "shape": "95a1321aac21315a", "text": "6ca168dd9bf350ad" },
+        { "name": "move_occurrence_for_day", "since": "1.3.0", "shape": "4abd4815657b9d15", "text": "9f25109bbf09bd7d" },
+        { "name": "revert_occurrence_move", "since": "1.3.0", "shape": "b5f6f5e2c0eeb00b", "text": "e0100974f04b9cfb" },
+        { "name": "update_day_note", "since": "1.1.0", "shape": "a394a3a7eb70a58c", "text": "15bc00d711667ad3" },
+        { "name": "create_period", "since": "1.8.0", "shape": "cad4dc7f46545985", "text": "2bbc6537627231d5" },
+        { "name": "update_period", "since": "1.8.0", "shape": "bc0b15baedc1e2dd", "text": "ce2d40c6be53d7a3" },
+        { "name": "end_period", "since": "1.8.0", "shape": "a46a05dde5da26d2", "text": "999baed393d558b8" },
+        { "name": "add_opportunity_occurrence", "since": "1.6.0", "shape": "7022e15bfb05613d", "text": "8d286e05a83f0678" },
+        { "name": "remove_opportunity_occurrence", "since": "1.6.0", "shape": "8824cc4a50eb0380", "text": "5660297b3aa8d604" },
+        { "name": "create_behavior", "since": "1.0.0", "shape": "8e676afc7566711f", "text": "ad46fb09a30406fa" },
+        { "name": "update_behavior", "since": "1.0.0", "shape": "58d4e11c9854b0b9", "text": "06a48dd87fcc5589" },
+        { "name": "archive_behavior", "since": "1.0.0", "shape": "70f7e1925f976a64", "text": "6d83a805ef24e6d7" },
+        { "name": "restore_behavior", "since": "1.0.0", "shape": "ca81f4a7a8017283", "text": "32ba2b0d23a68c06" },
+        { "name": "end_behavior", "since": "1.4.0", "shape": "b0c81bff79e538f6", "text": "d59d26184fe27c14" },
+        { "name": "pause_behavior", "since": "1.4.0", "shape": "9b484c3064910cd0", "text": "035ab38749981d41" },
+        { "name": "resume_behavior", "since": "1.4.0", "shape": "b0c81bff79e538f6", "text": "caf8c389e6e4dde0" }
+      ]
+    }
+  ]
+}

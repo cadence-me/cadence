@@ -265,6 +265,8 @@ function runAgentsCheck() {
     "test",
     "build",
     "agents:check",
+    "codegen",
+    "codegen:check",
     "interactions:check",
     "map:check",
     "resolvers:check",
