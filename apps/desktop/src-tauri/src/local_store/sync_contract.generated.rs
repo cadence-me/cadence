@@ -426,7 +426,7 @@ impl StoredRow for NoteShortcutState {
     const BOOL_COLUMNS: &'static [&'static str] = &["enabled"];
 }
 
-// Ticket 216: completion place labels. Positions are integer microdegrees.
+/// Ticket 216: completion place labels. Positions are integer microdegrees.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct PlaceLabelSettings {

@@ -20,6 +20,10 @@
 // codegen:check compares them with appendOnly, protectedDelete and upsertKeyCheck. readOnly,
 // privateFirstLink and exactShape have no Rust copy.
 //
+// Language-neutral except where named: `rust` (on a kind or a field) and `serdeDefault` are
+// read only by the Rust renderer. The generated Rust is the template for a future Swift
+// generator for iOS, which reads the same entries and adds its own attributes beside these.
+//
 // No runtime imports: scripts load this file on its own.
 
 /** Hosted sync shape this build understands. Raise it with every hosted registry entry; see docs/DESKTOP_DATA_MODEL.md. */
@@ -55,7 +59,7 @@ export type AccountSyncFieldSpec = Readonly<{
   localOnly?: true;
   /** profile only: the hosted `table.column` the key reads. */
   column?: string;
-  /** Rust doc comment lines, verbatim. */
+  /** Documentation lines for the generated field, plain text (each renderer adds its comment syntax). */
   doc?: readonly string[];
 }>;
 
@@ -82,8 +86,8 @@ export type AccountSyncKindSpec = Readonly<{
   exactShape?: true;
   /** The Mac refuses an upsert without a key of the generated `UPSERT_REQUIRED` (see upsertRequired in the generator library). */
   upsertKeyCheck?: true;
-  /** Rust comment lines above the struct, verbatim. */
-  rustComment?: readonly string[];
+  /** Documentation lines for the generated row type, plain text (each renderer adds its comment syntax). */
+  comment?: readonly string[];
   /** Columns that refer to another synced row. `optional` parents may be null. */
   parents: readonly Readonly<{ field: string; kind: string; optional?: true }>[];
   /** Hosted columns the snapshot leaves out (server-only data). */
@@ -152,7 +156,7 @@ export const ACCOUNT_SYNC_SCHEMA = {
       hostedOnly: [],
       fields: [
         { name: "active", type: "boolean" },
-        { name: "alongside", type: "boolean", nullable: true, since: 10, default: null, serdeDefault: true, doc: ["/// D33 (migration 0029): the person's alongside answer; None is unanswered."] },
+        { name: "alongside", type: "boolean", nullable: true, since: 10, default: null, serdeDefault: true, doc: ["D33 (migration 0029): the person's alongside answer; None is unanswered."] },
         { name: "archive_notes", type: "json", default: [], rust: "Vec<BehaviorArchiveNote>", serdeDefault: true, upsertMayOmit: "Owner decision (Ticket 397, December 10, 2026), not drift: a Behavior upsert may omit this key. The Mac has never required it, and requiring it would refuse writes the Mac accepts today." },
         { name: "archived_at", type: "string", nullable: true },
         { name: "auto_archived_at", type: "string", nullable: true, default: null },
@@ -166,11 +170,11 @@ export const ACCOUNT_SYNC_SCHEMA = {
         { name: "end_on", type: "string", nullable: true, since: 7, default: null },
         { name: "end_time", type: "string", nullable: true, since: 7, default: null },
         { name: "id", type: "string" },
-        { name: "is_opportunity", type: "boolean", since: 8, default: false, serdeDefault: true, doc: ["/// Behaviors of Opportunity: in the opportunity pool; may then have no schedules."] },
+        { name: "is_opportunity", type: "boolean", since: 8, default: false, serdeDefault: true, doc: ["Behaviors of Opportunity: in the opportunity pool; may then have no schedules."] },
         { name: "inherit_parent_schedule", type: "boolean", since: 9, default: false, serdeDefault: true },
         { name: "routine_schedule", type: "json", nullable: true, since: 13, default: null, serdeDefault: true, upsertMayOmit: "Owner decision (Ticket 397, December 10, 2026), not drift: a Behavior upsert may omit this key although contract 13 added it. The Mac has not required it since contract 13 (commit c8aa987c), and requiring it would refuse writes the Mac accepts today." },
         { name: "location_text", type: "string", nullable: true, default: null, serdeDefault: true },
-        { name: "parent_behavior_id", type: "string", nullable: true, since: 9, default: null, serdeDefault: true, doc: ["/// Sub-behaviors (migration 0028): the parent Behavior, one level deep."] },
+        { name: "parent_behavior_id", type: "string", nullable: true, since: 9, default: null, serdeDefault: true, doc: ["Sub-behaviors (migration 0028): the parent Behavior, one level deep."] },
         { name: "pause_back_on", type: "string", nullable: true, since: 7, default: null },
         { name: "pause_from_on", type: "string", nullable: true, since: 7, default: null },
         { name: "pause_from_time", type: "string", nullable: true, since: 7, default: null },
@@ -265,7 +269,7 @@ export const ACCOUNT_SYNC_SCHEMA = {
       parents: [{ field: "behavior_id", kind: "behavior" }, { field: "behavior_configuration_event_id", kind: "configuration_event", optional: true }, { field: "behavior_schedule_slot_id", kind: "schedule_slot", optional: true }],
       hostedOnly: ["effective_end_at", "effective_start_at"],
       fields: [
-        { name: "added_by", type: "string", nullable: true, since: 8, default: null, serdeDefault: true, doc: ["/// Behaviors of Opportunity: who added an opportunity row; null for scheduled rows."] },
+        { name: "added_by", type: "string", nullable: true, since: 8, default: null, serdeDefault: true, doc: ["Behaviors of Opportunity: who added an opportunity row; null for scheduled rows."] },
         { name: "behavior_configuration_event_id", type: "string", nullable: true },
         { name: "behavior_id", type: "string" },
         { name: "behavior_schedule_slot_id", type: "string", nullable: true },
@@ -274,7 +278,7 @@ export const ACCOUNT_SYNC_SCHEMA = {
         { name: "id", type: "string" },
         { name: "local_date", type: "string" },
         { name: "note", type: "string", nullable: true },
-        { name: "origin", type: "string", since: 8, default: "scheduled", serdeDefault: "scheduled_origin", doc: ["/// `scheduled` (made by generation) or `opportunity` (added to a day)."] },
+        { name: "origin", type: "string", since: 8, default: "scheduled", serdeDefault: "scheduled_origin", doc: ["`scheduled` (made by generation) or `opportunity` (added to a day)."] },
         { name: "schedule_end_time", type: "string", nullable: true },
         { name: "schedule_kind", type: "string" },
         { name: "schedule_preset", type: "string", nullable: true },
@@ -465,7 +469,7 @@ export const ACCOUNT_SYNC_SCHEMA = {
     {
       kind: "place_label_settings", since: 2, table: "place_label_settings", rust: "PlaceLabelSettings", snapshotKey: "placeLabelSettings",
       privateFirstLink: true, exactShape: true,
-      rustComment: ["// Ticket 216: completion place labels. Positions are integer microdegrees."],
+      comment: ["Ticket 216: completion place labels. Positions are integer microdegrees."],
       parents: [],
       hostedOnly: [],
       fields: [
@@ -525,7 +529,7 @@ export const ACCOUNT_SYNC_SCHEMA = {
     {
       kind: "day_note", since: 3, table: "day_notes", rust: "DayNote", snapshotKey: "dayNotes",
       privateFirstLink: true, exactShape: true,
-      rustComment: ["/// Ticket 292: one note per calendar date; never attached to an Occurrence."],
+      comment: ["Ticket 292: one note per calendar date; never attached to an Occurrence."],
       parents: [],
       hostedOnly: [],
       fields: [
@@ -541,7 +545,7 @@ export const ACCOUNT_SYNC_SCHEMA = {
     {
       kind: "behavior_source_link", since: 5, table: "behavior_source_links", rust: "BehaviorSourceLink", snapshotKey: "sourceLinks",
       readOnly: true, exactShape: true,
-      rustComment: ["/// Ticket 320: a read-only copy of a hosted source link. Account sync is its only writer."],
+      comment: ["Ticket 320: a read-only copy of a hosted source link. Account sync is its only writer."],
       parents: [{ field: "behavior_id", kind: "behavior" }],
       hostedOnly: ["account_digest", "selector_keys"],
       fields: [
@@ -558,7 +562,7 @@ export const ACCOUNT_SYNC_SCHEMA = {
     {
       kind: "occurrence_source_match", since: 5, table: "occurrence_source_matches", rust: "OccurrenceSourceMatch", snapshotKey: "sourceMatches",
       readOnly: true, exactShape: true,
-      rustComment: ["/// Ticket 320: a read-only copy of a hosted source match: one recorded workout's", "/// times on one Occurrence. Account sync is its only writer."],
+      comment: ["Ticket 320: a read-only copy of a hosted source match: one recorded workout's", "times on one Occurrence. Account sync is its only writer."],
       parents: [{ field: "behavior_id", kind: "behavior" }, { field: "occurrence_id", kind: "occurrence" }],
       hostedOnly: ["activity_ref", "activity_revision", "applied_event_id", "link_id", "reverted_event_id", "scheduled_end_at", "scheduled_start_at"],
       fields: [
@@ -578,7 +582,7 @@ export const ACCOUNT_SYNC_SCHEMA = {
     {
       kind: "occurrence_move", since: 6, table: "occurrence_moves", rust: "OccurrenceMove", snapshotKey: "occurrenceMoves",
       readOnly: true, exactShape: true,
-      rustComment: ["/// Advisor Phase 2B: a read-only copy of a hosted per-day move or undo record. Account", "/// sync is its only writer. Effective time is derived from these in TypeScript with the", "/// shared core helper and never stored on the Occurrence."],
+      comment: ["Advisor Phase 2B: a read-only copy of a hosted per-day move or undo record. Account", "sync is its only writer. Effective time is derived from these in TypeScript with the", "shared core helper and never stored on the Occurrence."],
       parents: [{ field: "behavior_id", kind: "behavior" }],
       hostedOnly: ["client_ref", "idempotency_key", "proposal_id", "request_hash"],
       fields: [
@@ -608,7 +612,7 @@ export const ACCOUNT_SYNC_SCHEMA = {
     {
       kind: "period", since: 12, table: "periods", rust: "Period", snapshotKey: "periods",
       privateFirstLink: true, exactShape: true,
-      rustComment: ["/// Ticket 374 (D35): a labeled range of local dates for the whole account."],
+      comment: ["Ticket 374 (D35): a labeled range of local dates for the whole account."],
       parents: [],
       hostedOnly: [],
       fields: [

@@ -328,6 +328,10 @@ export function checkSnapshotKeys(schema, importRs) {
 // ---------------------------------------------------------------------------
 // Generated Rust: apps/desktop/src-tauri/src/local_store/sync_contract.generated.rs.
 // Formatted here, line by line, so the output never depends on rustfmt (no CI job runs it).
+// This renderer is the template for a future Swift renderer (iOS): it reads the schema's
+// neutral entries (kind, table, fields, type, nullable, default, doc, comment) and maps them to
+// one language. Keep that mapping here, and keep language-specific data out of the schema
+// unless it has no neutral form (the `rust` type overrides and `serdeDefault`).
 
 export const RUST_GENERATED = "apps/desktop/src-tauri/src/local_store/sync_contract.generated.rs";
 const RUST_STD = new Set(["Option", "Vec", "String", "i64", "bool", "Value"]);
@@ -355,9 +359,9 @@ export function renderRust(schema) {
   ];
   const defaultFunctions = [];
   for (const kind of kinds) {
-    lines.push("", ...(kind.rustComment ?? []), DERIVE, DENY, `pub struct ${kind.rust} {`);
+    lines.push("", ...(kind.comment ?? []).map((line) => `/// ${line}`), DERIVE, DENY, `pub struct ${kind.rust} {`);
     for (const field of kind.fields) {
-      lines.push(...(field.doc ?? []).map((line) => `    ${line}`));
+      lines.push(...(field.doc ?? []).map((line) => `    /// ${line}`));
       const attr = serdeAttr(field);
       if (attr) lines.push(`    ${attr}`);
       if (typeof field.serdeDefault === "string") defaultFunctions.push([field.serdeDefault, field.default]);
