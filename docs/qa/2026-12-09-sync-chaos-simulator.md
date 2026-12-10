@@ -45,6 +45,12 @@ outcome, with a comment saying what correct behavior is; a fix makes it fail, an
 then rewrites it as a regression test. Each finding was confirmed by a second, independent
 review that re-ran its repros three times and traced every step to a shipped screen.
 
+Rerun after Ticket 405 (December 10, 2026, branch head `88b5d4a3`, migration applied to
+the simulator stack only): the full campaign converges on 492 of 500 seeds. Every
+remaining failure is B8's open case, two copies of one scheduled Occurrence that both
+hold data ("Duplicate scheduled Occurrences contain existing data"; seeds 108, 126, 185,
+234, 266, 367, 374, 375), which waits on the owner.
+
 ## Bugs
 
 Severity: critical stops sync (or every Mac screen) for good after a common action; high
