@@ -14,6 +14,7 @@ type Platform = {
   reason?: string;
 };
 type Registry = {
+  desktop_import_exceptions: Array<{ id: string; reason: string }>;
   interactions: Array<{ id: string; platforms: Record<string, Platform> }>;
 };
 
@@ -108,5 +109,41 @@ describe("desktop interaction parity gate", () => {
     expect(benchOnly.output).toContain("needs a cataloged desktop source linked to this interaction");
     expect(noControl.status).toBe(1);
     expect(noControl.output).toContain("INT-TIMELINE-005 desktop needs a cataloged desktop source linked to this interaction");
+  });
+
+  it.concurrent("rejects a desktop record that cites a desktop screen which does not import the control", async () => {
+    const entry = (registry: Registry, id: string) => registry.interactions.find((interaction) => interaction.id === id)!.platforms.desktop;
+    const [crossWired, falseClaim, staleException, missingException] = await Promise.all([
+      // The Mac Export screen is cataloged, but it does not import the behavior list that INT-BEHAVIOR-001 renders.
+      check((registry) => {
+        entry(registry, "INT-BEHAVIOR-001").implementation = ["apps/desktop/src/export-screen.tsx"];
+      }),
+      // A deferred interaction claimed as implemented by citing an unrelated desktop screen, at release.
+      check((registry) => {
+        const platform = entry(registry, "INT-AUTH-015");
+        delete platform.reason;
+        delete platform.follow_up;
+        Object.assign(platform, {
+          applicability: "applicable",
+          status: "implemented",
+          implementation: ["apps/desktop/src/export-screen.tsx"],
+          evidence: ["tests/prompt-library-ui.test.tsx"],
+        });
+      }, true),
+      check((registry) => {
+        registry.desktop_import_exceptions.push({ id: "INT-EXPORT-009", reason: "Not needed." });
+      }),
+      check((registry) => {
+        registry.desktop_import_exceptions = registry.desktop_import_exceptions.filter((exception) => exception.id !== "INT-SETTINGS-004");
+      }),
+    ]);
+    expect(crossWired.status).toBe(1);
+    expect(crossWired.output).toContain("INT-BEHAVIOR-001 desktop needs its cited apps/desktop files (apps/desktop/src/export-screen.tsx) to reach the control: they import none of the top-level implementation's interactive files");
+    expect(falseClaim.status).toBe(1);
+    expect(falseClaim.output).toContain("INT-AUTH-015 desktop needs its cited apps/desktop files (apps/desktop/src/export-screen.tsx) to reach the control");
+    expect(staleException.status).toBe(1);
+    expect(staleException.output).toContain("INT-EXPORT-009 is in desktop_import_exceptions, but the Mac's imports now reach its control.");
+    expect(missingException.status).toBe(1);
+    expect(missingException.output).toContain("they do not import the desktop record's shared files components/settings/NotificationPermissionPanel.tsx");
   });
 });

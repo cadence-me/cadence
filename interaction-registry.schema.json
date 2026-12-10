@@ -13,6 +13,7 @@
     "scope",
     "surfaces",
     "source_exclusions",
+    "desktop_import_exceptions",
     "features",
     "interactions"
   ],
@@ -58,6 +59,19 @@
         "required": ["path", "reason"],
         "properties": {
           "path": { "type": "string", "minLength": 1 },
+          "reason": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    "desktop_import_exceptions": {
+      "description": "Implemented desktop records that keep their claim although the cited apps/desktop files do not import the interaction's control (scripts/check-interactions.mjs, inspectDesktopReach). Each entry is an owner decision with its reason; an entry the imports no longer need fails.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "reason"],
+        "properties": {
+          "id": { "$ref": "#/$defs/interactionId" },
           "reason": { "type": "string", "minLength": 1 }
         }
       }
