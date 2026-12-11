@@ -4,7 +4,9 @@
 -- (time_session is no longer a protected delete), and the Occurrence stays. An Occurrence
 -- that still has time sessions is still not deleted. A pending reminder nothing claimed or
 -- sent may leave without its Occurrence (a store regenerated it); any other reminder may
--- not. The contract is 14. Everything rolls back.
+-- not. The default duration is outside configuration history: a write that changes only it
+-- needs no configuration event, and one that also changes a configuration column still
+-- does. The contract is 14. Everything rolls back.
 \set ON_ERROR_STOP on
 
 begin;
@@ -127,6 +129,8 @@ declare
   snapshot jsonb;
   session jsonb;
   occurrence jsonb;
+  behavior jsonb;
+  changed jsonb;
   refused boolean := false;
   kept text;
 begin
@@ -137,7 +141,7 @@ begin
     raise exception 'Expected the minimum writer contract 14, found %.', cadence_private.account_sync_min_writer_contract();
   end if;
 
-  -- A build below the writer floor cannot complete a round, so its read is refused too, with
+  -- A build below the writer floor cannot complete a sync round, so its read is refused too, with
   -- the message the Mac maps to "Update Cadence"; the pre-contract read (no argument) as well.
   for kept in select unnest(array['13', 'legacy']) loop
     refused := false;
@@ -217,6 +221,38 @@ begin
   if exists (select 1 from public.reminder_deliveries where id = (select id from pg_temp.ids where name = 'pending'))
     or not exists (select 1 from public.occurrences where id = o) then
     raise exception 'The pending reminder delete did not apply alone.';
+  end if;
+
+  -- The default duration, the archive notes and the automatic-archive stamp are outside
+  -- configuration history (the web saves them without an event). A write that changes only
+  -- the default duration applies without a configuration event.
+  snapshot := public.read_account_sync_snapshot(14);
+  behavior := pg_temp.entity(snapshot, 'behavior', b::text);
+  changed := behavior || jsonb_build_object('default_duration_minutes', 45);
+  perform public.apply_account_sync_plan(pg_temp.sync_payload(14, snapshot, jsonb_build_array(jsonb_build_object(
+      'kind', 'behavior', 'id', b::text, 'operation', 'upsert', 'expected', behavior, 'value', changed)),
+    pg_temp.merged(snapshot, jsonb_build_array(jsonb_build_object('kind', 'behavior', 'id', b::text, 'value', changed))),
+    repeat('a', 64)));
+  if (select default_duration_minutes from public.behaviors where id = b) is distinct from 45 then
+    raise exception 'A default duration write without a configuration event did not apply.';
+  end if;
+
+  -- The same write with a configuration column riding along still needs its event.
+  snapshot := public.read_account_sync_snapshot(14);
+  behavior := pg_temp.entity(snapshot, 'behavior', b::text);
+  changed := behavior || jsonb_build_object('default_duration_minutes', 60, 'reminder_offset_minutes', 15);
+  refused := false;
+  begin
+    perform public.apply_account_sync_plan(pg_temp.sync_payload(14, snapshot, jsonb_build_array(jsonb_build_object(
+        'kind', 'behavior', 'id', b::text, 'operation', 'upsert', 'expected', behavior, 'value', changed)),
+      pg_temp.merged(snapshot, jsonb_build_array(jsonb_build_object('kind', 'behavior', 'id', b::text, 'value', changed))),
+      repeat('b', 64)));
+  exception when others then
+    refused := sqlerrm = 'A Behavior configuration change requires append-only configuration history.';
+    if not refused then raise; end if;
+  end;
+  if not refused or (select default_duration_minutes from public.behaviors where id = b) is distinct from 45 then
+    raise exception 'A configuration change riding along with the default duration applied without its event.';
   end if;
 
   -- Behaviors and import rows stay protected.

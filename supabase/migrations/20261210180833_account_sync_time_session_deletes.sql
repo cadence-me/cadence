@@ -15,9 +15,11 @@
 -- The row rule raises the current contract to 14 (it hides nothing from any reader), and
 -- the minimum writer contract becomes 14: older Mac builds show "Update Cadence". The Mac
 -- release with contract 14 must be available before this migration reaches the account.
--- A build below the floor can never complete a round (each round ends in the apply, which
--- refuses it), so its read is refused with the same message: it shows "Update Cadence"
--- instead of failing on rows it cannot read (branched status history).
+-- A build below the floor can never complete a sync round (each round ends in the apply,
+-- which refuses it), so its read is refused with the same message: it shows "Update
+-- Cadence" instead of failing on rows it cannot read (branched status history). That also
+-- refuses a first link answered with "ignore", which needed only the read: every later
+-- sync of that build would fail.
 begin;
 
 do $migration$
@@ -104,7 +106,7 @@ begin
   return contract;
 end;
 $$;
-revoke all on function cadence_private.account_sync_readable_contract(integer) from public;
+revoke all on function cadence_private.account_sync_readable_contract(integer) from public, anon, service_role;
 grant execute on function cadence_private.account_sync_readable_contract(integer) to authenticated;
 
 do $reads$

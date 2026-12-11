@@ -1485,8 +1485,10 @@ refuses the first and writes a reset session back, so this is a breaking change
 migration raises `account_sync_min_writer_contract()` to 14 (row rule
 `status_event`/`branched_history`, which hides nothing). Once the owner pushes the
 migration, Mac builds below contract 14 show "Update Cadence", so the contract 14 Mac
-release must be available first. A build below the floor can never complete a round
-(every round ends in `apply_account_sync_plan`, and local writes apply only after it), so
+release must be available first. A build below the floor can never complete a sync round
+(every round ends in `apply_account_sync_plan`, and local writes apply only after it); a
+first link answered with "ignore" needed only the read and is now refused too, because
+every later sync of that build would fail. So
 `read_account_sync_snapshot` refuses contracts below `account_sync_min_writer_contract()`
 too, with the same message ("Update Cadence before synchronizing account data.",
 `22023`); that includes the pre-contract read with no argument. Without it, a contract 13

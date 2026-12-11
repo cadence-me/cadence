@@ -1058,8 +1058,11 @@ session back (B21). `ACCOUNT_SYNC_CONTRACT` is 14; migration
 current contract) and raises `account_sync_min_writer_contract()` to 14. No field or kind
 changes, so `shapes/contract-14.json` equals contract 13's shape plus the rule. Once the
 owner pushes the migration, every Mac build below contract 14 shows "Update Cadence". A
-build below the floor can never complete a round (every round ends in the apply, and local
-writes apply only after it), so the migration refuses its read too, with the message the
+build below the floor can never complete a sync round (every round ends in the apply, and
+local writes apply only after it). The one thing it could still do was a first link
+answered with "ignore" (take the account's data), which needs only the read
+(`first-link.ts`); every later sync of that build would then fail, so that is refused as
+well. The migration therefore refuses its read too, with the message the
 Mac already maps to `update_required` ("Update Cadence before synchronizing account
 data.", `22023`). Without that, a contract 13 build reading branched history would fail
 while planning with the message above instead. The

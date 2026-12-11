@@ -80,7 +80,7 @@ try {
   assert(otherProfile.value.travel_habits_updated_at === null, "learned habits stay with their owner");
   first.snapshot = habitResult.snapshot;
   first.fingerprint = habitResult.fingerprint;
-  // Ticket 405: contract 14 is the writer floor. A build below it can never complete a round
+  // Ticket 405: contract 14 is the writer floor. A build below it can never complete a sync round
   // (every round ends in apply_account_sync_plan, which refuses it), so its read is refused
   // the same way: it shows "Update Cadence" instead of failing on rows it cannot read. The
   // older projections stay covered by the SQL fixtures, which lower the floor in their own

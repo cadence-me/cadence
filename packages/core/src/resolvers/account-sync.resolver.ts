@@ -588,6 +588,8 @@ function followKeptConfiguration(graph: Map<string, AccountSyncEntity>, baseline
   }
 }
 
+function normalizeTime(value: string): string { return /^\d\d:\d\d$/.test(value) ? `${value}:00` : value.slice(0, 8); }
+
 /**
  * B11: a profile timezone change moves every active Behavior to the new zone
  * (docs/DATETIME_STRATEGY.md: an active Behavior's zone is the profile's, not its own
@@ -596,8 +598,6 @@ function followKeptConfiguration(graph: Map<string, AccountSyncEntity>, baseline
  * a step restored there), it ends in the merged profile zone; its configuration event comes
  * from withBehaviorHistory. Archived Behaviors keep their zone.
  */
-function normalizeTime(value: string): string { return /^\d\d:\d\d$/.test(value) ? `${value}:00` : value.slice(0, 8); }
-
 function followProfileTimezone(graph: Map<string, AccountSyncEntity>, ...copies: readonly Map<string, AccountSyncEntity>[]): void {
   const zone = (rows: Map<string, AccountSyncEntity>) => field(rows.get("profile:profile")?.value ?? null, "timezone");
   const after = zone(graph);
