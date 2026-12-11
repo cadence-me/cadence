@@ -345,8 +345,9 @@ squash-merge body that quotes them builds nothing extra.
 
 `.vercelignore` drops non-runtime folders from CLI uploads (`vercel deploy`): the desktop
 app except its `package.json`, `load-tests/`, `integrations/`, `supabase/`, `assets/`,
-agent and CI configuration, large `docs/` subfolders, `tests/sql/`,
-`tests/acceptance-web-client/` and top-level test files. Every added pattern starts with `/`,
+agent and CI configuration, large `docs/` subfolders, `tests/sql/`, `tests/helpers/`,
+`tests/acceptance-web-client/` and top-level test files. Test helpers import desktop
+sources that the upload drops, so `next build`'s type check fails if they stay. Every added pattern starts with `/`,
 because `.vercelignore` follows `.gitignore` syntax and a bare `supabase/` would also
 drop `lib/supabase/`. The file must never ignore `apps/marketing/`,
 `docs/ontology/briefing-workbench.json`, `design-system.{manifest,surfaces,usage}.json`,
