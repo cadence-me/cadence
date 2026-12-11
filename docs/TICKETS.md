@@ -21411,6 +21411,6 @@ Owner decisions (December 10, 2026):
 Messaging impact: none. `apps/marketing/src/data/developers.ts:171` ("All 16 Cadence MCP
 tools") is already stale; it belongs to the messaging track.
 
-## Tickets 399–411: reserved for the pre-iOS foundation program (December 10, 2026)
+## Tickets 399–412: reserved for the pre-iOS foundation program (December 10, 2026)
 
 Reservation only; this branch never merges. Each ticket lands with its own pull request.
