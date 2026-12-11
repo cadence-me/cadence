@@ -70,6 +70,46 @@ describe.skipIf(!config)("sync bugs: occurrence identity", () => {
     });
   }, 120_000);
 
+  // Fixed by Ticket 412 (B8): the web regenerated the day and marked its own copy too, so
+  // both copies hold data. The account's copy stays; the Mac's twin leaves and its mark
+  // moves onto it. Equal marks need no review; different marks are the B10 review, and
+  // either answer applies on both stores.
+  for (const [label, webStatus] of [["equal marks merge with no review", "completed"], ["different marks are reviewed and either answer applies", "not_completed"]] as const) {
+    it(`two marked copies of one regenerated day: ${label}`, async () => {
+      for (const choice of webStatus === "completed" ? [null] : ["local", "hosted"] as const) {
+        await withScript(config!, `occid-both-marked-${webStatus}-${choice ?? "silent"}`, "2026-12-01T12:00:00Z", async ({ world, macA, a, web, wait, sync }) => {
+          await web.createBehavior(dailyBehavior("water", ["09:00"]));
+          expect(await sync(macA)).toMatchObject({ state: "current" });
+          wait({ minutes: 5 });
+          let [behavior] = await web.behaviors();
+          await web.runAction(behavior!, { kind: "end_now" });
+          wait({ minutes: 2 });
+          [behavior] = await web.behaviors();
+          await web.runAction(behavior!, { kind: "start_again" });
+          const [mine] = await a.occurrences("2026-12-01", "2026-12-01");
+          const [theirs] = await web.occurrences("2026-12-01", "2026-12-01");
+          expect(theirs!.id).not.toBe(mine!.id);
+          await a.mark(mine!, "completed");
+          wait({ minutes: 1 });
+          await web.mark(theirs!, webStatus);
+          wait({ minutes: 5 });
+          if (choice === null) {
+            expect(await sync(macA)).toMatchObject({ state: "current" });
+            expect(macA.review).toBeNull();
+          } else {
+            expect(await sync(macA)).toEqual({ state: "conflict", count: 1 });
+            expect(await world.resolveReview(macA, world.rng, choice)).toMatchObject({ state: "current" });
+          }
+          const status = choice === "hosted" ? "not_completed" : "completed";
+          expect((await web.occurrences("2026-12-01", "2026-12-01")).map((row) => [row.id, row.status])).toEqual([[theirs!.id, status]]);
+          wait({ minutes: 5 });
+          expect(await sync(macA)).toMatchObject({ state: "current" });
+          expect((await a.occurrences("2026-12-01", "2026-12-01")).map((row) => [row.id, row.status])).toEqual([[theirs!.id, status]]);
+        });
+      }
+    }, 240_000);
+  }
+
   // A Mac that stays offline past the 30-day generation horizon generates its own row for
   // each new day; the web's daily reminder job generates the same days on the account. The
   // person marks today's Occurrence on the Mac. Fixed by Ticket 405 (B8): the marked row

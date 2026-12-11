@@ -53,6 +53,9 @@ hold data ("Duplicate scheduled Occurrences contain existing data"; seeds 108, 1
 493 of 500 converge; the same signature remains on seeds 108, 126, 185, 266, 367, 374
 and 375.
 
+Rerun after Ticket 412 (code at `be08f5fc`, stack reset, binary rebuilt): the full campaign
+converges on 500 of 500 seeds; no signature remains.
+
 ## Bugs
 
 Severity: critical stops sync (or every Mac screen) for good after a common action; high
@@ -68,7 +71,7 @@ confuses the person but leaves a working path.
 | B5 | critical | Makes the same kind of time edit on the web. Every linked Mac fails each sync with "A local ownership, uniqueness, history, or data constraint rejected the transaction." | Until the web edit is undone | slots-routines |
 | B6 | high | Removes a time (or a schedule) on an offline Mac while the web plans reminders for it, changes it, or the Mac restored a backup holding reminder history for it. Every sync fails with "references missing schedule_slot" (the November 28 mirror case), and the review answer that keeps the removal fails the same way. | Permanent. Fixed by Ticket 405. | missing-slot, restore |
 | B7 | high | Restores a BehaviorLog backup on a linked Mac, or marks and then corrects an Occurrence on an offline Mac. About half the time every sync fails on a foreign key. | Permanent | restore, status-time-history |
-| B8 | high | Ends and restarts (or pauses and resumes) a Behavior on the web while the Mac is behind, then marks today's Occurrence on the Mac. "Duplicate scheduled Occurrences contain existing data": both review answers fail, or no review opens. | Permanent once the time has passed. Fixed by Ticket 405 (a copy edited on one side stays; two copies that both hold data still stop the sync). | occurrence-identity |
+| B8 | high | Ends and restarts (or pauses and resumes) a Behavior on the web while the Mac is behind, then marks today's Occurrence on the Mac. "Duplicate scheduled Occurrences contain existing data": both review answers fail, or no review opens. | Permanent once the time has passed. Fixed by Ticket 405 (a copy edited on one side stays) and Ticket 412 (two copies that both hold data merge into the account's copy; a disagreement is the ordinary review). | occurrence-identity |
 | B9 | high | Marks one Occurrence Completed on an offline Mac and on the web. The other Mac, which never touched it, fails every sync with "branched status history". | Permanent. Fixed by Ticket 405. | status-time-history |
 | B10 | high | Marks one Occurrence differently on two devices. That Mac fails every sync with "branched status history" and never offers a review. Blocking the automatic merge is intended (`docs/DECISIONS.md`: "Corrections and divergent descendants remain blocked."); stopping all sync with no review is listed as an open gap in `docs/ios-plan/04-accounts-sync-offline.md`. | Permanent. Fixed by Ticket 405 (now a review; contract 14: Mac builds below it must update). | status-time-history |
 | B11 | high | Adds a Behavior on the web, then changes the timezone on a Mac that has not synced since (or the reverse). Every sync fails with "A profile timezone change requires a timezone write for every active Behavior.", or the new Behavior stays in the old zone. | Until a timezone is saved again elsewhere. Fixed by Ticket 405. | timezone |

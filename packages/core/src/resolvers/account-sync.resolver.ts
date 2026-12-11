@@ -104,13 +104,21 @@ export function resolveAccountSync(input: Readonly<{ accountLinkId?: string; bas
   /** Internal: the copies as read, when a reviewed answer has rewritten `local` and `hosted`. */
   readCopies?: Readonly<{ local: Map<string, AccountSyncEntity>; hosted: Map<string, AccountSyncEntity> }>): AccountSyncPlan {
   const accountLinkId = input.accountLinkId ?? "account-link";
-  const baseline = prepare(upgradeRoutineBaseline(input.baseline)), local = prepare(input.local), hosted = prepare(input.hosted);
-  validateInputGraphs(input.firstLink === true, baseline, local, hosted);
-  validateOccurrenceOrigins(baseline, local, hosted);
+  const baselineRead = prepare(upgradeRoutineBaseline(input.baseline)), localRead = prepare(input.local), hosted = prepare(input.hosted);
+  // A reviewed answer's own merge (readCopies) starts from copies already rewritten for the
+  // answer (and for a twin, which carries the account's lineage before this copy holds it),
+  // so it skips this check. What still validates: the copies as read (the first pass) and the
+  // merged graph at the end, so a bug in the twin rewrite surfaces only as an output error.
+  if (!readCopies) validateInputGraphs(input.firstLink === true, baselineRead, localRead, hosted);
+  validateOccurrenceOrigins(baselineRead, localRead, hosted);
+  const fingerprints = { baseline: fingerprint(baselineRead.values()), local: fingerprint(localRead.values()), hosted: fingerprint(hosted.values()) };
+  // Ticket 412 (B8): a data-holding twin of the account's Occurrence merges as that Occurrence.
+  const twins = unifyDataHoldingTwins(baselineRead, localRead, hosted);
+  const baseline = twins?.baseline ?? baselineRead, local = twins?.local ?? localRead;
   const compatibleMarks = compatibleInitialMarks(baseline, local, hosted);
   const protectedOccurrences = protectedOccurrenceIds(baseline, local, hosted);
-  const fingerprints = { baseline: fingerprint(baseline.values()), local: fingerprint(local.values()), hosted: fingerprint(hosted.values()) };
-  const actualLocal = input.committedDayNoteCheckpoints?.length ? new Map(local) : local;
+  // The local writes start from the rows as read: the twin's delete and its rows' moves.
+  const actualLocal = twins ? localRead : input.committedDayNoteCheckpoints?.length ? new Map(local) : local;
   const dayNoteAliases = recoverDayNoteCheckpoints(baseline, local, input.committedDayNoteCheckpoints);
   const keys = [...new Set([...baseline.keys(), ...local.keys(), ...hosted.keys()])].sort();
   const conflicts: AccountSyncConflict[] = [], mergedEntities: AccountSyncEntity[] = [];
@@ -328,7 +336,9 @@ export function resolveReviewedAccountSync(input: Readonly<{
     throw new Error("The synchronization conflict review is stale. Review the current changes again.");
   }
   const decisions = new Map(input.decisions.map((decision) => [`${decision.kind}:${decision.id}`, decision]));
-  const baseline = prepare(upgradeRoutineBaseline(input.baseline)), local = prepare(input.local), hosted = prepare(input.hosted);
+  const read = { baseline: prepare(upgradeRoutineBaseline(input.baseline)), local: prepare(input.local), hosted: prepare(input.hosted) };
+  const twins = unifyDataHoldingTwins(read.baseline, read.local, read.hosted);
+  const baseline = twins?.baseline ?? read.baseline, local = twins?.local ?? read.local, hosted = read.hosted;
   const recoveredAliases = recoverDayNoteCheckpoints(baseline, local, input.committedDayNoteCheckpoints);
   const protectedOccurrences = protectedOccurrenceIds(baseline, local, hosted);
   const branched = new Set(historyBranches(baseline, local, hosted, false, compatibleInitialMarks(baseline, local, hosted)));
@@ -434,6 +444,103 @@ export function resolveReviewedAccountSync(input: Readonly<{
 }
 
 /**
+ * Ticket 412 (B8): this copy holds a scheduled Occurrence that the account holds under
+ * another id (one schedule identity, generated on each side), and both copies hold data (a
+ * mark, a Note, tracked time, status history, or a row that points to it). The schedule
+ * identity index admits one, so they are one Occurrence: the account's copy stays, and
+ * before the merge this copy's twin is rewritten as it. Its status and Note (with its
+ * `updated_at`) go onto the account's row; its generated schedule and lineage are the
+ * account's. Every row that points to the twin moves to the kept id: status events, time
+ * sessions, reminders, imported interventions and Notes, read-only connector and move rows,
+ * a completion place label (its id is the Occurrence's) and Note shortcut exclusions. The
+ * account admits one reminder per Occurrence, channel and send time. When the account's copy
+ * already holds one there, the twin's moves and the account's leaves only if the twin's is
+ * further along (not pending, claimed, sent or imported) and the account's is a plain pending
+ * one (pending, unclaimed, unsent, not imported: one the account regenerates, Ticket 405);
+ * the account's leaves as a deletion from the common ancestor. In every other collision the
+ * twin's leaves. Import mappings stay (append-only provenance).
+ * With no baseline row for either copy, the common ancestor is the account's row as
+ * generated (Unresolved, no Note), so the ordinary rules decide: a group changed on one
+ * side is kept, equal first marks are one history, and divergent marks or Notes are
+ * reviewed on the kept Occurrence. Returns null when the copies hold no such twin.
+ */
+function unifyDataHoldingTwins(baseline: Map<string, AccountSyncEntity>, local: Map<string, AccountSyncEntity>, hosted: Map<string, AccountSyncEntity>): { baseline: Map<string, AccountSyncEntity>; local: Map<string, AccountSyncEntity> } | null {
+  const holders = referencedOrProtectedOccurrenceIds(baseline, local, hosted);
+  const accountCopies = new Map<string, AccountSyncEntity>();
+  for (const entity of hosted.values()) {
+    const identity = occurrenceScheduleIdentity(entity);
+    if (identity) accountCopies.set(identity, entity);
+  }
+  const pairs: [AccountSyncEntity, AccountSyncEntity][] = [];
+  for (const entity of local.values()) {
+    const identity = occurrenceScheduleIdentity(entity), kept = identity ? accountCopies.get(identity) : undefined;
+    if (!kept || kept.id === entity.id || hosted.has(entityKey(entity)) || local.has(entityKey(kept))) continue;
+    if (holders.has(entity.id) && holders.has(kept.id)) pairs.push([entity, kept]);
+  }
+  if (!pairs.length) return null;
+  const next = { baseline: new Map(baseline), local: new Map(local) };
+  for (const [twin, kept] of pairs) {
+    const replaced = replacedAccountReminders(local, twin.id, kept.id, hosted);
+    for (const reminder of replaced.values()) next.baseline.set(entityKey(reminder), reminder);
+    const asKept = (row: AccountSyncEntity): AccountSyncEntity => ({ ...kept, value: { ...(kept.value as Record<string, Json>),
+      ...Object.fromEntries([...OCCURRENCE_STATUS_FIELDS, "note", "updated_at"].map((name) => [name, (row.value as Record<string, Json>)[name] ?? null])) } });
+    const baseTwin = next.baseline.get(entityKey(twin));
+    if (baseTwin) { next.baseline.delete(entityKey(twin)); if (!next.baseline.has(entityKey(kept))) next.baseline.set(entityKey(kept), asKept(baseTwin)); }
+    else if (!next.baseline.has(entityKey(kept))) {
+      next.baseline.set(entityKey(kept), { ...kept, value: { ...(kept.value as Record<string, Json>), status: "unresolved", completed_at: null, status_marked_at: null, note: null } });
+    }
+    next.local.delete(entityKey(twin));
+    next.local.set(entityKey(kept), asKept(twin));
+    for (const graph of [next.baseline, next.local]) moveTwinRows(graph, twin.id, kept.id, hosted, replaced);
+  }
+  return next;
+}
+
+const OCCURRENCE_ROW_KINDS = new Set<AccountSyncEntityKind>(["status_event", "time_session", "reminder_delivery", "imported_intervention", "occurrence_source_match", "occurrence_move"]);
+
+const reminderSlot = (value: Json) => canonical(["channel", "scheduled_send_at"].map((name) => field(value, name)));
+/** A pending reminder nothing claimed, sent or imported: the account regenerates it (Ticket 405). */
+const plainPendingReminder = (value: Json) => field(value, "status") === "pending"
+  && ["sent_at", "processing_started_at", "import_run_id", "imported_intervention_id"].every((name) => field(value, name) == null);
+
+/** The account's reminders on the kept Occurrence, by slot. */
+function accountReminderSlots(keptId: string, hosted: Map<string, AccountSyncEntity>): Map<string, AccountSyncEntity> {
+  return new Map([...hosted.values()].filter((row) => row.kind === "reminder_delivery" && field(row.value, "occurrence_id") === keptId).map((row) => [reminderSlot(row.value), row]));
+}
+
+/** The account's plain pending reminders that a further-along reminder of the twin (as this copy holds it) replaces, by slot. */
+function replacedAccountReminders(local: Map<string, AccountSyncEntity>, twinId: string, keptId: string, hosted: Map<string, AccountSyncEntity>): Map<string, AccountSyncEntity> {
+  const account = accountReminderSlots(keptId, hosted), replaced = new Map<string, AccountSyncEntity>();
+  for (const row of local.values()) {
+    if (row.kind !== "reminder_delivery" || field(row.value, "occurrence_id") !== twinId || plainPendingReminder(row.value)) continue;
+    const slot = reminderSlot(row.value), theirs = account.get(slot);
+    if (theirs && plainPendingReminder(theirs.value)) replaced.set(slot, theirs);
+  }
+  return replaced;
+}
+
+/** Every row of one copy that points to the twin points to the kept Occurrence (Ticket 412). */
+function moveTwinRows(graph: Map<string, AccountSyncEntity>, twinId: string, keptId: string, hosted: Map<string, AccountSyncEntity>, replaced: Map<string, AccountSyncEntity>): void {
+  const accountReminders = accountReminderSlots(keptId, hosted);
+  for (const [key, entity] of [...graph]) {
+    if (!isObject(entity.value)) continue;
+    if (OCCURRENCE_ROW_KINDS.has(entity.kind) && entity.value.occurrence_id === twinId) {
+      const slot = entity.kind === "reminder_delivery" ? reminderSlot(entity.value) : null;
+      if (slot !== null && accountReminders.has(slot) && !replaced.has(slot)) { graph.delete(key); continue; }
+      graph.set(key, { ...entity, value: { ...entity.value, occurrence_id: keptId } });
+    } else if (entity.kind === "completion_place_label" && entity.id === twinId) {
+      graph.delete(key);
+      if (!graph.has(`completion_place_label:${keptId}`)) graph.set(`completion_place_label:${keptId}`, { ...entity, id: keptId, value: { ...entity.value, id: keptId } });
+    } else if (entity.kind === "imported_note" && entity.value.target_local_id === twinId) {
+      graph.set(key, { ...entity, value: { ...entity.value, target_local_id: keptId } });
+    } else if (entity.kind === "note_shortcut_state" && Array.isArray(entity.value.excluded_occurrence_ids) && entity.value.excluded_occurrence_ids.includes(twinId)) {
+      const excluded = [...new Set(entity.value.excluded_occurrence_ids.map((id) => id === twinId ? keptId : id))];
+      graph.set(key, { ...entity, value: { ...entity.value, excluded_occurrence_ids: excluded } });
+    }
+  }
+}
+
+/**
  * Independently generated Occurrences that share one schedule identity become one row
  * (B8). The copy that holds data stays, then a copy edited since the last sync; with
  * neither, the hosted copy stays. Two copies that
@@ -479,12 +586,17 @@ function referencedOrProtectedOccurrenceIds(baseline: Map<string, AccountSyncEnt
   return protectedIds;
 }
 
-/** The deleting side holds a pending replacement at the reminder's Occurrence, channel and send time. */
+/**
+ * The deleting side holds a replacement at the reminder's Occurrence, channel and send time:
+ * a pending one it regenerated (Ticket 405), or one further along (Ticket 412: a twin's sent
+ * reminder moved onto the account's Occurrence). The account admits one reminder per slot, so
+ * the unchanged plain pending copy can never stay beside it.
+ */
 function regeneratedReminder(base: AccountSyncEntity, deleter: Map<string, AccountSyncEntity>): boolean {
   const identity = (entity: AccountSyncEntity) => canonical(["occurrence_id", "channel", "scheduled_send_at"].map((name) => field(entity.value, name)));
   if (!deleter.has(`occurrence:${field(base.value, "occurrence_id")}`)) return false;
   for (const entity of deleter.values()) {
-    if (entity.kind === "reminder_delivery" && entity.id !== base.id && disposableReminder(entity) && identity(entity) === identity(base)) return true;
+    if (entity.kind === "reminder_delivery" && entity.id !== base.id && identity(entity) === identity(base)) return true;
   }
   return false;
 }
@@ -588,6 +700,8 @@ function followKeptConfiguration(graph: Map<string, AccountSyncEntity>, baseline
   }
 }
 
+const RUN_STOP_FIELDS = ["end_on", "end_time", "pause_from_on", "pause_from_time"] as const;
+
 function normalizeTime(value: string): string { return /^\d\d:\d\d$/.test(value) ? `${value}:00` : value.slice(0, 8); }
 
 /**
@@ -610,7 +724,10 @@ function followProfileTimezone(graph: Map<string, AccountSyncEntity>, ...copies:
     // keeps its wall-clock time. "Already" is judged at the latest time the rows record
     // (the profile change or the Behavior's history), never a clock.
     const value: Record<string, Json> = { ...entity.value, timezone: after };
-    try {
+    // A row without run columns (a partial snapshot) has no stops to re-express; any other
+    // row re-expresses them or the merge stops, so a zone never moves without its stops.
+    const stored = entity.value;
+    if (RUN_STOP_FIELDS.some((name) => name in stored)) {
       const stamps = [historyStamp(graph, entity.id, [entity.value]), ...(changedAt ? [changedAt] : [])].map((stamp) => Temporal.Instant.from(stamp));
       const now = stamps.reduce((max, stamp) => Temporal.Instant.compare(stamp, max) > 0 ? stamp : max);
       const stops = reexpressPastStops(runFieldsFromStored(entity.value as unknown as Parameters<typeof runFieldsFromStored>[0]), after, now);
@@ -620,8 +737,6 @@ function followProfileTimezone(graph: Map<string, AccountSyncEntity>, ...copies:
         // The stored time keeps its own form when the stop did not move.
         if (name in entity.value && (name.endsWith("_time") ? (stored === null ? null : normalizeTime(String(stored))) : stored) !== stop) value[name] = stop;
       }
-    } catch {
-      // A row without run columns (a partial snapshot) has no stops to re-express.
     }
     graph.set(key, { ...entity, value });
   }

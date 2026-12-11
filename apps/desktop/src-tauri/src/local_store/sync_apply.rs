@@ -103,6 +103,18 @@ fn apply_mode(
         })
         .map(|write| write.id.clone())
         .collect();
+    // Ticket 412: twins whose data all moves to the kept Occurrence, judged before any write.
+    let mut twin_deletes = HashSet::new();
+    if !replacement {
+        for write in writes {
+            if write.kind == AccountSyncEntityKind::Occurrence
+                && write.operation == AccountSyncOperation::Delete
+                && moves_to_twin(db, profile, write, writes)?
+            {
+                twin_deletes.insert(write.id.clone());
+            }
+        }
+    }
     let mut keys = HashSet::new();
     for write in writes {
         db::valid_id(&write.id).or_else(|error| {
@@ -180,14 +192,21 @@ fn apply_mode(
                 row_write::<BehaviorConfigurationEvent>(db, profile, write, !replacement, false)?
             }
             AccountSyncEntityKind::Occurrence => row_write_parked::<Occurrence>(
-                db, profile, write, false, !replacement, parked.contains(&(write.kind, write.id.as_str())),
+                db, profile, write, false, !replacement && !twin_deletes.contains(&write.id), parked.contains(&(write.kind, write.id.as_str())),
             )?,
             // Ticket 403 (D39): append-only history leaves only with its deleted Occurrence.
             AccountSyncEntityKind::StatusEvent if !replacement && deletes_with_occurrence(write, &occurrence_deletes) => {
                 row_write::<OccurrenceStatusEvent>(db, profile, write, false, false)?
             }
+            // Ticket 412: a row of a deleted twin arrives on the kept Occurrence, id unchanged.
+            AccountSyncEntityKind::StatusEvent if !replacement && twin_move(write, &occurrence_deletes).is_some() => {
+                moved_row_write::<OccurrenceStatusEvent>(db, profile, write)?
+            }
             AccountSyncEntityKind::StatusEvent => {
                 row_write::<OccurrenceStatusEvent>(db, profile, write, !replacement, false)?
+            }
+            AccountSyncEntityKind::TimeSession if !replacement && twin_move(write, &occurrence_deletes).is_some() => {
+                moved_row_write::<OccurrenceTimeSession>(db, profile, write)?
             }
             AccountSyncEntityKind::TimeSession => {
                 row_write::<OccurrenceTimeSession>(db, profile, write, false, false)?
@@ -210,6 +229,9 @@ fn apply_mode(
             AccountSyncEntityKind::ImportedIntervention => row_write::<ImportedIntervention>(
                 db, profile, &after_occurrence_deletes(write, &occurrence_deletes), false, false,
             )?,
+            AccountSyncEntityKind::ReminderDelivery if !replacement && twin_move(write, &occurrence_deletes).is_some() => {
+                moved_row_write::<ReminderDelivery>(db, profile, write)?
+            }
             AccountSyncEntityKind::ReminderDelivery => {
                 row_write::<ReminderDelivery>(db, profile, write, false, false)?
             }
@@ -449,7 +471,9 @@ fn validate_write(
             )
         }
         AccountSyncEntityKind::Occurrence => {
-            validate_row_write::<Occurrence>(db, profile, write, false, !replacement)?;
+            // Ticket 412: a twin whose data all moves to the kept Occurrence may leave resolved.
+            let twin = !replacement && write.operation == AccountSyncOperation::Delete && moves_to_twin(db, profile, write, writes)?;
+            validate_row_write::<Occurrence>(db, profile, write, false, !replacement && !twin)?;
             // Contract 8: every Occurrence write names its origin, and a row keeps it.
             if write.operation == AccountSyncOperation::Upsert {
                 let value = write
@@ -477,6 +501,31 @@ fn validate_write(
         AccountSyncEntityKind::StatusEvent if !replacement && deletes_with_occurrence(write, occurrence_deletes) => {
             validate_row_write::<OccurrenceStatusEvent>(db, profile, write, false, false)
         }
+        // Ticket 412: an event of a deleted twin moves to the kept Occurrence unchanged.
+        AccountSyncEntityKind::StatusEvent if !replacement && twin_move(write, occurrence_deletes).is_some() => {
+            validate_row_write::<OccurrenceStatusEvent>(db, profile, write, false, false)?;
+            let (from, to) = twin_move(write, occurrence_deletes).expect("checked above");
+            if !is_twin(writes, from, to) {
+                return Err("Account sync can move history only to the same scheduled Occurrence.".into());
+            }
+            let (Some(Value::Object(expected)), Some(Value::Object(value))) = (write.expected.as_ref(), write.value.as_ref()) else {
+                return Err("Account sync cannot rewrite append-only history.".into());
+            };
+            if expected.iter().any(|(name, before)| name != "occurrence_id" && value.get(name) != Some(before))
+                || value.keys().any(|name| !expected.contains_key(name))
+            {
+                return Err("Account sync cannot rewrite append-only history.".into());
+            }
+            Ok(())
+        }
+        AccountSyncEntityKind::TimeSession if !replacement && twin_move(write, occurrence_deletes).is_some() => {
+            validate_row_write::<OccurrenceTimeSession>(db, profile, write, false, false)?;
+            let (from, to) = twin_move(write, occurrence_deletes).expect("checked above");
+            if !is_twin(writes, from, to) {
+                return Err("Account sync can move tracked time only to the same scheduled Occurrence.".into());
+            }
+            Ok(())
+        }
         AccountSyncEntityKind::StatusEvent => {
             validate_row_write::<OccurrenceStatusEvent>(db, profile, write, !replacement, false)
         }
@@ -500,6 +549,11 @@ fn validate_write(
             validate_row_write::<ImportedIntervention>(db, profile, write, false, false)
         }
         AccountSyncEntityKind::ReminderDelivery if !replacement => {
+            if let Some((from, to)) = twin_move(write, occurrence_deletes) {
+                if !is_twin(writes, from, to) {
+                    return Err("Account sync can move a reminder only to the same scheduled Occurrence.".into());
+                }
+            }
             validate_reminder_write(db, profile, write, occurrence_deletes)
         }
         AccountSyncEntityKind::ReminderDelivery => {
@@ -620,7 +674,7 @@ fn validate_occurrence_delete(
             |row| row.get::<_, bool>(0),
         ).map_err(db::error)?
         || !status_history_may_leave(db, profile, write, occurrence, writes)?;
-    if protected {
+    if protected && !moves_to_twin(db, profile, write, writes)? {
         return Err("Account sync cannot delete an Occurrence with a Note, status history, tracked time, or resolved status.".into());
     }
     let reminder_ids = db::read::<ReminderDelivery>(
@@ -631,8 +685,9 @@ fn validate_occurrence_delete(
     for reminder in reminder_ids {
         if !writes.iter().any(|candidate| {
             candidate.kind == AccountSyncEntityKind::ReminderDelivery
-                && candidate.operation == AccountSyncOperation::Delete
                 && candidate.id == reminder.id
+                && (candidate.operation == AccountSyncOperation::Delete
+                    || moved_from(candidate) == Some(write.id.as_str()))
         }) {
             return Err(
                 "Account sync must delete every attached reminder before its Occurrence.".into(),
@@ -690,6 +745,150 @@ fn deletes_with_occurrence(write: &AccountSyncWrite, occurrence_deletes: &HashSe
             .and_then(|value| value.get("occurrence_id"))
             .and_then(Value::as_str)
             .is_some_and(|occurrence_id| occurrence_deletes.contains(occurrence_id))
+}
+
+/// Ticket 412 (B8): a row of an Occurrence the plan deletes that arrives, id unchanged, on
+/// another Occurrence: (from, to).
+fn twin_move<'a>(write: &'a AccountSyncWrite, occurrence_deletes: &HashSet<String>) -> Option<(&'a str, &'a str)> {
+    if write.operation != AccountSyncOperation::Upsert {
+        return None;
+    }
+    let from = moved_from(write)?;
+    let to = write.value.as_ref()?.get("occurrence_id")?.as_str()?;
+    (from != to && occurrence_deletes.contains(from)).then_some((from, to))
+}
+
+fn moved_from(write: &AccountSyncWrite) -> Option<&str> {
+    let from = write.expected.as_ref()?.get("occurrence_id")?.as_str()?;
+    let to = write.value.as_ref()?.get("occurrence_id")?.as_str()?;
+    (from != to).then_some(from)
+}
+
+/// The schedule identity of a scheduled Occurrence row (Behavior, local date, start, kind
+/// and range end), as `occurrences_schedule_identity` and the resolver read it.
+fn schedule_identity(row: &Value) -> Option<(String, String, String, String, Option<String>)> {
+    if row.get("origin").and_then(Value::as_str) != Some("scheduled") {
+        return None;
+    }
+    let text = |name: &str| row.get(name).and_then(Value::as_str).map(str::to_string);
+    let time = |value: String| if value.len() == 5 { format!("{value}:00") } else { value.chars().take(8).collect() };
+    let kind = text("schedule_kind")?;
+    Some((
+        text("behavior_id")?,
+        text("local_date")?,
+        time(text("schedule_start_time")?),
+        kind.clone(),
+        if kind == "range" { Some(time(text("schedule_end_time")?)) } else { None },
+    ))
+}
+
+/// `to` is the kept twin of `from`: the plan deletes `from` and writes `to` with the same
+/// schedule identity.
+fn is_twin(writes: &[AccountSyncWrite], from: &str, to: &str) -> bool {
+    let row = |id: &str, operation: AccountSyncOperation| writes.iter().find(|candidate| {
+        candidate.kind == AccountSyncEntityKind::Occurrence && candidate.operation == operation && candidate.id == id
+    });
+    let deleted = row(from, AccountSyncOperation::Delete).and_then(|write| write.expected.as_ref()).and_then(schedule_identity);
+    let kept = row(to, AccountSyncOperation::Upsert).and_then(|write| write.value.as_ref()).and_then(schedule_identity);
+    deleted.is_some() && deleted == kept
+}
+
+/// Ticket 412 (B8): an Occurrence that holds data leaves only as the twin of a kept
+/// Occurrence with the same schedule identity, and only when nothing it holds is lost:
+/// - every status event and time session it holds moves there in this plan;
+/// - every imported intervention that points to it moves there (the resolver moves them;
+///   `ON DELETE SET NULL` would otherwise drop the link silently);
+/// - a non-blank Note means the kept row has a non-blank Note;
+/// - a resolved status means the kept row is resolved, unless the twin's status history
+///   moves with it (a reviewed answer may then end Unresolved: every event stays);
+/// - its completion place label leaves first (the resolver re-keys it to the kept id).
+/// Its reminders move there or leave (`validate_occurrence_delete`).
+/// Postgres never deletes such a twin: the kept copy is always the account's.
+fn moves_to_twin(db: &Connection, profile: &str, write: &AccountSyncWrite, writes: &[AccountSyncWrite]) -> db::Result<bool> {
+    let Some(identity) = write.expected.as_ref().and_then(schedule_identity) else {
+        return Ok(false);
+    };
+    let Some(kept) = writes.iter().find(|candidate| {
+        candidate.kind == AccountSyncEntityKind::Occurrence
+            && candidate.operation == AccountSyncOperation::Upsert
+            && candidate.id != write.id
+            && candidate.value.as_ref().and_then(schedule_identity).as_ref() == Some(&identity)
+    }) else {
+        return Ok(false);
+    };
+    let (Some(twin), Some(kept_row)) = (write.expected.as_ref(), kept.value.as_ref()) else {
+        return Ok(false);
+    };
+    // Spaces only, as `validate_occurrence_delete` trims a Note.
+    let noted = |row: &Value| row.get("note").and_then(Value::as_str).is_some_and(|note| !note.trim_matches(' ').is_empty());
+    let resolved = |row: &Value| row.get("status").and_then(Value::as_str) != Some("unresolved");
+    if noted(twin) && !noted(kept_row) {
+        return Ok(false);
+    }
+    let mut history = false;
+    for (table, kind) in [
+        ("occurrence_status_events", AccountSyncEntityKind::StatusEvent),
+        ("occurrence_time_sessions", AccountSyncEntityKind::TimeSession),
+        ("imported_interventions", AccountSyncEntityKind::ImportedIntervention),
+    ] {
+        let mut statement = db
+            .prepare(&format!("SELECT id FROM {table} WHERE user_id=?1 AND occurrence_id=?2"))
+            .map_err(db::error)?;
+        let ids = statement
+            .query_map(params![profile, write.id], |row| row.get::<_, String>(0))
+            .map_err(db::error)?
+            .collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(db::error)?;
+        let moved = |id: &String| writes.iter().any(|candidate| {
+            candidate.kind == kind
+                && candidate.id == *id
+                && candidate.operation == AccountSyncOperation::Upsert
+                && moved_from(candidate) == Some(write.id.as_str())
+                && candidate.value.as_ref().and_then(|value| value.get("occurrence_id")).and_then(Value::as_str) == Some(kept.id.as_str())
+        });
+        if !ids.iter().all(moved) {
+            return Ok(false);
+        }
+        history |= kind == AccountSyncEntityKind::StatusEvent && !ids.is_empty();
+    }
+    if resolved(twin) && !resolved(kept_row) && !history {
+        return Ok(false);
+    }
+    let labeled = db
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM completion_place_labels WHERE user_id=?1 AND id=?2)",
+            params![profile, write.id],
+            |row| row.get::<_, bool>(0),
+        )
+        .map_err(db::error)?;
+    Ok(!labeled || writes.iter().any(|candidate| {
+        candidate.kind == AccountSyncEntityKind::CompletionPlaceLabel
+            && candidate.operation == AccountSyncOperation::Delete
+            && candidate.id == write.id
+    }))
+}
+
+/// Ticket 412: the twin's delete (earlier in this plan) cascaded the row away; validation
+/// already compared it with the expected row, so it arrives on the kept Occurrence as an
+/// insert with its id unchanged.
+fn moved_row_write<T>(db: &Connection, profile: &str, write: &AccountSyncWrite) -> db::Result<()>
+where
+    T: StoredRow + PartialEq + DeserializeOwned,
+{
+    let current = db::read::<T>(
+        db,
+        &format!("SELECT * FROM {} WHERE user_id=?1 AND id=?2", T::TABLE),
+        &[profile.to_string().into(), write.id.clone().into()],
+    )?;
+    if !current.is_empty() {
+        return Err("A local record changed after sync planning.".into());
+    }
+    let next = owned_value(profile, write.value.as_ref().ok_or("An account sync upsert requires a value.")?)?;
+    let row: T = decode_row(next)?;
+    if normalized(&row)?["id"] != write.id {
+        return Err("Account sync cannot change a record ID.".into());
+    }
+    db::insert(db, profile, &row)
 }
 
 /// Ticket 403 (B5): rows are written one at a time against non-deferrable unique indexes,
@@ -866,6 +1065,7 @@ fn mutation_order(write: &AccountSyncWrite, replacement: bool) -> (u8, u8) {
             (write.operation == AccountSyncOperation::Upsert) as u8
         } else if write.operation == AccountSyncOperation::Delete
             && matches!(write.kind, AccountSyncEntityKind::Occurrence | AccountSyncEntityKind::ReminderDelivery | AccountSyncEntityKind::DayNote
+                | AccountSyncEntityKind::CompletionPlaceLabel
                 | AccountSyncEntityKind::BehaviorSourceLink | AccountSyncEntityKind::OccurrenceSourceMatch
                 | AccountSyncEntityKind::OccurrenceMove | AccountSyncEntityKind::StatusEvent)
         {
@@ -874,6 +1074,7 @@ fn mutation_order(write: &AccountSyncWrite, replacement: bool) -> (u8, u8) {
             // A merged same-date day note also leaves its unique date before the replacement row arrives.
             // Connector rows leave before the Occurrence or Behavior whose cascade would remove them.
             // Validated disposable rows must leave their unique schedule slot before replacement.
+            // A completion place label leaves before its Occurrence, whose delete would cascade it (Ticket 412).
             0
         } else {
             1 + (write.operation == AccountSyncOperation::Delete) as u8
@@ -3006,6 +3207,161 @@ mod tests {
         apply(&connection, &profile, &writes).unwrap();
         assert_eq!(connection.query_row("SELECT count(*) FROM occurrences", [], |row| row.get::<_, i64>(0)).unwrap(), 1);
         assert_eq!(db::by_id::<Occurrence>(&connection, &profile, hosted_id).unwrap().status, "unresolved");
+    }
+
+    /// Ticket 412 (B8): a marked, noted twin with a revision chain, tracked time, a sent
+    /// reminder, a place label and an imported intervention leaves only when everything it
+    /// holds moves, id unchanged, to the kept Occurrence of the same schedule identity.
+    #[test]
+    fn account_sync_moves_a_data_holding_twin_onto_the_kept_occurrence_only() {
+        const MARK: &str = "60000000-0000-4000-8000-000000000003";
+        const UNDO: &str = "60000000-0000-4000-8000-000000000005";
+        const REMARK: &str = "60000000-0000-4000-8000-000000000006";
+        const SESSION: &str = "60000000-0000-4000-8000-000000000004";
+        const REMINDER: &str = "60000000-0000-4000-8000-000000000007";
+        const RUN: &str = "60000000-0000-4000-8000-000000000008";
+        const INTERVENTION: &str = "60000000-0000-4000-8000-000000000009";
+        let setup = |history: bool| {
+            let (directory, connection, profile, category) = database();
+            let behavior_id = "60000000-0000-4000-8000-000000000001";
+            let twin_id = "60000000-0000-4000-8000-000000000002";
+            connection.execute("INSERT INTO behaviors(id,user_id,category_id,title,description,recurrence_rule,scheduled_time,timezone,browser_reminder_enabled,email_reminder_enabled,reminder_offset_minutes,active,created_at,updated_at,archived_at,current_configuration_event_id) VALUES(?1,?2,?3,'Test',NULL,'{\"type\":\"daily\",\"interval\":1}','09:00:00','America/New_York',1,0,0,1,'2026-09-01T00:00:00Z','2026-09-01T00:00:00Z',NULL,NULL)", params![behavior_id,profile,category.id]).unwrap();
+            connection.execute("INSERT INTO occurrences(id,user_id,behavior_id,behavior_configuration_event_id,behavior_schedule_slot_id,scheduled_for,local_date,schedule_kind,schedule_preset,schedule_start_time,schedule_end_time,status,completed_at,status_marked_at,note,created_at,updated_at) VALUES(?1,?2,?3,NULL,NULL,'2026-09-01T13:00:00Z','2026-09-01','exact',NULL,'09:00:00',NULL,'completed','2026-09-01T12:20:00Z','2026-09-01T12:20:00Z','from the Mac','2026-09-01T00:00:00Z','2026-09-01T12:20:00Z')", params![twin_id,profile,behavior_id]).unwrap();
+            // A revision chain: mark, undo, mark again.
+            for (id, revises, previous, status, at) in [
+                (MARK, None, "unresolved", "completed", "2026-09-01T12:00:00Z"),
+                (UNDO, Some(MARK), "completed", "unresolved", "2026-09-01T12:10:00Z"),
+                (REMARK, Some(UNDO), "unresolved", "completed", "2026-09-01T12:20:00Z"),
+            ].into_iter().filter(|_| history) {
+                connection.execute("INSERT INTO occurrence_status_events(behavior_id,created_at,effective_at,id,local_date,occurrence_id,previous_status,reason_code,recorded_at,revises_event_id,source_capture_method,source_confidence,status,status_semantics,timezone,updated_at,user_id) VALUES(?1,?4,?4,?5,'2026-09-01',?2,?6,NULL,?4,?7,'manual_tap','high',?8,'explicit_user_mark','America/New_York',?4,?3)", params![behavior_id,twin_id,profile,at,id,previous,revises,status]).unwrap();
+            }
+            connection.execute("INSERT INTO occurrence_time_sessions(behavior_id,created_at,id,occurrence_id,started_at,stopped_at,updated_at,user_id) VALUES(?1,'2026-09-01T11:00:00Z',?4,?2,'2026-09-01T11:00:00Z','2026-09-01T11:30:00Z','2026-09-01T11:30:00Z',?3)", params![behavior_id,twin_id,profile,SESSION]).unwrap();
+            connection.execute("INSERT INTO reminder_deliveries(id,user_id,occurrence_id,channel,scheduled_send_at,sent_at,status,error,processing_started_at,import_run_id,imported_intervention_id,created_at,updated_at) VALUES(?1,?2,?3,'browser_push','2026-09-01T13:00:00Z','2026-09-01T13:00:00Z','sent',NULL,'2026-09-01T13:00:00Z',NULL,NULL,'2026-09-01T00:00:00Z','2026-09-01T13:00:00Z')", params![REMINDER,profile,twin_id]).unwrap();
+            connection.execute("INSERT INTO place_label_settings(user_id,id,enabled,retention,enabled_at,marker_prompt_dismissed_at,updated_at) VALUES(?1,'place_labels',1,'90_days','2026-09-01T00:00:00Z',NULL,'2026-09-01T00:00:00Z')", params![profile]).unwrap();
+            connection.execute("INSERT INTO completion_place_labels(id,user_id,behavior_id,local_date,label,rule_version,recorded_at) VALUES(?1,?2,?3,'2026-09-01','home','place-label-rules@1','2026-09-01T12:20:00Z')", params![twin_id,profile,behavior_id]).unwrap();
+            connection.execute("INSERT INTO behaviorlog_import_runs(accepted_preview_fingerprint,accepted_preview_run_id,bundle_fingerprint,bundle_format,completed_at,created_at,dry_run_summary,failure_message,id,import_mode,manifest_sha256,privacy_redaction_level,producer_name,producer_version,schema_version,started_at,status,subject_id_strategy,updated_at,user_id) VALUES(NULL,NULL,NULL,'behaviorlog','2026-09-01T00:00:00Z','2026-09-01T00:00:00Z','{}',NULL,?1,'create_missing_only',NULL,NULL,NULL,NULL,NULL,'2026-09-01T00:00:00Z','applied',NULL,'2026-09-01T00:00:00Z',?2)", params![RUN,profile]).unwrap();
+            connection.execute("INSERT INTO imported_interventions(behavior_external_id,behavior_id,channel,created_at,delivery_status,external_id,failure_reason,id,import_run_id,intervention_type,metadata,occurrence_external_id,occurrence_id,redacted_sensitivity_indicators,scheduled_send_at,sent_at,source_capture_method,source_confidence,source_original_id,updated_at,user_id) VALUES('b-ext',?1,'browser_push','2026-09-01T00:00:00Z','sent','i-ext',NULL,?2,?3,NULL,'{}','o-ext',?4,'[]','2026-09-01T12:45:00Z','2026-09-01T12:45:00Z','imported','high',NULL,'2026-09-01T00:00:00Z',?5)", params![behavior_id,INTERVENTION,RUN,twin_id,profile]).unwrap();
+            (directory, connection, profile, twin_id)
+        };
+        let kept_id = "60000000-0000-4000-8000-000000000099";
+        // The plan the resolver writes: the twin leaves, the account's copy arrives (here with
+        // the twin's mark and Note merged in), every row of the twin moves onto it, and the
+        // place label is re-keyed to the kept id. `leave` names a moved row to leave out.
+        let plan = |connection: &Connection, profile: &str, twin_id: &str, start: &str, leave: &str| {
+            let twin = normalized(&db::by_id::<Occurrence>(connection, profile, twin_id).unwrap()).unwrap();
+            let mut kept = twin.clone();
+            kept["id"] = json!(kept_id);
+            kept["schedule_start_time"] = json!(start);
+            let label = normalized(&db::by_id::<CompletionPlaceLabel>(connection, profile, twin_id).unwrap()).unwrap();
+            let mut kept_label = label.clone();
+            kept_label["id"] = json!(kept_id);
+            let mut writes = vec![
+                AccountSyncWrite { kind: AccountSyncEntityKind::Occurrence, id: kept_id.into(), operation: AccountSyncOperation::Upsert, expected: None, value: Some(kept) },
+                AccountSyncWrite { kind: AccountSyncEntityKind::Occurrence, id: twin_id.into(), operation: AccountSyncOperation::Delete, expected: Some(twin), value: None },
+                AccountSyncWrite { kind: AccountSyncEntityKind::CompletionPlaceLabel, id: twin_id.into(), operation: AccountSyncOperation::Delete, expected: Some(label), value: None },
+                AccountSyncWrite { kind: AccountSyncEntityKind::CompletionPlaceLabel, id: kept_id.into(), operation: AccountSyncOperation::Upsert, expected: None, value: Some(kept_label) },
+            ];
+            let events = [MARK, UNDO, REMARK].into_iter().filter_map(|id| {
+                db::by_id::<OccurrenceStatusEvent>(connection, profile, id).ok().map(|event| (AccountSyncEntityKind::StatusEvent, id, normalized(&event).unwrap()))
+            });
+            let rows = events.chain([
+                (AccountSyncEntityKind::TimeSession, SESSION, normalized(&db::by_id::<OccurrenceTimeSession>(connection, profile, SESSION).unwrap()).unwrap()),
+                (AccountSyncEntityKind::ReminderDelivery, REMINDER, normalized(&db::by_id::<ReminderDelivery>(connection, profile, REMINDER).unwrap()).unwrap()),
+                (AccountSyncEntityKind::ImportedIntervention, INTERVENTION, normalized(&db::by_id::<ImportedIntervention>(connection, profile, INTERVENTION).unwrap()).unwrap()),
+            ]);
+            for (kind, id, expected) in rows {
+                if id == leave {
+                    continue;
+                }
+                let mut value = expected.clone();
+                value["occurrence_id"] = json!(kept_id);
+                writes.push(AccountSyncWrite { kind, id: id.into(), operation: AccountSyncOperation::Upsert, expected: Some(expected), value: Some(value) });
+            }
+            writes
+        };
+        let count = |connection: &Connection, sql: &str| connection.query_row(sql, [], |row| row.get::<_, i64>(0)).unwrap();
+        fn kept_of(writes: &mut [AccountSyncWrite]) -> &mut Value {
+            writes[0].value.as_mut().unwrap()
+        }
+
+        // Accepted: every row moves to the twin of the same schedule identity. The twin's
+        // delete cascades its rows away first; they arrive on the kept Occurrence in
+        // revision order.
+        let (_directory, connection, profile, twin_id) = setup(true);
+        apply(&connection, &profile, &plan(&connection, &profile, &twin_id, "09:00:00", "")).unwrap();
+        assert_eq!(count(&connection, "SELECT count(*) FROM occurrences"), 1);
+        let kept = db::by_id::<Occurrence>(&connection, &profile, kept_id).unwrap();
+        assert_eq!((kept.status.as_str(), kept.note.as_deref()), ("completed", Some("from the Mac")));
+        for id in [MARK, UNDO, REMARK] {
+            assert_eq!(db::by_id::<OccurrenceStatusEvent>(&connection, &profile, id).unwrap().occurrence_id, kept_id);
+        }
+        assert_eq!(db::by_id::<OccurrenceStatusEvent>(&connection, &profile, REMARK).unwrap().revises_event_id.as_deref(), Some(UNDO));
+        assert_eq!(db::by_id::<OccurrenceTimeSession>(&connection, &profile, SESSION).unwrap().occurrence_id, kept_id);
+        assert_eq!(db::by_id::<ReminderDelivery>(&connection, &profile, REMINDER).unwrap().status, "sent");
+        assert_eq!(db::by_id::<ReminderDelivery>(&connection, &profile, REMINDER).unwrap().occurrence_id, kept_id);
+        assert_eq!(db::by_id::<ImportedIntervention>(&connection, &profile, INTERVENTION).unwrap().occurrence_id.as_deref(), Some(kept_id));
+        assert_eq!(count(&connection, "SELECT count(*) FROM completion_place_labels"), 1);
+        assert!(db::by_id::<CompletionPlaceLabel>(&connection, &profile, kept_id).is_ok());
+
+        let refused = |edit: &dyn Fn(&mut Vec<AccountSyncWrite>), leave: &str, start: &str| {
+            let (_directory, connection, profile, twin_id) = setup(true);
+            let mut writes = plan(&connection, &profile, &twin_id, start, leave);
+            edit(&mut writes);
+            let error = apply(&connection, &profile, &writes).unwrap_err().to_string();
+            assert_eq!(count(&connection, "SELECT count(*) FROM occurrences"), 1, "{error}");
+            assert_eq!(db::by_id::<Occurrence>(&connection, &profile, &twin_id).unwrap().note.as_deref(), Some("from the Mac"));
+            assert_eq!(count(&connection, "SELECT count(*) FROM occurrence_status_events"), 3);
+            assert_eq!(db::by_id::<ImportedIntervention>(&connection, &profile, INTERVENTION).unwrap().occurrence_id.as_deref(), Some(twin_id));
+            assert!(error.contains("cannot delete an Occurrence") || error.contains("resolved Occurrence") || error.contains("same scheduled Occurrence") || error.contains("append-only"), "{error}");
+            error
+        };
+        // Refused: a data row stays behind (the time session, or the imported intervention).
+        for leave in [SESSION, INTERVENTION] {
+            refused(&|_| {}, leave, "09:00:00");
+        }
+        // Refused: the twin's Note does not reach the kept row (null or blank).
+        for note in [Value::Null, json!("  ")] {
+            refused(&|writes| kept_of(writes)["note"] = note.clone(), "", "09:00:00");
+        }
+        // Refused: the Completed status of a twin with no status history (an older or
+        // imported row: its status is the only record of the mark) does not reach the kept row.
+        let unresolved = |writes: &mut [AccountSyncWrite]| {
+            let kept = kept_of(writes);
+            kept["status"] = json!("unresolved");
+            kept["completed_at"] = Value::Null;
+            kept["status_marked_at"] = Value::Null;
+        };
+        {
+            let (_directory, connection, profile, twin_id) = setup(false);
+            let mut writes = plan(&connection, &profile, &twin_id, "09:00:00", "");
+            writes.retain(|write| write.kind != AccountSyncEntityKind::CompletionPlaceLabel || write.operation == AccountSyncOperation::Delete);
+            unresolved(&mut writes);
+            let error = apply(&connection, &profile, &writes).unwrap_err().to_string();
+            assert!(error.contains("cannot delete an Occurrence") || error.contains("resolved Occurrence"), "{error}");
+            assert_eq!(db::by_id::<Occurrence>(&connection, &profile, &twin_id).unwrap().status, "completed");
+        }
+        // Accepted: with its history moving, a reviewed answer may leave the kept row
+        // Unresolved (every event stays).
+        {
+            let (_directory, connection, profile, twin_id) = setup(true);
+            let mut writes = plan(&connection, &profile, &twin_id, "09:00:00", "");
+            unresolved(&mut writes);
+            writes.retain(|write| write.kind != AccountSyncEntityKind::CompletionPlaceLabel || write.operation == AccountSyncOperation::Delete);
+            apply(&connection, &profile, &writes).unwrap();
+            assert_eq!(db::by_id::<Occurrence>(&connection, &profile, kept_id).unwrap().status, "unresolved");
+            assert_eq!(count(&connection, "SELECT count(*) FROM occurrence_status_events"), 3);
+        }
+
+        // Refused: the target is not the same schedule identity.
+        refused(&|_| {}, "", "10:00:00");
+
+        // Refused: a plain protected delete, and a move that rewrites the event.
+        refused(&|writes| { let only = writes.remove(1); writes.clear(); writes.push(only); }, "", "09:00:00");
+        let error = refused(&|writes| {
+            let index = writes.iter().position(|write| write.id == MARK).unwrap();
+            writes[index].value.as_mut().unwrap()["status"] = json!("not_completed");
+        }, "", "09:00:00");
+        assert!(error.contains("append-only"), "{error}");
     }
 
     #[test]
