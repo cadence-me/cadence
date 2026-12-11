@@ -3,7 +3,7 @@ import { recurrenceAnchorDate } from "../resolvers/recurrence.resolver";
 import { Temporal } from "@js-temporal/polyfill";
 import { validateBehaviorPlanningFields } from "./behavior-values";
 import {
-  behaviorRunState, normalizeRunTime, runFieldsFromStored, type BehaviorPause,
+  behaviorRunState, normalizeRunTime, reexpressPastStops, runFieldsFromStored, type BehaviorPause,
 } from "../resolvers/behavior-run.resolver";
 import type {
   BehaviorDataStore, BehaviorFields, BehaviorGraphRecord, BehaviorInput,
@@ -359,10 +359,16 @@ export async function setBehaviorActive(
 ) {
   const existing = await requireBehavior(store, input.behaviorId);
   const behaviors = await listBehaviorsIfSupported(store);
-  if (input.active && !existing.active && existing.parent_behavior_id && behaviors) {
-    const parent = behaviors.find((candidate) => candidate.id === existing.parent_behavior_id);
-    if (parent && (parent.archived_at || !parent.active)) throw subBehaviorError("Restore the parent Behavior first.");
-  }
+  const parent = input.active && !existing.active && existing.parent_behavior_id && behaviors
+    ? behaviors.find((candidate) => candidate.id === existing.parent_behavior_id) : undefined;
+  if (parent && (parent.archived_at || !parent.active)) throw subBehaviorError("Restore the parent Behavior first.");
+  // Ticket 405: an archived step keeps its zone through a timezone change (B37). Restored
+  // under an active parent, it joins the parent's zone, and its configuration revision
+  // records the move with the restore. Past stops are re-expressed as a timezone change does.
+  const zone = parent && parent.timezone !== existing.timezone ? (() => {
+    const stops = reexpressPastStops(runFieldsFromStored(existing), parent.timezone, Temporal.Instant.from(input.recordedAt));
+    return { timezone: parent.timezone, end_on: stops.endOn, end_time: stops.endTime, pause_from_on: stops.pauseFromOn, pause_from_time: stops.pauseFromTime };
+  })() : {};
   const schedules = toStoredBehaviorScheduleGraph(existing);
   const expectedDefinition = { title: existing.title, description: existing.description };
   const archiveNotes = parseArchiveNotes(existing.archive_notes);
@@ -373,6 +379,7 @@ export async function setBehaviorActive(
   // Start again runs it (docs/RECURRENCE_RULES.md, "Behavior end and pause").
   const behavior: BehaviorFields = {
     ...storedBehaviorFields(existing),
+    ...zone,
     auto_archived_at: input.active ? null : existing.auto_archived_at ?? null,
     active: input.active,
     archived_at: input.active ? null : existing.archived_at ?? input.recordedAt,

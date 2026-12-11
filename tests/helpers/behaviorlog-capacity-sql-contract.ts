@@ -1,3 +1,4 @@
+import { ACCOUNT_SYNC_CONTRACT } from "@cadence/core/resolvers/account-sync.resolver";
 import { accountSyncFingerprint } from "@cadence/core/resolvers/account-sync.resolver";
 import { writeFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
@@ -45,7 +46,7 @@ export async function exerciseCapacitySqlContract(client: AppSupabaseClient, use
   expect(restored.status, restored.message ?? "").toBe("applied");
   const after = await getUserExportBundle(options);
   expect(capacityHistory(after.behaviorLog.files)).toEqual(capacityHistory(exported.behaviorLog.files));
-  const sync = await client.rpc("read_account_sync_snapshot");
+  const sync = await client.rpc("read_account_sync_snapshot", { contract: ACCOUNT_SYNC_CONTRACT });
   if (sync.error) throw sync.error;
   const envelope = sync.data as unknown as { entities: Parameters<typeof accountSyncFingerprint>[0]["entities"]; fingerprint: string };
   expect(accountSyncFingerprint(envelope)).toBe(envelope.fingerprint);

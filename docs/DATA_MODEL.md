@@ -1472,6 +1472,170 @@ signature changes; contracts 8 to 13 keep their plans.
 Fixture: `tests/sql/ticket-402-hosted-sync-fixes.sql`. Hosted state (2026-12-10): not
 pushed to the hosted database; awaiting the owner.
 
+### Account sync merge rules (Ticket 405)
+
+`resolveAccountSync` (`packages/core/src/resolvers/account-sync.resolver.ts`) closes the
+merge half of the remaining sync chaos simulator bugs
+(`docs/qa/2026-12-09-sync-chaos-simulator.md`). The merge stays pure: no I/O, no clock,
+and results do not depend on input, key or locale order. No synced field or kind changes,
+but the meaning does: a reviewed answer may leave both branches of one Occurrence's
+status history on the account, and a time session deletion syncs. A contract 13 Mac
+refuses the first and writes a reset session back, so this is a breaking change
+(`docs/DESKTOP_DATA_MODEL.md`, "Sync contract"): `ACCOUNT_SYNC_CONTRACT` is 14 and the
+migration raises `account_sync_min_writer_contract()` to 14 (row rule
+`status_event`/`branched_history`, which hides nothing). Once the owner pushes the
+migration, Mac builds below contract 14 show "Update Cadence", so the contract 14 Mac
+release must be available first. A build below the floor can never complete a sync round
+(every round ends in `apply_account_sync_plan`, and local writes apply only after it); a
+first link answered with "ignore" needed only the read and is now refused too, because
+every later sync of that build would fail. So
+`read_account_sync_snapshot` refuses contracts below `account_sync_min_writer_contract()`
+too, with the same message ("Update Cadence before synchronizing account data.",
+`22023`); that includes the pre-contract read with no argument. Without it, a contract 13
+Mac reading branched status history fails while planning with "The hosted account
+snapshot contains branched status history." The older projections stay in
+`project_account_sync_snapshot`, covered by the SQL fixtures.
+
+- **Delete semantics (B6).** The merge and a reviewed answer follow the databases: a
+  removed time entry leaves its Occurrences with a null time entry and no captured
+  lineage (`ON DELETE SET NULL`), a removed schedule takes its time entries, a removed
+  Occurrence takes its status events and time sessions, and an imported intervention
+  loses a removed Occurrence or Behavior. A missing parent no longer stops a sync. The
+  Mac's apply expects the null its own foreign key leaves on an imported intervention
+  whose Occurrence the same plan deletes. When both copies cleared an Occurrence's
+  removed time and only one also moved it, the moved copy holds both changes.
+- **Protected Occurrences (B25, B30).** An Occurrence with a Note, a mark, tracked time,
+  or (for an opportunity Occurrence) status history that one side removed stays, with
+  no review, because neither store deletes it. Status history alone does not protect
+  a scheduled Occurrence (D39): an Unresolved, scheduled Occurrence with no Note and no
+  time session that one side's generation removed stays removed. The account's plan
+  carries only the Occurrence delete (Postgres cascades its events); the Mac's plan
+  lists every status event too.
+- **Duplicate scheduled Occurrences (B8).** Copies of one schedule identity become one:
+  the copy that holds data stays, else a copy edited since the last sync, else the
+  account's, else the lowest id. A copy edited
+  on one side that the other side regenerated under a new id (End now, Start again)
+  stays. Two copies that both hold data still stop the sync: neither store deletes either
+  one and the schedule identity index admits one (an open question for the owner).
+- **Status history (B9, B10).** A branch the account already holds and the Mac adds
+  nothing to is taken as it is, so a pair of equal marks one Mac merged never stops
+  another Mac. Divergent marks or corrections are a review on the Occurrence. The
+  answer decides the status only: every other group of the row one side alone changed
+  (a Note the other side added) stays, also when both sides added the Occurrence (each
+  group then starts empty). It keeps every event (history is append-only) and
+  appends a correction to the chosen status at each branch that ends elsewhere, with a
+  deterministic id: `explicit_user_correction` (the status is the person's answer),
+  `system_generated` capture, `reason_code` `account_sync_merge`. A connector match counts
+  only a manual Completed mark, so it does not attach to a Completed the review chose.
+- **Field groups (B16, B17, B26).** A Behavior merges by group: definition (title and
+  description), its place in a group (parent, inheritance and routine schedule), its
+  sub-behavior position, and every other configuration field together. An Occurrence
+  merges its status, its Note, its generated schedule with lineage, and each other
+  field. A group changed on one side takes that side's values; a group changed on both
+  sides to different values is a review, and its answer decides only that group. An
+  Occurrence's lineage alone follows the configuration the Behavior's merge keeps, and
+  an Unresolved Occurrence pointing at a configuration event one side made since the
+  baseline moves to the configuration the merged Behavior keeps, so no Occurrence
+  points at the losing configuration.
+- **History events the merge writes (B11, B14, B16, B17, B18).** The account accepts a
+  Behavior's definition or configuration change only with its history event. When the
+  merged Behavior differs from the account's copy (or, for a Behavior new to the
+  account, from the Mac's) and no copy brought an event that describes the merged row
+  (the latest definition event's next title and description; the current configuration
+  event, written by a copy whose configuration equals the merged one), the merge writes it: a
+  `system` definition event, or a `system` configuration revision built by the same
+  snapshot rules the web and the Mac use, with `reason_code` `account_sync_merge`. Its
+  id and recorded time derive from the rows (one microsecond after the latest time the
+  Behavior or its history records), so every device plans the same event.
+- **Profile timezone (B11).** When the merged profile timezone differs from any copy's
+  (baseline, Mac or account), every active merged Behavior ends in the merged profile
+  zone, with its configuration event, whatever the merge or an answer took for it (a row
+  the other side added or edited in the old zone, a step restored there). An active
+  Behavior's zone is the profile's (`docs/DATETIME_STRATEGY.md`), and the account refuses
+  a plan that leaves one behind. Archived Behaviors keep their zone. As in
+  `planProfileTimezoneChange` (rule T1), an end or pause start that already happened is
+  re-expressed in the new zone so its moment stays, and one still to come keeps its wall
+  clock; "already" is judged at the latest time the rows record (the profile's
+  `updated_at` or the Behavior's history), never a clock. A top-level Behavior the other
+  side restored in the old zone moves the same way. The merge does not regenerate
+  Occurrences, set the stale sync marker or supersede today's moves. The web's next
+  generation (Timeline load or the reminder job) regenerates the moved Behavior's future
+  Unresolved Occurrences in the new zone, and the next sync carries them to the Mac (the
+  Mac's own generation leaves existing rows as they are); until then both stores show the
+  old-zone times. Today's moves are not superseded by a merged timezone change.
+- **Groups (B18, B27, B28).** A Behavior the merge leaves both under a parent and leading
+  a group, and a routine whose followers no longer mirror the parent times they follow
+  (or whose parent names a time it lacks), is a review on that Behavior or parent. So is
+  an archived parent with an active sub-behavior the merge newly pairs with it (one side
+  archived the parent while the other linked the step). The answer takes the Behavior's
+  group (its sub-behaviors' places in it, the schedules and times of the Behavior and its
+  sub-behaviors, and their clean generated Occurrences: Unresolved, no Note, nothing but
+  reminders referring to them) from the chosen side, which its own store kept
+  consistent, with any row those reference. Every other group of a sub-behavior merges as
+  usual: a rename or reminder only the other side made stays, and a group both sides
+  changed is that sub-behavior's own review. An answer that would keep the other side's
+  link while taking the chosen side's times takes the chosen side's link. A sub-behavior the chosen side never held stays,
+  unlinked, with its own times. A later answer never carries back a time or schedule of
+  a group an answer took, or of a follower; the row that named it loses the reference.
+- **Times and positions (B19, B35, B36).** The same time added to one schedule on both
+  sides is one time: the copy the baseline held stays, else the account's, else the
+  lowest id, and Occurrences of a dropped copy, a parent's named time and a follower's
+  selection move to the kept one. Two copies at one start time that differ in kind, end
+  or preset are a review on the Behavior, whose answer takes the chosen side's times. The
+  group checks run on the graph after these rules. Times of one
+  schedule and schedules of one Behavior keep unique positions: where two merged rows
+  share one, a row both copies hold keeps it and the other moves to the next free
+  position. Following a parent whose stored times still share a position numbers the
+  copied times by their order.
+- **Time tracking (B20, B21).** One running session per Occurrence survives: the session
+  with the greatest id keeps running, and each other one stops where it starts (both
+  applies write same-kind upserts in id order). Reset tracked time deletes sessions, and
+  the deletion syncs: migration `20261210180833_account_sync_time_session_deletes.sql`
+  removes `time_session` from `apply_account_sync_plan`'s protected deletes, and a
+  session edited on the other side meanwhile is a review. An Occurrence with a time
+  session still refuses deletion.
+- **What the account does to a written row.** The plan predicts the rows the account
+  stores, since the account refuses a result that differs from the accepted merge. An
+  update that changes an Occurrence's schedule columns clears its captured lineage
+  (`clear_occurrence_configuration_lineage`) and the apply restores only the Behavior's
+  current configuration event, so a moved Occurrence keeps its lineage only when that is
+  the current event. A Behavior detached from the parent the account's copy has gets no
+  inheritance, position 0 and no selection of the parent's times
+  (`normalize_behavior_parent_link`). When a Behavior has schedules and the merge leaves
+  its configuration snapshot equal to the account's, the legacy mirror columns
+  (`recurrence_rule`, `scheduled_time`, derived from the schedules) keep the account's
+  values: a store derived them differently, and the account accepts a configuration column
+  change only with a configuration event. No other column is reverted.
+- **Behavior metadata outside configuration history.** The default duration, archive
+  notes and the automatic-archive marker are not in the configuration snapshot, and the
+  web saves them without a configuration event (Tickets 125, 142–143). They merge with the
+  rest of the Behavior's configuration group, and the account's history check in
+  `apply_account_sync_plan` no longer requires an event for them (migration
+  `20261210180833`). Before, a Mac edit of the default duration alone stopped every sync.
+- **Regenerated reminders.** A pending reminder nothing has claimed, sent or imported is
+  a plan, not history. When one side replaced it with a new pending row at the same
+  Occurrence, channel and send time (the Occurrence stays there) and the other side left
+  the old row as it was, the old row leaves too: the account admits one reminder per
+  Occurrence, channel and send time. Both stores accept that delete without the
+  Occurrence: the Mac's apply and, in migration
+  `20261210180833_account_sync_time_session_deletes.sql`, `apply_account_sync_plan`
+  (its guard "A reminder can be deleted only with its Occurrence." now exempts such a
+  row). Without a replacement, a reminder one side removed still comes back, and a
+  claimed, sent, failed or cancelled reminder still leaves only with its Occurrence. The
+  store guards are deliberately wider than the merge: they accept any pending, unclaimed,
+  unsent, non-imported reminder leaving alone, because such a row holds nothing a person
+  made and the merge decides when it leaves. The `error` column is not consulted: the
+  reminder job records a failure as `failed`, and re-arming a reminder clears its error,
+  so a pending row is a plan whatever its error says.
+- **Reviewed answers that move a step.** An answer that settles a step's place takes the
+  group of each parent it names from the chosen side, unless the parent has an answer of
+  its own; a parent only the other side has stays as that side made it. Where an answer
+  leaves an Unresolved Occurrence unchanged and only delete semantics cleared its removed
+  time on that side, it follows the other side's deletion.
+
+Fixture: `tests/sql/ticket-405-time-session-deletes.sql`. Hosted state (2026-12-10): not
+pushed to the hosted database; awaiting the owner.
+
 ### Account sync contracts (October 27, 2026)
 
 Migration `20261027120000_account_sync_contracts.sql` adds contract

@@ -13,9 +13,6 @@ vi.mock("next/cache", () => ({ revalidatePath: vi.fn(), revalidateTag: vi.fn(), 
 
 const config = process.env.CADENCE_SYNC_CHAOS === "1" ? readHostedConfig() : null;
 
-const SLOT_UNIQUE = "duplicate key value violates unique constraint \"behavior_schedule_slots_schedule_start_time_key\"";
-const CONFIGURATION_HISTORY = "A Behavior configuration change requires append-only configuration history.";
-const failed = (message: string) => ({ state: "failed", message });
 
 /** The Behavior editor on one device: open the stored Behavior, change the form, save. */
 async function edit(surface: Surface, id: string, change: (values: BehaviorInput) => BehaviorInput) {
@@ -33,7 +30,7 @@ const addTime = (startTime: string) => (values: BehaviorInput) => {
   return values;
 };
 
-describe.skipIf(!config)("known sync bugs: schedule slot uniqueness", () => {
+describe.skipIf(!config)("sync bugs fixed: schedule slot uniqueness", () => {
   // Fixed by Ticket 402 (B4): the account applies the Mac's swap, which is a valid final
   // state. apply_account_sync_plan deletes planned times first and parks every moved time
   // before its upserts, so no row passes through the other's old time (the non-deferrable
@@ -70,88 +67,88 @@ describe.skipIf(!config)("known sync bugs: schedule slot uniqueness", () => {
     });
   }, 120_000);
 
-  // Correct: two devices that each add 10:00 to the same schedule end with one 10:00 slot
-  // (or a review that can pick one). Today the merge keeps both slot ids; the review that
-  // opens (the Behavior and its future Occurrences) fails with the unique-index error
-  // whichever answer the person gives, and it stays open.
-  it("known bug: the same time added on the Mac and on the web can never be reviewed", async () => {
-    await withScript(config!, "known-slots-same-time", "2026-12-01T15:00:00Z", async ({ world, macA, a, web, sync }) => {
-      const walk = await a.createBehavior(dailyBehavior("Walk", ["09:00"]));
-      expect(await sync(macA)).toMatchObject({ state: "current" });
-      await edit(a, walk.id, addTime("10:00"));
-      await edit(web, walk.id, addTime("10:00"));
-      expect(await sync(macA)).toMatchObject({ state: "conflict" });
-      expect(await world.resolveReview(macA, world.rng, "local")).toEqual(failed(SLOT_UNIQUE));
-      expect(await world.resolveReview(macA, world.rng, "hosted")).toEqual(failed(SLOT_UNIQUE));
-      expect(await sync(macA)).toMatchObject({ state: "conflict" });
-    });
-  }, 120_000);
+  // Fixed by Ticket 405 (B19): two devices that each add 10:00 to the same schedule end with
+  // one 10:00 slot (the account's), and its Occurrences follow it. Each device recorded its
+  // own configuration event for the edit, so the Behavior is reviewed; either answer applies.
+  it("the same time added on the Mac and on the web merges to one time", async () => {
+    for (const choice of ["local", "hosted"] as const) {
+      await withScript(config!, `slots-same-time-${choice}`, "2026-12-01T15:00:00Z", async ({ world, macA, a, web, sync }) => {
+        const walk = await a.createBehavior(dailyBehavior("Walk", ["09:00"]));
+        expect(await sync(macA)).toMatchObject({ state: "current" });
+        await edit(a, walk.id, addTime("10:00"));
+        await edit(web, walk.id, addTime("10:00"));
+        expect(await sync(macA)).toEqual({ state: "conflict", count: 1 });
+        expect(macA.review!.conflicts.map(({ kind, id }) => `${kind}:${id}`)).toEqual([`behavior:${walk.id}`]);
+        expect(await world.resolveReview(macA, world.rng, choice)).toMatchObject({ state: "current" });
+        expect(await sync(macA)).toMatchObject({ state: "current" });
+        const times = async (surface: Surface) => (await surface.behaviors()).find((row) => row.id === walk.id)!
+          .schedule_slots.map((slot) => [slot.id, slot.start_time]).sort();
+        expect((await times(web)).map(([, time]) => time).sort()).toEqual(["09:00:00", "10:00:00"]);
+        expect(await times(a)).toEqual(await times(web));
+      });
+    }
+  }, 240_000);
 });
 
-describe.skipIf(!config)("known sync bugs: append-only Behavior history and routines", () => {
-  // Correct: "Use this Mac version" applies (keeping the web's untouched settings, or
-  // recording the reverted settings as configuration history). Today the plan reverts the
-  // web's reminder offset with no configuration event and the account refuses it; only
-  // "Use account version" works, which discards the Mac's edit. With the fields the other
-  // way round (Mac setting, web description) the refusal is "A Behavior definition change
-  // requires append-only definition history."
-  it("known bug: Use this Mac version is refused after the Mac and web edit different fields of a Behavior", async () => {
-    await withScript(config!, "known-history-mac-version", "2026-12-01T15:00:00Z", async ({ world, macA, a, web, sync }) => {
+describe.skipIf(!config)("sync bugs fixed: append-only Behavior history and routines", () => {
+  // Fixed by Ticket 405 (B16, B17): a description (definition history) and a reminder setting
+  // (configuration history) are different groups, so both merge, each with its own event.
+  it("the Mac and web editing different fields of a Behavior merge with no review", async () => {
+    await withScript(config!, "history-different-fields", "2026-12-01T15:00:00Z", async ({ macA, a, web, sync }) => {
       const walk = await a.createBehavior(dailyBehavior("Walk", ["09:00"]));
       expect(await sync(macA)).toMatchObject({ state: "current" });
       await edit(a, walk.id, (values) => ({ ...values, description: "From the Mac" }));
       await edit(web, walk.id, (values) => ({ ...values, reminderOffsetMinutes: 15 }));
-      expect(await sync(macA)).toEqual({ state: "conflict", count: 1 });
-      expect(await world.resolveReview(macA, world.rng, "local")).toEqual(failed(CONFIGURATION_HISTORY));
-      expect(await world.resolveReview(macA, world.rng, "local")).toEqual(failed(CONFIGURATION_HISTORY));
-    });
-  }, 120_000);
-
-  // Correct: one of the two answers applies. Today "Use this Mac version" is refused by the
-  // configuration-history rule above, and "Use account version" makes the resolver throw the
-  // depth error, because X's link (Mac) is merged without review under Y's link (web). The
-  // Mac stays in conflict until the person ungroups X on the Mac by hand.
-  it("known bug: neither review answer applies after the Mac and the web regroup the same Behaviors", async () => {
-    await withScript(config!, "known-routine-regroup", "2026-12-01T15:00:00Z", async ({ world, macA, a, web, sync }) => {
-      const x = await a.createBehavior(dailyBehavior("X", ["09:00"]));
-      const y = await a.createBehavior(dailyBehavior("Y", ["10:00"]));
-      const z = await a.createBehavior(dailyBehavior("Z", ["11:00"]));
       expect(await sync(macA)).toMatchObject({ state: "current" });
-      await edit(a, x.id, (values) => ({ ...values, parentBehaviorId: y.id, inheritParentSchedule: true }));
-      await edit(web, y.id, (values) => ({ ...values, parentBehaviorId: z.id, inheritParentSchedule: true }));
-      expect(await sync(macA)).toEqual({ state: "conflict", count: 1 });
-      expect(macA.review!.conflicts.map(({ kind, id }) => `${kind}:${id}`)).toEqual([`behavior:${y.id}`]);
-      expect(await world.resolveReview(macA, world.rng, "local")).toEqual(failed(CONFIGURATION_HISTORY));
-      expect(await world.resolveReview(macA, world.rng, "hosted")).toEqual(failed(
-        `The account behavior ${x.id} nests sub-behaviors more than one level deep; review the Behavior groups before synchronizing.`));
-      expect(await sync(macA)).toEqual({ state: "conflict", count: 1 });
+      for (const surface of [a, web]) {
+        expect((await surface.behaviors()).find((row) => row.id === walk.id)).toMatchObject({ description: "From the Mac", reminder_offset_minutes: 15 });
+      }
+      expect(await sync(macA)).toMatchObject({ state: "current" });
     });
   }, 120_000);
 
-  // Correct: after the review both stores hold P as a routine parent and later syncs are
-  // quiet. Today "Use this Mac version" writes P back to the account without its routine
-  // schedule while C stays its child; the Mac's SQLite trigger `behaviors_promote_parent_update`
-  // promotes P again when C links locally, and from then on every sync of either Mac sends
-  // that promotion alone and is refused. It clears only if the person edits P's settings
-  // again on the stuck Mac (and then the other Mac conflicts).
-  it("known bug: after Use this Mac version on a new routine parent, both Macs stop syncing", async () => {
-    await withScript(config!, "known-routine-promotion", "2026-12-01T15:00:00Z", async ({ world, macA, macB, a, b, web, sync }) => {
+  // Fixed by Ticket 405 (B18): the review on Y takes the chosen side's whole group, so either
+  // answer applies and groups stay one level deep.
+  it("the Mac and the web regrouping the same Behaviors is reviewed and either answer applies", async () => {
+    for (const choice of ["local", "hosted"] as const) {
+      await withScript(config!, `routine-regroup-${choice}`, "2026-12-01T15:00:00Z", async ({ world, macA, a, web, sync }) => {
+        const x = await a.createBehavior(dailyBehavior("X", ["09:00"]));
+        const y = await a.createBehavior(dailyBehavior("Y", ["10:00"]));
+        const z = await a.createBehavior(dailyBehavior("Z", ["11:00"]));
+        expect(await sync(macA)).toMatchObject({ state: "current" });
+        await edit(a, x.id, (values) => ({ ...values, parentBehaviorId: y.id, inheritParentSchedule: true }));
+        await edit(web, y.id, (values) => ({ ...values, parentBehaviorId: z.id, inheritParentSchedule: true }));
+        expect(await sync(macA)).toEqual({ state: "conflict", count: 1 });
+        expect(macA.review!.conflicts.map(({ kind, id }) => `${kind}:${id}`)).toEqual([`behavior:${y.id}`]);
+        expect(await world.resolveReview(macA, world.rng, choice)).toMatchObject({ state: "current" });
+        const parents = Object.fromEntries((await web.behaviors()).map((row) => [row.title, row.parent_behavior_id]));
+        expect(parents).toMatchObject(choice === "local" ? { X: y.id, Y: null, Z: null } : { X: null, Y: z.id, Z: null });
+        expect(await sync(macA)).toMatchObject({ state: "current" });
+      });
+    }
+  }, 240_000);
+
+  // Fixed by Ticket 405 (B14): the web's grouping (with P's promotion) and the Mac's reminder
+  // setting are different groups of P, so P keeps its promotion, each with its configuration
+  // event, and both Macs keep syncing.
+  it("a routine parent promoted on the web and edited on the Mac keeps its promotion on every copy", async () => {
+    await withScript(config!, "routine-promotion", "2026-12-01T15:00:00Z", async ({ world, macA, macB, a, b, web, sync }) => {
       const parent = await a.createBehavior(dailyBehavior("Morning", ["12:00"]));
       const child = await a.createBehavior(dailyBehavior("Stretch", ["09:00"]));
       expect(await sync(macA)).toMatchObject({ state: "current" });
       expect(await sync(macB)).toMatchObject({ state: "current" });
       await edit(web, child.id, (values) => ({ ...values, parentBehaviorId: parent.id, inheritParentSchedule: true }));
       await edit(a, parent.id, (values) => ({ ...values, reminderOffsetMinutes: 15 }));
-      expect(await sync(macA)).toMatchObject({ state: "conflict" });
-      expect(await world.resolveReview(macA, world.rng, "local")).toMatchObject({ state: "current" });
+      const first = await sync(macA);
+      if (first.state === "conflict") expect(await world.resolveReview(macA, world.rng, "local")).toMatchObject({ state: "current" });
+      else expect(first).toMatchObject({ state: "current" });
       const routineOf = async (surface: Surface) => (await surface.behaviors()).find((row) => row.id === parent.id)!.routine_schedule;
-      expect(await routineOf(web)).toBeNull();
+      expect(await routineOf(web)).toMatchObject({ kind: "parent" });
       expect(await routineOf(a)).toMatchObject({ kind: "parent" });
-      expect(await sync(macA)).toEqual(failed(CONFIGURATION_HISTORY));
-      expect(await sync(macA)).toEqual(failed(CONFIGURATION_HISTORY));
+      expect(await sync(macA)).toMatchObject({ state: "current" });
       expect(await sync(macB)).toMatchObject({ state: "current" });
       expect(await routineOf(b)).toMatchObject({ kind: "parent" });
-      expect(await sync(macB)).toEqual(failed(CONFIGURATION_HISTORY));
+      expect(await sync(macB)).toMatchObject({ state: "current" });
     });
   }, 120_000);
 });

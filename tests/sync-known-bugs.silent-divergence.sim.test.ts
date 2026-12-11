@@ -3,7 +3,6 @@ import { readHostedConfig } from "./helpers/sync-chaos/hosted";
 import { dailyBehavior, withScript } from "./helpers/sync-chaos/script";
 import { valuesFromGraph } from "./helpers/sync-chaos/ops";
 import { planAccountSync, synchronizeAccount } from "../apps/desktop/src/account/account-sync";
-import { tauriBridge } from "./helpers/sync-chaos/tauri-bridge";
 import { errorMessage, type Mac, type World } from "./helpers/sync-chaos/world";
 
 vi.mock("@tauri-apps/api/core", async () => {
@@ -41,8 +40,8 @@ async function refreshOutcome(world: World, mac: Mac) {
   try { await world.refresh(mac); return "ok"; } catch (error) { return errorMessage(error); }
 }
 
-describe.skipIf(!config)("known sync bugs: silent divergence", () => {
-  it("known bug: an Occurrence marked and un-marked on the web, then retimed away, is missing on every Mac while each sync reports current", async () => {
+describe.skipIf(!config)("sync bugs fixed: silent divergence", () => {
+  it("an Occurrence marked and un-marked on the web, then retimed away, is deleted everywhere once generation removes it", async () => {
     await withScript(config!, "silent-divergence-history", "2026-12-01T15:00:00Z", async ({ world, macA, macB, a, web, wait, sync }) => {
       const read = await a.createBehavior(dailyBehavior("Read", ["20:00"]));
       await a.createBehavior(dailyBehavior("Walk", ["18:00"]));
@@ -63,43 +62,26 @@ describe.skipIf(!config)("known sync bugs: silent divergence", () => {
       const held = ["occurrence", "reminder_delivery", "reminder_delivery", "status_event", "status_event"];
       expect(kindsHeld((await world.hostedEnvelope()).entities, x.id)).toEqual(held);
 
-      for (const mac of [macA, macB]) {
-        for (let round = 0; round < 2; round += 1) {
-          wait({ minutes: 3 });
-          // The sync itself brings the rows in, and the Mac's stored baseline is the hosted snapshot.
-          world.use(mac);
-          expect((await synchronizeAccount(mac.profileId, mac.client, () => world.now.toString())).state).toBe("current");
-          expect(kindsHeld(await world.macEntities(mac), x.id)).toEqual(held);
-          const hosted = await world.hostedEnvelope();
-          world.use(mac);
-          const context = await tauriBridge.invoke("auth_account_sync_context", {}) as { baselineFingerprint: string };
-          expect(context.baselineFingerprint).toBe(hosted.fingerprint);
-          // The first screen load after the sync runs generation, which deletes the row and its
-          // history locally. Its coverage then commits, so later loads skip generation.
-          expect(await refreshOutcome(world, mac)).toBe("ok");
-          expect(kindsHeld(await world.macEntities(mac), x.id)).toEqual(round === 0 ? [] : held);
-          expect(kindsHeld((await world.hostedEnvelope()).entities, x.id)).toEqual(held);
-          if (round > 0) continue;
-          // The next merge sees the rows in the baseline and the account, not on the Mac, and
-          // plans to write them back without a conflict or a hosted deletion.
-          const { inputs, plan } = await planAccountSync(mac.profileId, mac.client);
-          expect(kindsHeld(inputs.baseline.entities, x.id)).toEqual(held);
-          expect(kindsHeld(inputs.local.entities, x.id)).toEqual([]);
-          expect(plan.conflicts).toEqual([]);
-          expect(touching(plan.hostedWrites, x.id)).toEqual([]);
-          expect(touching(plan.localWrites, x.id)).toEqual(["upsert:occurrence", "upsert:reminder_delivery", "upsert:reminder_delivery", "upsert:status_event", "upsert:status_event"]);
-        }
-      }
-
-      // Correct (D39, the scheduler wins): the merge carries generation's deletion, so the
-      // Macs and the account all lose the row and its history after the first round. Today
-      // the account keeps them and every Mac holds them again after its next sync.
-      for (const mac of [macA, macB]) {
+      // Fixed by Ticket 405 (B30, D39: the scheduler wins): the first refresh deletes the row
+      // and its history on the Mac, and the next merge carries that deletion to the account:
+      // the hosted plan deletes the Occurrence and its reminders but sends no status-event
+      // delete (the account removes its history with it), and no Mac gets the rows back.
+      wait({ minutes: 3 });
+      world.use(macA);
+      expect((await synchronizeAccount(macA.profileId, macA.client, () => world.now.toString())).state).toBe("current");
+      expect(kindsHeld(await world.macEntities(macA), x.id)).toEqual(held);
+      expect(await refreshOutcome(world, macA)).toBe("ok");
+      expect(kindsHeld(await world.macEntities(macA), x.id)).toEqual([]);
+      const { plan } = await planAccountSync(macA.profileId, macA.client);
+      expect(plan.conflicts).toEqual([]);
+      expect(touching(plan.hostedWrites, x.id)).toEqual(["delete:occurrence", "delete:reminder_delivery", "delete:reminder_delivery"]);
+      expect(touching(plan.localWrites, x.id)).toEqual([]);
+      for (const mac of [macA, macB, macA]) {
+        wait({ minutes: 3 });
         expect((await sync(mac)).state).toBe("current");
-        expect(kindsHeld(await world.macEntities(mac), x.id)).toEqual(held);
+        expect(kindsHeld(await world.macEntities(mac), x.id)).toEqual([]);
       }
-      expect(kindsHeld((await world.hostedEnvelope()).entities, x.id)).toEqual(held);
-      expect(world.trace.filter((entry) => entry.op === "refresh-after-sync").map((entry) => entry.detail)).toEqual([]);
+      expect(kindsHeld((await world.hostedEnvelope()).entities, x.id)).toEqual([]);
     });
   }, 120_000);
 });

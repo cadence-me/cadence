@@ -3,7 +3,7 @@ import { resolveAccountSync, resolveReviewedAccountSync, type AccountSyncEntity,
 
 // Pure pins for the status history and time tracking sync bugs the chaos simulator found
 // (tests/sync-known-bugs.status-time-history.sim.test.ts reproduces each on real stores).
-// Each test pins today's faulty plan or throw; its comment says what should happen.
+// Ticket 405 fixed each one; the tests pin the corrected plans.
 
 const behavior: AccountSyncEntity = { kind: "behavior", id: "b", value: { id: "b", title: "Walk", status: "active" } };
 const profile: AccountSyncEntity = { kind: "profile", id: "profile", value: { timezone: "UTC" } };
@@ -25,8 +25,22 @@ const ofKind = (entities: readonly AccountSyncEntity[], kind: string) => entitie
 
 const earlier = "2026-12-01T15:00:00Z", later = "2026-12-01T15:01:00Z";
 
-describe("known sync bugs: status history and time tracking (pure)", () => {
-  it("known bug: two equal first marks merged by one Mac make every other Mac fail with branched hosted history", () => {
+const ops = (writes: readonly { kind: string; id: string; operation: string }[]) => writes.map(({ kind, id, operation }) => `${operation}:${kind}:${id}`);
+const review = (baseline: AccountSyncSnapshot, local: AccountSyncSnapshot, hosted: AccountSyncSnapshot, choice: "local" | "hosted") => {
+  const initial = plan(baseline, local, hosted);
+  return resolveReviewedAccountSync({ accountLinkId: "link", baseline, local, hosted, reviewedFingerprints: initial.fingerprints,
+    decisions: initial.conflicts.map(({ kind, id }) => ({ kind, id, choice })) });
+};
+/** Each leaf of the merged history ends on the Occurrence's status. */
+const leavesAgree = (entities: readonly AccountSyncEntity[]) => {
+  const events = ofKind(entities, "status_event").map(({ value }) => value as { id: string; revises_event_id: string | null; status: string });
+  const revised = new Set(events.map(({ revises_event_id }) => revises_event_id));
+  const status = (ofKind(entities, "occurrence")[0]!.value as { status: string }).status;
+  return events.filter(({ id }) => !revised.has(id)).every((event) => event.status === status);
+};
+
+describe("sync bugs fixed: status history and time tracking (pure)", () => {
+  it("two equal first marks merged by one Mac are taken as they are by every other Mac (B9)", () => {
     // Mac A and the web both mark the same Occurrence Completed before Mac A syncs. Ticket 130
     // accepts the pair, and the account then holds two root events for the Occurrence.
     const baseline = snapshot(occurrence());
@@ -35,69 +49,75 @@ describe("known sync bugs: status history and time tracking (pure)", () => {
     const accepted = plan(baseline, macA, web);
     expect(accepted.conflicts).toEqual([]);
     expect(ofKind(accepted.mergedEntities, "status_event").map(({ id }) => id)).toEqual(["a", "w"]);
-    // Mac B never touched the Occurrence; its baseline predates both marks. Correct: Mac B
-    // takes the accepted pair as it is (as the Ticket 319 connector pair already does).
-    // Today it throws on every attempt, so Mac B never syncs again.
-    expect(() => plan(baseline, baseline, { entities: accepted.mergedEntities })).toThrow("The hosted account snapshot contains branched status history.");
+    // Mac B never touched the Occurrence; its baseline predates both marks.
+    const macB = plan(baseline, baseline, { entities: accepted.mergedEntities });
+    expect(macB.conflicts).toEqual([]);
+    expect(macB.hostedWrites).toEqual([]);
+    expect(ops(macB.localWrites).sort()).toEqual(["upsert:occurrence:o", "upsert:status_event:a", "upsert:status_event:w"]);
   });
 
-  it("known bug: different first marks on two devices throw instead of opening a review", () => {
-    // Correct: an Occurrence conflict the person answers in the review, while the rest syncs
-    // (docs/ios-plan/04-accounts-sync-offline.md: "Divergent marks must open review").
+  it("different first marks, or two corrections of one synced mark, open a review whose answers both apply (B10)", () => {
     const baseline = snapshot(occurrence());
     const local = snapshot(marked("completed", earlier), mark("a", "completed", earlier));
     const hosted = snapshot(marked("not_completed", later), mark("w", "not_completed", later));
-    expect(() => plan(baseline, local, hosted)).toThrow("The account snapshot contains branched status history.");
-    // The same holds for two corrections of one synced mark, even to the same status.
+    expect(plan(baseline, local, hosted).conflicts.map(({ kind, id, reason }) => [kind, id, reason])).toEqual([["occurrence", "o", "concurrent_update"]]);
     const synced = snapshot(marked("completed", earlier), mark("a", "completed", earlier));
     const fixLocal = snapshot(marked("not_completed", later), mark("a", "completed", earlier), mark("l2", "not_completed", later, "a", "completed"));
     const fixHosted = snapshot(marked("not_completed", later), mark("a", "completed", earlier), mark("h2", "not_completed", later, "a", "completed"));
-    expect(() => plan(synced, fixLocal, fixHosted)).toThrow("The account snapshot contains branched status history.");
+    expect(plan(synced, fixLocal, fixHosted).conflicts.map(({ kind, id, reason }) => [kind, id, reason])).toEqual([["occurrence", "o", "history_branch"]]);
+    for (const [base, mine, theirs] of [[baseline, local, hosted], [synced, fixLocal, fixHosted]] as const) {
+      for (const choice of ["local", "hosted"] as const) {
+        const answered = review(base, mine, theirs, choice);
+        expect(answered.conflicts).toEqual([]);
+        const chosen = (choice === "local" ? mine : theirs).entities.find(({ kind }) => kind === "occurrence")!.value as { status: string };
+        expect((ofKind(answered.mergedEntities, "occurrence")[0]!.value as { status: string }).status).toBe(chosen.status);
+        // Every status change the answer makes has its event, so the next sync is clean.
+        expect(leavesAgree(answered.mergedEntities)).toBe(true);
+        const merged = { entities: answered.mergedEntities };
+        const next = plan(merged, merged, merged);
+        expect([next.conflicts, next.hostedWrites, next.localWrites]).toEqual([[], [], []]);
+      }
+    }
   });
 
-  it("known bug: two running timers on one Occurrence merge into a plan that breaks the one-running index", () => {
-    // Correct: the planner keeps at most one running session per Occurrence (stop the
-    // earlier one at the later start, or offer a review). Today both stay running and the
-    // plan inserts the second running session into the account.
+  it("two running timers on one Occurrence merge to one running session (B20)", () => {
+    // The session with the greatest id keeps running; the other stops where it starts.
     const baseline = snapshot(occurrence());
     const result = plan(baseline, snapshot(occurrence(), session("s-mac", earlier, null)), snapshot(occurrence(), session("s-web", later, null)));
     expect(result.conflicts).toEqual([]);
-    expect(ofKind(result.mergedEntities, "time_session").map(({ id, value }) => [id, (value as { stopped_at: string | null }).stopped_at])).toEqual([["s-mac", null], ["s-web", null]]);
-    expect(result.hostedWrites.map(({ kind, id }) => `${kind}:${id}`)).toEqual(["time_session:s-mac"]);
-    expect(result.localWrites.map(({ kind, id }) => `${kind}:${id}`)).toEqual(["time_session:s-web"]);
+    expect(ofKind(result.mergedEntities, "time_session").map(({ id, value }) => [id, (value as { stopped_at: string | null }).stopped_at]))
+      .toEqual([["s-mac", "2026-12-01T15:01:00.000000Z"], ["s-web", null]]);
+    expect(ops(result.hostedWrites)).toEqual(["upsert:time_session:s-mac"]);
+    expect(ops(result.localWrites)).toEqual(["upsert:time_session:s-mac", "upsert:time_session:s-web"]);
   });
 
-  it("known bug: Use this Mac version on an Occurrence the account marked drops the status but keeps its event", () => {
-    // The web marks Completed; the Mac adds a Note. The review offers both versions.
+  it("a Mac's Note and the account's mark on one Occurrence merge field by field (B16, B17)", () => {
+    // The web marks Completed; the Mac adds a Note. Each side changed a different field
+    // group, so the merge keeps both and needs no review.
     const baseline = snapshot(occurrence());
     const local = snapshot(occurrence({ note: "felt good" }));
     const hosted = snapshot(marked("completed", earlier), mark("w", "completed", earlier));
-    const review = plan(baseline, local, hosted);
-    expect(review.conflicts.map(({ kind, reason }) => `${kind}:${reason}`)).toEqual(["occurrence:concurrent_update"]);
-    // Correct: either keep the account's status under the Mac's Note, or append a correction
-    // event for the status change the choice makes. Today the accepted plan writes the
-    // Occurrence back to Unresolved with no status event, which the account refuses with
-    // "An Occurrence status change requires append-only status history." on every attempt.
-    const accepted = resolveReviewedAccountSync({ accountLinkId: "link", baseline, local, hosted, reviewedFingerprints: review.fingerprints, decisions: [{ kind: "occurrence", id: "o", choice: "local" }] });
-    expect(accepted.conflicts).toEqual([]);
-    expect(accepted.hostedWrites.map(({ kind, value }) => [kind, (value as { status?: string } | null)?.status])).toEqual([["occurrence", "unresolved"]]);
-    expect(ofKind(accepted.mergedEntities, "status_event").map(({ value }) => (value as { status: string }).status)).toEqual(["completed"]);
-    expect((ofKind(accepted.mergedEntities, "occurrence")[0]!.value as { status: string }).status).toBe("unresolved");
+    const result = plan(baseline, local, hosted);
+    expect(result.conflicts).toEqual([]);
+    expect(ofKind(result.mergedEntities, "occurrence")[0]!.value).toMatchObject({ status: "completed", note: "felt good" });
+    expect(result.hostedWrites.map(({ kind, value }) => [kind, (value as { status?: string; note?: string } | null)?.note])).toEqual([["occurrence", "felt good"]]);
+    expect(ops(result.localWrites)).toEqual(["upsert:occurrence:o", "upsert:status_event:w"]);
+    expect(leavesAgree(result.mergedEntities)).toBe(true);
   });
 
-  it("known bug: Reset tracked time on one device is restored by the next sync", () => {
-    // Correct: the reset removes the sessions on every copy (the Mac commits deletion
-    // tombstones for it, docs/DESKTOP_DATA_MODEL.md). Today the planner keeps the session
-    // the other copy still holds and writes it back to the device that reset.
+  it("Reset tracked time on one device removes the session on every copy (B21)", () => {
     const stopped = session("s", earlier, later);
     const baseline = snapshot(occurrence(), stopped);
-    const result = plan(baseline, snapshot(occurrence()), snapshot(occurrence(), stopped));
-    expect(result.conflicts).toEqual([]);
-    expect(ofKind(result.mergedEntities, "time_session").map(({ id }) => id)).toEqual(["s"]);
-    expect(result.localWrites.map(({ kind, id, operation }) => `${operation}:${kind}:${id}`)).toEqual(["upsert:time_session:s"]);
-    expect(result.hostedWrites).toEqual([]);
-    // The web's reset is undone the same way by a Mac that still holds the session.
-    const fromMac = plan(baseline, snapshot(occurrence(), stopped), snapshot(occurrence()));
-    expect(fromMac.hostedWrites.map(({ kind, id, operation }) => `${operation}:${kind}:${id}`)).toEqual(["upsert:time_session:s"]);
+    const fromMac = plan(baseline, snapshot(occurrence()), snapshot(occurrence(), stopped));
+    expect(fromMac.conflicts).toEqual([]);
+    expect(ofKind(fromMac.mergedEntities, "time_session")).toEqual([]);
+    expect(ops(fromMac.hostedWrites)).toEqual(["delete:time_session:s"]);
+    expect(fromMac.localWrites).toEqual([]);
+    const fromWeb = plan(baseline, snapshot(occurrence(), stopped), snapshot(occurrence()));
+    expect(ops(fromWeb.localWrites)).toEqual(["delete:time_session:s"]);
+    expect(fromWeb.hostedWrites).toEqual([]);
+    // A session the other side changed meanwhile asks instead of dropping that change.
+    const edited = session("s", earlier, "2026-12-01T15:30:00Z");
+    expect(plan(baseline, snapshot(occurrence()), snapshot(occurrence(), edited)).conflicts.map(({ kind, reason }) => `${kind}:${reason}`)).toEqual(["time_session:delete_vs_update"]);
   });
 });

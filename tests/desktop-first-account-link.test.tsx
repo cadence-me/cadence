@@ -256,19 +256,24 @@ describe("first desktop account link", () => {
     expect(planned.localWrites.filter(({ kind }) => kind === "status_event")).toMatchObject([{ id: "first", operation: "upsert" }, { id: "second", operation: "upsert" }]);
   });
 
+  // Ticket 405: the title change needs its definition event, so the merge writes one
+  // system event to both copies.
+  const mintedTitle = { kind: "definition_event", operation: "upsert", value: { behavior_id: "shared", previous_title: "Before", next_title: "Edited on this Mac",
+    changed_fields: ["title"], source: "system", reason: "account_sync_merge" } };
   it.each([
     ["uploads a post-attempt local edit when the hosted row still matches the baseline", "Before",
-      [], [{ kind: "behavior", id: "shared", operation: "upsert", value: { title: "Edited on this Mac" } }]],
+      [], [{ kind: "behavior", id: "shared", operation: "upsert", value: { title: "Edited on this Mac" } }, mintedTitle], [mintedTitle]],
     ["pauses for review when both copies changed after the first-link attempt", "Edited in the account",
-      [{ kind: "behavior", id: "shared", reason: "concurrent_update" }], []],
-  ] as const)("%s", (_name, hostedTitle, conflicts, hostedWrites) => {
+      [{ kind: "behavior", id: "shared", reason: "concurrent_update" }], [], []],
+  ] as const)("%s", (_name, hostedTitle, conflicts, hostedWrites, localWrites) => {
     const planned = plan({ baseline: graph([behavior("Before")]), local: graph([behavior("Edited on this Mac")]), hosted: graph([behavior(hostedTitle)]),
       choice: "import", localUnchanged: false, outboxHighWater: 2 });
     expect(planned.conflicts).toMatchObject(conflicts);
     expect(planned.conflicts).toHaveLength(conflicts.length);
     expect(planned.hostedWrites).toMatchObject(hostedWrites);
     expect(planned.hostedWrites).toHaveLength(hostedWrites.length);
-    expect(planned.localWrites).toEqual([]);
+    expect(planned.localWrites).toMatchObject(localWrites);
+    expect(planned.localWrites).toHaveLength(localWrites.length);
   });
 
   it("applies a post-attempt local deletion through the returned plan", () => {

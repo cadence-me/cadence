@@ -17,9 +17,6 @@ const config = process.env.CADENCE_SYNC_CHAOS === "1" ? readHostedConfig() : nul
 // Routine operation errors from the chaos campaign (seeds 44 and 383). The pure halves are
 // in `sync-known-bugs.routine-ops.test.ts`.
 
-const SORT_ORDERS = "Time entry sort orders must be unique non-negative integers.";
-const FOLLOWERS_TOGETHER = "The shared time and its followers must be updated together.";
-const failed = (message: string) => ({ state: "failed", message });
 /** The message a person sees when an action fails, or "ok". */
 const outcome = async (run: () => Promise<unknown>) => { try { await run(); return "ok"; } catch (error) { return errorMessage(error); } };
 
@@ -58,29 +55,25 @@ async function routine({ a, macA, macB, sync }: Script) {
   return { read };
 }
 
-describe.skipIf(!config)("known sync bugs: routine operations", () => {
-  // Seed 44. Correct: after the review, Walk's four times are numbered 0 to 3, and "Follow
-  // parent schedule" works. Today both new times keep position 2 on the account and on the
-  // Mac (the merge keeps each slot row as written, and no store requires unique positions),
-  // and the web's attach then copies them into Read's graph, which
-  // `validate_behavior_schedule_graph` refuses. The Mac's own attach is accepted, because the
-  // SQLite store does not check positions. Saving Walk once in the editor renumbers its times
-  // and clears it.
-  it("known bug: after a time is added to one Behavior on the Mac and another on the web, following it from the web fails", async () => {
-    await withScript(config!, "known-routine-ops-sort-order", "2026-12-01T15:00:00Z", async ({ world, macA, a, web, sync }) => {
+describe.skipIf(!config)("sync bugs: routine operations", () => {
+  // Seed 44. Fixed by Ticket 405 (B35): the merge gives colliding positions unique numbers
+  // (the copy both stores held keeps its place), so Walk's four times are numbered 0 to 3 on
+  // every copy and the web's "Follow parent schedule" copies a valid graph.
+  it("after a time is added to one Behavior on the Mac and another on the web, following it from the web works", async () => {
+    await withScript(config!, "routine-ops-sort-order", "2026-12-01T15:00:00Z", async ({ world, macA, a, web, sync }) => {
       const walk = await a.createBehavior(dailyBehavior("Walk", ["09:00", "15:00"]));
       const read = await a.createBehavior(dailyBehavior("Read", ["21:00"]));
       expect(await sync(macA)).toMatchObject({ state: "current" });
       await edit(a, walk.id, addTime("19:00"));
       await edit(web, walk.id, addTime("12:00"));
-      expect(await sync(macA)).toMatchObject({ state: "conflict" });
-      expect(macA.review!.conflicts.filter(({ kind }) => kind === "behavior").map(({ id }) => id)).toEqual([walk.id]);
-      expect(await world.resolveReview(macA, world.rng, "hosted")).toMatchObject({ state: "current" });
-      expect(await storedTimes(web, walk.id)).toEqual(["09:00#0", "12:00#2", "15:00#1", "19:00#2"]);
-      expect(await storedTimes(a, walk.id)).toEqual(["09:00#0", "12:00#2", "15:00#1", "19:00#2"]);
-      // Behaviors, Walk, Add existing: Read with Follow parent schedule (Walk has no named times).
-      expect(await outcome(() => edit(web, read.id, (values) => ({ ...values, parentBehaviorId: walk.id, inheritParentSchedule: true }))))
-        .toBe(`${SORT_ORDERS} [22023]`);
+      const first = await sync(macA);
+      if (first.state === "conflict") expect(await world.resolveReview(macA, world.rng, "hosted")).toMatchObject({ state: "current" });
+      else expect(first).toMatchObject({ state: "current" });
+      const times = await storedTimes(web, walk.id);
+      expect(times.map((time) => time.split("#")[1]).sort()).toEqual(["0", "1", "2", "3"]);
+      expect(await storedTimes(a, walk.id)).toEqual(times);
+      expect(await outcome(() => edit(web, read.id, (values) => ({ ...values, parentBehaviorId: walk.id, inheritParentSchedule: true })))).toBe("ok");
+      expect(await sync(macA)).toMatchObject({ state: "current" });
     });
   }, 120_000);
 

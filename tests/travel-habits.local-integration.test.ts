@@ -1,3 +1,4 @@
+import { ACCOUNT_SYNC_CONTRACT } from "@cadence/core/resolvers/account-sync.resolver";
 import { randomUUID } from "node:crypto";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -70,10 +71,11 @@ localDescribe("Learned travel habits against local Supabase", () => {
       .eq("user_id", users[0]!.id).select("user_id");
     expect(foreign.data).toEqual([]);
 
-    const { data, error } = await users[0]!.client.rpc("read_account_sync_snapshot", { contract: 2 });
+    // Reads below the writer floor (14) are refused (Ticket 405); the contract 2 projection
+    // is covered by tests/sql/ticket-217-travel-habits-smoke.sql.
+    const { data, error } = await users[0]!.client.rpc("read_account_sync_snapshot", { contract: ACCOUNT_SYNC_CONTRACT });
     expect(error).toBeNull();
     const profile = (data as { entities: { kind: string; value: Record<string, unknown> }[] }).entities.find((entity) => entity.kind === "profile")!;
-    expect(Object.keys(profile.value)).toHaveLength(13);
     expect(profile.value).toMatchObject({ travel_arrival_buffer_minutes: 10, travel_habits_updated_at: "2026-10-22T16:00:00.000000Z",
       travel_place_modes: [{ place_key: gym, mode: "transit", chosen_at: "2026-10-22T15:00:00.123456Z" }] });
   });

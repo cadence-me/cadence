@@ -267,8 +267,8 @@ describe("kind flags against their hand-written Rust copies in sync_apply.rs", (
   });
 
   it("names a protectedDelete kind missing from the Rust delete refusal", () => {
-    const rust = syncApply().replace("                | AccountSyncEntityKind::TimeSession\n", "");
-    expect(checkRustKindFlags(schema(), rust)).toEqual([expect.stringContaining("the delete refusal in validate_write (protectedDelete) differs from the schema; the schema flags time_session and the Rust does not")]);
+    const rust = syncApply().replace("                | AccountSyncEntityKind::ImportedNote\n", "");
+    expect(checkRustKindFlags(schema(), rust)).toEqual([expect.stringContaining("the delete refusal in validate_write (protectedDelete) differs from the schema; the schema flags imported_note and the Rust does not")]);
   });
 
   it("names an upsertKeyCheck kind whose UPSERT_REQUIRED the apply does not read", () => {

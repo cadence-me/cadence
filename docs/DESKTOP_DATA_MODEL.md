@@ -1041,3 +1041,51 @@ call it. Three rules close two defects the sync chaos simulator found
    the deletion again and retries by itself. Once the access token has expired, a deleted account cannot
    be told apart from an expired session, and the Mac shows the existing revoked state
    ("Reconnect account").
+
+## Account sync merge fixes (Ticket 405)
+
+The shared merge (`resolveAccountSync`, `packages/core`) changed for the multi-device sync
+defects in `docs/qa/2026-12-09-sync-chaos-simulator.md`; its rules are in
+`docs/DATA_MODEL.md` ("Account sync merge rules (Ticket 405)"). The Mac plans with the same
+resolver, so the rules reach Cadence for Mac with its next release. No SQLite schema change.
+
+**Contract 14 (breaking).** A reviewed answer may now leave both branches of one Occurrence's
+status history on the account (B10), which a contract 13 build refuses ("The hosted account
+snapshot contains branched status history."), and a contract 13 build writes a reset time
+session back (B21). `ACCOUNT_SYNC_CONTRACT` is 14; migration
+`20261210180833_account_sync_time_session_deletes.sql` registers row rule
+`status_event`/`branched_history` (it hides nothing from any reader; it makes 14 the
+current contract) and raises `account_sync_min_writer_contract()` to 14. No field or kind
+changes, so `shapes/contract-14.json` equals contract 13's shape plus the rule. Once the
+owner pushes the migration, every Mac build below contract 14 shows "Update Cadence". A
+build below the floor can never complete a sync round (every round ends in the apply, and
+local writes apply only after it). The one thing it could still do was a first link
+answered with "ignore" (take the account's data), which needs only the read
+(`first-link.ts`); every later sync of that build would then fail, so that is refused as
+well. The migration therefore refuses its read too, with the message the
+Mac already maps to `update_required` ("Update Cadence before synchronizing account
+data.", `22023`). Without that, a contract 13 build reading branched history would fail
+while planning with the message above instead. The
+contract 14 Mac release must therefore be available before the migration reaches the
+account: both steps are the owner's. Idempotency keys include the contract, so no contract
+14 plan reuses a contract 13 receipt; a contract 13 receipt is only looked up to recover an
+attempt that already applied.
+
+Three changes in `sync_apply.rs`:
+
+1. **Time session deletes (B21).** "Reset tracked time" deletes an Occurrence's sessions;
+   sync apply now accepts a `time_session` delete, as Postgres does after migration
+   `20261210180833_account_sync_time_session_deletes.sql`. An Occurrence with a time
+   session still refuses deletion.
+2. **Intervention after its Occurrence (B6).** When a plan deletes an Occurrence and updates
+   a passive imported intervention that pointed at it, the Occurrence delete (which runs
+   first) already set the intervention's `occurrence_id` to null (`ON DELETE SET NULL`).
+   The intervention's compare-and-set now expects that null instead of refusing with "A
+   local record changed after sync planning."
+3. **Regenerated reminders.** A store that regenerates an Occurrence's reminders replaces
+   a pending row with a new one at the same send time, and the merge then deletes the
+   other store's old row. Sync apply now accepts a `reminder_delivery` delete without
+   its Occurrence when the expected row is pending, unsent, unclaimed and not imported
+   (Postgres does the same after migration `20261210180833`);
+   any other reminder still leaves only with its Occurrence ("Account sync can delete a
+   reminder only with its Occurrence.").

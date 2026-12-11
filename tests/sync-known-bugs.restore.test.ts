@@ -8,8 +8,8 @@ import { emptyPortabilitySnapshot, fixtureIds, portabilityApplyRun, portabilityF
 
 /*
  * Pure halves of the BehaviorLog restore bugs pinned end to end in
- * tests/sync-known-bugs.restore.sim.test.ts. The first test pins today's faulty decision;
- * Ticket 399 fixed the other two, which now assert the correct decision.
+ * tests/sync-known-bugs.restore.sim.test.ts. Ticket 405 fixed the first and Ticket 399 the
+ * other two; each asserts the correct decision.
  */
 
 const USER = "00000000-0000-4000-8000-0000000000aa";
@@ -33,19 +33,20 @@ const intervention = entity("imported_intervention", INTERVENTION, {
   user_id: USER, import_run_id: RUN, behavior_id: BEHAVIOR, occurrence_id: OCCURRENCE, channel: "browser_push", created_at: T,
 });
 
-describe("known sync bugs: BehaviorLog restore (pure)", () => {
-  // Correct behavior: both stores null an imported intervention's occurrence_id when that
-  // Occurrence is deleted (ON DELETE SET NULL in PostgreSQL and SQLite), so the merge should
-  // do the same: keep the restored intervention with occurrence_id null and accept the delete.
-  it("known bug: a restored intervention whose Occurrence the other side deleted makes the merge throw", () => {
+describe("sync bugs fixed: BehaviorLog restore (pure)", () => {
+  // Ticket 405 (B6): both stores null an imported intervention's occurrence_id when that
+  // Occurrence is deleted (ON DELETE SET NULL in PostgreSQL and SQLite), and so does the merge.
+  it("a restored intervention whose Occurrence the other side deleted stays, detached", () => {
     const baseline = { entities: [profile, behavior, occurrence] };
     // The Mac restored a backup: a passive intervention copy now points at the Occurrence.
     const local = { entities: [profile, behavior, occurrence, importRun, intervention] };
     // Meanwhile the web changed the schedule and its generator deleted the unresolved Occurrence.
     const hosted = { entities: [profile, behavior] };
-    expect(() => resolveAccountSync({ baseline, local, hosted })).toThrow(
-      `The account imported_intervention ${INTERVENTION} references missing occurrence ${OCCURRENCE}; read a complete graph before synchronizing.`,
-    );
+    const result = resolveAccountSync({ baseline, local, hosted });
+    expect(result.conflicts).toEqual([]);
+    expect(result.mergedEntities).toContainEqual(expect.objectContaining({ kind: "imported_intervention", id: INTERVENTION, value: expect.objectContaining({ occurrence_id: null }) }));
+    expect(result.mergedEntities.some(({ kind }) => kind === "occurrence")).toBe(false);
+    expect(result.hostedWrites.map(({ kind, operation }) => `${operation}:${kind}`).sort()).toEqual(["upsert:import_run", "upsert:imported_intervention"]);
   });
 
   // Ticket 399 (B13): restore keeps status history append-only (the accepted policy is

@@ -12,13 +12,15 @@ vi.mock("next/cache", () => ({ revalidatePath: vi.fn(), revalidateTag: vi.fn(), 
 
 const config = process.env.CADENCE_SYNC_CHAOS === "1" ? readHostedConfig() : null;
 
-const missing = (child: string, childIds: readonly string[], parent: string, parentId: string) => new RegExp(
-  `^The account ${child} (${childIds.join("|")}) references missing ${parent} ${parentId}; read a complete graph before synchronizing\\.$`, "u");
+const slotOf = (entities: readonly { kind: string; id: string; value: unknown }[], id: string) =>
+  (entities.find((entity) => entity.kind === "occurrence" && entity.id === id)?.value as { behavior_schedule_slot_id: string | null } | undefined)?.behavior_schedule_slot_id;
 const titled = (rows: BehaviorGraphRecord[], title: string) => rows.find((row) => row.title === title)!;
 const slotAt = (behavior: BehaviorGraphRecord, time: string) => behavior.schedules!.flatMap((schedule) => schedule.schedule_slots).find((slot) => slot.start_time.startsWith(time))!;
 
-describe.skipIf(!config)("known sync bugs: a synced graph that references a missing schedule slot or schedule", () => {
-  it("known bug: a slot removed on the Mac while the web planned reminders for it stops every sync", async () => {
+// Fixed by Ticket 405 (B6): the merge and reviewed answers follow the databases' delete
+// semantics, so a removed time or schedule never stops a sync.
+describe.skipIf(!config)("sync bugs: a synced graph that references a removed schedule slot or schedule", () => {
+  it("a slot removed on the Mac while the web planned reminders for it reaches the account", async () => {
     await withScript(config!, "missing-slot-mirror", "2026-12-01T15:00:00Z", async ({ world, macA, a, web, wait, sync }) => {
       await web.createBehavior(dailyBehavior("Walk", ["09:00", "18:00"]));
       await web.planReminders();
@@ -42,21 +44,19 @@ describe.skipIf(!config)("known sync bugs: a synced graph that references a miss
       expect(fresh.length).toBeGreaterThan(0);
       expect(hosted.entities.some(({ kind, value }) => kind === "reminder_delivery" && fresh.includes((value as { occurrence_id: string }).occurrence_id))).toBe(true);
 
-      // Correct: the merge removes the 09:00 time everywhere and drops (or detaches) the
-      // web's new 09:00 Occurrences with their unsent reminders, and the sync completes.
-      // Today the merge keeps them because a reminder row points at them, so graph
-      // validation throws before any write, on every attempt and after a restart.
+      // The merge removes the 09:00 time everywhere and drops the web's new 09:00
+      // Occurrences with their unsent reminders, and the sync completes.
       macA.actor.offline = false;
-      const status = await sync(macA);
-      expect(status).toEqual({ state: "failed", message: expect.stringMatching(missing("occurrence", fresh, "schedule_slot", removed)) });
-      await world.restart(macA);
+      expect(await sync(macA)).toMatchObject({ state: "current" });
+      const after = (await world.hostedEnvelope()).entities;
+      expect(after.some(({ kind, id }) => kind === "schedule_slot" && id === removed)).toBe(false);
+      expect(after.filter(({ kind, id }) => kind === "occurrence" && fresh.includes(id))).toEqual([]);
       wait({ minutes: 5 });
-      expect(await sync(macA)).toEqual(status);
-      expect((await world.hostedEnvelope()).fingerprint).toBe(hosted.fingerprint);
+      expect(await sync(macA)).toMatchObject({ state: "current" });
     });
   }, 120_000);
 
-  it("known bug: a slot retired by attaching a Behavior to a routine on the Mac stops every sync once the web plans reminders", async () => {
+  it("a slot retired by attaching a Behavior to a routine on the Mac reaches the account after the web plans reminders", async () => {
     await withScript(config!, "missing-slot-mirror-routine", "2026-12-01T15:00:00Z", async ({ world, macA, a, web, wait, sync }) => {
       await web.createBehavior(dailyBehavior("Morning", ["07:00"]));
       await web.createBehavior(dailyBehavior("Walk", ["09:00", "18:00"]));
@@ -77,15 +77,18 @@ describe.skipIf(!config)("known sync bugs: a synced graph that references a miss
       const hosted = await world.hostedEnvelope();
       const children = hosted.entities.filter(({ kind, value }) => kind === "occurrence" && (value as { behavior_schedule_slot_id: string | null }).behavior_schedule_slot_id === retired).map(({ id }) => id);
 
-      // Correct: the attach reaches the account and the web's new 18:00 Occurrences leave
-      // with the slot. Today the sync fails as in the plain mirror case.
+      // The attach reaches the account and the web's new 18:00 Occurrences leave with the slot.
       macA.actor.offline = false;
-      expect(await sync(macA)).toEqual({ state: "failed", message: expect.stringMatching(missing("occurrence", children, "schedule_slot", retired)) });
-      expect((await world.hostedEnvelope()).fingerprint).toBe(hosted.fingerprint);
+      expect(children.length).toBeGreaterThan(0);
+      expect(await sync(macA)).toMatchObject({ state: "current" });
+      const after = (await world.hostedEnvelope()).entities;
+      expect(after.some(({ kind, id }) => kind === "schedule_slot" && id === retired)).toBe(false);
+      expect(after.filter(({ kind, id }) => kind === "occurrence" && children.includes(id)).map(({ id }) => slotOf(after, id))).not.toContain(retired);
+      expect(hosted.fingerprint).not.toBe((await world.hostedEnvelope()).fingerprint);
     });
   }, 120_000);
 
-  it("known bug: when the same mirror case also holds a conflict, every review answer fails", async () => {
+  it("the same mirror case beside a Behavior edit on the web syncs with both changes", async () => {
     await withScript(config!, "missing-slot-mirror-review", "2026-12-01T15:00:00Z", async ({ world, macA, a, web, wait, sync }) => {
       await web.createBehavior(dailyBehavior("Walk", ["09:00", "18:00"]));
       await web.planReminders();
@@ -107,19 +110,21 @@ describe.skipIf(!config)("known sync bugs: a synced graph that references a miss
       const hosted = await world.hostedEnvelope();
       const children = hosted.entities.filter(({ kind, value }) => kind === "occurrence" && (value as { behavior_schedule_slot_id: string | null }).behavior_schedule_slot_id === removed).map(({ id }) => id);
 
+      // The Mac's time change and the web's description are different groups of Walk (B16),
+      // so the merge keeps both, and the web's new 09:00 rows leave with the time (B6).
       macA.actor.offline = false;
-      expect(await sync(macA)).toMatchObject({ state: "conflict" });
-      expect(macA.review!.conflicts).toEqual(expect.arrayContaining([expect.objectContaining({ kind: "behavior", id: walk.id, reason: "concurrent_update" })]));
-
-      // Correct: either answer completes the sync. Today both fail with the mirror-case error.
-      for (const side of ["local", "hosted"] as const) {
-        expect(await world.resolveReview(macA, world.rng, side)).toEqual({ state: "failed", message: expect.stringMatching(missing("occurrence", children, "schedule_slot", removed)) });
-      }
-      expect((await world.hostedEnvelope()).fingerprint).toBe(hosted.fingerprint);
+      expect(children.length).toBeGreaterThan(0);
+      expect(await sync(macA)).toMatchObject({ state: "current" });
+      const merged = titled(await web.behaviors(), "Walk");
+      expect(merged.description).toBe("Around the block");
+      expect(merged.schedules!.flatMap((schedule) => schedule.schedule_slots).map(({ id }) => id)).not.toContain(removed);
+      expect(hosted.fingerprint).not.toBe((await world.hostedEnvelope()).fingerprint);
+      wait({ minutes: 5 });
+      expect(await sync(macA)).toMatchObject({ state: "current" });
     });
   }, 120_000);
 
-  it("known bug: an Occurrence the Mac generated and marked for a slot the web removed stops every sync", async () => {
+  it("an Occurrence the Mac generated and marked for a slot the web removed syncs without the removed time", async () => {
     await withScript(config!, "missing-slot-mark", "2026-12-01T15:00:00Z", async ({ world, macA, a, web, wait, sync }) => {
       // Reminders off, so only the mark protects the Occurrence.
       await web.createBehavior(dailyBehavior("Walk", ["09:00", "18:00"], { browserReminderEnabled: false }));
@@ -144,20 +149,20 @@ describe.skipIf(!config)("known sync bugs: a synced graph that references a miss
       await web.updateBehavior(onWeb, values);
       const hosted = await world.hostedEnvelope();
 
-      // Correct: the marked Occurrence survives without its removed time (slot set to
-      // null, as both databases do on delete) and the sync completes. Today the merge
-      // keeps it pointing at the removed slot; there is no review, and unmarking does not
-      // help because the status history still protects it.
+      // The marked Occurrence survives without its removed time (slot set to null, as both
+      // databases do on delete) and the sync completes.
       macA.actor.offline = false;
-      const status = await sync(macA);
-      expect(status).toEqual({ state: "failed", message: expect.stringMatching(missing("occurrence", [marked.id], "schedule_slot", removed)) });
-      await a.mark({ ...marked, status: "completed" }, "unresolved");
-      expect(await sync(macA)).toEqual(status);
-      expect((await world.hostedEnvelope()).fingerprint).toBe(hosted.fingerprint);
+      expect(await sync(macA)).toMatchObject({ state: "current" });
+      const after = (await world.hostedEnvelope()).entities;
+      expect(slotOf(after, marked.id)).toBeNull();
+      expect((after.find(({ kind, id }) => kind === "occurrence" && id === marked.id)!.value as { status: string }).status).toBe("completed");
+      expect(hosted.fingerprint).not.toBe((await world.hostedEnvelope()).fingerprint);
+      wait({ minutes: 5 });
+      expect(await sync(macA)).toMatchObject({ state: "current" });
     });
   }, 120_000);
 
-  it("known bug: keeping the Mac's removal of a slot the web retimed fails the conflict review", async () => {
+  it("keeping the Mac's removal of a slot the web retimed removes it from the account", async () => {
     await withScript(config!, "missing-slot-review-local", "2026-12-01T15:00:00Z", async ({ world, macA, a, web, wait, sync }) => {
       await web.createBehavior(dailyBehavior("Walk", ["09:00", "18:00"]));
       await web.planReminders();
@@ -185,22 +190,20 @@ describe.skipIf(!config)("known sync bugs: a synced graph that references a miss
       expect(await sync(macA)).toMatchObject({ state: "conflict" });
       expect(macA.review!.conflicts).toEqual(expect.arrayContaining([expect.objectContaining({ kind: "schedule_slot", id: removed, reason: "delete_vs_update", local: null })]));
 
-      // Correct: "Use this Mac version" removes the slot on the account too, with its
-      // Occurrences detached or dropped as the database's ON DELETE SET NULL would. Today
-      // the review drops the slot from the account copy but leaves its account
-      // Occurrences pointing at it, so the reviewed plan fails graph validation.
-      const status = await world.resolveReview(macA, world.rng, "local");
-      expect(status).toEqual({ state: "failed", message: expect.stringMatching(missing("occurrence", children, "schedule_slot", removed)) });
-      expect((await world.hostedEnvelope()).fingerprint).toBe(hosted.fingerprint);
-
-      // The review stays open. The other answer used to fail too ("The hosted synchronization
-      // result differs from the accepted merge.", B3: the Mac kept the removed time's lineage);
-      // since Ticket 403 it applies, so "Use account version" is this person's way forward.
-      expect(await world.resolveReview(macA, world.rng, "hosted")).toMatchObject({ state: "current" });
+      // "Use this Mac version" removes the slot on the account too, with its Occurrences
+      // detached or dropped as the database's ON DELETE SET NULL would.
+      expect(children.length).toBeGreaterThan(0);
+      expect(await world.resolveReview(macA, world.rng, "local")).toMatchObject({ state: "current" });
+      const after = (await world.hostedEnvelope()).entities;
+      expect(after.some(({ kind, id }) => kind === "schedule_slot" && id === removed)).toBe(false);
+      expect(after.filter(({ kind, id }) => kind === "occurrence" && children.includes(id)).map(({ id }) => slotOf(after, id))).not.toContain(removed);
+      expect(hosted.fingerprint).not.toBe((await world.hostedEnvelope()).fingerprint);
+      wait({ minutes: 5 });
+      expect(await sync(macA)).toMatchObject({ state: "current" });
     });
   }, 120_000);
 
-  it("known bug: taking the account's removal of a slot the Mac retimed fails the conflict review", async () => {
+  it("taking the account's removal of a slot the Mac retimed removes it from the Mac", async () => {
     await withScript(config!, "missing-slot-review-hosted", "2026-12-01T15:00:00Z", async ({ world, macA, a, web, wait, sync }) => {
       await web.createBehavior(dailyBehavior("Walk", ["09:00", "18:00"]));
       await web.planReminders();
@@ -228,16 +231,20 @@ describe.skipIf(!config)("known sync bugs: a synced graph that references a miss
       expect(await sync(macA)).toMatchObject({ state: "conflict" });
       expect(macA.review!.conflicts).toEqual(expect.arrayContaining([expect.objectContaining({ kind: "schedule_slot", id: removed, reason: "delete_vs_update", hosted: null })]));
 
-      // Correct: "Use account version" removes the slot on this Mac, detaching or dropping
-      // its local Occurrences. Today the review drops the slot from the Mac copy but leaves
-      // the Mac's Occurrences pointing at it, so the reviewed plan fails graph validation.
-      const status = await world.resolveReview(macA, world.rng, "hosted");
-      expect(status).toEqual({ state: "failed", message: expect.stringMatching(missing("occurrence", children, "schedule_slot", removed)) });
-      expect((await world.hostedEnvelope()).fingerprint).toBe(hosted.fingerprint);
+      // "Use account version" removes the slot on this Mac, detaching or dropping its local
+      // Occurrences.
+      expect(children.length).toBeGreaterThan(0);
+      expect(await world.resolveReview(macA, world.rng, "hosted")).toMatchObject({ state: "current" });
+      const mine = await world.macEntities(macA);
+      expect(mine.some(({ kind, id }) => kind === "schedule_slot" && id === removed)).toBe(false);
+      expect(mine.filter(({ kind, id }) => kind === "occurrence" && children.includes(id)).map(({ id }) => slotOf(mine, id))).not.toContain(removed);
+      expect(hosted.fingerprint).toBeTruthy();
+      wait({ minutes: 5 });
+      expect(await sync(macA)).toMatchObject({ state: "current" });
     });
   }, 120_000);
 
-  it("known bug: keeping the Mac's removal of a schedule the web edited fails the conflict review", async () => {
+  it("keeping the Mac's removal of a schedule the web edited removes the schedule and its times from the account", async () => {
     await withScript(config!, "missing-slot-review-schedule", "2026-12-01T15:00:00Z", async ({ world, macA, a, web, wait, sync }) => {
       const twice = dailyBehavior("Walk", ["09:00"]);
       twice.schedules = [...twice.schedules, { recurrenceRule: { frequency: "daily", interval: 1 }, sortOrder: 1,
@@ -268,12 +275,14 @@ describe.skipIf(!config)("known sync bugs: a synced graph that references a miss
       expect(await sync(macA)).toMatchObject({ state: "conflict" });
       expect(macA.review!.conflicts).toEqual(expect.arrayContaining([expect.objectContaining({ kind: "schedule", id: evening.id, reason: "delete_vs_update", local: null })]));
 
-      // Correct: "Use this Mac version" removes the schedule, its times and their links on
-      // the account too. Today the review drops only the schedule row from the account copy
-      // and its slots still point at it, so the reviewed plan fails graph validation.
-      const status = await world.resolveReview(macA, world.rng, "local");
-      expect(status).toEqual({ state: "failed", message: expect.stringMatching(missing("schedule_slot", slots, "schedule", evening.id)) });
-      expect((await world.hostedEnvelope()).fingerprint).toBe(hosted.fingerprint);
+      // "Use this Mac version" removes the schedule, its times and their links on the account too.
+      expect(slots.length).toBeGreaterThan(0);
+      expect(await world.resolveReview(macA, world.rng, "local")).toMatchObject({ state: "current" });
+      const after = (await world.hostedEnvelope()).entities;
+      expect(after.some(({ kind, id }) => (kind === "schedule" && id === evening.id) || (kind === "schedule_slot" && slots.includes(id)))).toBe(false);
+      expect(hosted.fingerprint).not.toBe((await world.hostedEnvelope()).fingerprint);
+      wait({ minutes: 5 });
+      expect(await sync(macA)).toMatchObject({ state: "current" });
     });
   }, 120_000);
 });

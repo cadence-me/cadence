@@ -15,7 +15,7 @@ const planIn = (timezone: string): OccurrenceGenerationPlan => ({
   generationWindow: resolveGenerationWindow({ now, timezone, horizonDays: 30 }),
 } as unknown as OccurrenceGenerationPlan);
 
-describe("known sync bugs: timezone (pure)", () => {
+describe("sync bugs fixed: timezone (pure)", () => {
   it("the Mac takes Occurrence coverage from active Behaviors only, so an archived Behavior's old timezone stays out", () => {
     // B1, fixed by Ticket 403. After a timezone change the active Behavior is in Madrid and the
     // archived one keeps New York (docs/DESKTOP_DATA_MODEL.md: "Archived Behaviors and historical
@@ -34,10 +34,17 @@ describe("known sync bugs: timezone (pure)", () => {
   });
 
   const profile = (timezone: string): AccountSyncEntity => ({ kind: "profile", id: "profile", value: { timezone } });
-  const behavior = (timezone: string): AccountSyncEntity => ({ kind: "behavior", id: "walk", value: { id: "walk", title: "Walk", active: true, timezone, user_id: "owner" } });
+  const behavior = (timezone: string): AccountSyncEntity => ({ kind: "behavior", id: "walk", value: {
+    id: "walk", title: "Walk", active: true, timezone, user_id: "owner", category_id: null, browser_reminder_enabled: false, email_reminder_enabled: false,
+    reminder_offset_minutes: 0, current_configuration_event_id: null, updated_at: "2026-12-01T12:00:00Z",
+  } });
   const snapshot = (entities: AccountSyncEntity[]): AccountSyncSnapshot => ({ entities });
+  const timezoneEvent = (writes: readonly { kind: string; value?: unknown }[]) => writes.find(({ kind }) => kind === "configuration_event")?.value as
+    { changed_fields: string[]; next_configuration: { timezone: string }; previous_configuration: { timezone: string }; source: string } | undefined;
 
-  it("known bug: a Mac timezone change and a Behavior added elsewhere in the old zone merge with no timezone write for that Behavior", () => {
+  // B11, fixed by Ticket 405: a Behavior added on one side while the other moved the profile
+  // timezone moves to the new zone in the merge, with a timezone configuration event.
+  it("a Mac timezone change moves a Behavior the web added in the old zone", () => {
     // Mac A moved the profile to Madrid offline; the web added an active Walk in New York.
     const plan = resolveAccountSync({
       accountLinkId: "link",
@@ -45,30 +52,37 @@ describe("known sync bugs: timezone (pure)", () => {
       local: snapshot([profile("Europe/Madrid")]),
       hosted: snapshot([profile("America/New_York"), behavior("America/New_York")]),
     });
-    // Today the plan sends the profile change alone, so the server rule "A profile timezone
-    // change requires a timezone write for every active Behavior." rejects it on every retry.
-    // Correct: the merge re-expresses the hosted-only active Behavior in the merged profile
-    // zone (an upsert with the new timezone and a timezone_changed configuration event), or
-    // sends it to review.
+    // The plan carries the Walk's timezone write with its event, so the server rule "A
+    // profile timezone change requires a timezone write for every active Behavior." holds.
     expect(plan.conflicts).toEqual([]);
-    expect(plan.hostedWrites.map((write) => [write.kind, write.operation])).toEqual([["profile", "upsert"]]);
-    expect(plan.localWrites.map((write) => [write.kind, (write.value as { timezone?: string }).timezone])).toEqual([["behavior", "America/New_York"]]);
+    expect(plan.hostedWrites.map((write) => [write.kind, (write.value as { timezone?: string }).timezone ?? null]).sort())
+      .toEqual([["behavior", "Europe/Madrid"], ["configuration_event", "Europe/Madrid"], ["profile", "Europe/Madrid"]]);
+    expect(timezoneEvent(plan.hostedWrites)).toMatchObject({ changed_fields: ["timezone"], source: "system",
+      previous_configuration: { timezone: "America/New_York" }, next_configuration: { timezone: "Europe/Madrid" } });
+    expect(plan.localWrites.map((write) => [write.kind, (write.value as { timezone?: string }).timezone ?? null]).sort())
+      .toEqual([["behavior", "Europe/Madrid"], ["configuration_event", "Europe/Madrid"]]);
   });
 
-  it("known bug: a Behavior created in the old zone merges into an account whose timezone changed elsewhere and stays in the old zone", () => {
+  it("a Behavior created in the old zone on a Mac moves to the account's new timezone", () => {
     // The other order: the timezone change is already hosted, and Mac B (still in New York)
-    // brings a new active Walk. The hosted rule only checks plans that write the profile, so
-    // this plan is accepted and leaves an active Behavior outside the profile timezone.
+    // brings a new active Walk.
     const plan = resolveAccountSync({
       accountLinkId: "link",
       baseline: snapshot([profile("America/New_York")]),
       local: snapshot([profile("America/New_York"), behavior("America/New_York")]),
       hosted: snapshot([profile("Europe/Madrid")]),
     });
-    // Correct: the merged Walk is in Europe/Madrid, as a timezone change on this device
-    // would have put it.
     expect(plan.conflicts).toEqual([]);
-    const merged = Object.fromEntries(plan.mergedEntities.map((entity) => [entity.kind, (entity.value as { timezone?: string }).timezone]));
-    expect(merged).toEqual({ profile: "Europe/Madrid", behavior: "America/New_York" });
+    const merged = Object.fromEntries(plan.mergedEntities.filter(({ kind }) => kind !== "configuration_event").map((entity) => [entity.kind, (entity.value as { timezone?: string }).timezone]));
+    expect(merged).toEqual({ profile: "Europe/Madrid", behavior: "Europe/Madrid" });
+    expect(timezoneEvent(plan.hostedWrites)).toMatchObject({ changed_fields: ["timezone"], next_configuration: { timezone: "Europe/Madrid" } });
+  });
+
+  it("an archived Behavior keeps its zone, and one already in the new zone is left alone", () => {
+    const archived = { ...behavior("America/New_York"), value: { ...(behavior("America/New_York").value as object), active: false } } as AccountSyncEntity;
+    const plan = resolveAccountSync({ accountLinkId: "link", baseline: snapshot([profile("America/New_York")]),
+      local: snapshot([profile("America/New_York"), archived]), hosted: snapshot([profile("Europe/Madrid")]) });
+    expect(plan.mergedEntities.find(({ kind }) => kind === "behavior")?.value).toMatchObject({ timezone: "America/New_York" });
+    expect(plan.hostedWrites.map(({ kind }) => kind).sort()).toEqual(["behavior"]);
   });
 });
