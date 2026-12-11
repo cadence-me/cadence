@@ -23,7 +23,7 @@ const mark = (occurrenceId: string): AccountSyncEntity => ({ kind: "status_event
 const completed = { status: "completed", completed_at: "2026-12-02T08:00:00Z", status_marked_at: "2026-12-02T08:00:00Z" };
 
 // Fixed by Ticket 405 (B8): coalescing keeps the copy that holds data and drops the clean
-// twin. Two copies that both hold data still stop for review.
+// twin. Ticket 412: two copies that both hold data merge into the account's copy.
 describe("sync bugs fixed: occurrence identity (pure resolver)", () => {
   const ops = (writes: readonly { kind: string; id: string; operation: string }[]) => writes.map(({ kind, id, operation }) => `${operation}:${kind}:${id}`).sort();
 
@@ -50,8 +50,19 @@ describe("sync bugs fixed: occurrence identity (pure resolver)", () => {
     expect(result.localWrites).toEqual([]);
   });
 
-  it("two copies that both hold data still stop synchronization for review", () => {
-    expect(() => resolveAccountSync({ accountLinkId: "link", baseline: graph(), local: graph(slotRow("mac-own", { note: "from the Mac" })), hosted: graph(slotRow("web-own", { note: "from the web" })) }))
-      .toThrow("Duplicate scheduled Occurrences contain existing data; review is required before synchronization.");
+  // Fixed by Ticket 412: two copies that both hold data are one Occurrence. The account's
+  // copy stays, the Mac's twin leaves, and its rows move onto the kept one.
+  it("two copies that both hold data merge into the account's copy", () => {
+    const result = resolveAccountSync({ accountLinkId: "link", baseline: graph(), local: graph(slotRow("mac-own", completed), mark("mac-own")), hosted: graph(slotRow("web-own", { note: "from the web" })) });
+    expect(result.conflicts).toEqual([]);
+    expect(result.mergedEntities.filter(({ kind }) => kind === "occurrence").map(({ id, value }) => [id, (value as Record<string, Json>).status, (value as Record<string, Json>).note]))
+      .toEqual([["web-own", "completed", "from the web"]]);
+    expect(ops(result.localWrites)).toEqual(["delete:occurrence:mac-own", "upsert:occurrence:web-own", "upsert:status_event:mark"]);
+    expect(ops(result.hostedWrites)).toEqual(["upsert:occurrence:web-own", "upsert:status_event:mark"]);
+  });
+
+  it("two different Notes on the two copies are reviewed on the account's copy instead of stopping", () => {
+    const result = resolveAccountSync({ accountLinkId: "link", baseline: graph(), local: graph(slotRow("mac-own", { note: "from the Mac" })), hosted: graph(slotRow("web-own", { note: "from the web" })) });
+    expect(result.conflicts.map(({ kind, id }) => `${kind}:${id}`)).toEqual(["occurrence:web-own"]);
   });
 });

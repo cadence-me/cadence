@@ -1033,8 +1033,13 @@ describe("independent occurrence generation", () => {
   };
   it.each<Record<string, Json>>([{ note: "keep" }, { status: "completed" }])("keeps the duplicate that holds user data: %j", (extra) => {
     keepsLocal(plan(base, snapshot([row("b", "Behavior"), generated("local", extra)]), snapshot([row("b", "Behavior"), generated("hosted")])));
-    const both = generated("hosted", { note: "also kept" });
-    expect(() => plan(base, snapshot([row("b", "Behavior"), generated("local", extra)]), snapshot([row("b", "Behavior"), both]))).toThrow("review is required");
+    // Ticket 412: when both copies hold data, the account's copy stays and the Mac's twin merges into it.
+    const both = plan(base, snapshot([row("b", "Behavior"), generated("local", extra)]), snapshot([row("b", "Behavior"), generated("hosted", { note: "also kept" })]));
+    if ("note" in extra) expect(both.conflicts.map(({ kind, id }) => `${kind}:${id}`)).toEqual(["occurrence:hosted"]);
+    else {
+      expect(both.conflicts).toEqual([]);
+      expect(both.mergedEntities.filter(e => e.kind === "occurrence").map(e => [e.id, (e.value as Record<string, Json>).status, (e.value as Record<string, Json>).note])).toEqual([["hosted", "completed", "also kept"]]);
+    }
   });
   it("keeps the duplicate with attached status history", () => {
     keepsLocal(plan(base, snapshot([row("b", "Behavior"), generated("local"), { ...history("event", "local", null), value: { ...(history("event", "local", null).value as object), behavior_id: "b" } }]), snapshot([row("b", "Behavior"), generated("hosted")])));
@@ -2094,5 +2099,55 @@ describe("complete Behavior rows (Ticket 405, round 3)", () => {
     const merged = resolveReviewedAccountSync({ accountLinkId: "link", baseline, local, hosted, reviewedFingerprints: first.fingerprints,
       decisions: [{ kind: "occurrence", id: "occ", choice: "hosted" }] }).mergedEntities.find(({ kind }) => kind === "occurrence")!.value;
     expect(merged).toMatchObject({ status: "not_completed", note: "felt good" });
+  });
+
+  // Ticket 412, from the last review of #522: which instant counts as "now" when the zone
+  // follows the profile. It is the later of the profile's updated_at and the Behavior's
+  // history stamp (its latest updated_at or event time, plus one microsecond); an end at or
+  // before it has happened and keeps its moment, a later one keeps its wall-clock time.
+  describe("the instant that counts as now for rule T1 (Ticket 412)", () => {
+    // 2026-11-20 20:00 in New York is 2026-11-21 01:00Z, 2026-11-21 10:00 in Tokyo.
+    const endsAt = { end_on: "2026-11-20", end_time: "20:00:00" };
+    const follow = (profileAt: string, behaviorAt: string) => {
+      const base = rows(profile("America/New_York", "2026-11-01T12:00:00.000000Z"), complete("walk"), ...scheduleOf("walk"));
+      const local = rows(profile("Asia/Tokyo", profileAt), complete("walk"), ...scheduleOf("walk"));
+      const hosted = rows(profile("America/New_York", "2026-11-01T12:00:00.000000Z"), complete("walk"), ...scheduleOf("walk"),
+        complete("read", { ...endsAt, updated_at: behaviorAt }), ...scheduleOf("read"));
+      return plan(base, local, hosted);
+    };
+    const early = "2026-11-02T00:00:00.000000Z";
+    it("the profile change at the end's instant makes the end past", () => {
+      expect(behaviorIn(follow("2026-11-21T01:00:00.000000Z", early), "read")).toMatchObject({ timezone: "Asia/Tokyo", end_on: "2026-11-21", end_time: "10:00:00" });
+    });
+    it("a profile change a second before the end keeps the end's wall clock", () => {
+      expect(behaviorIn(follow("2026-11-21T00:59:59.000000Z", early), "read")).toMatchObject({ timezone: "Asia/Tokyo", end_on: "2026-11-20", end_time: "20:00:00" });
+    });
+    it("the Behavior's own history stamp counts, one microsecond after its latest record", () => {
+      expect(behaviorIn(follow(early, "2026-11-21T00:59:59.999999Z"), "read")).toMatchObject({ end_on: "2026-11-21", end_time: "10:00:00" });
+      expect(behaviorIn(follow(early, "2026-11-21T00:59:59.999998Z"), "read")).toMatchObject({ end_on: "2026-11-20", end_time: "20:00:00" });
+    });
+    it("an end in a zone that cannot be read stops the merge instead of moving the zone without it", () => {
+      const base = rows(profile("America/New_York", "2026-11-01T12:00:00.000000Z"), complete("walk"), ...scheduleOf("walk"));
+      const local = rows(profile("Asia/Tokyo", "2026-11-21T01:00:00.000000Z"), complete("walk"), ...scheduleOf("walk"));
+      const hosted = rows(profile("America/New_York", "2026-11-01T12:00:00.000000Z"), complete("walk"), ...scheduleOf("walk"),
+        complete("read", { ...endsAt, timezone: "Mars/Olympus_Mons" }), ...scheduleOf("read"));
+      expect(() => plan(base, local, hosted)).toThrow();
+    });
+    it("the configuration event the merge writes carries the re-expressed end", () => {
+      const result = follow("2026-11-21T01:00:00.000000Z", early);
+      const event = result.hostedWrites.find(({ kind, value }) => kind === "configuration_event" && (value as Value).behavior_id === "read");
+      expect(event).toBeDefined();
+      expect(JSON.stringify(event!.value)).toContain("2026-11-21");
+      expect(behaviorIn(result, "read").current_configuration_event_id).toBe(event!.id);
+    });
+  });
+
+  it("a Behavior with no schedules keeps the mirror columns the merge took (Ticket 412)", () => {
+    const configuration = scheduleOf("b")[2]!;
+    const base = rows(profile("America/New_York"), complete("b", { scheduled_time: "09:00:00" }), configuration);
+    const local = rows(profile("America/New_York"), complete("b", { scheduled_time: "10:00:00", updated_at: "2026-12-01T15:05:00.000000Z" }), configuration);
+    const result = plan(base, local, base);
+    expect(result.conflicts).toEqual([]);
+    expect(behaviorIn(result, "b")).toMatchObject({ scheduled_time: "10:00:00" });
   });
 });

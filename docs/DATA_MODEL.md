@@ -1515,8 +1515,34 @@ snapshot contains branched status history." The older projections stay in
   the copy that holds data stays, else a copy edited since the last sync, else the
   account's, else the lowest id. A copy edited
   on one side that the other side regenerated under a new id (End now, Start again)
-  stays. Two copies that both hold data still stop the sync: neither store deletes either
-  one and the schedule identity index admits one (an open question for the owner).
+  stays. Two copies that both hold data are one Occurrence (Ticket 412, below).
+- **Duplicate scheduled Occurrences that both hold data (Ticket 412).** When this copy
+  holds a scheduled Occurrence the account holds under another id (one schedule identity:
+  Behavior, local date, start time, range end) and both copies hold data (a mark, a Note,
+  tracked time, status history, or a row pointing to it), the schedule identity index
+  admits one, so they are one Occurrence. The account's copy stays (the merge runs on a
+  Mac against the account, which holds one copy of each identity, so the account's copy
+  always exists). Before the merge this copy's twin is rewritten as the kept row: the
+  twin's status, completion time, mark time, Note and `updated_at` go onto the account's
+  row; the generated schedule and lineage are the account's. Every row that points to the
+  twin moves to the kept id with its own id unchanged: status events, time sessions,
+  reminders, imported interventions and Notes (`target_local_id`), read-only connector
+  matches and moves, the completion place label (whose id is the Occurrence's) and Note
+  shortcut exclusions. A moved reminder whose channel and send time the account's copy
+  already holds leaves instead (the account admits one per Occurrence, channel and send
+  time). Import mappings keep the twin's id (append-only provenance). With no baseline row
+  for either copy, the common ancestor is the account's row as generated (Unresolved, no
+  Note), so the ordinary rules decide: a group one side changed is kept, equal first marks
+  are one history with no review, divergent marks are the B10 review on the kept
+  Occurrence (its answer keeps every event and appends the correction), two different
+  Notes are the ordinary review, all tracked time stays and one running session survives
+  (B20). Nothing a person entered is deleted. The twin's events arrive on the kept
+  Occurrence unchanged, so it can hold two first marks (two roots), which is the branched
+  history contract 14 already admits; each predecessor link stays inside its own chain.
+  The account never deletes a twin, so Postgres needs no change; the Mac deletes its twin
+  only when every status event and time session moves to the kept Occurrence of the same
+  identity in that plan (`docs/DESKTOP_DATA_MODEL.md`). A Mac that already holds only the
+  account's copy just receives the moved rows.
 - **Status history (B9, B10).** A branch the account already holds and the Mac adds
   nothing to is taken as it is, so a pair of equal marks one Mac merged never stops
   another Mac. Divergent marks or corrections are a review on the Occurrence. The

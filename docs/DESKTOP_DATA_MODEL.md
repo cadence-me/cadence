@@ -1089,3 +1089,28 @@ Three changes in `sync_apply.rs`:
    (Postgres does the same after migration `20261210180833`);
    any other reminder still leaves only with its Occurrence ("Account sync can delete a
    reminder only with its Occurrence.").
+
+## Duplicate scheduled Occurrences that both hold data (Ticket 412)
+
+The merge keeps the account's copy of a scheduled Occurrence when the Mac holds a twin of it
+(same schedule identity, another id) and both hold data (`docs/DATA_MODEL.md`). The Mac's
+plan deletes the twin and moves its rows to the kept Occurrence with their ids unchanged.
+`sync_apply.rs` accepts that, narrowly:
+
+- **The twin's delete.** An Occurrence with a Note, a resolved status, tracked time or
+  status history may leave only when the same plan upserts an Occurrence with its schedule
+  identity (scheduled origin, Behavior, local date, start time, kind and range end) and
+  moves every one of its status events and time sessions there (an upsert whose expected
+  row names the twin and whose value names the kept Occurrence). Its reminders move there
+  or leave; its completion place label leaves (labels now leave before Occurrences, so the
+  cascade cannot remove one first). Anything left behind, or another identity, and the
+  delete is refused as before.
+- **The moved rows.** A status event may change only its `occurrence_id`, and only to the
+  twin of the Occurrence the plan deletes ("Account sync cannot rewrite append-only
+  history." otherwise). The twin's delete runs first and cascades the rows away, so each
+  arrives on the kept Occurrence as an insert with its id unchanged (validation already
+  compared it with the expected row). The SQLite append-only trigger is not involved, so
+  no SQLite migration changes.
+
+Postgres needs no change: the kept copy is the account's, so the account receives the
+moved rows as new rows and never deletes a twin.
