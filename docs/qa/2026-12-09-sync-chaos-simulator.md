@@ -53,7 +53,8 @@ hold data ("Duplicate scheduled Occurrences contain existing data"; seeds 108, 1
 493 of 500 converge; the same signature remains on seeds 108, 126, 185, 266, 367, 374
 and 375.
 
-Rerun after Ticket 412 (RESULT_PLACEHOLDER).
+Rerun after Ticket 412 (code at `be08f5fc`, stack reset, binary rebuilt): the full campaign
+converges on 500 of 500 seeds; no signature remains.
 
 ## Bugs
 
