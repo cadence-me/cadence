@@ -49,7 +49,9 @@ Rerun after Ticket 405 (December 10, 2026, branch head `88b5d4a3`, migration app
 the simulator stack only): the full campaign converges on 492 of 500 seeds. Every
 remaining failure is B8's open case, two copies of one scheduled Occurrence that both
 hold data ("Duplicate scheduled Occurrences contain existing data"; seeds 108, 126, 185,
-234, 266, 367, 374, 375), which waits on the owner.
+234, 266, 367, 374, 375), which waits on the owner. Round 3 (code at `8366469c`, stack reset, binary rebuilt):
+493 of 500 converge; the same signature remains on seeds 108, 126, 185, 266, 367, 374
+and 375.
 
 ## Bugs
 
