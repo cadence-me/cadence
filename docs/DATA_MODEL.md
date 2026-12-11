@@ -1528,9 +1528,12 @@ snapshot contains branched status history." The older projections stay in
   twin moves to the kept id with its own id unchanged: status events, time sessions,
   reminders, imported interventions and Notes (`target_local_id`), read-only connector
   matches and moves, the completion place label (whose id is the Occurrence's) and Note
-  shortcut exclusions. A moved reminder whose channel and send time the account's copy
-  already holds leaves instead (the account admits one per Occurrence, channel and send
-  time). Import mappings keep the twin's id (append-only provenance). With no baseline row
+  shortcut exclusions. The account admits one reminder per Occurrence, channel and send
+  time. When the account's copy already holds one there, the twin's moves and the
+  account's leaves only if the twin's is further along (not pending, or claimed, sent or
+  imported) and the account's is a plain pending one (pending, unclaimed, unsent, not
+  imported: one the account regenerates, Ticket 405). The account deletes its pending row
+  before the moved one arrives. In every other collision the twin's leaves. Import mappings keep the twin's id (append-only provenance). With no baseline row
   for either copy, the common ancestor is the account's row as generated (Unresolved, no
   Note), so the ordinary rules decide: a group one side changed is kept, equal first marks
   are one history with no review, divergent marks are the B10 review on the kept
@@ -1540,8 +1543,10 @@ snapshot contains branched status history." The older projections stay in
   Occurrence unchanged, so it can hold two first marks (two roots), which is the branched
   history contract 14 already admits; each predecessor link stays inside its own chain.
   The account never deletes a twin, so Postgres needs no change; the Mac deletes its twin
-  only when every status event and time session moves to the kept Occurrence of the same
-  identity in that plan (`docs/DESKTOP_DATA_MODEL.md`). A Mac that already holds only the
+  only when nothing it holds is lost in that plan: every status event, time session and
+  imported intervention moves to the kept Occurrence of the same identity, a Note reaches
+  the kept row, and so does a resolved status unless the twin's status history moves with it
+  (`docs/DESKTOP_DATA_MODEL.md`). A Mac that already holds only the
   account's copy just receives the moved rows.
 - **Status history (B9, B10).** A branch the account already holds and the Mac adds
   nothing to is taken as it is, so a pair of equal marks one Mac merged never stops

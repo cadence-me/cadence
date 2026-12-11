@@ -1100,11 +1100,16 @@ plan deletes the twin and moves its rows to the kept Occurrence with their ids u
 - **The twin's delete.** An Occurrence with a Note, a resolved status, tracked time or
   status history may leave only when the same plan upserts an Occurrence with its schedule
   identity (scheduled origin, Behavior, local date, start time, kind and range end) and
-  moves every one of its status events and time sessions there (an upsert whose expected
-  row names the twin and whose value names the kept Occurrence). Its reminders move there
-  or leave; its completion place label leaves (labels now leave before Occurrences, so the
-  cascade cannot remove one first). Anything left behind, or another identity, and the
-  delete is refused as before.
+  moves every one of its status events, time sessions and imported interventions there (an
+  upsert whose expected row names the twin and whose value names the kept Occurrence;
+  `imported_interventions.occurrence_id` is `ON DELETE SET NULL`, so one left behind would
+  lose its link silently). A non-blank Note on the twin needs a non-blank Note on the kept
+  row. A resolved twin needs a resolved kept row, unless its status history moves with it:
+  a reviewed answer that keeps the account's undo may end Unresolved with every event kept,
+  while a twin with no history records its mark only in its status. Its reminders move
+  there or leave; its completion place label leaves (labels now leave before Occurrences,
+  so the cascade cannot remove one first). Anything left behind, another identity, a lost
+  Note or a lost status, and the delete is refused as before.
 - **The moved rows.** A status event may change only its `occurrence_id`, and only to the
   twin of the Occurrence the plan deletes ("Account sync cannot rewrite append-only
   history." otherwise). The twin's delete runs first and cascades the rows away, so each

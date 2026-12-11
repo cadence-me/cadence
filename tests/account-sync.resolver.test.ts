@@ -2131,7 +2131,7 @@ describe("complete Behavior rows (Ticket 405, round 3)", () => {
       const local = rows(profile("Asia/Tokyo", "2026-11-21T01:00:00.000000Z"), complete("walk"), ...scheduleOf("walk"));
       const hosted = rows(profile("America/New_York", "2026-11-01T12:00:00.000000Z"), complete("walk"), ...scheduleOf("walk"),
         complete("read", { ...endsAt, timezone: "Mars/Olympus_Mons" }), ...scheduleOf("read"));
-      expect(() => plan(base, local, hosted)).toThrow();
+      expect(() => plan(base, local, hosted)).toThrow("Unrecognized time zone Mars/Olympus_Mons");
     });
     it("the configuration event the merge writes carries the re-expressed end", () => {
       const result = follow("2026-11-21T01:00:00.000000Z", early);
