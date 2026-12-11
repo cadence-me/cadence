@@ -117,38 +117,3 @@ Pre-iOS foundation program, Wave 2. The merge in `packages/core/src/resolvers/ac
 ## Ticket 406 complete: the Mac's sync loop recovers from stale reviews and lost replies, and stops for a deleted account — December 10, 2026
 
 Pre-iOS foundation program, Wave 2. Cadence for Mac only (`apps/desktop/src/sync-engine.ts`, `account/account-sync.ts`, `product.tsx`); contract 13, the merge and the hosted layer are unchanged. B15: an open account review is planned again on every sync, and a stale answer is planned again (same questions take the same answers; changed questions reopen the review). B24: a lost `apply_account_sync_plan` reply is recovered from the plan's receipt for every kind, within one app session (a persisted journal is left to the delta-sync ticket). A Mac whose account was deleted elsewhere stops syncing for good, drops the link and keeps its data. An independent review found no data-loss path; its fixes (an answer and a sync round never overlap) are included. Two new texts on the Mac await the owner's wording (P-107). Checks: desktop loop and review tests pass, `npm run desktop:build` passes; not verified on a real Mac. The fixes reach people with the next Mac release. Platform impact: Ticket 406 table. Messaging impact: P-107.
-
-## Ticket 403 complete: Mac fixes for six sync defects, SQLite schema 33 — December 10, 2026
-
-Pre-iOS foundation program, Wave 1. Cadence for Mac's local generation and SQLite store fix their half of B1, B3, B5, B30, B37 and B38; SQLite migration `0033_slot_retirement_clears_lineage.sql` adds one trigger and rewrites no rows. B14 is not fixed here: it needs the account merge, the next ticket. An independent Rust review found that the first B30 guard could refuse a valid delete on every sync; the guard now reads no clock, as in Postgres (D39). On Linux: `cargo test --lib` 205 passed, `npm run desktop:contract:test` passed, all 63 simulator repro tests passed with Tickets 402 and 403 together. Not verified: a macOS build beyond CI, and the upgrade on a real installed database. The fixes reach people with the next Mac release. Platform impact: Ticket 403 table. Messaging impact: none.
-
-## Ticket 402 complete: hosted fixes for seven sync defects, D39 recorded — December 10, 2026
-
-Pre-iOS foundation program, Wave 1. One migration, `20261210165213_hosted_account_sync_fixes.sql`, fixes the Postgres half of B2, B4, B7, B27, B29, B30 and B37, with no contract, snapshot or signature change. D39 (the owner's decision: the scheduler wins) is recorded; the sync delete guard reads no clock, because generation judges "future" and a device's delete can arrive later. An independent SQL review found one blocker (a parked Occurrence kept its temporary start time), fixed with three new fixture cases. `npm run local -- rehearse` passed; all 63 simulator repro tests passed. **Not pushed to the hosted database: the owner approves that.** Platform impact: Ticket 402 table. Messaging impact: none.
-
-## Ticket 397 complete: generated registries replace three section 9 rituals — December 10, 2026
-
-`npm run codegen` writes, and `codegen:check` (the first `verify` step) byte-compares, the
-MCP contract outputs and lock (#504, #508), the interaction marker lock (#506) and the
-account sync Rust types, shape files and SQL shape smoke (#507). Adding an MCP read tool
-went from 21 files to 14, with no copy-keeping edits left. A button and a synced column
-keep their file count, but their hand-typed copies are now generated or checked.
-Two flaky tests found on the way were fixed in #505 and #513.
-
-Platform impact: Ticket 397 table (no run-time change). Messaging impact: none.
-
-## Ticket 404 complete: account deletion API for native clients — December 10, 2026
-
-Pre-iOS foundation program, Wave 1 (auth slice of plan step `IOS-190f`). `POST /api/account/delete` deletes the caller's account with a bearer token, a typed `DELETE` and a sign-in within 15 minutes (`docs/RULES_REGISTER.md` AUTH-01), through the same service as Settings on the web. Deletion on web and API now also deletes the Sequenzy subscriber, and stops with the account unchanged when Sequenzy fails. `POST /api/auth/apple-notifications` verifies Apple's signed notifications and is off unless configured. An independent security review found no blocker; its fixes are included. A follow-up pull request (#520) adds the migration `20261210174800_apple_sign_in_notification_receipts.sql`: a verified `consent-revoked` or `account-delete` notification forgets the kept Apple token once per notification; it was reviewed independently and is not pushed to the hosted database (owner's approval needed; do not set `APPLE_SIGN_IN_NOTIFICATION_AUDIENCES` in production before it is). Open: five owner questions in the ticket. No real provider was called. Platform impact: Ticket 404 table. Messaging impact: none.
-
-## Ticket 401 complete: core gives the same results in every locale — December 10, 2026
-
-Pre-iOS foundation program, Wave 1 (plan step `IOS-190a`). Core no longer reads the host's default locale: `packages/core/src/text-order.ts` replaces every bare `localeCompare` and locale case call, and `npm run core:check` rejects new ones. The Temporal polyfill runs on native BigInt through a `jsbi` alias in the Next.js, Mac and Vitest configurations, and `formatClockTimeLabel` accepts an injected formatter. No pinned fingerprint or export changed. Lists sorted in the browser or the Mac now use English collation whatever the person's language. `npm run verify` passed except load timeouts in three files that pass alone. Platform impact: Ticket 401 table. Messaging impact: none.
-
-## Ticket 399 complete: eight restore, export and web generation defects fixed — December 10, 2026
-
-Pre-iOS foundation program, Wave 0. Fixes B12 (web generation after a westward timezone change), B13, B22, B23 (restore write plan), B31, B33 (restore matching), B32 (cleared description) and B34 (export timezone of an Occurrence with no configuration event) from `docs/qa/2026-12-09-sync-chaos-simulator.md`; each "known bug" repro is now a regression test. Review added: status events ordered by instant, and a provenance mapping reserves a time entry only for rows the backup holds. B33 covers one unmatched shared time and one entry to create. `npm run verify`, `npm run local -- rehearse` and the restore sim repros passed. Web and Mac share the planners. Platform impact: Ticket 399 table. Messaging impact: none.
-
-## Ticket 400 complete: Rust and the desktop contract harness run on Linux — December 10, 2026
-
-Pre-iOS foundation program, Wave 0. Closes the Ticket 396 follow-up (Rust bootstrap and the `auth.rs` cfg gate). `npm run desktop:cargo` runs cargo natively or in the `cadence-native-dependency-audit:1.100.1` image with no sudo; `scripts/legacy-zoneinfo.mjs` supplies legacy zone names. On the Linux host: `cargo test --lib` 194 passed, `npm run desktop:contract:test` passed, a 4-seed `sync:chaos` smoke ran. Not verified: the macOS build (CI covers it). The simulator still needs its own stack (HS256 tokens). Platform impact: Ticket 400 table. Messaging impact: none.
