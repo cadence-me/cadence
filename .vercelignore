@@ -45,6 +45,7 @@ exports/
 /docs/plans/
 /docs/ios-plan/
 /tests/sql/
+/tests/helpers/
 /tests/acceptance-web-client/
 /tests/*.test.*
 /tests/*.mjs
