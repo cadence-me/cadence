@@ -71,11 +71,30 @@ Basic machine, and a US$30 alert-only Spend Management budget. Deployment retent
 at Vercel's 30-day default unless tightened to 7 days in the Vercel Dashboard UI
 (`Settings → Deployment Retention`); skipped builds store no artifacts.
 
-Target after these changes (`assumed` until measured): about US$5.36 a month of Cadence
-build spend, or about US$3.73 a month with Merge Queue batching. Total team usage then
-stays within the US$20 Pro usage credit, with US$0 overage. Measure again with the same
-command on 2026-12-12, 14 days after the change, and replace the target with the
-measured figure.
+Measured 14-day post-optimization result (`vercel billing usage --since 14d --group-by project`,
+2026-11-28 → 2026-12-12, `measured`; replaces the earlier US$5.36/month assumed target).
+Daily billing confirmed Vercel's US$0.0035/CPU-minute pricing took effect across all
+Standard slots on 2026-12-09. The "30d annualized" column projects 14-day CPU-minutes to
+30 days at the full post-December 8 US$0.0035/CPU-minute rate:
+
+| Project | 14d Git events | 14d Build CPU Minutes | Per Ready deploy | 14d billed (mixed rate) | 30d annualized (post-Dec 8) | 14d storage |
+| --- | --- | --- | --- | --- | --- | --- |
+| `cadence` | 279 (18 ready, 238 canceled [85.3%], 23 prod error) | 260 | 8.00 CPU-min, 2.00 billed min | US$0.72 | US$1.95 (557 CPU-min) | US$0.78 (Deployment and Function Storage) |
+| `cadence-marketing` | 279 (20 ready, 259 canceled [92.8%]) | 40 | 2.00 CPU-min, 1.00 billed min (`basic`) | US$0.10 | US$0.30 (86 CPU-min) | US$0.67 (Deployment Storage) |
+| **Cadence subtotal** | **558 (38 ready, 497 canceled [89.1%], 23 error)** | **300** | | **US$0.82** | **US$2.25 (643 CPU-min)** | **US$1.45** |
+| **Team total** | | **840** | | **US$1.41** | **US$6.30 (1,800 CPU-min)** | US$3.04 non-build (US$2.56 storage, US$0.48 runtime) |
+
+Cadence build spend dropped **95.8%** from the pre-optimization baseline (US$53.83 →
+US$2.25/month annualized, 58% below the US$5.36/month target), and its share of team Build
+CPU Minutes fell from 94.4% to 35.7%. The 14-day `cadence` total includes 23 failed
+production builds (Dec 10–11) caused by `tests/helpers/sync-chaos/ops.ts` importing an
+excluded `apps/desktop/*` file under `.vercelignore` (fixed 2026-12-12 by excluding
+`/tests/*` except `!/tests/fixtures/`); steady-state Cadence build spend without those
+failures is under US$2/month. Current billing cycle readback (2026-12-05 → 2027-01-05,
+7.3 days elapsed): US$2.62 used of the US$20.00 Pro credit (US$17.38 remaining). Projected
+30-day team usage is about US$12.81 (US$6.30 builds + US$6.51 storage/runtime, with
+pre-optimization 30-day artifact storage aging out by 2026-12-28), keeping the monthly
+invoice at US$20.00 flat with US$0 overage.
 
 ## Variable costs per user per month
 
@@ -828,6 +847,7 @@ paid call supports that readback.
 - 2026-11-25: Ticket 367. With the Notes source on, the Daily Brief's one model call also carries up to three day notes of 280 characters and one instruction block: about 330 more input tokens at most (assumed, 4 characters per token), under US$0.0001 per brief. No new call; a quiet day still makes none.
 - 2026-11-25: Ticket 371. The Daily Brief's one model call also carries up to 8 Period labels with dates (5 covering today, 3 recently ended) and one instruction block of 606 characters, whatever the Notes source: about 500 more input tokens at most (assumed, 4 characters per token). The advisor tips call carries up to 5 Period labels with dates and one more instruction sentence: about 200 more input tokens at most (same assumption). No new call; a quiet day and a day with no tip still make none.
 - 2026-11-28: Added "Vercel build and storage usage": the measured 30-day baseline (Cadence 15,380 of the team's 16,286 Build CPU Minutes, US$31.17 billed, US$53.83 a month at the December 8 price), the build filtering, machine sizing and budget changes (with retention remaining at the 30-day default unless updated in the Vercel Dashboard), and an assumed target of about US$5.36 a month (US$3.73 with Merge Queue batching), within the US$20 Pro credit. Re-measure on 2026-12-12. Per-user totals unchanged.
+- 2026-12-12: Replaced the assumed Vercel build target with the 14-day post-optimization measurement (`2026-11-28` → `2026-12-12`): Cadence used 300 Build CPU Minutes in 14 days (US$2.25/month annualized at the confirmed post-Dec 8 US$0.0035/CPU-minute rate, down 95.8% from US$53.83/month), with 89.1% of Git events skipped and US$17.38 of the US$20.00 Pro credit remaining 7.3 days into the Dec 5–Jan 5 cycle. Fixed `.vercelignore` (`/tests/*` except `!/tests/fixtures/`) to resolve 23 Dec 10–11 `cadence` production build failures on `tests/helpers/sync-chaos/ops.ts`. Per-user totals unchanged.
 
 ### Tickets 213–214 production measurements — October 18, 2026
 
