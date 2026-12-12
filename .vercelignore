@@ -44,7 +44,7 @@ exports/
 /docs/status/
 /docs/plans/
 /docs/ios-plan/
-/tests/sql/
-/tests/acceptance-web-client/
-/tests/*.test.*
-/tests/*.mjs
+# Exclude all tests except fixtures statically imported by app/design-system and lib/services/briefing-fixtures.ts.
+# Keeping tests/helpers/ caused Vercel Git builds to fail tsc when helpers imported excluded apps/desktop/* files.
+/tests/*
+!/tests/fixtures/

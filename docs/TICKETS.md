@@ -21720,3 +21720,26 @@ Verification (code at `be08f5fc`, on `origin/main` `8dad83f3`): failing-first re
   - Tests that would have passed on wrong behaviour: `settled()` now plays the real next round (baseline = merged, each store = its copy with its own plan applied; both plans empty, no review) in every case of `tests/account-sync.duplicate-occurrences.test.ts`; `tests/sql/ticket-412-duplicate-occurrences.sql` now applies, in one plan per answer, the hosted writes the resolver emits for the divergent-mark review (kept Occurrence update, moved first mark, `system_generated` correction revising the moved mark or the account's, moved time session, moved sent reminder replacing the account's pending one, the place label under the kept id), pinned by a resolver test with the same write list; the Rust test now carries a mark, undo and re-mark chain, a sent reminder, a completion place label and an imported intervention; the unreadable-zone test asserts "Unrecognized time zone Mars/Olympus_Mons".
   - A comment where a reviewed answer skips input validation says what still validates.
   - Verification after review (code at `14d9c4bf`): the three changed pure test files and the known-bug, account-sync and sub-behavior tests pass (308); every `tests/sync-known-bugs.*` file passes against the simulator stack (25 files, 109 tests); the new reminder case fails on the previous resolver and the new Rust refusals fail on the previous guard (an intervention left behind was accepted); `npm run verify` passes; cargo 208 and `desktop:contract:test` (30, 1 skipped) pass; `npm run local -- rehearse` passes (82 SQL fixtures). Chaos, stack reset and the worktree's contract binary (the stack's env file names a cached binary that a worktree build does not refresh; unset `CADENCE_SQLITE_CONTRACT_BINARY`): the ten earlier seeds converge (10 of 10), and seeds 0-149 converge on 149 of 150 with seed 17 stopped by a transient gateway error ("An invalid response was received from the upstream server"), which converges when rerun alone. The "recent" anchor is the real date minus eight days, so these seeds play different days from the round-1 run. The full 500 runs on main after merge.
+
+## Ticket 413: 14-day Vercel build billing verification and `.vercelignore` production build fix
+
+Status: complete. December 12, 2026.
+
+The scheduled 14-day post-optimization billing check (`2026-11-28` → `2026-12-12`) verified the Vercel build-billing changes from November 28 and uncovered 23 consecutive `cadence` production build failures starting December 10 (`PR #501` through `PR #524`). Vercel applies `.vercelignore` to Git deployments: excluding `/apps/desktop/*` while leaving `tests/helpers/` included caused `next build` TypeScript checking (`**/*.ts`) to fail on `tests/helpers/sync-chaos/ops.ts` importing `../../../apps/desktop/src/local-export.service`.
+
+Changes:
+- `.vercelignore`: exclude `/tests/*` except `!/tests/fixtures/` so test helpers cannot leak into Vercel builds while keeping the five statically imported JSON fixtures under `tests/fixtures/`.
+- `tests/vercel-ignore.test.ts`: add `tests/helpers/sync-chaos/ops.ts` to the dropped-paths guard (47 tests total).
+- `docs/VERCEL_WORKFLOW.md`: document that `.vercelignore` applies to Vercel Git deployments and now excludes `/tests/*` except `!/tests/fixtures/`.
+- `docs/COSTS.md`: replace the `assumed` US$5.36/month Vercel build target with the measured 14-day post-optimization figures (`300` Cadence Build CPU Minutes in 14 days → `US$2.25/month` annualized at the confirmed post-December 8 `US$0.0035/CPU-minute` rate, down 95.8% from `US$53.83/month`; 89.1% of Git events skipped; `US$17.38` of the `US$20.00` Pro credit remaining 7.3 days into the Dec 5–Jan 5 billing cycle).
+
+| Platform | Impact |
+| --- | --- |
+| Web | Restores `cadence` production builds on Vercel (previously failing with `module_not_found` since December 10) and records measured build costs. No runtime or UI change. |
+| Desktop | None (`apps/desktop/package.json` remains kept for `npm ci`). |
+| Marketing | None (`cadence-marketing` already ran at 92.8% skip rate and 2.00 CPU-min/deploy on Basic). |
+| Future mobile | Not applicable. |
+
+Messaging impact: none (no user-facing string changed).
+
+Verification: `npm run test -- tests/vercel-ignore.test.ts` (47/47 passed), `npm run agents:check`, `npm run typecheck`, `git diff --check`, tracked-file check confirming zero `.ts`/`.tsx` files under `tests/` remain kept by `.vercelignore`, and `.githooks/pre-push` (`codegen:check`, `agents:check`, `map:check`, `resolvers:check`, `migrations:check`, `changes:check`, governance tests, vitest related).

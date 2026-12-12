@@ -584,6 +584,7 @@ describe(".vercelignore keeps build inputs", () => {
       "docs/ios-plan/README.md",
       "tests/sql/smoke.sql",
       "tests/acceptance-web-client/runner.test.ts",
+      "tests/helpers/sync-chaos/ops.ts",
       "tests/vercel-ignore.test.ts",
       "tests/setup.mjs",
     ];

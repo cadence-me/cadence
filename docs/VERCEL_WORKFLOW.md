@@ -343,10 +343,10 @@ squash-merge body that quotes them builds nothing extra.
 
 ### Upload filter (`.vercelignore`)
 
-`.vercelignore` drops non-runtime folders from CLI uploads (`vercel deploy`): the desktop
+`.vercelignore` drops non-runtime folders from Vercel uploads and Git builds: the desktop
 app except its `package.json`, `load-tests/`, `integrations/`, `supabase/`, `assets/`,
-agent and CI configuration, large `docs/` subfolders, `tests/sql/`,
-`tests/acceptance-web-client/` and top-level test files. Every added pattern starts with `/`,
+agent and CI configuration, large `docs/` subfolders, and all of `tests/` except
+`tests/fixtures/`. Every added pattern starts with `/`,
 because `.vercelignore` follows `.gitignore` syntax and a bare `supabase/` would also
 drop `lib/supabase/`. The file must never ignore `apps/marketing/`,
 `docs/ontology/briefing-workbench.json`, `design-system.{manifest,surfaces,usage}.json`,
@@ -356,8 +356,10 @@ checks every listed build input against the file with `git check-ignore`.
 
 Measured 2026-11-28: the filter keeps 1,310 of 2,785 tracked files, about 33 MB of
 76 MB. A copy of only the kept files passed `npm ci`, `npm run build` and
-`npm run marketing:build`. Whether Vercel also applies the file to Git deployments is
-not verified here; the rehearsal shows both builds pass either way.
+`npm run marketing:build`. On 2026-12-10, Vercel Git builds confirmed `.vercelignore`
+applies to Git deployments too: keeping `tests/helpers/` while dropping `apps/desktop/*`
+failed `next build` typecheck on `tests/helpers/sync-chaos/ops.ts`, so `/tests/*` (with
+`!/tests/fixtures/`) is now excluded.
 
 ### Bundler benchmark
 
