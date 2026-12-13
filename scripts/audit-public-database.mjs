@@ -4,7 +4,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import {
   PUBLIC_AUTHENTICATED_FUNCTIONS,
   PUBLIC_DATA_API_RELATIONS,
-  PUBLIC_SERVICE_ROLE_FUNCTIONS,
+  SERVICE_ROLE_ONLY_FUNCTIONS,
 } from "./supabase-rls-smoke.mjs";
 
 const PROJECT_ROOT = fileURLToPath(new URL("..", import.meta.url));
@@ -80,7 +80,7 @@ export function auditPublicDatabase() {
     .filter(({ authenticated_execute }) => authenticated_execute)
     .map(({ name }) => name))]
     .sort();
-  const misgrantedServiceFunctions = PUBLIC_SERVICE_ROLE_FUNCTIONS.filter((name) => {
+  const misgrantedServiceFunctions = SERVICE_ROLE_ONLY_FUNCTIONS.filter((name) => {
     const overloads = functions.filter((candidate) => candidate.name === name);
     return overloads.length === 0 || overloads.some(({ service_role_execute, authenticated_execute, anon_execute }) =>
       !service_role_execute || authenticated_execute || anon_execute);

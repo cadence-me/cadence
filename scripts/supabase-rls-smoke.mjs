@@ -208,7 +208,7 @@ export const PUBLIC_AUTHENTICATED_FUNCTIONS = [
 
 // Maintenance functions that must stay service-role only: the audit checks that each exists,
 // that the service role may execute it and that anon and authenticated may not.
-export const PUBLIC_SERVICE_ROLE_FUNCTIONS = [
+export const SERVICE_ROLE_ONLY_FUNCTIONS = [
   "oauth_purge_expired",
   "purge_account_sync_tombstones",
   "purge_ended_brief_move_text",

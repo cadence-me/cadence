@@ -11,7 +11,7 @@ type SmokeScriptModule = {
     denied?: boolean;
   }>;
   PUBLIC_AUTHENTICATED_FUNCTIONS: string[];
-  PUBLIC_SERVICE_ROLE_FUNCTIONS: string[];
+  SERVICE_ROLE_ONLY_FUNCTIONS: string[];
   buildSmokePassword: (runId: string) => string;
   buildSmokeUserEmail: (runId: string, slot: string) => string;
   cleanupTemporaryUsers: (
@@ -133,7 +133,7 @@ describe("Supabase RLS smoke script helpers", () => {
         "read_account_sync_snapshot", "apply_account_sync_plan", "read_account_sync_changes", "read_account_sync_digest"]),
     );
     expect(smokeScript.PUBLIC_AUTHENTICATED_FUNCTIONS).not.toContain("purge_account_sync_tombstones");
-    expect(smokeScript.PUBLIC_SERVICE_ROLE_FUNCTIONS).toContain("purge_account_sync_tombstones");
+    expect(smokeScript.SERVICE_ROLE_ONLY_FUNCTIONS).toContain("purge_account_sync_tombstones");
   });
 
   it("creates behaviors through the history-aware RPC and expects direct updates to fail", () => {
