@@ -181,9 +181,24 @@ parity or replace the web contract in `DATA_MODEL.md`.
 
 ## Database and migrations
 
-`apps/desktop/src-tauri/src/local_store` owns `cadence.sqlite3` in Tauri's
-application data directory. The earlier `native-boundary-spike.sqlite3`
-remains separate. Its `spike_read` and `spike_write` commands remain available.
+`crates/cadence-local-store` owns `cadence.sqlite3` in Tauri's application data
+directory. The earlier `native-boundary-spike.sqlite3` remains separate. Its
+`spike_read` and `spike_write` commands remain available.
+
+The store is a Rust crate without Tauri (Ticket 407), so a future iPhone app can link
+it. The desktop app's Tauri commands (`apps/desktop/src-tauri/src/local_store.rs`,
+`auth.rs`, `files.rs`) resolve the path, lock the store and call it. The account
+metadata, first-link and sync-completion transactions are in
+`crates/cadence-local-store/src/account.rs`. `crates/cadence-local-store-ffi` exposes the
+same requests through a C ABI (`open`, `invoke`, `close`, `free`; ownership rules in its
+`README.md`). File names, locations, schema and migration checksums did not change.
+
+There is one migration chain, `apps/desktop/src-tauri/migrations/`, the files existing
+databases recorded. The crate embeds it (`MIGRATIONS` in `db.rs`), and
+`crates/cadence-local-store/migrations.sha256` holds each file's SHA-256: the native
+tests fail when a file, the embedded chain and the manifest differ, or when another
+`.sql` file or `migrations` folder appears under `crates/` or `apps/desktop/`. A new
+migration adds its file, its `MIGRATIONS` entry and its manifest line.
 
 The database uses foreign keys, WAL, a five-second busy timeout, and owner-only
 file permissions on Unix. One transaction applies pending migrations and
@@ -314,7 +329,7 @@ snake_case web names. No request accepts SQL, a table name, or a file path.
 Read operations execute within a consistent read transaction. Reads reject a
 result above 100,000 rows instead of returning a partial result.
 
-Operations, arguments and results: `apps/desktop/src-tauri/src/local_store/`.
+Operations, arguments and results: `crates/cadence-local-store/src/`.
 
 Every mutation also requires `profileId`, `mutationId`, and `now`. IDs and
 planned row timestamps come from TypeScript. The native transaction checks
@@ -638,7 +653,7 @@ the hosted link columns (`docs/DATA_MODEL.md`, "Sub-behaviors"):
    older snapshots read as null and false. Allowed changed fields add
    `parent_behavior_id` and `inherit_parent_schedule`.
 
-Native commands (`local_store/sub_behavior.rs`), each one transaction:
+Native commands (`crates/cadence-local-store/src/sub_behavior.rs`), each one transaction:
 `createBehaviorGroup` (a parent, then 1 to 50 children naming it),
 `updateBehaviorGroup` (1 to 51 graph updates), `reorderSubBehaviors` (dense order,
 every live child listed once, bumps revision and `updated_at`) and
@@ -678,7 +693,7 @@ become unanswered; no row is lost from schema 28.
 
 1. The native configuration snapshot carries `alongside`; an older snapshot without the
    key reads as unanswered. The allowed changed fields add `alongside`, so a change
-   needs a revision whose snapshots carry the answer (`local_store/behavior.rs`). The
+   needs a revision whose snapshots carry the answer (`crates/cadence-local-store/src/behavior.rs`). The
    Mac follows the hosted history rule (`docs/DATA_MODEL.md`, "Alongside setting"): the
    shared planner (`withHistoryAlongside`) leaves the key and the changed field out of an
    unanswered Behavior's events, and the native store compares snapshots with the key
@@ -718,7 +733,7 @@ nullable `note` of 1 to 2,000 characters, `revision` and the two instants. Prima
 `(user_id, id)`; index `(user_id, start_on)`. The table starts empty and no existing
 row changes.
 
-1. **Commands** (`local_store/period.rs`): `readPeriods` (every Period, or with both
+1. **Commands** (`crates/cadence-local-store/src/period.rs`): `readPeriods` (every Period, or with both
    dates those with a day inside the range), `readPeriod`, `createPeriod`,
    `createPeriodIfAbsent`, `updatePeriod` and `deletePeriod`. Each write is one
    transaction with its outbox entry. `createPeriod` and `createPeriodIfAbsent` refuse
@@ -827,7 +842,9 @@ synchronized, and preserve the sequence high-water mark. An exact retained retry
 returns current state. Changed payloads and stale revisions fail. Domain mutations
 and unsynchronized domain outbox entries keep their existing contracts.
 
-Startup recovery runs before exposing LocalStore. It checks disk space, reserves
+Startup recovery runs before exposing LocalStore. It checks disk space (`statfs` on
+Apple platforms, `statvfs` elsewhere, in whole KiB as `df -Pk` reported it before
+Ticket 407, without a subprocess), reserves
 a protected backup, and records durable recovery stages. Verification compares
 integrity, foreign keys, account metadata, baselines, product rows, and non-reminder
 outbox data. Cleanup, checkpoint, VACUUM, and reopen must pass before tracking
@@ -864,7 +881,7 @@ One source (Ticket 397). `packages/core/src/sync-contract/account-sync.contract.
 holds every kind, field, `since`, default and row rule. TypeScript imports it.
 `npm run codegen` writes from it:
 
-- `apps/desktop/src-tauri/src/local_store/sync_contract.generated.rs`: the
+- `crates/cadence-local-store/src/sync_contract.generated.rs`: the
   `AccountSyncEntityKind` enum, the synced row structs (`deny_unknown_fields`), their
   `StoredRow` impls and `UPSERT_REQUIRED`. `rows.rs` re-exports them. This renderer is
   the template for a future Swift generator for iOS, so the schema stays

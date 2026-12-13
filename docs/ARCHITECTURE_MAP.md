@@ -25,6 +25,7 @@ Read this file when a task touches an area you have not worked in.
 | `packages/ui/` | `@cadence/ui`: `runtime.tsx`, `tokens.css`, `fonts.css`. No components |
 | `packages/mcp-views/` | `@cadence/mcp-views`: the "Cadence day" MCP Apps view (Preact, Vite, one HTML file). `npm run mcp-views:build` writes it into `lib/mcp/apps/day-view-html.ts`; `npm run test` fails when that file is stale. Holds `ext-apps`, `preact` and `zod`, which stay out of the root manifest |
 | `apps/desktop/` | Cadence for Mac: Tauri v2, Vite, React, SQLite, Rust and Objective-C |
+| `crates/` | Rust crates without Tauri: `cadence-local-store` (the local SQLite store) and `cadence-local-store-ffi` (its C ABI for a future iPhone app). Members of the Cargo workspace rooted at `apps/desktop/src-tauri` |
 | `apps/marketing/` | Astro 7 static marketing and developer site |
 | `supabase/` | `config.toml` and 157 migrations. `seed.sql` is empty by design |
 | `integrations/` | Claude and ChatGPT plugins and their shared skills |
@@ -320,19 +321,27 @@ Gotchas:
 - Rust entry: `src-tauri/src/main.rs` → `lib.rs` `run()`. Objective-C lives in
   `src-tauri/native/*.m`.
 - All product reads and writes use one Tauri command, `local_store`. The TypeScript
-  side is `src/local-store.ts` (`LocalCommandMap`, `localCommand()`); the Rust side is
-  `src-tauri/src/local_store/mod.rs` (`Request` enum, `execute()`).
+  side is `src/local-store.ts` (`LocalCommandMap`, `localCommand()`); the Tauri command
+  is `src-tauri/src/local_store.rs`, which calls the store crate
+  `crates/cadence-local-store/src/lib.rs` (`Request` enum, `execute()`). The store
+  crate has no Tauri dependency (Ticket 407); `src-tauri/src/local_store.rs`,
+  `auth.rs` and `files.rs` keep only commands, `AppHandle` paths, dialogs, Keychain and
+  threads. A new store command goes in `Request` and `execute()`; a new account command
+  in `account::native_command` (`crates/cadence-local-store/src/account.rs`) and a
+  Tauri command in `auth.rs`.
 - Each mutation runs in one `IMMEDIATE` transaction that also writes the
   `mutation_outbox` row. A repeated `mutationId` replays the stored result.
-- SQLite schema: `src-tauri/migrations/NNNN_*.sql`, listed in the `MIGRATIONS` array
-  in `src-tauri/src/local_store/db.rs`.
+- SQLite schema: `src-tauri/migrations/NNNN_*.sql` (the one chain; existing databases
+  recorded these files), listed in the `MIGRATIONS` array in
+  `crates/cadence-local-store/src/db.rs` and hashed in
+  `crates/cadence-local-store/migrations.sha256`.
 - Sync: the pure planner is `packages/core/src/resolvers/account-sync.resolver.ts`.
   The kinds, fields and `ACCOUNT_SYNC_CONTRACT` are in
   `packages/core/src/sync-contract/account-sync.contract.ts`; the Rust row types are
-  generated from it (`src-tauri/src/local_store/sync_contract.generated.rs`).
+  generated from it (`crates/cadence-local-store/src/sync_contract.generated.rs`).
   `src/sync-engine.ts` loops; `src/account/account-sync.ts` calls hosted RPCs
   `read_account_sync_snapshot` and `apply_account_sync_plan`;
-  `src-tauri/src/local_store/sync_apply.rs` applies locally.
+  `crates/cadence-local-store/src/sync_apply.rs` applies locally.
 - Auth: Supabase PKCE with Keychain storage (`src/account/auth.ts`). Callbacks arrive
   on the `cadence://` scheme. Keychain item names are allowlisted in
   `src-tauri/src/auth.rs`.
@@ -359,11 +368,16 @@ Gotchas:
 - `tests/desktop-*-contract.test.ts` skip without `CADENCE_SQLITE_CONTRACT`. A passing
   `npm run test` does not show that the SQLite adapters work. Run
   `npm run desktop:contract:test` (needs Rust). No CI workflow runs it.
-- The sync simulator (`npm run sync:chaos`) reaches the `auth_*` account commands
-  through `contract_command` in `src-tauri/src/auth.rs`. A new account command that
-  the sync path calls must be added there too. No CI workflow runs the simulator.
-- The `Desktop native` workflow triggers on `apps/desktop/src-tauri/**`, not on
-  `apps/desktop/src/**`.
+- The sync simulator (`npm run sync:chaos`) and the C ABI reach the `auth_*` account
+  commands through `account::native_command` in
+  `crates/cadence-local-store/src/account.rs`. A new account command that the sync
+  path calls must be added there too. No CI workflow runs the simulator.
+- The `Desktop native` workflow triggers on `apps/desktop/src-tauri/**`, `crates/**`
+  and `rust-toolchain.toml`, not on `apps/desktop/src/**`.
+- A new migration needs its line in `crates/cadence-local-store/migrations.sha256`;
+  `npm run desktop:native:test` fails otherwise, and on any second chain.
+- `rust-toolchain.toml` pins Rust; the CI job and `scripts/desktop-cargo.Dockerfile`
+  must name the same version (`tests/rust-toolchain.test.ts`).
 - Tauri npm packages and crates must move together
   (`npm run desktop:dependencies:check`).
 - Dev server ports are 4321–4330. `devCsp`, the OAuth issuer check and
@@ -410,7 +424,7 @@ Use Node 24 (`engines.node`). A new worktree needs `npm ci` before any check run
 | `npm run test:web-client` | Headless Chrome runner tests, excluded from `npm run test` |
 | `npm run core:check` | Core portability (also inside `agents:check`) |
 | `npm run desktop:build` | Dependency check, `tsc`, `vite build` for the Mac frontend |
-| `npm run desktop:native:test` | `cargo test` |
+| `npm run desktop:native:test` | `cargo test --workspace`: the desktop crate and `crates/*` |
 | `npm run desktop:contract:test` | Real SQLite contract tests |
 | `npm run sync:chaos` | Multi-device sync simulator: two SQLite stores and a local Supabase stack (`docs/OPERATIONS.md`) |
 | `npm run marketing:build`, then `npm run marketing:check` | Astro check, build, developer reference and agent-readability checks |
@@ -456,7 +470,7 @@ Dagger checks (`.dagger/modules/cadence/main.dang`): `agents`, `interactions`,
 | A reusable component | `design-system.manifest.json` with `notes`, and the bench in `app/design-system/` |
 | A Supabase migration | `docs/DATA_MODEL.md`, `lib/db/database.types.ts`, the RLS smoke lists for a new table or function, and a `tests/sql` smoke where useful |
 | The account sync contract (a synced kind or field) | The entry and `ACCOUNT_SYNC_CONTRACT` in `packages/core/src/sync-contract/account-sync.contract.ts`, then `npm run codegen`. It writes `sync_contract.generated.rs`, `shapes/contract-<n>.json` and `tests/sql/account-sync-contract-shape.generated.sql`, and prints the registry `INSERT` and every copy that still disagrees. Then: a hosted migration with that `INSERT`, the desktop SQLite migration, `lib/db/database.types.ts` (gen types), and `lib/types/database.ts` for a new Behavior field. Still by hand: the contract literals in `tests/sql/account-sync-contract-smoke.sql`, `tests/sql/account-sync-contract-write-smoke.sql` and `tests/sql/ticket-374-period-sync-smoke.sql`, the frozen list in the contract smoke for a new table, the four exhaustive matches in `sync_apply.rs`, the snapshot key in `import.rs`, and, for a new kind, its place in `REQUIRED_FLAT_KINDS` or `OPTIONAL_FLAT_KINDS` in `apps/desktop/src/account/account-sync.ts`. Run `npm run local -- rehearse`: it runs every `tests/sql` smoke, the generated shape smoke included, against all migrations |
-| A desktop SQLite migration | The file, the `MIGRATIONS` entry in `db.rs`, and `schema_version` in `local_store/tests.rs` |
+| A desktop SQLite migration | The file, the `MIGRATIONS` entry in `db.rs`, and `schema_version` in `crates/cadence-local-store/src/tests.rs`, and its line in `crates/cadence-local-store/migrations.sha256` |
 | An MCP tool | `operations.ts` (definition, `since` = the new version), a handler in `read/index.ts` or `write/index.ts` and its service function, `tests/fixtures/integration/operations/<name>.json`, the live call in `scripts/acceptance/protocol.mjs` (a write tool also needs its `writes` entry), a fake in `lib/services/chat-eval/fake-tools.ts`, a step in `SMOKE_PLAN` in `scripts/local/mcp.mjs`, `INTEGRATION_CONTRACT_VERSION` in `version.ts`, then `npm run codegen`. A read tool also needs its input in `tests/integration-read.test.ts` and `tests/integration-read.local-integration.test.ts`. A write tool also needs the scope and destructive lists in `tests/integration-contract.test.ts`, the chat classification in `lib/services/chat/chat-tools.ts`, and a migration when `integration_lock_write` must know it |
 | The MCP contract | `npm run codegen`. A contract version is published when its lock entry is on `origin/main`, and a published version never changes. `codegen:check` names the bump a change needs. It refuses a version that moves with no change, a move back to an older published version, and a reorder of existing tools unless the version is in `DELIBERATE_REORDERS` (`scripts/codegen/mcp-contract.generator.mjs`) |
 | An MCP transport tool or its activity label (MCP Apps trial, outside the registry) | `lib/mcp/apps/` then `npm run codegen`, the frozen schema in `docs/qa/2026-11-26-mcp-apps-spike.md`, and `docs/MCP_CONTRACT.md`, "MCP Apps trial" |
@@ -480,7 +494,7 @@ Generated files. Do not edit them by hand. `npm run codegen` runs every generato
 | `lib/db/database.types.ts` | The `gen types` command in section 4 |
 | The index block in `docs/status/README.md` | `npm run status:archive -- --index` |
 | Avatar `.webp` renditions | `npm run avatar:build` |
-| `apps/desktop/src-tauri/src/local_store/sync_contract.generated.rs`, `packages/core/src/sync-contract/shapes/contract-<n>.json` (a file on `origin/main` never changes meaning), `tests/sql/account-sync-contract-shape.generated.sql` | `npm run codegen` |
+| `crates/cadence-local-store/src/sync_contract.generated.rs`, `packages/core/src/sync-contract/shapes/contract-<n>.json` (a file on `origin/main` never changes meaning), `tests/sql/account-sync-contract-shape.generated.sql` | `npm run codegen` |
 
 `product-map.json` and `docs/PRODUCT_MAP.md` are gitignored build output. Never
 commit them; `npm run agents:check` fails on any tracked file that `.gitignore`

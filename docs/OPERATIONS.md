@@ -2400,8 +2400,15 @@ path, so output lands in the usual `apps/desktop/src-tauri/target`, and cargo's 
 is cached in `~/.cache/cadence-desktop-cargo`. If the image is missing the script prints
 the command that builds it from `scripts/desktop-cargo.Dockerfile`.
 `CADENCE_DESKTOP_CARGO=native|container` forces a mode. Any other cargo command for the
-crate: `npm run desktop:cargo -- test --lib` (the manifest is added). The non-macOS
-build links because `src/auth.rs` replaces the Keychain and browser functions with ones
+crate: `npm run desktop:cargo -- test --lib` (the manifest is added).
+
+The manifest is the root of a Cargo workspace (Ticket 407) that also holds
+`crates/cadence-local-store` (the local SQLite store, no Tauri) and
+`crates/cadence-local-store-ffi` (its C ABI). `desktop:native:test` passes
+`--workspace`; for one crate, `npm run desktop:cargo -- test -p cadence-local-store`.
+`npm run desktop:cargo -- tree -p cadence-local-store` must print no `tauri` package;
+a native test enforces it. `rust-toolchain.toml` pins Rust 1.100.1 for every crate.
+The non-macOS build links because `src/auth.rs` replaces the Keychain and browser functions with ones
 that fail; the app itself ships only for macOS. Native code, Keychain and WKWebView
 behaviour can only be verified on a Mac.
 
