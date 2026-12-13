@@ -841,6 +841,33 @@ fn the_store_commands_answer_their_json_shapes_and_compare_and_set() {
     remove(&path);
 }
 
+#[test]
+fn a_match_lookup_answers_both_copies_of_a_row_whose_field_differs_between_them() {
+    let (path, mut db, profile, _, _) = delta_store("match-copies");
+    // L: the day note is on December 1; B: it was on November 30 at the last round.
+    let id = insert_row(&db, "day_notes", "day_note", &profile, 1);
+    let local = import::snapshot_rows(&db, &profile, kind("day_note"), &RowFilter::Ids(&[id.clone()])).unwrap();
+    let mut before = local[0].1.clone();
+    before["local_date"] = json!("2026-11-30");
+    db.execute(
+        "INSERT INTO account_sync_baseline_rows(local_profile_id,kind,entity_id,value_json,row_hash) VALUES(?1,'day_note',?2,?3,?4)",
+        params![profile, id, before.to_string(), hash('3')],
+    )
+    .unwrap();
+    for date in ["2026-11-30", "2026-12-01"] {
+        let answer = ok(native(&mut db, "auth_sync_lookups", json!({"profileId": profile, "lookups": [
+            {"op": "match", "kind": "day_note", "fields": ["local_date"], "values": [[date]]},
+        ]})));
+        let rows = answer["answers"][0]["rows"].as_array().unwrap();
+        assert_eq!(rows.len(), 1, "{date}");
+        assert_eq!(rows[0]["id"], json!(id));
+        assert_eq!(rows[0]["baseline"]["local_date"], "2026-11-30", "{date}");
+        assert_eq!(rows[0]["local"]["local_date"], "2026-12-01", "{date}");
+    }
+    drop(db);
+    remove(&path);
+}
+
 // ---- Upgrade ---------------------------------------------------------------------------------
 
 /// Every row of every table that 0035 keeps as it is, plus the kept columns of the rebuilt one.

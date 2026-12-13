@@ -454,11 +454,20 @@ fn store_row(kind: AccountSyncEntityKind, id: &str, baseline: Option<Value>, loc
     json!({"kind": kind_name(kind), "id": id, "baseline": baseline, "local": local})
 }
 
-/// Both copies of the rows `filter` selects: every id found in either, the other copy null.
+/// Both copies of the rows `filter` selects: every id found in either, sorted by id. A copy is
+/// null only when that row is absent. For `match` the ids that match in either copy are read
+/// again by id, so a row whose field differs between B and L keeps both copies: a December 1
+/// lookup finds a day note moved locally to December 2 through B and still answers its L copy.
 fn copies(tx: &Connection, profile: &str, kind: AccountSyncEntityKind, filter: &RowFilter) -> Result<Vec<Value>> {
     let mut baseline = baseline_rows(tx, profile, kind, filter)?;
     let mut local: BTreeMap<String, Value> = import::snapshot_rows(tx, profile, kind, filter)?.into_iter().collect();
     let ids: BTreeSet<String> = baseline.keys().chain(local.keys()).cloned().collect();
+    if matches!(filter, RowFilter::Match { .. }) && !ids.is_empty() {
+        let every: Vec<String> = ids.iter().cloned().collect();
+        let by_id = RowFilter::Ids(&every);
+        baseline = baseline_rows(tx, profile, kind, &by_id)?;
+        local = import::snapshot_rows(tx, profile, kind, &by_id)?.into_iter().collect();
+    }
     Ok(ids.into_iter().map(|id| store_row(kind, &id, baseline.remove(&id), local.remove(&id))).collect())
 }
 
