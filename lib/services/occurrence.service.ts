@@ -2,6 +2,7 @@ import { earliestStoppedLocalDate, runFieldsFromStored } from "@cadence/core/res
 import { Temporal } from "@js-temporal/polyfill";
 import { generationRunFields, inheritedScheduleAnchor, toExistingOccurrenceForGeneration } from "@cadence/core/services/occurrence-generation";
 import type { OccurrenceDataStore } from "@cadence/core/data-store";
+import type { TimeTrackingDataStore } from "@cadence/core/services/time-tracking.service";
 import { syncMoveConflicts } from "@/lib/services/occurrence-move.service";
 
 import {
@@ -13,6 +14,7 @@ import {
 } from "@/lib/db/behaviors.repo";
 import {
   applyOccurrenceGenerationPlan,
+  getOccurrenceById,
   getOccurrenceWithBehaviorTimezoneById,
   listBehaviorOccurrencesFrom,
   updateOccurrenceNoteIfExpected,
@@ -36,15 +38,24 @@ import {
   type OccurrenceGenerationPlan,
 } from "@/lib/resolvers/occurrence.resolver";
 import { listProfileOccurrenceSyncTargets } from "@/lib/db/profiles.repo";
-import { listOccurrenceIdsWithTimeSessions } from "@/lib/db/timeSessions.repo";
+import {
+  createRunningTimeSession,
+  deleteTimeSessionsForOccurrence,
+  listOccurrenceIdsWithTimeSessions,
+  listTimeSessionsForOccurrence,
+  stopRunningTimeSession,
+} from "@/lib/db/timeSessions.repo";
 import {
   applyOccurrenceStatusTransition as applySharedStatusTransition,
   applyParentSlotStatusTransition as applySharedParentSlotStatusTransition,
   recordOccurrenceDoneAt as recordSharedDoneAt,
   recordOccurrenceNotDoneReason as recordSharedNotDoneReason,
   updateOccurrenceNote as updateSharedOccurrenceNote,
+  startOccurrenceTimeSession as startSharedTimeSession,
+  stopOccurrenceTimeSession as stopSharedTimeSession,
   normalizeOccurrenceStatus, parseOccurrenceId, parseOccurrenceStatus, parseOccurrenceNote,
   type DoneAtInput,
+  type OccurrenceCommandOptions,
 } from "@cadence/core/services/occurrence.service";
 import {
   normalizeRecurrenceRule,
@@ -621,16 +632,26 @@ export async function markOccurrenceStatusFromFormData(
   });
 }
 
+/**
+ * Ticket 408 (IOS-190c): every Occurrence write here takes the optional command contract of
+ * `@cadence/core/services/occurrence.service`: `commandId` and the expectations refuse a stale
+ * write with an `OccurrenceCommandConflict`. The web keeps no command ledger of its own yet (that
+ * needs a hosted table), so `commandId` replays only with a ledger passed in `options`; without
+ * one, a repeated command is refused by its expectations instead of being applied twice.
+ */
 export async function applyOccurrenceStatusTransition(
   supabase: AppSupabaseClient,
   userId: string,
   input: {
     occurrenceId: string;
     expectedStatus?: OccurrenceStatus;
+    expectedLatestEventId?: string | null;
     nextStatus: OccurrenceStatus;
     now: Temporal.Instant;
     sourceCaptureMethod?: "manual_tap" | "manual_text";
+    commandId?: string;
   },
+  options: OccurrenceCommandOptions = {},
 ): Promise<ApplyOccurrenceStatusTransitionRpcResult> {
   const { result, timezone } = await applySharedStatusTransition({
     async readStatusContext(occurrenceId) {
@@ -648,7 +669,7 @@ export async function applyOccurrenceStatusTransition(
       ...plan,
       event: plan.event ? { ...plan.event, sourceCaptureMethod: input.sourceCaptureMethod ?? "manual_tap" } : null,
     }),
-  }, input);
+  }, input, options);
 
   if (
     input.nextStatus === "unresolved" &&
@@ -681,7 +702,9 @@ export async function applyParentSlotStatusTransition(
     now: Temporal.Instant;
     expectedStatuses?: Record<string, OccurrenceStatus>;
     sourceCaptureMethod?: "manual_tap" | "manual_text";
+    commandId?: string;
   },
+  options: OccurrenceCommandOptions = {},
 ): Promise<ApplyOccurrenceStatusTransitionRpcResult[]> {
   const { results, timezone } = await applySharedParentSlotStatusTransition({
     async readStatusContext(occurrenceId) {
@@ -702,7 +725,7 @@ export async function applyParentSlotStatusTransition(
         event: commit.event ? { ...commit.event, sourceCaptureMethod: input.sourceCaptureMethod ?? "manual_tap" } : null,
       })),
     }),
-  }, input);
+  }, input, options);
   const typed = results as ApplyOccurrenceStatusTransitionRpcResult[];
   if (input.nextStatus === "unresolved") {
     for (const result of typed) {
@@ -750,17 +773,19 @@ function markDetailStore(supabase: AppSupabaseClient, userId: string): Pick<Occu
 export async function recordOccurrenceDoneAt(
   supabase: AppSupabaseClient,
   userId: string,
-  input: { occurrenceId: string; doneAt: DoneAtInput; now: Temporal.Instant },
+  input: { occurrenceId: string; doneAt: DoneAtInput; now: Temporal.Instant; expectedLatestEventId?: string | null; commandId?: string },
+  options: OccurrenceCommandOptions = {},
 ) {
-  return recordSharedDoneAt(markDetailStore(supabase, userId), input);
+  return recordSharedDoneAt(markDetailStore(supabase, userId), input, options);
 }
 
 export async function recordOccurrenceNotDoneReason(
   supabase: AppSupabaseClient,
   userId: string,
-  input: { occurrenceId: string; reason: unknown; now: Temporal.Instant },
+  input: { occurrenceId: string; reason: unknown; now: Temporal.Instant; expectedLatestEventId?: string | null; commandId?: string },
+  options: OccurrenceCommandOptions = {},
 ) {
-  return recordSharedNotDoneReason(markDetailStore(supabase, userId), input);
+  return recordSharedNotDoneReason(markDetailStore(supabase, userId), input, options);
 }
 
 export async function repairClearedDecisionReminderCoverage(
@@ -831,13 +856,63 @@ export async function updateOccurrenceNote(
     note: string;
     usedShortcut?: boolean;
     persistNote?: (plan: { occurrenceId: string; expectedNote: string | null; note: string | null }) => Promise<Occurrence | null>;
+    commandId?: string;
   },
+  options: OccurrenceCommandOptions = {},
 ): Promise<Occurrence> {
+  const { persistNote, ...command } = input;
   return updateSharedOccurrenceNote({
-    updateOccurrenceNote: input.persistNote ?? ((plan) => updateOccurrenceNoteIfExpected(supabase, {
-      userId, ...plan,
-    })),
-  }, input);
+    updateOccurrenceNote: persistNote
+      ? ({ commandId: _commandId, ...plan }) => persistNote(plan)
+      : ({ commandId: _commandId, ...plan }) => updateOccurrenceNoteIfExpected(supabase, { userId, ...plan }),
+  }, command, options);
+}
+
+/**
+ * Ticket 408 (IOS-190c): tracked time with the command contract. `expectedSessionId` is the
+ * running session the caller saw (null: none running). The Timeline's own Start and Stop keep
+ * using `lib/services/time-tracking.service.ts`; these take the same store and add the contract.
+ */
+export async function startOccurrenceTimeSession(
+  supabase: AppSupabaseClient,
+  userId: string,
+  input: { occurrenceId: string; now: Temporal.Instant; expectedSessionId?: string | null; commandId?: string },
+  options: OccurrenceCommandOptions = {},
+) {
+  return startSharedTimeSession(webTimeTrackingStore(supabase, userId), input, options);
+}
+
+export async function stopOccurrenceTimeSession(
+  supabase: AppSupabaseClient,
+  userId: string,
+  input: { occurrenceId: string; now: Temporal.Instant; expectedSessionId?: string | null; commandId?: string },
+  options: OccurrenceCommandOptions = {},
+) {
+  return stopSharedTimeSession(webTimeTrackingStore(supabase, userId), input, options);
+}
+
+/** The same store as `lib/services/time-tracking.service.ts`, for a caller that holds the client and user. */
+function webTimeTrackingStore(supabase: AppSupabaseClient, userId: string): TimeTrackingDataStore {
+  const toSession = (session: Awaited<ReturnType<typeof listTimeSessionsForOccurrence>>[number]) => ({
+    id: session.id, userId: session.user_id, occurrenceId: session.occurrence_id,
+    behaviorId: session.behavior_id, startedAt: session.started_at, stoppedAt: session.stopped_at,
+  });
+  return {
+    readOccurrence: (id) => getOccurrenceById(supabase, userId, id),
+    readBehavior: (id) => getBehaviorById(supabase, userId, id),
+    listSessions: async (occurrenceId) => (await listTimeSessionsForOccurrence(supabase, { userId, occurrenceId })).map(toSession),
+    async createRunningSession(input) {
+      const session = await createRunningTimeSession(supabase, {
+        user_id: userId, occurrence_id: input.occurrenceId, behavior_id: input.behaviorId, started_at: input.startedAt,
+      });
+      return session ? toSession(session) : null;
+    },
+    async stopRunningSession(input) {
+      const session = await stopRunningTimeSession(supabase, { userId, ...input });
+      return session ? toSession(session) : null;
+    },
+    resetSessions: (occurrenceId) => deleteTimeSessionsForOccurrence(supabase, { userId, occurrenceId }),
+  };
 }
 
 export function occurrenceErrorToActionState(
