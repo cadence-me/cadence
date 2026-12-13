@@ -19,7 +19,11 @@ export async function purgeAccountSyncTombstones(client: AppSupabaseClient, sign
   let deleted = 0;
   for (let batch = 0; batch < ACCOUNT_SYNC_PURGE_MAX_BATCHES; batch += 1) {
     signal.throwIfAborted();
-    const { data, error } = await client.rpc("purge_account_sync_tombstones", { p_max_users: ACCOUNT_SYNC_PURGE_BATCH_USERS });
+    // The signal also cancels a call in flight, so a purge waiting on a lock cannot hold the
+    // occurrence sync response past the deadline.
+    const { data, error } = await client
+      .rpc("purge_account_sync_tombstones", { p_max_users: ACCOUNT_SYNC_PURGE_BATCH_USERS })
+      .abortSignal(signal);
     if (error) throw new Error("The account sync tombstone purge failed.");
     const purged = typeof data === "number" && Number.isSafeInteger(data) && data >= 0 ? data : 0;
     if (purged === 0) break;

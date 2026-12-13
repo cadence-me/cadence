@@ -11,12 +11,19 @@ vi.mock("@/lib/supabase/admin", () => ({ createServiceRoleClient: () => ({}) }))
 
 /** Ticket 410 (§2.3): the daily route purges change-index tombstones older than 90 days. */
 function rpcClient(results: Array<number | Error>) {
-  const rpc = vi.fn(async (name: string, args: Record<string, unknown>) => {
+  const signals: AbortSignal[] = [];
+  const rpc = vi.fn((name: string, args: Record<string, unknown>) => {
     void name; void args;
     const next = results.shift() ?? 0;
-    return next instanceof Error ? { data: null, error: next } : { data: next, error: null };
+    const reply = next instanceof Error ? { data: null, error: next } : { data: next, error: null };
+    // The Supabase RPC builder: abortSignal() returns the same awaitable request.
+    const request = {
+      abortSignal: (signal: AbortSignal) => { signals.push(signal); return request; },
+      then: (resolve: (value: typeof reply) => unknown, reject?: (reason: unknown) => unknown) => Promise.resolve(reply).then(resolve, reject),
+    };
+    return request;
   });
-  return { client: { rpc } as never, rpc };
+  return { client: { rpc } as never, rpc, signals };
 }
 
 afterEach(() => { vi.restoreAllMocks(); });
@@ -27,6 +34,13 @@ describe("account sync tombstone purge", () => {
     await expect(purgeAccountSyncTombstones(client, new AbortController().signal)).resolves.toBe(52);
     expect(rpc).toHaveBeenCalledTimes(3);
     expect(rpc).toHaveBeenCalledWith("purge_account_sync_tombstones", { p_max_users: 100 });
+  });
+
+  it("passes the deadline's signal to every purge request, so a stalled call is cancelled", async () => {
+    const { client, signals } = rpcClient([3, 0]);
+    const controller = new AbortController();
+    await purgeAccountSyncTombstones(client, controller.signal);
+    expect(signals).toEqual([controller.signal, controller.signal]);
   });
 
   it("stops after the batch limit even when rows remain", async () => {
