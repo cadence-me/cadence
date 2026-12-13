@@ -19,6 +19,7 @@ mod category;
 pub mod command_ledger;
 mod day_note;
 mod db;
+pub mod delta;
 mod export;
 mod import;
 mod import_write;
@@ -42,6 +43,8 @@ mod travel;
 mod account_mode_tests;
 #[cfg(test)]
 mod boundary_tests;
+#[cfg(test)]
+mod delta_tests;
 #[cfg(test)]
 mod journal_tests;
 #[cfg(test)]
@@ -439,6 +442,15 @@ pub enum Request {
         backup_path: Option<String>,
         completed_at: String,
         writes: Vec<AccountSyncWrite>,
+        /// Ticket 410: the change log's mark read with L (`readImportSnapshot.logMark`), the
+        /// row hash of each entity of `baseline_json` in its order, and the hosted cursor.
+        /// Absent (today's runtime): the baseline stays `baseline_json` and the log is cleared.
+        #[serde(default)]
+        log_mark: Option<i64>,
+        #[serde(default)]
+        row_hashes: Option<Vec<String>>,
+        #[serde(default)]
+        cursor: Option<delta::SyncCursor>,
     },
     ManageCategories {
         profile_id: String,
@@ -703,6 +715,9 @@ pub fn execute(db: &mut Connection, request: Request) -> Result<Value> {
         backup_path,
         completed_at,
         writes,
+        log_mark,
+        row_hashes,
+        cursor,
     } = &request
     {
         let tx = db
@@ -736,6 +751,16 @@ pub fn execute(db: &mut Connection, request: Request) -> Result<Value> {
         tx.execute("DELETE FROM tombstones WHERE user_id=?1 AND mutation_id IN (SELECT mutation_id FROM mutation_outbox WHERE user_id=?1 AND sequence<=?2 AND synced_at IS NOT NULL)", params![profile_id,outbox_high_water]).map_err(error)?;
         tx.execute("INSERT INTO sync_cursors(user_id,name,value,updated_at) VALUES(?1,'account-sync',?2,?3) ON CONFLICT(user_id,name) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at", params![profile_id,baseline_fingerprint,completed_at]).map_err(error)?;
         account::clear_day_note_checkpoints(&tx, profile_id, hosted_user_id, idempotency_key, day_note_checkpoint_keys)?;
+        // Ticket 410: the baseline as rows, then the log up to r and the hydration's own
+        // settled writes (design §5.5, "First link").
+        match (row_hashes, log_mark) {
+            (Some(hashes), Some(mark)) => {
+                delta::replace_baseline(&tx, profile_id, baseline_json, hashes, cursor.as_ref(), completed_at)?;
+                delta::compact_full(&tx, profile_id, *mark)?;
+            }
+            (None, None) if cursor.is_none() => delta::clear_delta_state(&tx, profile_id)?,
+            _ => return Err("Account baseline is invalid.".into()),
+        }
         tx.execute(
             "DELETE FROM account_first_link_attempts WHERE local_profile_id=?1",
             [profile_id],

@@ -92,8 +92,133 @@ pub fn snapshot(db: &Connection, profile_id: &str) -> Result<Value> {
         "periods":super::period::owned_if_present(db,profile_id)?,
         "sourceLinks":owned_if_table::<BehaviorSourceLink>(db,profile_id)?,
         "sourceMatches":owned_if_table::<OccurrenceSourceMatch>(db,profile_id)?,
-        "occurrenceMoves":owned_if_table::<OccurrenceMove>(db,profile_id)?
+        "occurrenceMoves":owned_if_table::<OccurrenceMove>(db,profile_id)?,
+        // Ticket 410: the change log's mark, read in the same read transaction as these rows,
+        // so a full round's r is read with L (design §5.3).
+        "logMark":super::delta::log_mark(db)?
     }))
+}
+
+/// Which rows of one kind [`snapshot_rows`] reads.
+pub enum RowFilter<'a> {
+    All,
+    /// By `id` (the entity id).
+    Ids(&'a [String]),
+    /// Rows whose columns `fields` equal one of `values` exactly, as text. `(kind, fields)`
+    /// must be a row of `delta::LOOKUP_FIELDS`.
+    Match { fields: &'a [String], values: &'a [Vec<String>] },
+}
+
+/// The raw local rows of one synced kind, by entity id (design §5.7): for every kind but the
+/// profile, exactly the element [`snapshot`] returns for that key (`graphs` members for
+/// Behaviors, schedules and slots); for the profile, `{profile, travelSettings}` as
+/// [`snapshot`] returns them. The same `SELECT *` reads as [`snapshot`]'s, with a filter;
+/// [`snapshot`] keeps its own readers because its saved order matters.
+pub fn snapshot_rows(
+    db: &Connection,
+    profile_id: &str,
+    kind: super::sync_apply::AccountSyncEntityKind,
+    filter: &RowFilter,
+) -> Result<Vec<(String, Value)>> {
+    use super::sync_apply::AccountSyncEntityKind as K;
+    match kind {
+        K::Profile => {
+            if matches!(filter, RowFilter::Match { .. }) {
+                return Err("Account synchronization result is invalid.".into());
+            }
+            if let RowFilter::Ids(ids) = filter {
+                if !ids.iter().any(|id| id == "profile") {
+                    return Ok(vec![]);
+                }
+            }
+            Ok(vec![("profile".into(), json!({"profile":db::profile(db)?,"travelSettings":super::travel::read_value(db,profile_id)?}))])
+        }
+        K::Category => kind_rows::<Category>(db, profile_id, kind, filter),
+        K::Behavior => kind_rows::<Behavior>(db, profile_id, kind, filter),
+        K::Schedule => kind_rows::<BehaviorSchedule>(db, profile_id, kind, filter),
+        K::ScheduleSlot => kind_rows::<BehaviorScheduleSlot>(db, profile_id, kind, filter),
+        K::DefinitionEvent => kind_rows::<BehaviorDefinitionEvent>(db, profile_id, kind, filter),
+        K::ConfigurationEvent => kind_rows::<BehaviorConfigurationEvent>(db, profile_id, kind, filter),
+        K::Occurrence => kind_rows::<Occurrence>(db, profile_id, kind, filter),
+        K::StatusEvent => kind_rows::<OccurrenceStatusEvent>(db, profile_id, kind, filter),
+        K::TimeSession => kind_rows::<OccurrenceTimeSession>(db, profile_id, kind, filter),
+        K::ImportRun => kind_rows::<BehaviorLogImportRun>(db, profile_id, kind, filter),
+        K::Mapping => kind_rows::<BehaviorLogImportRecordMapping>(db, profile_id, kind, filter),
+        K::ImportedNote => kind_rows::<ImportedNote>(db, profile_id, kind, filter),
+        K::ImportedIntervention => kind_rows::<ImportedIntervention>(db, profile_id, kind, filter),
+        K::ReminderDelivery => kind_rows::<ReminderDelivery>(db, profile_id, kind, filter),
+        K::NoteShortcutState => kind_rows::<NoteShortcutState>(db, profile_id, kind, filter),
+        K::PlaceLabelSettings => kind_rows::<PlaceLabelSettings>(db, profile_id, kind, filter),
+        K::PlaceMarker => kind_rows::<PlaceMarker>(db, profile_id, kind, filter),
+        K::CompletionPlaceLabel => kind_rows::<CompletionPlaceLabel>(db, profile_id, kind, filter),
+        K::WhereSuggestionDismissal => kind_rows::<WhereSuggestionDismissal>(db, profile_id, kind, filter),
+        K::DayNote => kind_rows::<DayNote>(db, profile_id, kind, filter),
+        K::BehaviorSourceLink => kind_rows::<BehaviorSourceLink>(db, profile_id, kind, filter),
+        K::OccurrenceSourceMatch => kind_rows::<OccurrenceSourceMatch>(db, profile_id, kind, filter),
+        K::OccurrenceMove => kind_rows::<OccurrenceMove>(db, profile_id, kind, filter),
+        K::Period => kind_rows::<Period>(db, profile_id, kind, filter),
+    }
+}
+
+/// The `match` query over L (?1 profile): one field takes a JSON array of values as ?2;
+/// several fields take one tuple as ?2, ?3, …. `fields` must already be checked against
+/// `delta::LOOKUP_FIELDS` (`delta_tests` checks each plan uses an index).
+pub(super) fn local_match_sql(table: &str, fields: &[String]) -> String {
+    let base = format!("SELECT * FROM {table} WHERE user_id=?1");
+    if let [field] = fields {
+        format!("{base} AND {field} IN (SELECT value FROM json_each(?2))")
+    } else {
+        let condition = fields
+            .iter()
+            .enumerate()
+            .map(|(index, field)| format!(" AND {field}=?{}", index + 2))
+            .collect::<String>();
+        format!("{base}{condition}")
+    }
+}
+
+fn kind_rows<T: StoredRow>(
+    db: &Connection,
+    profile_id: &str,
+    kind: super::sync_apply::AccountSyncEntityKind,
+    filter: &RowFilter,
+) -> Result<Vec<(String, Value)>> {
+    let base = format!("SELECT * FROM {} WHERE user_id=?1", T::TABLE);
+    let profile: rusqlite::types::Value = profile_id.to_string().into();
+    let rows: Vec<T> = match filter {
+        RowFilter::All => db::read(db, &base, &[profile])?,
+        RowFilter::Ids(ids) => db::read(
+            db,
+            &format!("{base} AND id IN (SELECT value FROM json_each(?2))"),
+            &[profile, json!(ids).to_string().into()],
+        )?,
+        RowFilter::Match { fields, values } => {
+            super::delta::lookup_fields(kind, fields)?;
+            if values.iter().any(|tuple| tuple.len() != fields.len()) {
+                return Err("Account synchronization result is invalid.".into());
+            }
+            let sql = local_match_sql(T::TABLE, fields);
+            if fields.len() == 1 {
+                let wanted: Vec<&String> = values.iter().map(|tuple| &tuple[0]).collect();
+                db::read(db, &sql, &[profile, json!(wanted).to_string().into()])?
+            } else {
+                let mut rows = Vec::new();
+                for tuple in values.iter() {
+                    let mut parameters = vec![profile.clone()];
+                    parameters.extend(tuple.iter().map(|value| value.clone().into()));
+                    rows.extend(db::read::<T>(db, &sql, &parameters)?);
+                }
+                rows
+            }
+        }
+    };
+    let mut output = std::collections::BTreeMap::new();
+    for row in rows {
+        let value = serde_json::to_value(&row).map_err(|_| "A local row could not be encoded.")?;
+        let id = value["id"].as_str().ok_or("A stored row does not match the current model.")?.to_string();
+        output.insert(id, value);
+    }
+    Ok(output.into_iter().collect())
 }
 
 /// Ticket 320: rows of a table a migration added later; an older schema has none.
@@ -509,6 +634,12 @@ pub fn apply(db: &Connection, request: &Request) -> Result<Value> {
         Ok(()) => {
             db.execute_batch("RELEASE behaviorlog_product_write")
                 .map_err(error)?;
+            // Ticket 410: after a local BehaviorLog restore the next account sync round is
+            // full (design §5.5).
+            if plan.mode.is_restore() {
+                db.execute("UPDATE account_sync_baselines SET force_full=1 WHERE local_profile_id=?1", params![profile_id])
+                    .map_err(error)?;
+            }
             run.status = "applied".into();
             run.failure_message = None;
             run.dry_run_summary
