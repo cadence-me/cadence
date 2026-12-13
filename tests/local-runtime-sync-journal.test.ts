@@ -184,7 +184,7 @@ describe("the persisted two-commit sync journal (Ticket 408)", () => {
     await expect(synchronizeAccount(watched, PROFILE)).resolves.toMatchObject({ state: "current" });
     expect(seen).toHaveLength(1);
     expect(seen[0]).toMatchObject({
-      schemaVersion: 1, accountLinkId: USER, profileId: PROFILE, idempotencyKey: expect.stringMatching(/^[a-f0-9]{64}$/), mergedFingerprint: expect.stringMatching(/^[a-f0-9]{64}$/),
+      schemaVersion: 2, mode: "full", accountLinkId: USER, profileId: PROFILE, idempotencyKey: expect.stringMatching(/^[a-f0-9]{64}$/), mergedFingerprint: expect.stringMatching(/^[a-f0-9]{64}$/),
       localWrites: [expect.objectContaining({ kind: "category", id: "web" })], hostedWrites: [expect.objectContaining({ kind: "category", id: "mac" })],
       localRows: [expect.objectContaining({ id: "web", value: expect.objectContaining({ name: "Work" }) })], firstLink: false,
     });
@@ -381,7 +381,7 @@ describe.skipIf(!process.env.CADENCE_SQLITE_CONTRACT)("the durable sync journal 
     const base = realPorts(world);
     const watched: AccountSyncPorts = { ...base, http: { ...base.http, applyAccountSyncPlan: async (payload) => { seen.push(await journalEntry()); return base.http.applyAccountSyncPlan(payload); } } };
     await expect(synchronizeAccount(watched, world.profileId)).resolves.toMatchObject({ state: "current" });
-    expect(seen).toEqual([expect.objectContaining({ schemaVersion: 1, accountLinkId: USER, profileId: world.profileId, firstLink: false,
+    expect(seen).toEqual([expect.objectContaining({ schemaVersion: 2, mode: "full", accountLinkId: USER, profileId: world.profileId, firstLink: false,
       localWrites: [expect.objectContaining({ kind: "category", id: world.adminId })], hostedWrites: [expect.objectContaining({ kind: "category" })] })]);
     await expect(journalEntry()).resolves.toBeNull();
     await expectRealConverges(world);

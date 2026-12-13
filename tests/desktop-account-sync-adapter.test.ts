@@ -103,6 +103,8 @@ describe("desktop account sync adapter", () => {
       if (command === "auth_account_sync_context") return context;
       // Ticket 414: the sync first reads the durable journal; there is no entry.
       if (command === "auth_read_sync_journal") return null;
+      // Ticket 410: no delta state saved (a baseline from before SQLite 0035): the round is full.
+      if (command === "auth_read_sync_delta_context") return null;
       if (args?.request.operation === "readImportSnapshot") return emptyPortabilitySnapshot();
       if (args?.request.operation === "validateAccountSyncSnapshot") throw "Update Cadence before synchronizing account data.";
       throw new Error("Unexpected native write");
@@ -110,7 +112,7 @@ describe("desktop account sync adapter", () => {
     const rpc = vi.fn(() => ({ abortSignal: vi.fn(async () => ({ data: hosted, error: null })) }));
     await expect(synchronizeAccount("local", { rpc } as unknown as SupabaseClient)).resolves.toEqual({ state: "update_required", message: "Update required to synchronize" });
     expect(rpc).toHaveBeenCalledExactlyOnceWith("read_account_sync_snapshot", { contract: ACCOUNT_SYNC_CONTRACT });
-    expect(native.invoke.mock.calls.some(([name, args]) => name === "auth_complete_account_sync" || args?.request.operation === "applyAccountSync")).toBe(false);
+    expect(native.invoke.mock.calls.some(([name, args]) => name === "auth_complete_account_sync" || args?.request?.operation === "applyAccountSync")).toBe(false);
   });
 
   it("converts the legacy first-link portability baseline and produces a real planner result", async () => {

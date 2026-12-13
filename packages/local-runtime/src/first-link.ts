@@ -8,9 +8,9 @@ import type { BehaviorLogImportMergePreviewResult } from "@cadence/core/types/be
 import type { PortabilitySnapshot } from "@cadence/core/types/portability-rows";
 import type { Json } from "@cadence/core/types/json";
 import { accountSyncBaselineFingerprint, accountSyncFingerprint, resolveAccountSync, resolveFirstLinkReplacement, resolveReviewedAccountSync, type AccountSyncConflict, type AccountSyncConflictDecision, type AccountSyncEntity, type AccountSyncPlan, type AccountSyncSnapshot } from "@cadence/core/resolvers/account-sync.resolver";
-import { applyHostedAccountSync, dayNoteRecovery, normalizeAccountSyncBaseline, portabilityEntities, readHostedAccountSyncEnvelope, type AccountSyncInputs, type HostedEnvelope } from "./account-sync";
+import { applyHostedAccountSync, dayNoteRecovery, normalizeAccountSyncBaseline, portabilityEntities, readHostedAccountSyncEnvelope, syncBaselineRows, type AccountSyncInputs, type HostedApplyResult, type HostedEnvelope } from "./account-sync";
 import { canonicalJson } from "./canonical-json";
-import type { FirstLinkAttempt, FirstLinkChoice, FirstLinkPorts } from "./ports";
+import type { AccountSyncPortabilitySnapshot, FirstLinkAttempt, FirstLinkChoice, FirstLinkPorts } from "./ports";
 
 // Ticket 408: the first account link, moved from apps/desktop/src/account/first-link.ts. Every
 // effect goes through the ports; behaviour, texts and errors are unchanged.
@@ -86,7 +86,7 @@ export async function finishReviewedFirstAccountLink(ports: FirstLinkPorts, inpu
   const privateImport = input.reviewed.attempt.choice === "import" && firstLinkIncludesTravel(parseAccountSyncSnapshot(input.reviewed.attempt.preAttemptBaselineJson));
   const current: AccountSyncInputs = { ...input.reviewed.inputs, local: privateImport ? preparePrivateFirstLinkImport(rawLocal, hosted).local : rawLocal, hosted: { fingerprint: hosted.fingerprint, entities: hosted.entities },
     ...(local.dayNotes?.length ? await dayNoteRecovery(ports, hosted.userId) : {}),
-    hostedFingerprint: hosted.fingerprint, outboxHighWater: local.revision };
+    hostedFingerprint: hosted.fingerprint, outboxHighWater: local.revision, logMark: local.logMark, hostedCursor: hosted.cursor ?? null };
   const plan = resolveReviewedAccountSync({ ...current, firstLink: true, reviewedFingerprints: {
     baseline: accountSyncBaselineFingerprint(input.reviewed.inputs.baseline), local: accountSyncFingerprint(input.reviewed.inputs.local), hosted: input.reviewed.inputs.hostedFingerprint,
   }, decisions: input.decisions, noteShortcutExclusionPolicy: input.reviewed.attempt.choice === "import" ? "preserve" : "discard_local" });
@@ -204,7 +204,7 @@ export function localChangedSinceFirstLinkAttempt(snapshot: Parameters<typeof po
   return firstLinkLocalFingerprint(snapshot) !== originalFingerprint;
 }
 
-export async function reconcileLocalFromHosted(ports: FirstLinkPorts, profileId: string, hostedUserId: string, hosted: HostedEnvelope, local: PortabilitySnapshot, choice: Choice,
+export async function reconcileLocalFromHosted(ports: FirstLinkPorts, profileId: string, hostedUserId: string, hosted: HostedEnvelope, local: AccountSyncPortabilitySnapshot, choice: Choice,
   attemptId: string, localFingerprint: string, hostedFingerprint: string, backupPath: string | null, preAttemptBaselineJson: string) {
   const localSnapshot: AccountSyncSnapshot = { entities: portabilityEntities(local) };
   const hostedSnapshot: AccountSyncSnapshot = { fingerprint: hosted.fingerprint, entities: hosted.entities };
@@ -217,7 +217,8 @@ export async function reconcileLocalFromHosted(ports: FirstLinkPorts, profileId:
     localUnchanged: !localChangedSinceFirstLinkAttempt(local, localFingerprint), outboxHighWater: local.revision });
   if (plan.conflicts.length) return { inputs, conflicts: plan.conflicts };
   const localWrites = privateImport ? resolveFirstLinkReplacement({ ...inputs, local: localSnapshot, hosted: { entities: plan.mergedEntities } }).localWrites : plan.localWrites;
-  const applied = await applyFirstLinkPlan(ports, profileId, inputs, { ...plan, localWrites }, { hostedUserId, choice, attemptId,
+  // Ticket 410 (B4): the first link's baseline rows carry the local read's log mark and the hosted cursor.
+  const applied = await applyFirstLinkPlan(ports, profileId, { ...inputs, logMark: local.logMark, hostedCursor: hosted.cursor ?? null }, { ...plan, localWrites }, { hostedUserId, choice, attemptId,
     localFingerprint, hostedFingerprint, expectedRevision: local.revision, backupPath });
   return { baseline: applied.snapshot };
 }
@@ -251,12 +252,13 @@ async function applyFirstLinkPlan(ports: FirstLinkPorts, profileId: string, inpu
   const completedAt = instantNow(ports);
   if (guard.choice === "ignore" && plan.hostedWrites.length) throw new Error("Ignore cannot write hosted account data.");
   const applyHosted = guard.choice === "ignore"
-    ? async () => ({ fingerprint: inputs.hostedFingerprint, snapshot: inputs.hosted })
+    ? async (): Promise<Pick<HostedApplyResult, "fingerprint" | "cursor"> & { snapshot: unknown }> => ({ fingerprint: inputs.hostedFingerprint, snapshot: inputs.hosted, cursor: inputs.hostedCursor })
     : () => applyHostedAccountSync(ports, inputs, plan, ports.clock.now(), { profileId, firstLink: true });
   return applyVerifiedFirstLinkPlan(plan.fingerprints.merged, applyHosted, async (applied) => {
     const baseline = normalizeAccountSyncBaseline(applied.snapshot as AccountSyncSnapshot | PortabilitySnapshot);
     await ports.firstLinkStore.applyFirstLinkAccountSync({ profileId, ...guard, idempotencyKey: plan.idempotencyKey!, baselineFingerprint: accountSyncBaselineFingerprint(baseline),
-      baselineJson: canonicalJson(baseline), dayNoteCheckpointKeys: inputs.dayNoteCheckpointKeys ?? [], completedAt, writes: [...plan.localWrites] });
+      baselineJson: canonicalJson(baseline), dayNoteCheckpointKeys: inputs.dayNoteCheckpointKeys ?? [], completedAt, writes: [...plan.localWrites],
+      ...syncBaselineRows(inputs.logMark, baseline, applied.cursor) });
     // The first link recorded its result: a durable journal entry is done (Ticket 408). An
     // in-memory one stays until the next sync, as Ticket 406's remembered plan did.
     if (plan.idempotencyKey && ports.store.journal.durable) await ports.store.journal.clear(plan.idempotencyKey);

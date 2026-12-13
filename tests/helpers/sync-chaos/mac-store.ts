@@ -26,6 +26,10 @@ const ACCOUNT_COMMANDS = new Set([
   // Ticket 414: the durable sync journal and the Occurrence command ledger.
   "auth_write_sync_journal", "auth_read_sync_journal", "auth_clear_sync_journal",
   "occurrence_command_read", "occurrence_command_record",
+  // Ticket 410: the delta round's store commands.
+  "auth_read_sync_delta_context", "auth_sync_lookups", "auth_read_sync_rows", "auth_apply_account_sync_delta",
+  "auth_advance_sync_cursor", "auth_record_sync_lost_reply", "auth_read_sync_baseline_hashes", "auth_append_sync_log",
+  "auth_record_sync_check",
 ]);
 
 export const INJECTED_NATIVE_FAULT = "Injected native fault";
