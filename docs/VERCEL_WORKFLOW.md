@@ -125,6 +125,15 @@ Rules:
   the mode. The owner's November 12 decision keeps the production flag unset.
   `docs/OPERATIONS.md`, "Daily Brief device-model mode (Ticket 298)", holds rotation
   and rollback.
+- Ticket 409 future iPhone app, application project only, all unset until iPhone
+  activation. `APPLE_IOS_TEAM_ID` and `APPLE_IOS_BUNDLE_ID` turn on
+  `/.well-known/apple-app-site-association` (404 while either is blank or malformed).
+  `APPLE_APNS_KEY_ID`, `APPLE_APNS_PRIVATE_KEY` (the `.p8` contents, sensitive) and
+  `APPLE_APNS_ENVIRONMENT` (`sandbox` or `production`) configure the Live Activity
+  sender, which has no caller yet. All are server-only; never prefix them with
+  `NEXT_PUBLIC_` or `VITE_`. Setting them is an owner-gated rollout step; redeploy
+  after a change. `docs/OPERATIONS.md`, "iPhone push and associated domains
+  (Ticket 409)".
 
 ## Supabase Auth
 
