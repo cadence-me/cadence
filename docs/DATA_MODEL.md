@@ -1416,7 +1416,9 @@ on the web (`lib/services/occurrence.service.ts`) and in the local runtime
   event yet) for status and mark details, `expectedSessionId` (null: none running) for time
   sessions, `expectedNote` for the Note (required, as before). A stored state that differs
   refuses the command and writes nothing; so does the store's own compare-and-set when the row
-  changed between the read and the commit.
+  changed between the read and the commit. For time sessions the write targets the session that
+  was checked: a session that replaced it before the write is a `session_changed` conflict, so
+  Stop never stops a session the caller did not see.
 
 A refusal is an `OccurrenceCommandConflict` (an `Error`) with `code` (`status_changed`,
 `latest_event_changed`, `session_changed`, `note_changed`, `command_reused`), `expected` and
@@ -1432,7 +1434,8 @@ Where replay is kept:
   every write by id, so a command never writes twice, including after a restart (the store
   refuses the second request with the text above, as a `command_reused` conflict). The original
   outcome is returned from an in-memory ledger within one run of the app; after a restart, once
-  the store can read a write back by id (`docs/DESKTOP_DATA_MODEL.md`, Ticket 408 follow-up).
+  the store keeps the ledger (`occurrence_command_ledger`, `docs/DESKTOP_DATA_MODEL.md`, Ticket
+  408 follow-up).
 - **Web**: no hosted ledger exists yet, so `commandId` replays only with a ledger passed by the
   caller. Without one, a repeated command is refused by its expectations (a status replay with
   `expectedLatestEventId` sees the event it wrote) instead of being applied twice. A durable web

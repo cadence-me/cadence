@@ -34,7 +34,7 @@ export const macOccurrencePort: LocalOccurrenceStorePort = {
 /**
  * Commands replayed by `commandId` within this run of the app, per profile. Across a restart the
  * outbox still refuses a second write with the same id (a typed `command_reused` conflict); it
- * returns the original outcome once the store can read it back (Ticket 408's Rust follow-up).
+ * returns the original outcome once the store keeps the ledger (Ticket 408's Rust follow-up).
  */
 const ledgers = new Map<string, OccurrenceCommandLedger>();
 export function localOccurrenceLedger(profileId: string): OccurrenceCommandLedger {

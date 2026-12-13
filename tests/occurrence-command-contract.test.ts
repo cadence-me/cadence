@@ -36,6 +36,15 @@ class Stored {
   private ids = 0;
   id() { return `00000000-0000-4000-8000-${String(++this.ids).padStart(12, "0")}`; }
   latest() { return this.events.at(-1)?.id ?? null; }
+  /** Runs once, right after the next read of the sessions: a change made between a read and the write. */
+  afterSessionsRead: (() => void) | null = null;
+  readSessions() {
+    const rows = this.sessions.map((row) => ({ ...row }));
+    const change = this.afterSessionsRead;
+    this.afterSessionsRead = null;
+    change?.();
+    return rows;
+  }
 
   transition(input: { expectedStatus: string; expectedLatestEventId: string | null; status: string; completedAt: string | null; statusMarkedAt: string | null;
     event: { id?: string; previousStatus?: string | null; status: string; statusSemantics?: string; status_semantics?: string } | null }) {
@@ -100,7 +109,7 @@ vi.mock("@/lib/db/behaviors.repo", async (importOriginal) => ({
 }));
 vi.mock("@/lib/db/timeSessions.repo", async (importOriginal) => ({
   ...await importOriginal<typeof import("@/lib/db/timeSessions.repo")>(),
-  listTimeSessionsForOccurrence: vi.fn(async () => stored.sessions.map((row) => ({ ...row }))),
+  listTimeSessionsForOccurrence: vi.fn(async () => stored.readSessions()),
   createRunningTimeSession: vi.fn(async (_client: unknown, row: { user_id: string; occurrence_id: string; behavior_id: string; started_at: string }) =>
     stored.start({ ...row, stopped_at: null, created_at: NOW.toString(), updated_at: NOW.toString() })),
   stopRunningTimeSession: vi.fn(async (_client: unknown, input: { sessionId: string; stoppedAt: string }) => stored.stop(input.sessionId, input.stoppedAt)),
@@ -125,7 +134,7 @@ function localPort(): LocalOccurrenceStorePort {
   };
   return {
     readOccurrence: async () => stored.occurrence,
-    readOccurrenceHistory: async () => ({ statusEvents: [...stored.events], timeSessions: stored.sessions.map((row) => ({ ...row })) }),
+    readOccurrenceHistory: async () => ({ statusEvents: [...stored.events], timeSessions: stored.readSessions() }),
     readBehaviors: async () => [{ id: BEHAVIOR_ID, active: true, timezone: "UTC" }],
     applyStatusTransition: journaled((input) => stored.transition(input)),
     applyParentSlotStatusTransition: async () => { throw new Error("unused"); },
@@ -235,6 +244,34 @@ describe("the Occurrence command contract (Ticket 408, IOS-190c)", () => {
       { occurrenceId: OCCURRENCE_ID, nextStatus: "completed", now: NOW }));
     expect(conflict).toMatchObject({ code: "status_changed", message: STALE_STATUS });
     expect(stored.occurrence.status).toBe("not_completed");
+  });
+
+  it("a session that replaced the expected one between the check and the write is a conflict, never the session written", async () => {
+    const SEEN = "88888888-8888-4888-8888-888888888888";
+    const row = (id: string) => ({ id, user_id: USER, occurrence_id: OCCURRENCE_ID, behavior_id: BEHAVIOR_ID, started_at: NOW.toString(),
+      stopped_at: null, created_at: NOW.toString(), updated_at: NOW.toString() }) as LocalTimeSessionRow;
+    const run = async (path: Path) => {
+      // Stop: the caller saw SEEN running; another device stops it and starts another before the write.
+      stored.start(row(SEEN));
+      stored.afterSessionsRead = () => { stored.stop(SEEN, NOW.toString()); stored.start(row("99999999-9999-4999-8999-999999999999")); };
+      const stop = await conflictOf(path.stop({ expectedSessionId: SEEN }));
+      const afterStop = { writes: stored.writes, running: stored.sessions.filter((session) => session.stopped_at === null).map((session) => session.id) };
+      // Start: the caller saw a session running; it stops before the write, so nothing is started.
+      stored.afterSessionsRead = () => { stored.stop("99999999-9999-4999-8999-999999999999", NOW.toString()); };
+      const running = stored.sessions.find((session) => session.stopped_at === null)!.id;
+      const start = await conflictOf(path.start({ expectedSessionId: running }));
+      return { stop, afterStop, start, writes: stored.writes, sessions: stored.sessions.length };
+    };
+    const onWeb = await run(webPath(createMemoryOccurrenceCommandLedger()));
+    stored = new Stored();
+    const onLocal = await run(localPath(createMemoryOccurrenceCommandLedger()));
+    expect(onLocal).toEqual(onWeb);
+    expect(onWeb).toEqual({
+      stop: expect.objectContaining({ code: "session_changed", expected: SEEN, actual: ["99999999-9999-4999-8999-999999999999"] }),
+      afterStop: { writes: 3, running: ["99999999-9999-4999-8999-999999999999"] },
+      start: expect.objectContaining({ code: "session_changed", expected: "99999999-9999-4999-8999-999999999999", actual: null }),
+      writes: 4, sessions: 2,
+    });
   });
 
   it("on the Mac, the command id is the write's id: after a restart (the in-memory ledger gone) a replay is refused by the store, never applied twice", async () => {

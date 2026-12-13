@@ -378,7 +378,7 @@ export async function startOccurrenceTimeSession(
     occurrenceId: input.occurrenceId, expectedSessionId: input.expectedSessionId,
   }, async () => {
     await expectRunningSession(store, input.occurrenceId, input.expectedSessionId);
-    return startOccurrenceTimeTracking(store, input.occurrenceId, input.now);
+    return startOccurrenceTimeTracking(writingExpectedSession(store, input.expectedSessionId), input.occurrenceId, input.now);
   });
 }
 
@@ -392,8 +392,32 @@ export async function stopOccurrenceTimeSession(
     occurrenceId: input.occurrenceId, expectedSessionId: input.expectedSessionId,
   }, async () => {
     await expectRunningSession(store, input.occurrenceId, input.expectedSessionId);
-    return stopOccurrenceTimeTracking(store, input.occurrenceId, input.now);
+    return stopOccurrenceTimeTracking(writingExpectedSession(store, input.expectedSessionId), input.occurrenceId, input.now);
   });
+}
+
+/**
+ * The write targets the session that was checked. A session that replaced it between the check
+ * and the write is a conflict, not a target: Stop never stops a session the caller did not see,
+ * and Start never starts one when the caller saw another running. The store's own write then
+ * refuses when that session itself changed (it stops only a running row, starts only when none runs).
+ */
+function writingExpectedSession(store: TimeTrackingDataStore, expected: string | null | undefined): TimeTrackingDataStore {
+  if (expected === undefined) return store;
+  return {
+    readOccurrence: (id) => store.readOccurrence(id),
+    readBehavior: (id) => store.readBehavior(id),
+    listSessions: (occurrenceId) => store.listSessions(occurrenceId),
+    resetSessions: (occurrenceId, sessions) => store.resetSessions(occurrenceId, sessions),
+    async createRunningSession(input) {
+      if (expected !== null) throw new OccurrenceCommandConflict("session_changed", expected, null);
+      return store.createRunningSession(input);
+    },
+    async stopRunningSession(input) {
+      if (input.sessionId !== expected) throw new OccurrenceCommandConflict("session_changed", expected, [input.sessionId]);
+      return store.stopRunningSession(input);
+    },
+  };
 }
 
 async function expectRunningSession(store: TimeTrackingDataStore, occurrenceId: string, expected: string | null | undefined) {

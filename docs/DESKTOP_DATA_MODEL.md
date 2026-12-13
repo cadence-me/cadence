@@ -1196,8 +1196,8 @@ every write by id (`mutation_outbox.mutation_id` is unique) and refuses another 
 the same id ("The mutation ID was already used for a different plan."), so one command never
 writes twice, even after a restart; the runtime turns that refusal into a typed
 `command_reused` conflict. A replay that returns the original outcome works within one run of
-the app (an in-memory ledger per profile); after a restart it needs the store to read a write
-back by id (the follow-up below). Today's actions pass no `commandId`, so they behave as before.
+the app (an in-memory ledger per profile); after a restart it needs the store to keep the
+ledger (the follow-up below). Today's actions pass no `commandId`, so they behave as before.
 
 **Rust follow-up (on the new crate after Ticket 407, SQLite migration 0034).** Two pieces;
 nothing else in the runtime changes, and no hosted change is needed (the receipt table already
@@ -1231,10 +1231,38 @@ holds what recovery reads).
    B24 case in `tests/desktop-sync-loop.test.ts` ("forgets the plan ... after a restart")
    becomes "recovers after a restart"; Rust tests for write/read/clear, the clearing inside
    `complete_account_sync`, and the cascade on disconnect.
-2. Command replay by id: a read operation `readMutation { profileId, mutationId }` →
-   `{ operation: string; requestJson: string; resultJson: string } | null` over
-   `mutation_outbox` (no write, no migration). The runtime's Mac ledger then reads a recorded
-   command back after a restart and returns its original outcome instead of the
-   `command_reused` refusal. Outbox rows are already retained (they are marked `synced_at`,
-   never deleted, except the reminder-plan rows, which carry no Occurrence command).
+2. Command replay by id: a table that keeps the runtime's own `OccurrenceCommandRecord`.
+   The outbox cannot serve: its `request_json` is the store-level payload (it carries `now`, a
+   random event id and the `mutationId`), not the command-level request the fingerprint is
+   taken over; its `result_json` is not the command's outcome (a status command returns
+   `{ result, timezone }`, a time-session command a `TimeTrackingActionResult` built from
+   re-reads); and an "already running" or "already stopped" no-op writes no outbox row.
+   Table `occurrence_command_ledger`:
+   `local_profile_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE`,
+   `command_id TEXT NOT NULL`, `operation TEXT NOT NULL CHECK (operation IN ('occurrence_status',
+   'parent_slot_status', 'occurrence_done_at', 'occurrence_not_done_reason', 'occurrence_note',
+   'time_session_start', 'time_session_stop'))`, `request_fingerprint TEXT NOT NULL CHECK
+   (length(request_fingerprint) = 64)`, `outcome_json TEXT NOT NULL CHECK (json_valid(outcome_json))`
+  , `created_at TEXT NOT NULL`, `PRIMARY KEY (local_profile_id, command_id)`;
+   `STRICT`. The values are exactly what `runOccurrenceCommand` in
+   `packages/core/src/services/occurrence.service.ts` computes: the ledger operation name, the
+   SHA-256 hex of `stableJson({ operation, request })`, and `JSON.stringify(outcome)`
+   (every outcome is plain JSON today). Commands:
+   - `occurrence_command_read { commandId: string }` → `{ operation: string;
+     requestFingerprint: string; outcome: unknown } | null` (the outcome parsed from
+     `outcome_json`).
+   - `occurrence_command_record { commandId: string; operation: string; requestFingerprint:
+     string; outcome: unknown }` → `null`. `INSERT OR IGNORE` in one `IMMEDIATE` transaction:
+     the first record of an id wins, as in the in-memory ledger.
+   - The disconnect paths that remove the local profile's data delete its rows (the cascade
+     covers profile removal).
+   The Mac adapter (`localOccurrenceLedger` in `apps/desktop/src/local-occurrence.service.ts`)
+   then returns a ledger over these two commands instead of the in-memory one. The record is
+   written after the command's write commits, as today: a quit between the two leaves the write
+   without a record, and the retry after the restart is still refused by the outbox
+   (`command_reused`), never applied twice. Tests to switch: the restart case in
+   `tests/occurrence-command-contract.test.ts` ("after a restart ... a replay is refused by the
+   store") becomes "after a restart a replay returns the original outcome" against the
+   contract binary; Rust tests for read, record (first wins), the operation check and the
+   cascade.
 
