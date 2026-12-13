@@ -861,10 +861,12 @@ export async function updateOccurrenceNote(
   options: OccurrenceCommandOptions = {},
 ): Promise<Occurrence> {
   const { persistNote, ...command } = input;
+  // The repository has no command id; the shared service already applied the contract.
+  const plain = <T extends { commandId?: string }>(plan: T): Omit<T, "commandId"> => { const copy = { ...plan }; delete copy.commandId; return copy; };
   return updateSharedOccurrenceNote({
     updateOccurrenceNote: persistNote
-      ? ({ commandId: _commandId, ...plan }) => persistNote(plan)
-      : ({ commandId: _commandId, ...plan }) => updateOccurrenceNoteIfExpected(supabase, { userId, ...plan }),
+      ? (plan) => persistNote(plain(plan))
+      : (plan) => updateOccurrenceNoteIfExpected(supabase, { userId, ...plain(plan) }),
   }, command, options);
 }
 

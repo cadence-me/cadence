@@ -115,8 +115,8 @@ const SUPABASE = {} as never;
 function localPort(): LocalOccurrenceStorePort {
   const outbox = new Map<string, { payload: string; result: unknown }>();
   const journaled = <I extends { mutationId: string; now: string }, R>(apply: (input: I) => R) => async (input: I): Promise<R> => {
-    const { now: _now, ...rest } = input;
-    const payload = JSON.stringify(rest);
+    // The outbox compares the whole request; `now` is left out here so one test can replay at another instant.
+    const payload = JSON.stringify(input, (key, item) => key === "now" ? undefined : item);
     const prior = outbox.get(input.mutationId);
     if (prior) { if (prior.payload !== payload) throw new Error(REUSED); return prior.result as R; }
     const result = apply(input);

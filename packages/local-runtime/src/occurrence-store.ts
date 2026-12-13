@@ -88,7 +88,9 @@ export function createLocalOccurrenceStore(scope: LocalStoreScope): OccurrenceDa
       return port.applyStatusTransition({ ...mutation(scope, commandId), ...plan, event: statusEvent(plan, context) });
     },
     async applyParentSlotStatusTransition({ commandId, parentBehaviorId, commits, expectedSlotStart }) {
-      const transitions = commits.map(({ commandId: _ignored, ...plan }) => {
+      const transitions = commits.map((commit) => {
+        const plan = { ...commit };
+        delete plan.commandId;
         const read = contexts.get(plan.occurrenceId);
         if (!read) throw new Error("Read the occurrence before changing its status.");
         return { ...plan, ...(expectedSlotStart ? { expectedSlotStart } : {}), event: statusEvent(plan, read) };
