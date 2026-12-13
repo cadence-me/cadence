@@ -418,7 +418,11 @@ Mac readers are strict, `docs/plans/2026-10-27-sync-compatibility.md` A.5):
   head moved after the receipt through writes the fingerprint ignores (`updated_at` only).
   Receipts stay as they are; no cursor is stored for a full apply.
 
-Every completed full round at 15 leaves the device with a baseline and a cursor that agree.
+Every completed full round at 15 leaves the device with a baseline and a cursor that agree
+in the sense of I1 (§5.2): the baseline is hosted at the cursor, except that when the cursor
+is the head below the apply's own seq `s`, the keys of `s` already hold their value at `s`
+(a seq another transaction took in between is not in the reply). Their change rows lie after
+the cursor, so the next delta read carries them and restores exact agreement (§12 I18).
 
 ### 3.2 `apply_account_sync_plan` with `mode: "delta"`
 
@@ -856,7 +860,12 @@ There are two invariants. Both are asserted by the simulator after every step (�
 
 - **I1:** while `force_full = 0` and the cursor is set, `account_sync_baseline_rows` equals
   hosted's projected snapshot at `(hosted_epoch, hosted_cursor)` for `cursor_contract`, row by
-  row under the row hash.
+  row under the row hash, except at keys whose change row carries a seq after the cursor:
+  there the baseline may already hold a later hosted value. Only a full reply at 15 whose
+  cursor is below its own seq leaves such keys (§3.1, §12 I18), and every one of them is in
+  the next delta read, so I1 holds exactly once the delta up to the head is read. A delta
+  read can therefore return a row equal to its baseline row; it is no change. The hosted
+  audit (§5.6) runs only at `head == cursor`, where no such key exists.
 - **I2:** every key whose local value (§5.7) and baseline row are **not same** has at least
   one entry in `sync_local_changes`. I2 is stated under same, not under the row hash, because
   the resolver and compaction work under same: a key in W whose L differs from H only where
@@ -1286,7 +1295,8 @@ Owned paths: `supabase/migrations/`, `packages/core/src/resolvers/`,
      session holds an open web write that has staged a key outside W; the apply passes step 2,
      the web write commits, and the apply must refuse with "hosted account changed". A
      concurrent-writer case checks that no 40P01 deadlock occurs between a multi-statement
-     product transaction and the apply.
+     product transaction and the apply. A full apply at 15 whose own seq lands after another
+     transaction's replies with the head it read (§12 I18).
 5. **RPC smoke:** `scripts/account-sync-rpc-smoke.mjs` gains contract-15 requests (delta read
    and delta apply), confirms that contracts 8–14 still get unchanged envelopes, and simulates
    a contract-16 kind addition: a contract-15 delta read never returns the new kind.
@@ -1554,7 +1564,7 @@ or in the code that holds it.
 | I15 | The SQL smokes commit real transactions through `dblink` to host `db` on the local stack's Docker network | `dblink` refuses a trusted loopback connection for a non-superuser; commit order, the race and the deadlock case need committed transactions |
 | I16 | Measured commit-time cost on the local stack: 74.6 ms for a 7,613-row insert (8.4 ms more while staging), against the §1 estimate of about 70 ms in all; a 20-row update adds 0.36 ms and 0.52 ms | Recorded in `docs/DATA_MODEL.md`; the hosted figure will differ |
 | I17 | The equivalence property test (`tests/account-sync-delta-equivalence.test.ts`) draws histories from a pure generator in `tests/helpers/account-sync-delta.ts`, not from the simulator's operation generators named in §4.3. It covers the simulator's families as graph edits: Occurrence marks, notes, deletes, regenerated twins and added completed Occurrences; time sessions; slot add, move and delete; schedule delete; reconfiguration; renames and recategorization; Behavior archive, end (with the later empty Occurrences removed), delete and routine attach or detach; day notes, place labels, reminders and the time zone. Imports, mappings, periods and source links are not generated | The simulator's operations (`tests/helpers/sync-chaos/ops.ts`) are asynchronous edits through the Mac store and the hosted database, so they cannot drive a pure core test. The simulator's own delta-first campaigns (§8.5, Part D) run those operations against W |
-| I18 | Part A fix, chaos seed 52 (`20261213140000`). The full apply at 15 checks `mergedFingerprint` against the snapshot read with the head before `set constraints all immediate`, as contracts 8 to 14 do, and replies with that snapshot; its cursor is its own seq `s` only when `s` is that head plus one and every key of `s` projects as in the reply, otherwise that head. A delta apply whose post-trigger W differs from the merge refuses with the force-full hint instead of "…differs from the accepted merge." (§3.1, §3.2 step 5; D1 and S11 answered the cursor and T, not the merge check) | Migration B checked the merge after the deferred triggers. `verify_behavior_routine` fills a parent's default shared times when a written child's parent has none, a row the device's merge does not hold, so at 15 every retry refused and the device stalled (seed 52: a BehaviorLog restore on a Mac cleared a parent's shared times and archived its sub-behavior). At 14 the same round applies and the fill arrives as a hosted change next round. A cursor below `s` only makes the device reread rows it holds; a "differs" refusal in a delta round would be retried unchanged |
+| I18 | Part A fix, chaos seed 52 (`20261213140000`). The full apply at 15 checks `mergedFingerprint` against the snapshot read with the head before `set constraints all immediate`, as contracts 8 to 14 do, and replies with that snapshot; its cursor is its own seq `s` only when `s` is that head plus one and every key of `s` projects as in the reply, otherwise that head. A delta apply whose post-trigger W differs from the merge refuses with the force-full hint instead of "…differs from the accepted merge." (§3.1, §3.2 step 5; D1 and S11 answered the cursor and T, not the merge check) | Migration B checked the merge after the deferred triggers. `verify_behavior_routine` fills a parent's default shared times when a written child's parent has none, a row the device's merge does not hold, so at 15 every retry refused and the device stalled (seed 52: a BehaviorLog restore on a Mac cleared a parent's shared times and archived its sub-behavior). At 14 the same round applies and the fill arrives as a hosted change next round. A cursor below `s` only makes the device reread rows it holds; a "differs" refusal in a delta round would be retried unchanged. Because the reply's snapshot already holds `s`'s own rows when the cursor falls back to the head, I1 (§5.2) and the closing line of §3.1 are stated with that exception: a baseline key whose change row lies after the cursor may hold its later value until the next delta read. A device must accept such a cursor (it is never behind its stored cursor), treat a reread row equal to its baseline row as no change, and run the full round on the force-full hint from a delta merge mismatch |
 
 **Implementation (Ticket 410 Part B).** The store half, built and tested on December 13, 2026.
 

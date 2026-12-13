@@ -5,7 +5,8 @@
 -- receipt replay after the head moved, two rounds at one cursor that differ only by a rowless
 -- working key, and the cursor in delta and full replies. Part 2 commits real transactions
 -- through dblink: the race (a web write that staged a key outside W commits after the apply
--- passed step 2) and a concurrent product transaction that must not deadlock with the apply.
+-- passed step 2), a concurrent product transaction that must not deadlock with the apply, and
+-- a full apply at 15 whose own seq does not follow the head it read (§3.1, §12 I18).
 -- Part 2 deletes what it created, also on failure.
 \set ON_ERROR_STOP on
 
@@ -366,6 +367,27 @@ begin
     'plan', plan, 'attemptedAt', '2026-12-13T12:00:00.000000Z');
 end;
 $$;
+-- A full payload at 15 that sets each listed day note to its new note.
+create function pg_temp.full_notes_payload(notes jsonb) returns jsonb language plpgsql as $$
+declare
+  hosted jsonb := public.read_account_sync_snapshot(15);
+  writes jsonb;
+  merged jsonb;
+  plan jsonb;
+begin
+  select coalesce(jsonb_agg(jsonb_build_object('kind', 'day_note', 'id', entity ->> 'id', 'operation', 'upsert', 'expected', entity -> 'value',
+    'value', jsonb_set(entity -> 'value', '{note}', notes -> (entity ->> 'id'))) order by entity ->> 'id'), '[]'::jsonb)
+  into writes from jsonb_array_elements(hosted -> 'entities') entity where entity ->> 'kind' = 'day_note' and notes ? (entity ->> 'id');
+  select jsonb_agg(case when entity ->> 'kind' = 'day_note' and notes ? (entity ->> 'id') then jsonb_set(entity, '{value,note}', notes -> (entity ->> 'id')) else entity end order by position)
+  into merged from jsonb_array_elements(hosted -> 'entities') with ordinality listed(entity, position);
+  plan := jsonb_build_object('writes', writes, 'mergedFingerprint', cadence_private.account_sync_fingerprint(merged), 'conflicts', '[]'::jsonb);
+  return jsonb_build_object('schemaVersion', 1, 'contract', 15,
+    'idempotencyKey', encode(extensions.digest(convert_to(gen_random_uuid()::text, 'UTF8'), 'sha256'), 'hex'),
+    'baselineFingerprint', hosted ->> 'fingerprint', 'localFingerprint', hosted ->> 'fingerprint', 'hostedFingerprint', hosted ->> 'fingerprint',
+    'planFingerprint', encode(extensions.digest(convert_to(cadence_private.canonical_account_sync_json(plan), 'UTF8'), 'sha256'), 'hex'),
+    'plan', plan, 'attemptedAt', '2026-12-13T12:00:00.000000Z');
+end;
+$$;
 
 do $$
 declare
@@ -378,6 +400,8 @@ declare
   head cadence_private.account_sync_heads;
   apply_pid integer;
   outcome record;
+  payload jsonb;
+  changes jsonb;
 begin
   perform pg_temp.open_session('ticket410_admin');
   perform pg_temp.open_session('ticket410_web');
@@ -456,6 +480,41 @@ begin
     if (select seq from cadence_private.account_sync_changes where user_id = owner and kind = 'day_note' and entity_id = note_b::text) <> head.seq + 2
       or (select seq from cadence_private.account_sync_changes where user_id = owner and kind = 'day_note' and entity_id = note_y::text) <> head.seq + 2 then
       raise exception 'The product transaction did not take the seq after the apply';
+    end if;
+
+    -- A full apply at 15 (§3.1, §12 I18): a product transaction takes cursor + 1 after the
+    -- apply read its head and snapshot and before the apply's own seq, which is then
+    -- cursor + 2. The reply's cursor is the head it read, which its snapshot holds, so the
+    -- device's next delta read carries both seqs.
+    select * into head from cadence_private.account_sync_heads where user_id = owner;
+    payload := pg_temp.full_notes_payload(jsonb_build_object(note_x, 'Mac full'));
+    perform extensions.dblink_exec('ticket410_web', 'begin');
+    perform extensions.dblink_exec('ticket410_web', format('update public.day_notes set note = %L where id = %L', 'Web 5', note_b));
+    perform extensions.dblink_exec('ticket410_web', 'set constraints all immediate');
+    perform pg_temp.start_apply(payload);
+    perform pg_temp.wait_for_lock(apply_pid);
+    perform extensions.dblink_exec('ticket410_web', 'commit');
+    outcome := pg_temp.collect('ticket410_apply');
+    if outcome.reply ->> 'status' is distinct from 'applied' or outcome.reply ->> 'fingerprint' <> payload #>> '{plan,mergedFingerprint}' then
+      raise exception 'The full apply beside a concurrent seq failed: reply %, error %', outcome.reply - 'snapshot', outcome.failure;
+    end if;
+    if (outcome.reply #>> '{cursor,seq}')::bigint is distinct from head.seq or (outcome.reply #>> '{cursor,epoch}')::uuid is distinct from head.epoch then
+      raise exception 'The full reply has cursor %, not the head it read (%)', outcome.reply -> 'cursor', head.seq;
+    end if;
+    if (select entity #>> '{value,note}' from jsonb_array_elements(outcome.reply #> '{snapshot,entities}') entity
+        where entity ->> 'kind' = 'day_note' and entity ->> 'id' = note_b::text) is distinct from 'Web 4' then
+      raise exception 'The full reply holds the product transaction''s write';
+    end if;
+    if (select seq from cadence_private.account_sync_heads where user_id = owner) <> head.seq + 2
+      or (select seq from cadence_private.account_sync_changes where user_id = owner and kind = 'day_note' and entity_id = note_b::text) <> head.seq + 1
+      or (select seq from cadence_private.account_sync_changes where user_id = owner and kind = 'day_note' and entity_id = note_x::text) <> head.seq + 2 then
+      raise exception 'The product transaction and the full apply did not take cursor + 1 and cursor + 2';
+    end if;
+    changes := public.read_account_sync_changes(15, head.epoch, head.seq);
+    if (select count(*) from jsonb_array_elements(changes -> 'changes') change
+        where change ->> 'kind' = 'day_note' and (change ->> 'id' = note_b::text and change #>> '{value,note}' = 'Web 5'
+          or change ->> 'id' = note_x::text and change #>> '{value,note}' = 'Mac full')) <> 2 then
+      raise exception 'The delta read from the full reply''s cursor lacks a seq: %', changes -> 'changes';
     end if;
   exception when others then
     begin perform extensions.dblink_cancel_query('ticket410_apply'); exception when others then null; end;
