@@ -10,6 +10,35 @@ const forbiddenGlobals = new Set([
   "require", "eval", "Function",
 ]);
 
+/**
+ * Ticket 408: the same rules for `packages/local-runtime` (`@cadence/local-runtime`), which may
+ * also import `@cadence/core`. Its host supplies time, timers, randomness and I/O through ports,
+ * so the timer, abort, crypto and random globals are forbidden there too.
+ */
+const LOCAL_RUNTIME_HELP =
+  "The local runtime takes everything from its host through the ports in packages/local-runtime/src/ports.ts: " +
+  "ClockPort for the time and timers, CryptoPort for ids, randomness and hashing, StorePort and HttpPort for I/O. " +
+  "It may import only @cadence/core, @js-temporal/polyfill and its own files.";
+export const PORTABILITY_PROFILES = {
+  core: {
+    label: "core",
+    passed: "core:check passed (AST imports/globals and TypeScript without DOM or Node types).",
+    allowsImport: (specifier) => allowedImports.has(specifier),
+    forbiddenGlobals,
+    forbiddenMembers: new Map(),
+    help: "",
+  },
+  "local-runtime": {
+    label: "local-runtime",
+    passed: "core:check passed for packages/local-runtime (imports only @cadence/core and Temporal; no host globals).",
+    allowsImport: (specifier) => specifier === "@js-temporal/polyfill" || specifier.startsWith("@cadence/core/"),
+    forbiddenGlobals: new Set([...forbiddenGlobals, "setTimeout", "clearTimeout", "setInterval", "clearInterval",
+      "queueMicrotask", "AbortController", "AbortSignal", "crypto", "XMLHttpRequest", "WebSocket"]),
+    forbiddenMembers: new Map([["Math", new Set(["random"])]]),
+    help: ` ${LOCAL_RUNTIME_HELP}`,
+  },
+};
+
 // Date construction and parsing in core. A calendar date has no instant, and `Date` parses
 // "YYYY-MM-DD" as UTC midnight, which is the previous day west of Greenwich.
 const DATE_HELP =
@@ -87,8 +116,13 @@ function hostLocaleRead(node, source) {
   return null;
 }
 
-/** Checks the core package at `coreRoot`. Returns whether it passed and the message the CLI prints. */
-export function checkCorePortability(coreRoot = "packages/core") {
+/**
+ * Checks the core package at `coreRoot` (or, with the `local-runtime` profile, the local runtime).
+ * Returns whether it passed and the message the CLI prints.
+ */
+export function checkCorePortability(coreRoot = "packages/core", profileName = "core") {
+  const profile = PORTABILITY_PROFILES[profileName];
+  if (!profile) throw new Error(`Unknown portability profile: ${profileName}`);
   const root = fs.realpathSync(path.resolve(coreRoot));
   const sourceRoot = path.join(root, "src");
   const failures = [];
@@ -100,16 +134,16 @@ export function checkCorePortability(coreRoot = "packages/core") {
   }
 
   function inspectImport(specifier, file) {
-    if (allowedImports.has(specifier)) return;
+    if (profile.allowsImport(specifier)) return;
     if (!specifier.startsWith(".")) {
-      failures.push(`${file}: forbidden core import ${specifier}`);
+      failures.push(`${file}: forbidden ${profile.label} import ${specifier}${profile.help}`);
       return;
     }
     const target = path.resolve(path.dirname(file), specifier);
     const resolved = [target, `${target}.ts`, `${target}.json`, path.join(target, "index.ts")]
       .find((candidate) => fs.existsSync(candidate) && fs.statSync(candidate).isFile());
     if (!insideSource(target) || (resolved && !insideSource(fs.realpathSync(resolved)))) {
-      failures.push(`${file}: core import escapes src: ${specifier}`);
+      failures.push(`${file}: ${profile.label} import escapes src: ${specifier}`);
     }
   }
 
@@ -148,8 +182,11 @@ export function checkCorePortability(coreRoot = "packages/core") {
             inspectImport(node.arguments[0].text, file);
           } else failures.push(`${file}: nonliteral dynamic import is forbidden in core.`);
         }
-        if (ts.isIdentifier(node) && forbiddenGlobals.has(node.text)) {
-          failures.push(`${file}: forbidden core global ${node.text}`);
+        if (ts.isIdentifier(node) && profile.forbiddenGlobals.has(node.text) && !isPropertyName(node)) {
+          failures.push(`${file}: forbidden ${profile.label} global ${node.text}${profile.help}`);
+        }
+        if (ts.isPropertyAccessExpression(node) && profile.forbiddenMembers.get(node.expression.getText(source))?.has(node.name.text)) {
+          failures.push(`${file}: forbidden ${profile.label} call ${node.expression.getText(source)}.${node.name.text}${profile.help}`);
         }
         const localeRead = hostLocaleRead(node, source);
         if (localeRead) {
@@ -205,18 +242,36 @@ export function checkCorePortability(coreRoot = "packages/core") {
   if (failures.length) {
     return { ok: false, message: `core:check failed:\n${[...new Set(failures)].map((message) => `- ${message}`).join("\n")}` };
   }
-  return { ok: true, message: "core:check passed (AST imports/globals and TypeScript without DOM or Node types)." };
+  return { ok: true, message: profile.passed };
+}
+
+/**
+ * A property name (`value.crypto`, `{ crypto: … }`) is not a read of the global. Only the
+ * local-runtime profile needs this: its extra names are also common property names.
+ */
+function isPropertyName(node) {
+  const parent = node.parent;
+  if (!parent) return false;
+  return (ts.isPropertyAccessExpression(parent) && parent.name === node)
+    || ((ts.isPropertyAssignment(parent) || ts.isPropertySignature(parent) || ts.isPropertyDeclaration(parent)
+      || ts.isMethodDeclaration(parent) || ts.isMethodSignature(parent) || ts.isGetAccessorDeclaration(parent)) && parent.name === node)
+    || (ts.isBindingElement(parent) && parent.propertyName === node);
 }
 
 if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const args = process.argv.slice(2);
-  if (args.length && (args.length !== 2 || args[0] !== "--core-root")) {
-    throw new Error("Usage: node scripts/check-core-portability.mjs [--core-root path]");
+  if (args.length && (args.length !== 2 || !["--core-root", "--local-runtime-root"].includes(args[0]))) {
+    throw new Error("Usage: node scripts/check-core-portability.mjs [--core-root path | --local-runtime-root path]");
   }
-  const { ok, message } = checkCorePortability(args[1]);
-  if (!ok) {
-    console.error(message);
-    process.exit(1);
+  // Without arguments: the core and the local runtime (Ticket 408).
+  const checks = args[0] === "--core-root" ? [[args[1], "core"]]
+    : args[0] === "--local-runtime-root" ? [[args[1], "local-runtime"]]
+    : [["packages/core", "core"], ["packages/local-runtime", "local-runtime"]];
+  let failed = false;
+  for (const [root, profile] of checks) {
+    const { ok, message } = checkCorePortability(root, profile);
+    if (ok) console.log(message);
+    else { console.error(message); failed = true; }
   }
-  console.log(message);
+  if (failed) process.exit(1);
 }
