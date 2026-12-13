@@ -93,7 +93,10 @@ begin
       snapshot_value -> 'entities', key_value, contract_value));
     if applied ->> 'status' <> 'applied'
       or applied ->> 'fingerprint' <> snapshot_value ->> 'fingerprint'
-      or applied -> 'snapshot' <> snapshot_value then
+      -- From contract 15 the snapshot read carries the cursor, and the apply reply carries it
+      -- beside the snapshot; a hydrate takes no sequence number, so both name the same head.
+      or applied -> 'snapshot' <> snapshot_value - 'cursor'
+      or applied -> 'cursor' is distinct from snapshot_value -> 'cursor' then
       raise exception 'Contract % hydrate returned a different snapshot', contract_value;
     end if;
     if not exists (select 1 from public.account_sync_apply_receipts

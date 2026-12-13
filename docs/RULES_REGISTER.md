@@ -22,8 +22,8 @@ How to use it:
 Coverage: the length rules from Ticket 366 and the rules beside them, the Daily Brief's
 day-note rules from Ticket 367, the Period rules from Tickets 368 to 371, the Daily Brief
 analysis thresholds, coach signals, schedule-change proposals, the free-time rule for a
-move, travel timing and leave reminders, connector completion matching, and the recent
-sign-in bound. The sets in
+move, travel timing and leave reminders, connector completion matching, the recent
+sign-in bound, and the account sync round limits from Ticket 410. The sets in
 "Not yet listed" still live only in code.
 
 ## Behavior length
@@ -238,6 +238,26 @@ How old a person's newest sign-in may be before Cadence asks them to sign in aga
 | ID | Rule | Value | Where | Decided | What to look at |
 |---|---|---|---|---|---|
 | AUTH-01 | Newest sign-in allowed for adding, removing or changing a sign-in method, and for deleting the account through `POST /api/account/delete` | at most 15 minutes old, and not more than 60 seconds in the future | `RECENT_SIGN_IN_SECONDS` in `lib/auth/account-sign-in-methods.ts`; `ACCOUNT_DELETION_RECENT_SIGN_IN_SECONDS` and `CLOCK_SKEW_SECONDS` in `packages/core/src/resolvers/account-deletion.resolver.ts` | Coordinator decision, November 13, 2026 (Ticket 334); Ticket 404 reuses it; the owner can change it | `reauth_required` answers that follow a sign-in a little over 15 minutes old |
+
+## Account sync rounds
+
+When an account sync round reads only what changed since the device's last sync, and when it
+runs a full round instead (D40, Ticket 410, `docs/plans/2026-12-10-incremental-delta-sync.md`).
+Rows whose "Where" says "local runtime" take effect with Ticket 410 part C; until then the
+Mac runs full rounds.
+
+| ID | Rule | Value | Where | Decided | What to look at |
+|---|---|---|---|---|---|
+| SYNC-01 | Tombstone retention before a cursor needs a full resync | 90 days | `purge_account_sync_tombstones` in `supabase/migrations/20261213120000_account_sync_change_index.sql` (called daily by `runAccountSyncMaintenance`, `lib/services/account-sync-maintenance.service.ts`) | D40 | Full rounds that follow a `resync_required` delta read after a device was offline |
+| SYNC-02 | Delta rows read before a device falls back to full | 20,000 rows or 16 MiB | `ACCOUNT_SYNC_DELTA_MAX_ROWS`, local runtime | D40 | Full rounds that a large catch-up caused |
+| SYNC-03 | Local change keys before a device falls back to full | 20,000 | local runtime | D40 | Full rounds after long offline editing on the Mac |
+| SYNC-04 | Working-set share of the baseline above which a full round runs | 50% | `ACCOUNT_SYNC_WORKING_SET_MAX_SHARE` in `packages/core/src/resolvers/account-sync-working-set.resolver.ts` (the planner returns `full`, reason `working_set_large`) | D40 | Rounds that closed above the share; the median share of delta rounds |
+| SYNC-05 | Delta page size (default and maximum) | 2,000 and 5,000 rows | `read_account_sync_changes` in `supabase/migrations/20261213130000_account_sync_delta_contract_15.sql` | D40 | Pages per delta round |
+| SYNC-06 | Largest single transaction a delta page carries | 10,000 rows | `read_account_sync_changes` (a larger transaction, or a page over 16 MiB, answers `too_large`, which the runtime turns into a full round) | D40 | Full rounds that a large import or restore caused |
+| SYNC-07 | Hosted digest audit and local log audit cadence | 24 h (or a stored time in the future) | local runtime | D40 | Audit mismatches, each of which ran one full round |
+| SYNC-08 | Delta replans after "The hosted account changed during synchronization." before a full round | 1 | local runtime | D40 | Full rounds that a busy web session caused |
+| SYNC-09 | Merge-induced spine expansions before a full round | 1 | local runtime (`accountSyncMergeSpineCheck` in `packages/core/src/resolvers/account-sync.resolver.ts` reports the expansion) | D40 | Full rounds with reason `merge_induced_spine_change` |
+| SYNC-10 | Row reads at r that may still grow W before a full round | 3 | local runtime (§4.5) | D40 | Full rounds that local edits during a round caused |
 
 ## Not yet listed
 

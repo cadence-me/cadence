@@ -14,7 +14,7 @@
     "typecheck": "next typegen && tsc --noEmit",
     "test": "vitest run",
     "verify": "node scripts/verify.mjs",
-    "migrations:check": "node scripts/check-migrations-immutable.mjs",
+    "migrations:check": "node scripts/check-migrations-immutable.mjs && node scripts/check-account-sync-projection-migrations.mjs",
     "changes:check": "node scripts/check-change-shape.mjs",
     "codegen": "node scripts/codegen.mjs",
     "codegen:check": "node scripts/codegen.mjs --check",

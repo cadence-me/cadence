@@ -36,6 +36,7 @@ const PRODUCT_ALLOWLIST: Record<string, string> = {
   "lib/services/oauth/server.ts": "OAuth token-endpoint functions, which run before any user session exists.",
   "lib/services/agent-run-maintenance.service.ts": "Scheduled purge of expired advisor run contents.",
   "lib/services/place-labels.service.ts": "Scheduled purge of expired place labels.",
+  "lib/services/account-sync-maintenance.service.ts": "Scheduled purge of account sync change-index tombstones (Ticket 410).",
   "lib/services/google-calendar.service.ts": "Reads sealed Calendar connections for an MCP grant's user.",
   "lib/db/google-calendar.repo.ts": "Sealed Google credentials in the private schema.",
   "lib/db/connectors.repo.ts": "Sealed connector credentials in the private schema.",

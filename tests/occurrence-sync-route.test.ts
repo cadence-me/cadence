@@ -5,11 +5,14 @@ import * as breakers from "@/lib/security/launch-circuit-breakers";
 import { resetAuthFailureRateLimitersForTests } from "@/lib/security/auth-failure-rate-limits";
 import { processOccurrenceSyncHorizons } from "@/lib/services/occurrence.service";
 import { runOAuthMaintenance } from "@/lib/services/oauth-maintenance.service";
+import { runAccountSyncMaintenance } from "@/lib/services/account-sync-maintenance.service";
 import { GET, POST } from "../app/api/occurrences/sync/route";
 
 vi.mock("@/lib/services/occurrence.service", () => ({ processOccurrenceSyncHorizons: vi.fn() }));
 
 vi.mock("@/lib/services/oauth-maintenance.service", () => ({ runOAuthMaintenance: vi.fn() }));
+
+vi.mock("@/lib/services/account-sync-maintenance.service", () => ({ runAccountSyncMaintenance: vi.fn() }));
 
 const ORIGINAL_SECRET = process.env.REMINDER_PROCESS_SECRET;
 const ORIGINAL_CRON_SECRET = process.env.CRON_SECRET;
@@ -19,6 +22,7 @@ describe("occurrence sync route", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.mocked(runOAuthMaintenance).mockResolvedValue(undefined);
+    vi.mocked(runAccountSyncMaintenance).mockResolvedValue(undefined);
     resetAuthFailureRateLimitersForTests();
     process.env.REMINDER_PROCESS_SECRET = "process-secret";
     process.env.CRON_SECRET = "";
@@ -47,6 +51,7 @@ describe("occurrence sync route", () => {
     expect(response.status).toBe(503);
     expect(processOccurrenceSyncHorizons).not.toHaveBeenCalled();
     expect(runOAuthMaintenance).not.toHaveBeenCalled();
+    expect(runAccountSyncMaintenance).not.toHaveBeenCalled();
   });
 
   it("rejects requests without the configured secret", async () => {
@@ -68,6 +73,8 @@ describe("occurrence sync route", () => {
     await expect(response.json()).resolves.toEqual({ ok: true, result: { checked: 2, synced: 1, skipped: 1, failed: 0 } });
     expect(response.status).toBe(200);
     expect(processOccurrenceSyncHorizons).toHaveBeenCalledWith({ limit: 3 });
+    // Ticket 410: the daily run also purges account sync tombstones.
+    expect(runAccountSyncMaintenance).toHaveBeenCalledOnce();
   });
 
   it("bounds the manual processing limit", async () => {

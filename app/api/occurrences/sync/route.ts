@@ -16,6 +16,7 @@ import {
   LaunchCircuitBreakerOpenError,
 } from "@/lib/security/launch-circuit-breakers";
 import { processOccurrenceSyncHorizons } from "@/lib/services/occurrence.service";
+import { runAccountSyncMaintenance } from "@/lib/services/account-sync-maintenance.service";
 import { runAgentRunContentMaintenance } from "@/lib/services/agent-run-maintenance.service";
 import { runOAuthMaintenance } from "@/lib/services/oauth-maintenance.service";
 import { runPlaceLabelMaintenance } from "@/lib/services/place-labels.service";
@@ -94,10 +95,11 @@ async function processOccurrenceSyncRequest(request: NextRequest) {
   });
   const placeLabels = runPlaceLabelMaintenance();
   const agentRunContent = runAgentRunContentMaintenance();
+  const accountSyncTombstones = runAccountSyncMaintenance();
   try {
     return await processAuthenticatedOccurrenceSyncRequest(request);
   } finally {
-    await Promise.all([maintenance, placeLabels, agentRunContent]);
+    await Promise.all([maintenance, placeLabels, agentRunContent, accountSyncTombstones]);
   }
 }
 

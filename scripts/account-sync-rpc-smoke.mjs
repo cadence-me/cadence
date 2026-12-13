@@ -4,9 +4,9 @@ import { createClient } from "@supabase/supabase-js";
 import { FILES as CONTRACT_FILES, parseAccountSyncContract } from "./check-contract-numbers.mjs";
 import { buildSmokePassword, cleanupTemporaryUsers, readLocalSmokeConfig, readSmokeConfig } from "./supabase-rls-smoke.mjs";
 
-// Contract 14 (Ticket 405: branched status history, time session deletes) is the writer
-// floor: contracts 1-13 read but cannot write.
-const CURRENT_CONTRACT = 14;
+// Contract 15 (Ticket 410: delta read and apply) is current. Contract 14 (Ticket 405: branched
+// status history, time session deletes) is still the writer floor: contracts 1-13 cannot write.
+const CURRENT_CONTRACT = 15;
 // The first contract the server does not know. Read from ACCOUNT_SYNC_CONTRACT so it cannot lag a contract bump.
 const UNKNOWN_CONTRACT = parseAccountSyncContract(readFileSync(new URL(`../${CONTRACT_FILES.contract}`, import.meta.url), "utf8")) + 1;
 const config = process.argv.includes("--local") ? readLocalSmokeConfig() : readSmokeConfig();
@@ -325,7 +325,82 @@ try {
     && row.value.end_on === null && !("user_id" in row.value)), "the current contract shows periods");
   assert(!(await readSnapshot(clients[1])).entities.some((row) => row.kind === "period"), "periods stay with their owner");
   assert(withPeriod.fingerprint === entityDigest(withPeriod.entities), "the current fingerprint covers periods");
-  console.log("Account sync RPC smoke passed: unauthenticated rejection, two-account isolation, stale and cross-account rejection, bounded receipt replay, serialized same-account plans and cross-account identities, timestamp precision, learned travel habits, reads and writes below the contract 14 floor refused, the day-note shortcut pool, compare-and-set rejection, dependency-safe all-status reminder deletion, occurrence history, a reorder without configuration history, and idempotency substitution rejection.");
+  // Ticket 410: contract 15 adds a cursor to the full read and reply, the delta read, the digest
+  // and the delta apply. Contract 14 (the writer floor) reads and writes exactly as before.
+  // The shapes hold each contract's additions (contract 13 holds everything before it).
+  const contract15Kinds = new Set([13, 14, 15].flatMap((contract) => JSON.parse(readFileSync(new URL(`../packages/core/src/sync-contract/shapes/contract-${contract}.json`, import.meta.url), "utf8"))
+    .kinds.map((entry) => typeof entry === "string" ? entry : entry.kind)));
+  assert(contract15Kinds.size === 25, "the contract-15 kinds come from the shapes");
+  const full15 = await readSnapshot(clients[0]);
+  const full14 = await readSnapshot(clients[0], 14);
+  assert(Number.isSafeInteger(full15.cursor?.seq) && /^[0-9a-f-]{36}$/.test(full15.cursor?.epoch ?? ""), "a contract-15 snapshot carries its cursor");
+  assert(!("cursor" in full14), "a contract-14 snapshot has no cursor");
+  assert(JSON.stringify(Object.keys(full14).sort()) === JSON.stringify(Object.keys(full15).filter((key) => key !== "cursor").sort()), "a contract-14 snapshot keeps its envelope");
+  assert(full14.fingerprint === full15.fingerprint, "contract 15 adds no row or field to contract 14's projection");
+  for (const contract of [8, 13, 14]) {
+    const refused = await clients[0].rpc("read_account_sync_changes", { p_contract: contract, p_epoch: full15.cursor.epoch, p_after: 0 });
+    assert(refused.error?.code === "22023", `contract ${contract} cannot read the delta`);
+  }
+  await rejects(anonymous.rpc("read_account_sync_changes", { p_contract: 15, p_epoch: full15.cursor.epoch, p_after: 0 }), "unauthenticated delta read");
+  await rejects(anonymous.rpc("read_account_sync_digest", { p_contract: 15 }), "unauthenticated digest");
+  const savedDeltaNote = await applied(clients[0].rpc("save_day_note", { target_local_date: "2026-09-05", expected_note: null, next_note: "Delta read note" }));
+  const deltaNoteId = savedDeltaNote[0].id;
+  const changes = await applied(clients[0].rpc("read_account_sync_changes", { p_contract: 15, p_epoch: full15.cursor.epoch, p_after: full15.cursor.seq }));
+  assert(changes.status === "ok" && changes.head === full15.cursor.seq + 1 && changes.complete === true && changes.nextCursor === changes.head, "a web write reaches the delta read at the next seq");
+  assert(changes.changes.some((row) => row.kind === "day_note" && row.id === deltaNoteId && row.value.note === "Delta read note"), "the delta read carries the written row");
+  const allChanges = await applied(clients[0].rpc("read_account_sync_changes", { p_contract: 15, p_epoch: full15.cursor.epoch, p_after: 0, p_max_rows: 5000 }));
+  // Contract 16 does not exist yet; tests/sql/account-sync-delta-smoke.sql simulates one and
+  // checks the server side. Here: no kind outside contract 15 ever reaches a contract-15 reader.
+  assert(allChanges.changes.every((row) => contract15Kinds.has(row.kind)), "a contract-15 delta read carries only contract-15 kinds");
+  assert(!(await applied(clients[1].rpc("read_account_sync_changes", { p_contract: 15, p_epoch: (await readSnapshot(clients[1])).cursor.epoch, p_after: 0, p_max_rows: 5000 }))).changes
+    .some((row) => row.id === deltaNoteId), "delta reads stay with their owner");
+  const staleEpoch = await applied(clients[0].rpc("read_account_sync_changes", { p_contract: 15, p_epoch: randomUUID(), p_after: 0 }));
+  assert(staleEpoch.status === "resync_required", "another epoch needs a full round");
+  const afterNote = await readSnapshot(clients[0]);
+  const auditDigest = await applied(clients[0].rpc("read_account_sync_digest", { p_contract: 15 }));
+  const xor = afterNote.entities.map(rowHash).reduce((total, hash) => total ^ BigInt(`0x${hash}`), 0n).toString(16).padStart(64, "0");
+  assert(auditDigest.cursor === afterNote.cursor.seq && auditDigest.rows === afterNote.entities.length && auditDigest.digest === xor, "the digest is the XOR of the row hashes at the snapshot's cursor");
+
+  // A delta apply at contract 15: W is the day note; the reply carries its row and the next cursor.
+  const workingKeys = [["day_note", deltaNoteId]];
+  const noteRow = afterNote.entities.find((row) => row.kind === "day_note" && row.id === deltaNoteId);
+  const noteValue = { ...noteRow.value, note: "Delta apply note" };
+  const hostedW = entityDigest([noteRow]);
+  const mergedW = entityDigest([{ ...noteRow, value: noteValue }]);
+  const deltaPlan = { writes: [{ kind: "day_note", id: deltaNoteId, operation: "upsert", expected: noteRow.value, value: noteValue }], mergedFingerprint: mergedW, conflicts: [] };
+  const deltaRequest = { schemaVersion: 1, contract: CURRENT_CONTRACT, mode: "delta", epoch: afterNote.cursor.epoch, baseCursor: afterNote.cursor.seq, workingKeys,
+    idempotencyKey: digest(`delta-${randomUUID()}`), baselineFingerprint: hostedW, localFingerprint: hostedW, hostedFingerprint: hostedW,
+    planFingerprint: digest(deltaPlan), plan: deltaPlan, attemptedAt: "2026-09-05T06:00:00.000Z" };
+  const deltaReply = await applied(clients[0].rpc("apply_account_sync_plan", { sync_payload: deltaRequest }));
+  assert(deltaReply.status === "applied" && deltaReply.cursor.seq === afterNote.cursor.seq + 1 && deltaReply.fingerprint === mergedW && !("snapshot" in deltaReply), "a delta apply replies with its cursor");
+  assert(deltaReply.rows.length === 1 && deltaReply.rows[0].value.note === "Delta apply note", "a delta apply replies with its rows");
+  const deltaReplay = await applied(clients[0].rpc("apply_account_sync_plan", { sync_payload: { ...deltaRequest, attemptedAt: "2026-09-05T06:01:00.000Z" } }));
+  assert(JSON.stringify(deltaReplay) === JSON.stringify(deltaReply), "a delta receipt replays its reply");
+  const behind = await clients[0].rpc("apply_account_sync_plan", { sync_payload: { ...deltaRequest, idempotencyKey: digest(`behind-${randomUUID()}`) } });
+  assert(behind.error?.message === "The hosted account changed during synchronization." && !behind.error?.hint, "a delta apply behind the head is refused without forcing a full round");
+  const otherEpoch = await clients[0].rpc("apply_account_sync_plan", { sync_payload: { ...deltaRequest, epoch: randomUUID(), idempotencyKey: digest(`epoch-${randomUUID()}`) } });
+  assert(otherEpoch.error?.hint === "account_sync_force_full", "a delta apply on another epoch forces a full round");
+  const deltaAt14 = await clients[0].rpc("apply_account_sync_plan", { sync_payload: { ...deltaRequest, contract: 14, idempotencyKey: digest(`c14-${randomUUID()}`) } });
+  assert(deltaAt14.error?.code === "22023", "contract 14 cannot apply a delta");
+
+  // A full apply at 14 keeps its reply envelope; at 15 it adds the cursor.
+  const base14 = await readSnapshot(clients[0], 14);
+  const note14 = base14.entities.find((row) => row.kind === "day_note" && row.id === deltaNoteId);
+  const full14Value = { ...note14.value, note: "Contract 14 note" };
+  const full14Request = { ...payload(base14, [{ kind: "day_note", id: deltaNoteId, operation: "upsert", expected: note14.value, value: full14Value }],
+    entityDigest(base14.entities.map((row) => row.id === deltaNoteId ? { ...row, value: full14Value } : row)), digest(`full14-${randomUUID()}`)), contract: 14 };
+  full14Request.planFingerprint = digest(full14Request.plan);
+  const full14Reply = await applied(clients[0].rpc("apply_account_sync_plan", { sync_payload: full14Request }));
+  assert(JSON.stringify(Object.keys(full14Reply).sort()) === JSON.stringify(["fingerprint", "snapshot", "status"]) && !("cursor" in full14Reply.snapshot), "a contract-14 full reply keeps its envelope");
+  const base15 = await readSnapshot(clients[0]);
+  const note15 = base15.entities.find((row) => row.kind === "day_note" && row.id === deltaNoteId);
+  const full15Value = { ...note15.value, note: "Contract 15 note" };
+  const full15Reply = await applied(clients[0].rpc("apply_account_sync_plan", { sync_payload: payload(base15,
+    [{ kind: "day_note", id: deltaNoteId, operation: "upsert", expected: note15.value, value: full15Value }],
+    entityDigest(base15.entities.map((row) => row.id === deltaNoteId ? { ...row, value: full15Value } : row)), digest(`full15-${randomUUID()}`)) }));
+  assert(full15Reply.cursor?.seq === base15.cursor.seq + 1, "a contract-15 full reply carries the cursor of its own write");
+
+  console.log("Account sync RPC smoke passed: unauthenticated rejection, two-account isolation, stale and cross-account rejection, bounded receipt replay, serialized same-account plans and cross-account identities, timestamp precision, learned travel habits, reads and writes below the contract 14 floor refused, the day-note shortcut pool, compare-and-set rejection, dependency-safe all-status reminder deletion, occurrence history, a reorder without configuration history, idempotency substitution rejection, and the contract-15 cursor, delta read, digest and delta apply beside unchanged contract-14 envelopes.");
 } finally {
   await cleanupTemporaryUsers(admin, users);
 }
@@ -346,6 +421,7 @@ async function rejects(operation, label) { const { error } = await operation; as
 async function applied(operation) { const { data, error } = await operation; if (error) throw error; return data; }
 function contains(value, needle) { return JSON.stringify(value).includes(needle); }
 function digest(value) { return createHash("sha256").update(canonical(value)).digest("hex"); }
+function rowHash(entity) { return digest({ id: entity.id, kind: entity.kind, value: Object.fromEntries(Object.entries(entity.value).filter(([key]) => key !== "updated_at")) }); }
 function entityDigest(entities) { return digest(entities.map((entity) => ({ ...entity, value: Object.fromEntries(Object.entries(entity.value).filter(([key]) => key !== "updated_at" && key !== "schedule_range_identity")) }))); }
 function canonical(value) { if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`; if (value && typeof value === "object") return `{${Object.entries(value).sort(([a], [b]) => a.localeCompare(b)).map(([key, item]) => `${JSON.stringify(key)}:${canonical(item)}`).join(",")}}`; return JSON.stringify(value); }
 function assert(condition, label) { if (!condition) throw new Error(`Account sync RPC smoke failed: ${label}.`); }
