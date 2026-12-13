@@ -1311,8 +1311,8 @@ store differs from the plan below:
 ## Incremental account sync: store side (Ticket 410 part B, SQLite schema 35)
 
 The design is `docs/plans/2026-12-10-incremental-delta-sync.md` (§5); its §12 lists where the
-built store differs. Part B is the store only: today's runtime still runs a full round every
-time and calls none of the new commands, so nothing a person sees changes. Migration
+built store differs. Part B is the store; the runtime that calls these commands is part C
+(the next section). Nothing a person sees changes. Migration
 `0035_incremental_account_sync.sql` is local only; the account sync contract stays 14 until
 contract 15 ships.
 
@@ -1435,3 +1435,119 @@ from a stale baseline." (a compare-and-set), "Account synchronization result is 
 shape the store cannot store: a hash that is not 64 lowercase hex characters, a row outside
 the working set, a lookup outside the list), "Account synchronization state could not be read."
 or "could not be saved.".
+
+## Incremental account sync: runtime side (Ticket 410 part C)
+
+The delta round lives in the local runtime (`packages/local-runtime/src/account-sync-delta.ts`);
+the Mac supplies the ports (`apps/desktop/src/account/account-sync.ts`: the nine store
+commands above as `macSyncDeltaStore`, and `read_account_sync_changes` and
+`read_account_sync_digest` through the Supabase client, with the snapshot read's cancellation
+and session handling). The design's §12 lists where the runtime differs from its text. Nothing a
+person sees changes: no new text, and the sync status reads as before.
+
+**Which rounds are delta.** Only the automatic `synchronize` of the sync loop. The conflict
+review (plan and answer), restore and the first link stay full rounds. Every round first runs
+the journal recovery (version 1 and 2), then decides. `synchronizeAccount(ports, profileId,
+{ deltaRounds: false })` runs every round full (tests; not a setting a person sees). A store or
+an account without the delta commands runs full, as before.
+
+**One delta round.**
+
+1. Read `auth_read_sync_delta_context`. The local log audit runs here when due (below).
+2. Read the hosted change pages after the cursor; their union (later page wins) is Δ_H.
+3. No logged keys and no Δ_H: store the read's head with `auth_advance_sync_cursor` (nothing
+   to plan). The hosted digest audit runs when the read's head equals the cursor and it is due.
+4. Close the working set W with `accountSyncWorkingSet` (core), answering its lookups with
+   `auth_sync_lookups`; each local copy is composed by `localAccountSyncEntity`. Then read W's
+   rows at the log mark r (`auth_read_sync_rows`, with the keys logged since the context's
+   mark) and close again on them. Three reads that still move W run full (SYNC-10).
+5. Plan with `resolveAccountSync` on the copies restricted to W. Conflicts: the round writes
+   nothing and answers `conflict`; the review plans in full. A day-note checkpoint plan runs
+   full.
+6. The merge-induced spine check: when the merge changes a spine row, the rows that reference
+   it join W once (SYNC-09); a second expansion runs full.
+7. `workingKeys` is W with every key the plan writes (new ids included, design §12 I6). The
+   idempotency key covers the working keys and the baseline token; the new token is
+   `sha256(token + ":" + idempotencyKey)`.
+8. Without hosted writes: no apply, no journal; the local commit stores the read's head. With
+   hosted writes: write a version-2 journal entry, apply with `mode: "delta"`, then commit
+   locally with `auth_apply_account_sync_delta` (the reply's rows for T override Δ_H in the
+   baseline rows; `value: null` deletes a row). That commit clears the journal.
+
+**Journal version 2.** `syncJournalEntry` writes `schemaVersion: 2, mode: "full"` for a full
+round (the same fields as version 1). A delta round writes `mode: "delta"` with `epoch`,
+`baseCursor` (the read's head), `expectedCursor` (the stored cursor, for the store's
+compare-and-set), `workingKeys`, `logMark`, `hostedRows` (Δ_H) and `hostedRequest` (the exact
+apply payload). Its `mergedFingerprint` is `sha256("delta:" + merged)`, so a runtime that knows
+only version 1 finds no matching receipt and discards the entry. Recovery of a delta entry
+replays `hostedRequest` (the account answers a known idempotency key with its stored reply):
+
+| Replay answers | Recovery |
+|---|---|
+| The stored reply, or a late commit's | Finish locally from the entry (`auth_apply_account_sync_delta`) |
+| A definite refusal (an error the account answered, with a code) | Discard the entry; the round plans afresh |
+| A transport error | Keep the entry; the round fails and retries |
+| A reply, but the local commit is refused (a written row changed since, or `force_full` was set) | `auth_record_sync_lost_reply`: today's lost-reply baseline restricted to W (merged rows; each local write's key keeps this device's row) with `force_full`, so the next round is full |
+
+A version-1 entry or a version-2 full entry recovers as before; its completion carries no
+rows, which clears the cursor, so the next round is full.
+
+**Fallbacks (design §5.5).** Each runs one full round now, logged as `account_sync_round
+{mode: "full", reason}`:
+
+| Reason | When |
+|---|---|
+| `no_baseline`, `no_cursor` | No delta state yet (the first round after updating) |
+| `contract_changed` | The cursor was read for another contract |
+| `force_full` | The store holds `force_full` (a restore, a lost reply, an audit mismatch, a migration) |
+| `local_change_large` | More than 20,000 distinct logged keys (SYNC-03) |
+| `day_note_checkpoint` | A pending day-note checkpoint, or a plan that needs one |
+| `resync_required`, `too_large` | The change feed's answer (tombstones purged, a transaction too large) |
+| `hosted_delta_large` | More than 20,000 change rows or 16 MiB to read (SYNC-02) |
+| `unknown_kind` | A kind this contract does not know; also sets `force_full` |
+| `delta_unavailable` | The account has no change feed yet (PostgREST `PGRST202`) |
+| `digest_mismatch` | The hosted digest audit disagreed; also sets `force_full` |
+| `working_set_large` | W above half the baseline rows (SYNC-04) |
+| `planner_error` | The planner failed on W; also sets `force_full` |
+| `closure_moving` | Three row reads at r moved W (SYNC-10) |
+| `merge_induced_spine_change` | A second merge-induced spine expansion (SYNC-09) |
+| `hosted_force_full` | The apply refused with HINT `account_sync_force_full`; also sets `force_full` |
+| `head_moved_twice` | A second plain "The hosted account changed during synchronization." (SYNC-08) |
+| `local_finish_refused`, `invalid_reply` | The local commit was refused or the reply was invalid (lost-reply baseline above) |
+
+A plain refusal clears the journal entry and replans once from the new head. A delta round
+that fails (offline, a store error) fails as today and retries; it does not fall back.
+
+**Audits (design §5.6, SYNC-07).** Both run when the last run is absent, older than 24 hours,
+or in the future (a clock that went back), only in delta-eligible rounds.
+
+- The hosted digest audit runs when the read shows the head at the cursor: it compares
+  `read_account_sync_digest` with the stored digest when the digest's epoch and cursor equal
+  the stored cursor. A match records `digest_checked_at`; a mismatch sets `force_full`, logs
+  `account_sync_digest_mismatch` and runs one full round.
+- The local log audit hashes every local entity (`portabilityEntities`) against
+  `auth_read_sync_baseline_hashes`, reads the candidates' two copies, drops those that are
+  same and those already logged, and appends the rest with `auth_append_sync_log`, which
+  records `audit_checked_at`. It never runs a full round.
+
+**Full rounds and the first link (B4).** A full round's completion and the first-link commit
+send `logMark` (the local read's mark), `rowHashes` (`accountSyncRowHash` of each baseline
+entity, in order) and `cursor` (the hosted read's or the apply reply's, null when absent), all
+together. A store without a log mark gets none.
+
+**Counting.** The runtime logs every round as `account_sync_round` (`{mode: "delta", state}` or
+`{mode: "full", reason}`). The Mac counts them in memory (`accountSyncRoundTally`) and, with
+`CADENCE_SYNC_ROUND_LOG=1` in a development or test run (the sync simulator), writes every
+runtime event to the console.
+
+**Tests.** `tests/local-runtime-delta-sync.test.ts`: the preconditions, the audit cadence and
+the lost-reply rows; the round over an in-memory store (journal encoding, the idempotency key
+of a rowless working key, the closure check at r with a time session started on an Occurrence
+the web deleted, three moving reads, the hosted `too_large` and large-delta answers, a large
+working set, a staged day-note checkpoint, a planner error, one spine expansion and the refused
+second, a reply that does not parse); and against the real store through the contract binary
+(both sides in one delta round, no seeds, a key changed back, a null reply row, a tombstone
+absent from B, each fallback, both refusals, each recovery branch, both audits, the first round
+after a first link) and the §5.7 pinning test, which gives every key of a store holding 18
+kinds a log entry above r and a TypeScript-composed baseline row, and checks that Rust's
+settled-key compaction removes every entry.

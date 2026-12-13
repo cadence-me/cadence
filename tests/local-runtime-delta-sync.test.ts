@@ -4,7 +4,7 @@ import { sha256 } from "@cadence/core/hash";
 import { createBehavior } from "@cadence/core/services/behavior.service";
 import { categorySnapshot } from "@cadence/core/services/category.service";
 import {
-  ACCOUNT_SYNC_CONTRACT, accountSyncFingerprint, accountSyncPartialFingerprint, accountSyncRowHash, accountSyncSame, accountSyncSortedKeys,
+  ACCOUNT_SYNC_CONTRACT, ACCOUNT_SYNC_ENTITY_KINDS, accountSyncFingerprint, accountSyncPartialFingerprint, accountSyncRowHash, accountSyncSame, accountSyncSortedKeys,
   type AccountSyncEntity, type AccountSyncKey, type AccountSyncWrite,
 } from "@cadence/core/resolvers/account-sync.resolver";
 import type { Json } from "@cadence/core/types/json";
@@ -18,7 +18,7 @@ import type {
   AccountHttpPort, AccountSyncBaselineRowWrite, AccountSyncCursor, AccountSyncDeltaContext, AccountSyncDeltaStorePort, AccountSyncPorts, Cancellation,
 } from "@cadence/local-runtime/ports";
 import { createMemorySyncJournal, type DeltaSyncJournalEntry } from "@cadence/local-runtime/sync-journal";
-import { answerLookup, baseAccount, graphOf, keyOf, type Graph } from "./helpers/account-sync-delta";
+import { answerLookup, baseAccount, graphOf, keyOf, occurrenceRow, stamp, type Graph } from "./helpers/account-sync-delta";
 import { emptyPortabilitySnapshot } from "./helpers/portability-fixture";
 import { createPrng } from "./helpers/sync-chaos/prng";
 import { MacStore } from "./helpers/sync-chaos/mac-store";
@@ -68,6 +68,9 @@ class FakeFeed {
   changeReads = 0;
   digestReads = 0;
   tamperDigest = false;
+  /** A read answer the account gives instead of `ok` (SYNC-06), and the rows it says remain (SYNC-02). */
+  readStatus: "ok" | "too_large" = "ok";
+  remaining = 0;
   /** Runs inside a delta apply before its checks: another device's commit lands first. */
   beforeDeltaApply: (() => void) | null = null;
   /** A request the network lost before it reached the account; `commitLate` applies it. */
@@ -100,7 +103,8 @@ class FakeFeed {
     if (input.epoch !== this.epoch) return { ...base, status: "resync_required", nextCursor: null, complete: true, remaining: 0, changes: [] };
     const latest = new Map<string, Change & { seq: number }>();
     for (const change of this.changes) if (change.seq > input.after) latest.set(keyOf(change.kind, change.id), change);
-    return { ...base, status: "ok", nextCursor: this.seq, complete: true, remaining: 0, changes: [...latest.values()] };
+    if (this.readStatus === "too_large") return { ...base, status: "too_large", nextCursor: null, complete: true, remaining: 0, changes: [] };
+    return { ...base, status: "ok", nextCursor: this.seq, complete: this.remaining === 0, remaining: this.remaining, changes: [...latest.values()] };
   }
   readDigest() {
     this.digestReads += 1;
@@ -401,6 +405,85 @@ describe("the delta round over an in-memory store", () => {
       started_at: "2026-12-02T08:00:00.000000Z", stopped_at: null, created_at: "2026-12-02T08:00:00.000000Z", updated_at: "2026-12-02T08:00:00.000000Z" });
     await expect(planAccountSyncDeltaRound(ports, PROFILE, never, false)).resolves.toEqual({ full: "closure_moving" });
     expect(delta.readCalls).toBe(3);
+  });
+
+  it.each([
+    ["too_large", (world: ReturnType<typeof memoryWorld>) => { world.feed.readStatus = "too_large"; }],
+    ["hosted_delta_large", (world: ReturnType<typeof memoryWorld>) => { world.feed.remaining = 20_000; }],
+    ["day_note_checkpoint", (world: ReturnType<typeof memoryWorld>) => {
+      world.ports.store.readDayNoteCheckpoints = async () => [{ id: "dn-1", local_date: "2026-12-02", note: "Staged", revision: 2 }] as never;
+    }],
+    // Every row of the account changed on the web: W is the whole baseline (SYNC-04).
+    ["working_set_large", (world: ReturnType<typeof memoryWorld>) => { world.feed.commit(world.feed.list().map((row) => ({ kind: row.kind, id: row.id, value: row.value }))); }],
+  ] as const)("plans no delta round for %s (§5.5)", async (reason, cause) => {
+    const world = memoryWorld();
+    world.feed.write("category", "cat-1", { name: "Health (web)" });
+    cause(world);
+    await expect(planAccountSyncDeltaRound(world.ports, PROFILE, never, false)).resolves.toEqual({ full: reason });
+    expect(world.feed.deltaApplies).toBe(0);
+  });
+
+  it("sets force_full and runs full when the planner fails on W (§4.3)", async () => {
+    const { delta, ports, events } = memoryWorld();
+    delta.edit("category", "cat-2", { ...(delta.local.get("category:cat-2")!.value as Record<string, Json>), name: "Work (Mac)" });
+    delta.syncLookups = async () => { throw new Error("The synchronization graph is incomplete."); };
+    await expect(planAccountSyncDeltaRound(ports, PROFILE, never, false)).resolves.toEqual({ full: "planner_error" });
+    expect(delta.forceFull).toBe(true);
+    expect(events.map(([event]) => event)).toContain("account_sync_delta_planner_error");
+  });
+
+  it("brings the rows that reference a spine row the merge changed into W once, and runs full when a second expansion is needed (§4.2, SYNC-09)", async () => {
+    // Each side moves a different time of b2's schedule to 12:00: the merge keeps one time per
+    // start time, so it drops a slot neither side deleted (the core test's case).
+    const slot = (id: string, start: string): AccountSyncEntity => ({ kind: "schedule_slot", id, value: { id, behavior_id: "b2", behavior_schedule_id: "s-b2", kind: "exact",
+      start_time: start, end_time: null, preset: null, sort_order: 1, created_at: stamp(1), updated_at: stamp(1) } });
+    const everywhere = (world: ReturnType<typeof memoryWorld>, row: AccountSyncEntity) => {
+      for (const graph of [world.delta.baseline, world.delta.local, world.feed.rows]) graph.set(keyOf(row.kind, row.id), row);
+    };
+    const setup = () => {
+      const world = memoryWorld();
+      everywhere(world, slot("z-local", "10:00:00"));
+      everywhere(world, slot("a-hosted", "14:00:00"));
+      // An Occurrence of each slot that neither side touched.
+      for (const slotId of ["z-local", "a-hosted"]) everywhere(world, occurrenceRow(`o-${slotId}`, "b2", slotId, "2026-12-08", "10:00:00"));
+      world.delta.edit("schedule_slot", "z-local", slot("z-local", "12:00:00").value);
+      world.feed.commit([{ kind: "schedule_slot", id: "a-hosted", value: slot("a-hosted", "12:00:00").value }]);
+      return world;
+    };
+    const once = setup();
+    const round = await planned(once.ports);
+    const kept = round.plan.mergedEntities.filter((row) => row.kind === "schedule_slot" && ["z-local", "a-hosted"].includes(row.id));
+    expect(kept).toHaveLength(1);
+    const dropped = kept[0]!.id === "z-local" ? "a-hosted" : "z-local";
+    expect(round.workingKeys).toContainEqual(["occurrence", `o-${dropped}`]);
+
+    // A store whose spine lookup finds a new Occurrence of the dropped slot each time: the second expansion is refused.
+    const twice = setup();
+    const lookups = twice.delta.syncLookups.bind(twice.delta);
+    let spineReads = 0;
+    twice.delta.syncLookups = async (input) => {
+      // The spine-reference read asks for its ids under every kind at once.
+      const [first] = input.lookups;
+      if (first?.op === "keys" && new Set(first.keys.map(([kind]) => kind)).size === ACCOUNT_SYNC_ENTITY_KINDS.length) {
+        spineReads += 1;
+        for (const slotId of ["z-local", "a-hosted"]) everywhere(twice, occurrenceRow(`o-${slotId}-${spineReads}`, "b2", slotId, "2026-12-09", "10:00:00"));
+      }
+      return lookups(input);
+    };
+    await expect(planAccountSyncDeltaRound(twice.ports, PROFILE, never, false)).resolves.toEqual({ full: "merge_induced_spine_change" });
+    expect(spineReads).toBe(2);
+  });
+
+  it("treats a reply that does not parse as a lost reply: force_full, the W baseline recorded, the journal cleared (§5.4 item 4)", async () => {
+    const { feed, journal, delta, ports } = memoryWorld();
+    delta.edit("category", "cat-2", { ...(delta.local.get("category:cat-2")!.value as Record<string, Json>), name: "Work (Mac)" });
+    const apply = ports.http.applyAccountSyncPlan;
+    const tampered: AccountSyncPorts = { ...ports, http: { ...ports.http, applyAccountSyncPlan: async (payload) => ({ ...(await apply(payload) as Record<string, unknown>), cursor: { epoch: "another", seq: 1 } }) } };
+    await expect(synchronizeAccountDelta(tampered, PROFILE, async () => undefined)).resolves.toEqual({ full: "invalid_reply" });
+    expect(feed.deltaApplies).toBe(1);
+    expect(delta.forceFull).toBe(true);
+    expect(delta.lostReplies[0]).toContainEqual(expect.objectContaining({ kind: "category", id: "cat-2", value: expect.objectContaining({ name: "Work (Mac)" }) }));
+    expect(journal.entry).toBeNull();
   });
 
   it("the local audit drops a candidate whose copies are same and appends one that is not (§5.6)", async () => {

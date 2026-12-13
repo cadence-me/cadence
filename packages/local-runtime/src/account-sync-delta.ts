@@ -57,7 +57,7 @@ const INVALID_RESULT = "Hosted account synchronization returned an invalid resul
 export type AccountSyncFullReason =
   | "full_only" | "no_baseline" | "no_cursor" | "contract_changed" | "force_full" | "local_change_large" | "day_note_checkpoint"
   | "resync_required" | "too_large" | "hosted_delta_large" | "unknown_kind" | "delta_unavailable" | "digest_mismatch"
-  | "working_set_large" | "planner_error" | "closure_moving" | "merge_spine_change" | "hosted_force_full" | "head_moved_twice"
+  | "working_set_large" | "planner_error" | "closure_moving" | "merge_induced_spine_change" | "hosted_force_full" | "head_moved_twice"
   | "local_finish_refused" | "invalid_reply";
 
 export type DeltaRoundOutcome = Readonly<{ status: SyncStatus }> | Readonly<{ full: AccountSyncFullReason }>;
@@ -409,7 +409,7 @@ export async function planAccountSyncDeltaRound(ports: AccountSyncPorts, profile
       const references = await spineReferences(ports, profileId, check.changedSpine);
       const expanded = accountSyncMergeSpineCheck({ plan, local, hosted, workingKeys: closure.keys, references });
       if (expanded.extraSeeds.length) {
-        if (expansions >= ACCOUNT_SYNC_SPINE_EXPANSIONS) return { full: "merge_spine_change" };
+        if (expansions >= ACCOUNT_SYNC_SPINE_EXPANSIONS) return { full: "merge_induced_spine_change" };
         extraSeeds = accountSyncSortedKeys([...extraSeeds, ...expanded.extraSeeds]);
         continue;
       }
