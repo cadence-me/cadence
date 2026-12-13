@@ -1,8 +1,9 @@
 # Pre-iOS foundation program: handoff report (Ticket 411)
 
-Draft of December 14, 2026, written from `origin/main` at `32f327ec` (PR #541). Rows
-marked **TBD (Wave 5 gate)** wait for Ticket 410 Part D and the Wave 5 verification
-suite, which were still running when this draft was written.
+Draft written on December 13, 2026, from `origin/main` at `32f327ec` (PR #541); the file
+name carries the planned handoff date, December 14. Rows marked **TBD (Wave 5 gate)** wait
+for Ticket 410 Part D and the Wave 5 verification suite, which were still running when
+this draft was written.
 
 Sources: `docs/TICKETS.md` (Tickets 395–414), `STATUS.md`, `docs/status/archive/2026-12.md`,
 `docs/DECISIONS.md` (D39, D40), `docs/plans/2026-12-10-incremental-delta-sync.md` ("design"
@@ -25,16 +26,27 @@ are in no repository file yet were measured by the program's orchestrator and ar
 
 **Delivered.**
 
-- All 38 defects are fixed in code on `main` (section 3). No fix runs on the hosted
-  database yet, and no Mac fix has reached a published build: the hosted fixes wait for
-  the owner's migration push (section 6), and the Mac fixes ship with the next Mac release.
-  The last published Mac is 0.1.20 on contract 13 and SQLite schema 32 (`STATUS.md`,
-  "Cadence for Mac 0.1.20").
-- Simulator convergence on `main` went from 56 of 500 to 499 of 500 at the Wave 2 gate
-  (the one failure was a local gateway error), then 100 of 100 on every later 100-seed
-  gate (section 5). The final 500-seed run is **TBD (Wave 5 gate)**.
-- `IOS-190a` to `IOS-190e` are done. `IOS-190f` is done except Ticket 410 Part D and the
-  owner steps (section 4).
+- All 38 defects are fixed in code on `main` (section 3). No hosted database migration
+  of the program is pushed, and no Mac fix has reached a published build: the hosted
+  fixes wait for the owner's migration push (section 6), and the Mac fixes ship with the
+  next Mac release. The last published Mac is 0.1.20 on contract 13 and SQLite schema 32
+  (`STATUS.md`, "Cadence for Mac 0.1.20").
+- The program's web code is already in production: Vercel deployed `main` from
+  `ade1bb87` (December 12) through `d4a8b44d` (December 13). That includes the fixes that
+  live in web and core code (B12 generation, the restore and export fixes, `en-US`
+  collation), Ticket 404's deletion changes, and a daily purge that calls a function the
+  hosted database does not have until the push. Section 6, "Web code already in
+  production".
+- Simulator convergence went from 56 of 500 to 499 of 500 at the Wave 2 gate on `main`
+  (the one failure was a local gateway error). Every later 100-seed gate converged on 100
+  of 100 except Ticket 410 parts A+B at `bc54fbe` (99 of 100, seed 52), which migration
+  `20261213140000` fixed; with it, 100 of 100 (section 5). The final 500-seed run is
+  **TBD (Wave 5 gate)**.
+- `IOS-190a` to `IOS-190e` are done. `IOS-190f` is done for deletion and for the
+  incremental sync code, except Ticket 410 Part D (**TBD (Wave 5 gate)**). Its APNs Live
+  Activity push-to-start and update endpoint is not done: Ticket 409 built the token
+  generator and payload contract only, and the transport, registration route and table
+  are agent work left for activation. Owner steps remain as well (section 4).
 - Two decisions: D39 (a rescheduled future Occurrence leaves with its tap-and-undo
   history; the owner's Option B) and D40 (incremental delta sync).
 - Contract and schema moves in source: account sync contract 13 → 14 (Ticket 405) → 15
@@ -47,9 +59,11 @@ are in no repository file yet were measured by the program's orchestrator and ar
 
 ## 2. Tickets minted
 
-Ticket numbers came from the orchestrator's allocation. Ticket 397 went to a parallel
-session (MCP and sync-contract codegen, PRs #504–#508, #518) and is not part of this
-program. Ticket 413 was minted from the same range by the owner's own session.
+Ticket numbers came from the orchestrator's allocation; a reservation branch held
+Tickets 399–412. Ticket 397 went to a parallel session (MCP and sync-contract codegen,
+PRs #504, #506, #507, #508 and #518) and is not part of this program. Ticket 413 is not a
+program ticket either: the owner's own session took the next free number, 413, after
+which `npm run ids:next` gave 414 to the program.
 
 | Ticket | Wave | Title (short) | PR(s) and merge commit | Closed | Platform impact |
 |---|---|---|---|---|---|
@@ -66,13 +80,15 @@ program. Ticket 413 was minted from the same range by the owner's own session.
 | 408 | 3 | `packages/local-runtime`, sync coordinator, two-commit journal, command contract | #531 `38838cfe` | `IOS-190e`, `IOS-190c` | Desktop: sync runs outside React and Tauri, same behaviour. Web: optional command contract in the Occurrence service |
 | 409 | 3 | iPhone repository hygiene, token generator, AASA and APNs stubs | #529 `3d76767d` | `IOS-190f` (APNs contract), `06-app-store-readiness.md` §6.2 `.gitignore` item | Web: one route, 404 until configured. Nothing on unless its variables are set |
 | 410 | 4 | Incremental delta account sync (D40, contract 15) | Design #535 `50d07f07`; Part A #537 `02b178a5`; Part B #536 `bc54fbe2`; seed-52 fix #539 `f4b1aa31`; Part C #540 `d4a8b44d`; Part D **TBD (Wave 5 gate)** | `IOS-190f` (sync path) | Web: a sequence number per synced write. Desktop: SQLite schema 35, delta rounds. Migrations `20261213120000`, `20261213130000`, `20261213140000`. Status `in progress` |
-| 411 | 5 | This report | Branch `t3/411-pre-ios-report`, no PR yet | — | Records only |
+| 411 | 5 | This report | Branch `t3/411-pre-ios-report`, no PR yet | — | Records only. The branch does not yet add Ticket 411's `docs/TICKETS.md` entry or `STATUS.md` row; they come with the PR |
 | 412 | 2 | Duplicate scheduled Occurrences that both hold data merge (B8, rest) | #523 `9a8471df` | B8 (rest) | Desktop: ships with the contract 14 Mac release. No migration |
 | 413 | — | 14-day Vercel build billing check and `.vercelignore` fix (owner's session) | #526 `ade1bb87` | Not a program ticket | Web: restored production builds that failed from December 10, because Ticket 395's `tests/helpers/sync-chaos/ops.ts` reached the Vercel build (Ticket 413) |
 | 414 | 3 | Durable sync journal and command ledger in the store crate (Rust half of 408) | #534 `eae135ba` | `IOS-190c`, `IOS-190e` (durable store side); B24 across a restart | Desktop: SQLite schema 34 |
 
 Records-only pull requests in the same window: STATUS archives #503, #519, #524, #533 and
-#541, the Wave 2 gate record #527, and the iOS plan sync #528.
+#541, the Wave 2 gate record #527, and the iOS plan sync #528. Two test fixes outside any
+ticket also merged in the window: #505 (system clock test) and #513 (`git:fresh` fixture
+timeout).
 
 ## 3. B1–B38 disposition
 
@@ -115,7 +131,7 @@ Mac against the account (Ticket 412, "Which copy stays"), so resolver fixes need
 | B30 | 402, 403, 405 | D39 in all three layers: hosted guard, SQLite apply, merge (`docs/DECISIONS.md`, D39) |
 | B31 | 399 | `actionForSchedule` skips matched entries |
 | B32 | 399 | Cleared description stays without a definition event |
-| B33 | 399 | Preview replaces the shared time's entry in place. Ticket 402 notes the remaining case now fails at commit instead of committing an inconsistent routine (Ticket 402, "Known follow-ups") |
+| B33 | 399 | Preview replaces the shared time's entry in place. The rest of B33 is open: the remaining restore now fails at commit instead of committing an inconsistent routine, so that restore is refused (Ticket 402, "Known follow-ups" (2); section 9) |
 | B34 | 399 | Exporter uses the zone in force at generation |
 | B35 | 405 | Unique time positions after merge |
 | B36 | 405 | Unique schedule positions after merge |
@@ -134,7 +150,7 @@ Step definitions: `docs/ios-plan/07-build-phases.md`, section P.
 | `IOS-190c` command contract | Ticket 408, PR #531: `commandId` and `expectedStatus`, `expectedLatestEventId`, `expectedSessionId`, `expectedNote` in core, the web service and the local runtime; Ticket 414, PR #534: durable `occurrence_command_ledger` in the Mac store | No caller passes a `commandId` yet (Ticket 408). A hosted ledger for the web needs a migration and an owner decision (Tickets 408, 414) |
 | `IOS-190d` store crate and C ABI | Ticket 407, PR #530: `crates/cadence-local-store`, `crates/cadence-local-store-ffi`, `statfs` instead of `/bin/df`, migration hash manifest, `rust-toolchain.toml`. Extended by Tickets 414 (schema 34) and 410 Part B (schema 35) | XCFramework and Swift wrapper (iPhone build ticket); `rust-toolchain.toml` lists no target, while `IOS-188a` expects `aarch64-apple-ios` and `aarch64-apple-ios-sim` (Ticket 407; 07-build-phases, `IOS-188a`); migration files stay in `apps/desktop/src-tauri/migrations/` (owner question, section 7) |
 | `IOS-190e` local runtime and sync journal | Ticket 408, PR #531: `@cadence/local-runtime` with `SyncCoordinator`, the two-commit journal and ports; Ticket 414, PR #534: the journal is durable on the Mac; Ticket 410 Part C, PR #540: the delta round runs in the runtime | Nothing in the step; the iPhone host supplies its own ports at activation (Ticket 408, "Future mobile") |
-| `IOS-190f` incremental sync, APNs, deletion | Deletion: Ticket 404 (#516, #520) and the Mac's terminal deleted state, Ticket 406 (#521). APNs and AASA: Ticket 409 (#529), all off. Incremental sync: Ticket 410 (#535, #537, #536, #539, #540) | Ticket 410 Part D (simulator delta mode, scenarios, year fixture, benchmark): **TBD (Wave 5 gate)**. The hosted push and Mac release (section 6). APNs transport, registration route and table, and the `.p8` key (Ticket 409 follow-ups). Owner steps for deletion: native client secret, notification URL, migration push (Ticket 404, question 6) |
+| `IOS-190f` incremental sync, APNs, deletion | Deletion: Ticket 404 (#516, #520) and the Mac's terminal deleted state, Ticket 406 (#521). APNs and AASA: Ticket 409 (#529), all off. Incremental sync: Ticket 410 (#535, #537, #536, #539, #540) | Ticket 410 Part D (simulator delta mode with crash recovery and a 35-day offline catch-up, the one-year fixture and benchmark; section 5): **TBD (Wave 5 gate)**. The hosted push and Mac release (section 6). The APNs Live Activity push-to-start and update endpoint the step names: a `node:http2` transport, a registration route and table (agent work at activation), and the `.p8` key (owner) (Ticket 409 follow-ups). Owner steps for deletion: native client secret, notification URL, migration push (Ticket 404, question 6) |
 
 The plan built incremental sync "if M1 selects it" (07-build-phases, `IOS-190f`). The
 program built it ahead of the M1 gate on the strength of the measurement in design §1
@@ -147,18 +163,21 @@ A seed converges when nothing stalls or deadlocks, no foreign-key, unknown-field
 or constraint error appears, both SQLite files pass their integrity checks, and both Macs
 and Postgres hold identical rows (findings, "What ran").
 
-### Gates on `main`
+### Program gates
 
-| When | `main` | Run | Result | Source |
+The first five rows ran on a `main` commit. The seed-52 fix and Part C rows ran on the
+pull request's code before it merged, not on the merge commit (`f4b1aa31`, `d4a8b44d`).
+
+| When | Code | Run | Result | Source |
 |---|---|---|---|---|
-| Before the program | `a685b9b8` | 500 seeds | 56 of 500 converged (11%) | Findings, "What ran"; Ticket 395 |
-| Wave 2 gate | `9a8471df` | 500 seeds | 499/500, no divergence; seed 183 was a local gateway error and converged alone | `STATUS.md`, "Ticket 395" row; orchestrator run |
-| Wave 3 gate | `38838cf` | `desktop:contract:test`, chaos 0–99, `npm run verify` | `desktop:contract:test` 30 passed / 1 skipped; chaos 0–99 100/100; verify ok except a desktop-parity timeout that passes alone | `STATUS.md`, "Ticket 395" row; orchestrator run |
-| After Ticket 414 | `eae135b` | chaos 0–99 | 100/100 | `STATUS.md`, "Ticket 395" row |
-| Ticket 410 parts A+B | `bc54fbe` | chaos 0–99 | 99/100; seed 52 stalled (contract-15 full apply checked the merge after deferred triggers) | Orchestrator run; Ticket 410, "Part A fix" |
-| Seed-52 fix | migration `20261213140000` (PR #539, merged as `f4b1aa31`) | chaos 0–99 | 100/100 | `STATUS.md`, "Ticket 395" row; orchestrator run |
-| Ticket 410 part C | PR #540 | seeds 0–29 and 52 | 31/31 | Orchestrator run |
-| Ticket 410 part D (delta mode, scenarios, year fixture, benchmark) | TBD | TBD | **TBD (Wave 5 gate)** | — |
+| Before the program | `main` `a685b9b8` | 500 seeds | 56 of 500 converged (11%) | Findings, "What ran"; Ticket 395 |
+| Wave 2 gate | `main` `9a8471df` | 500 seeds | 499/500, no divergence; seed 183 was a local gateway error and converged alone | `STATUS.md`, "Ticket 395" row; orchestrator run |
+| Wave 3 gate | `main` `38838cf` | `desktop:contract:test`, chaos 0–99, `npm run verify` | `desktop:contract:test` 30 passed / 1 skipped; chaos 0–99 100/100; verify ok except a desktop-parity timeout that passes alone | `STATUS.md`, "Ticket 395" row; orchestrator run |
+| After Ticket 414 | `main` `eae135b` | chaos 0–99 | 100/100 | `STATUS.md`, "Ticket 395" row |
+| Ticket 410 parts A+B | `main` `bc54fbe` | chaos 0–99 | 99/100; seed 52 stalled (contract-15 full apply checked the merge after deferred triggers) | Orchestrator run; Ticket 410, "Part A fix" |
+| Seed-52 fix | `main` `bc54fbe` with migration `20261213140000` (PR #539) applied to the shared stack, before #539 merged as `f4b1aa31` | chaos 0–99 | 100/100 | Orchestrator run; `STATUS.md`, "Ticket 395" row, words it as `main` |
+| Ticket 410 part C | PR #540 branch, before it merged as `d4a8b44d` | seeds 0–29 and 52 | 31/31 | Orchestrator run |
+| Ticket 410 part D: `--mode delta` campaign compared with the full-only run; crash injection at each step of design §7 (mid-sync crash recovery); a conflict reviewed while delta rounds run; a 35-day offline catch-up with horizon generation on both sides and a schedule change; a backup restore; every `tests/sync-known-bugs.*` case in both modes (design §8.5; brief, step W4-C) | TBD | TBD | **TBD (Wave 5 gate)** | — |
 | Wave 5 gate | TBD | 500 seeds | **TBD (Wave 5 gate)** | — |
 
 ### Runs on work branches (from the tickets)
@@ -184,21 +203,37 @@ and Postgres hold identical rows (findings, "What ran").
 | `cargo test --workspace` | TBD (Wave 5 gate) |
 | `npm run sync:chaos` (500 seeds) | TBD (Wave 5 gate) |
 | `npm run public-source:check` | TBD (Wave 5 gate) |
-| Delta benchmark: full round against a one-day delta on the year fixture | TBD (Wave 5 gate). Design §1 prototype: full Mac round with no change 12.4 s; planner on a one-day working set 32–42 ms with JIT, 160 ms without |
+| Delta benchmark on the one-year fixture (the brief asks for about 18,000 entities): a full round, a one-day delta, a 35-day catch-up and the first round after a first link, with JIT and `--jitless` (design §8.5; target: one-day delta under 1 s with JIT and under 3 s jitless) | TBD (Wave 5 gate). Design §1 prototype: full Mac round with no change 12.4 s; planner on a one-day working set 32–42 ms with JIT, 160 ms without |
 
 ## 6. Hosted migrations awaiting the owner's push
 
 These are every file in `supabase/migrations/` dated December 10, 2026 or later on
-`origin/main`; there is no other. None is pushed. `supabase db push` applies pending
-migrations in timestamp order (design §6), so the order below is fixed: a later file
-cannot go before an earlier one.
+`origin/main`; there is no other. Repository records say none is pushed (design §6:
+hosted serves contract 13 with writer floor 8; each ticket says "not pushed"). This report
+did not run `supabase migration list` against the hosted project.
+
+**How a push works.** The repository's workflow has one hosted command,
+`npm run supabase -- db push` (`docs/SUPABASE_WORKFLOW.md`, "Hosted project workflow").
+It applies every pending migration in the checkout, in timestamp order; it has no flag
+that pushes a subset. So:
+
+- Pushing only #1 needs a checkout where the later files are absent: the Ticket 402
+  merge commit `4f21b3dd` holds `20261210165213` as the only file dated December 10 or
+  later.
+- A push from `main` pushes all six, the Apple migration #2 included. #2 sits between #1
+  and #3, so the sync push cannot leave it out without a checkout that removes it, and
+  then #2 would have to go later with `db push --include-all`, which the workflow does not
+  document. In practice the owner's yes for #2's `service_role` grants gates the sync
+  rollout, unless the owner approves that out-of-order route.
+- The order below is the timestamp order the workflow gives. Nothing in the workflow
+  pushes a later file before an earlier one.
 
 | # | Migration | Ticket | What it does | Constraint |
 |---|---|---|---|---|
-| 1 | `20261210165213_hosted_account_sync_fixes.sql` | 402 | Fixes B2, B4, B7, B27, B29, B30, B37 in `apply_account_sync_plan`, the routine checks and `selected_schedule_matches`. No table, column, contract or signature change; contracts 8–13 still accepted. `lock_timeout` 5 s | First run the two read-only queries in PR #515's review comment as `postgres`. Any row they return is a routine B27 or B37 already left inconsistent, whose next edit would be refused until repaired (Ticket 402). Can go on its own, before the rest |
-| 2 | `20261210174800_apple_sign_in_notification_receipts.sql` | 404 | Adds `cadence_calendar_private.apple_notification_receipts`, `public.apple_sign_in_forget_subject_tokens` and `public.apple_sign_in_receive_notification` (security definer, `search_path = ''`, `service_role` execute only), so a verified Apple `consent-revoked` or `account-delete` forgets the kept token once | Needs the owner's approval of its `service_role` grants. The header lacks the dated approval line that `20261113200000` carries (PR #520 review comment); `migrations:check` refuses an edit to a merged migration, so where that approval is recorded is an owner question (section 7). Do not set `APPLE_SIGN_IN_NOTIFICATION_AUDIENCES` in production before it is pushed (Ticket 404). Independent of sync; because of timestamp order it goes no later than #3 |
+| 1 | `20261210165213_hosted_account_sync_fixes.sql` | 402 | Fixes B2, B4, B7, B27, B29, B30, B37 in `apply_account_sync_plan`, the routine checks and `selected_schedule_matches`. No table, column, contract or signature change; contracts 8–13 still accepted. `lock_timeout` 5 s | First run the two read-only queries in PR #515's review comment as `postgres`. Any row they return is a routine B27 or B37 already left inconsistent, whose next edit would be refused until repaired (Ticket 402). Can go on its own, before the rest, from a checkout of `4f21b3dd` (above) |
+| 2 | `20261210174800_apple_sign_in_notification_receipts.sql` | 404 | Adds `cadence_calendar_private.apple_notification_receipts`, `public.apple_sign_in_forget_subject_tokens` and `public.apple_sign_in_receive_notification` (security definer, `search_path = ''`, `service_role` execute only), so a verified Apple `consent-revoked` or `account-delete` forgets the kept token once | Needs the owner's yes for its two `service_role` grants: the 2026-11-10 standing approval excludes grants to `service_role`, and the 2026-11-13 yes covers only the Apple token functions it names (`docs/DECISIONS.md`). The header lacks the dated approval line that `20261113200000` carries (PR #520 review comment), and `migrations:check` refuses an edit to a merged migration; the proposed record is a new dated `docs/DECISIONS.md` entry (section 7, item 10). Do not set `APPLE_SIGN_IN_NOTIFICATION_AUDIENCES` in production before it is pushed (Ticket 404). Independent of sync in content, but any push from `main` includes it (above) |
 | 3 | `20261210180833_account_sync_time_session_deletes.sql` | 405 | Time session deletes sync (B21); a regenerated pending reminder may leave alone; three Behavior metadata columns need no configuration event; contract 14 and **writer floor 14**; reads below 14 refused | Only after a Mac release that speaks contract 14 or higher. Once pushed, Macs on contracts 8–13 show "Update required to synchronize" (Ticket 405; design §6) |
-| 4 | `20261213120000_account_sync_change_index.sql` | 410 Part A | Heads, the `account_sync_changes` index, 80 triggers on 26 synced tables, tombstones, `account_sync_force_resync(_all)`, `purge_account_sync_tombstones`; `account_sync_snapshot()` refactored with identical output. `lock_timeout` 5 s | In one combined push with #3, #5 and #6, after a contract-15 Mac release or just before it (owner question; design §6 and §11, question 3) |
+| 4 | `20261213120000_account_sync_change_index.sql` | 410 Part A | Heads, the `account_sync_changes` index, 80 triggers on 26 synced tables, tombstones, `account_sync_force_resync(_all)`, `purge_account_sync_tombstones`; `account_sync_snapshot()` refactored with identical output. `lock_timeout` 5 s. Grants `execute` on `public.purge_account_sync_tombstones(integer)` to `service_role` (line 619), for the daily purge | In one combined push with #3, #5 and #6 (from `main` that push also applies #1 and #2 if they are still pending), after a contract-15 Mac release or just before it (owner question; design §6 and §11, question 3). Its `service_role` grant needs the same explicit owner yes as #2: neither the standing approval nor the 2026-11-13 yes covers it (section 7, item 10) |
 | 5 | `20261213130000_account_sync_delta_contract_15.sql` | 410 Part A | Contract 15; `read_account_sync_changes`, `read_account_sync_digest`; cursor in the contract-15 full replies; `mode: "delta"` in `apply_account_sync_plan`; receipt columns | Same combined push. Needs #3 (contract 15 contains contract 14's rules) |
 | 6 | `20261213140000_account_sync_merge_check_before_deferred_triggers.sql` | 410 (PR #539) | The contract-15 full apply checks the merge before the deferred triggers (chaos seed 52); a delta apply changed by a deferred trigger refuses with the force-full hint | Same combined push, never without it: #5 alone stalls a contract-15 Mac on the seed-52 case for good (Ticket 410, "Part A fix") |
 
@@ -208,6 +243,51 @@ After a restore of the hosted database or a point-in-time recovery, the operator
 
 Mac-side schema changes ship with the Mac release and need no push: SQLite `0033`
 (Ticket 403), `0034` (Ticket 414) and `0035` (Ticket 410 Part B).
+
+### Before the contract-15 Mac release (owner-gated)
+
+- **Installed desktop acceptance of the upgrade.** No record shows a Mac change of the
+  program verified on a real Mac or through an installed upgrade. The next release takes an installed
+  0.1.20 from SQLite schema 32 to 35 in one step and ships the store crate move
+  (Ticket 407), the local runtime (Tickets 408, 414) and contract 15 (Ticket 410). The
+  records say "Not verified: a macOS build beyond CI, and the upgrade on a real installed
+  database" (Ticket 403) and "not verified on a real Mac" (Tickets 406 and 412); Tickets
+  400 and 407 verified on Linux only (`docs/status/archive/2026-12.md`). Run installed
+  acceptance of the 0.1.20 → contract-15 upgrade (`.claude/skills/desktop-acceptance`)
+  before the owner publishes the build; 07-build-phases also asks for an installed
+  desktop smoke at the M1 exit.
+- **Release note.** Ticket 405's messaging impact asks the contract-14 Mac release note
+  to say that an update is needed to keep syncing; it now applies to the contract-15
+  release. Once #3 is pushed, Macs on contracts 8–13 show "Update required to
+  synchronize" (`docs/status/archive/2026-12.md`, Ticket 405 entry).
+
+### Web code already in production
+
+The Vercel `cadence` commit status reads "Deployment has completed" on the `main` merge
+commits `ade1bb87`, `3d76767d`, `743b3549`, `38838cfe`, `eae135ba`, `02b178a5`,
+`bc54fbe2` and `d4a8b44d` (`main` is the production branch, `docs/VERCEL_WORKFLOW.md`).
+Builds from `a9ec17bb` through `9a8471df` failed (Ticket 413), so the program's earlier
+web code went live with `ade1bb87` on December 12; `f4b1aa31` and `32f327ec` skipped the
+build. What is live:
+
+- the fixes in web and core code: B12 web generation, the restore and export fixes of
+  Ticket 399, `en-US` collation and native-BigInt Temporal (Ticket 401), the optional
+  Occurrence command contract (Ticket 408, no caller yet);
+- Ticket 404's deletion changes: `POST /api/account/delete`, Settings deletion that also
+  deletes the Sequenzy subscriber, and the rule that a Sequenzy outage blocks deletion
+  with the account unchanged (owner question, section 7, item 9 (4));
+- Ticket 409's AASA route, which answers 404 until its variables are set, and Ticket 404's
+  Apple notification endpoint, off until `APPLE_SIGN_IN_NOTIFICATION_AUDIENCES` is set;
+- the daily `/api/occurrences/sync` cron (00:05 UTC) now runs `runAccountSyncMaintenance`
+  (`app/api/occurrences/sync/route.ts:98`), which calls `purge_account_sync_tombstones`.
+  That function arrives with #4, so until the push every run should report
+  `account_sync_maintenance_failed` with severity `error`
+  (`lib/services/account-sync-maintenance.service.ts`). The first run on that code is
+  December 14, 00:05 UTC; production logs were not checked. The cron's other work is
+  unaffected (follow-up, section 9).
+
+The hosted halves (Ticket 402's routine checks, D39's guard, contracts 14 and 15) are not
+live: they are the migrations above.
 
 ## 7. Open owner questions
 
@@ -222,9 +302,13 @@ None blocks the code on `main`. Each blocks a rollout or confirms a rule the pro
 3. **Ticket 410, design §11.**
    1. Keep the ids of deleted rows for 90 days (SYNC-01)?
    2. A daily hosted digest audit, about 1.5 s of hosted time per active device per day (SYNC-07)?
-   3. Rollout order: release a contract-15 Mac build, then push all four sync migrations;
-      or push first, so published Macs show "Update required" until the build is out.
-      A separate contract-14 release first repeats the window.
+   3. Rollout order: release a contract-15 Mac build, then push; or push first, so
+      published Macs show "Update required to synchronize" until the build is out. A
+      separate contract-14 release first repeats the window. Design §11 says "all four
+      migrations", written before the seed-52 fix: the sync set is now five
+      (`20261210165213`, `20261210180833`, `20261213120000`, `20261213130000`,
+      `20261213140000`), and one `db push` from `main` applies all six pending files,
+      `20261210174800` included (section 6, "How a push works").
    4. A writer floor of 14 at push time, so Macs on contracts 8–13 must update.
    5. On iPhone, the rare full rounds (first link, fallbacks, review, after an update)
       stay slow without JIT (24 s planner on the measured account). Acceptable, or a
@@ -248,11 +332,21 @@ None blocks the code on `main`. Each blocks a rollout or confirms a rule the pro
    the web action too? (3) Match the API's `DELETE` confirmation and the web's email
    confirmation? (4) Keep a Sequenzy outage blocking deletion, or make it best effort?
    (5) Offer "add Google" for Calendar on the Mac? (6) Owner steps before an iPhone
-   release: native client secret, notification URL, migration push.
-10. **Where to record the `service_role` grant approval for `20261210174800`** (PR #520
-    review comment), given that the file can no longer be edited.
-11. **Every hosted migration push** in section 6, and the contract-14/15 Mac release
-    (`AGENTS.md`, "The owner decides").
+   release: native client secret, notification URL, migration push. Question (4) is no
+   longer hypothetical: the blocking rule is in production (section 6, "Web code already
+   in production").
+10. **`service_role` grants in `20261210174800` and `20261213120000`.** The 2026-11-10
+    standing approval excludes grants to `service_role`, and the 2026-11-13 yes covers only
+    the Apple token functions it names. Two grants in `20261210174800`
+    (`apple_sign_in_forget_subject_tokens`, `apple_sign_in_receive_notification`) and one in
+    `20261213120000` (`purge_account_sync_tombstones`) need an explicit yes. The merged
+    files cannot carry a dated header (`migrations:check`). Proposed record, following the
+    precedent "2026-11-13: Service-role functions for the sealed Apple token (Tickets 333
+    and 334)": a new dated `docs/DECISIONS.md` entry that names these three functions and
+    the two migrations, written when the owner says yes.
+11. **Every hosted migration push** in section 6, and the contract-15 Mac release, after
+    installed acceptance and with the release note (section 6, "Before the contract-15
+    Mac release"; `AGENTS.md`, "The owner decides").
 
 ## 8. Remaining before M0/M1 Xcode activation
 
@@ -267,13 +361,13 @@ budget run). Source: `docs/ios-plan/07-build-phases.md`, section 2.
 | Open Question Q3: Periods on Siri, Shortcuts and Spotlight | Open since November 27, 2026. Until answered the blueprint follows option 2 (app only in v1.0); option 1 is recommended | `docs/IOS_PLAN.md`, Q3 |
 | Open Question Q4: in-app deletion confirmation and Apple notices | Open since December 12, 2026 (not in the program brief; found here) | `docs/IOS_PLAN.md`, Q4 |
 | Apple Developer Organization upgrade | Decided November 25, 2026. Every checklist line is unchecked (legal name, D-U-N-S, written question whether team ID `HK26VT477G` survives, the upgrade, auto-renew). The owner's brief says to proceed on the Individual team `HK26VT477G` if the upgrade is pending; the AASA route takes the Team ID as a variable, so a later Organization ID is a variable change | `06-app-store-readiness.md` §1; Ticket 409; `docs/OPERATIONS.md`, "iPhone push and associated domains (Ticket 409)" |
-| APNs `.p8` key in the Cadence Agents vault (Mac and forge) | No repository record says the key exists. The path is ready: item `apns-auth-key`, read through `npm run agent:secret` on both machines; the owner creates the key at activation | `docs/OPERATIONS.md`, "iPhone push and associated domains (Ticket 409)"; Ticket 409 follow-ups |
+| APNs `.p8` key in the Cadence Agents vault (Mac and forge) | No repository record says the key exists, and `06-app-store-readiness.md` has no line for it. The path is ready: item `apns-auth-key`, read through `npm run agent:secret` on both machines; the owner creates the key at activation | `docs/OPERATIONS.md`, "iPhone push and associated domains (Ticket 409)"; Ticket 409 follow-ups |
 | Trademark clearance, App Store title and subtitle | Unchecked; candidates listed | `06-app-store-readiness.md` §2 |
 | Audio provenance of `public/sounds/completion-chime.mp3` | Unchecked; the two untracked achievement-sound rips are to be deleted from the owner's checkout | `06-app-store-readiness.md` §6.1 |
 | Test iPhones (iPhone SE 2nd gen or iPhone 11; a Dynamic Island iPhone; Developer Mode; a test Apple Account) | Unchecked. `IOS-189b` needs the low-end phones | `06-app-store-readiness.md` §6.5; 07-build-phases, `IOS-189b` |
 | Repository hygiene | `.gitignore` entries done (Ticket 409); the owner still moves the two untracked signing files out of `apps/desktop/signing/`; the secret scan is not added | `06-app-store-readiness.md` §6.2; Ticket 409 |
 | `rust-toolchain.toml` iOS targets | Pinned at 1.100.1 with no target (Ticket 407); `IOS-188a` adds `aarch64-apple-ios` and `aarch64-apple-ios-sim` | Ticket 407; 07-build-phases, `IOS-188a` |
-| Hosted push and Mac release | Section 6. The iPhone needs the hosted account at contract 15 for delta rounds | Design §6 |
+| Hosted push and Mac release | Section 6, including installed acceptance of the 0.1.20 → contract-15 upgrade and the release note. The iPhone needs the hosted account at contract 15 for delta rounds | Design §6 |
 | Deletion owner steps | Native client secret, notification URL registered with Apple, push of `20261210174800` | Ticket 404, question 6; `06-app-store-readiness.md` §8 |
 
 ## 9. Follow-ups
@@ -293,6 +387,8 @@ Each was checked against `origin/main` at `32f327ec`; only open items are listed
 | Many `working_set_large` fallbacks on small accounts (SYNC-04, 50% share) | In Part C's 30-seed run, 583 of 1,448 rounds were full `working_set_large`. Part D may resolve it: **TBD (Wave 5 gate)** | Ticket 410, Part C; `docs/RULES_REGISTER.md` SYNC-04 |
 | After a merged profile zone move, future Unresolved Occurrences keep old-zone times until the web generates | Open; the fix is in `apps/desktop/src` | Ticket 405, "Left for a follow-up" (1) |
 | The leftover "Duplicate scheduled Occurrences contain existing data" throw | Kept as a guard at `packages/core/src/resolvers/account-sync.resolver.ts:206`; no Wave 2 gate seed failed on it | Ticket 412; Wave 2 gate |
+| Rest of B33: a BehaviorLog restore that leaves a parent's stored shared times naming a deleted time | Open. It now fails at commit instead of committing an inconsistent routine, so the person's restore is refused; no later ticket closes it | Ticket 402, "Known follow-ups from the review" (2) |
+| Daily `account_sync_maintenance_failed` in production until `20261213120000` is pushed | Open. The purge calls a function the hosted database lacks (section 6, "Web code already in production"). Either accept the daily error until the push, or report a missing function (PostgREST `PGRST202`) as not yet deployed instead of an error | `lib/services/account-sync-maintenance.service.ts`; Vercel commit status of `02b178a5` |
 | Simulator needs its own HS256 stack | Still true: `tests/helpers/sync-chaos/hosted.ts:42` mints HS256 tokens, which the `npm run local` stack refuses | Ticket 400, "Found, not changed" |
 | Stale `CADENCE_SQLITE_CONTRACT_BINARY` in the chaos stack's env file | A worktree build does not refresh the cached binary it names; unset it before a run | Ticket 412, verification after review |
 | iPhone APNs pieces | node:http2 transport, registration route and table, the five variables, and whether more paths become Universal Links | Ticket 409 follow-ups |
