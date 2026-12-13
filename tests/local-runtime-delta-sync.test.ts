@@ -411,7 +411,7 @@ describe("the delta round over an in-memory store", () => {
     ["too_large", (world: ReturnType<typeof memoryWorld>) => { world.feed.readStatus = "too_large"; }],
     ["hosted_delta_large", (world: ReturnType<typeof memoryWorld>) => { world.feed.remaining = 20_000; }],
     ["day_note_checkpoint", (world: ReturnType<typeof memoryWorld>) => {
-      world.ports.store.readDayNoteCheckpoints = async () => [{ id: "dn-1", local_date: "2026-12-02", note: "Staged", revision: 2 }] as never;
+      Object.assign(world.ports.store, { readDayNoteCheckpoints: async () => [{ id: "dn-1", local_date: "2026-12-02", note: "Staged", revision: 2 }] });
     }],
     // Every row of the account changed on the web: W is the whole baseline (SYNC-04).
     ["working_set_large", (world: ReturnType<typeof memoryWorld>) => { world.feed.commit(world.feed.list().map((row) => ({ kind: row.kind, id: row.id, value: row.value }))); }],
