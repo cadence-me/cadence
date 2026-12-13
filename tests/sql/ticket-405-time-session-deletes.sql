@@ -134,8 +134,9 @@ declare
   refused boolean := false;
   kept text;
 begin
-  if cadence_private.account_sync_current_contract() <> 14 then
-    raise exception 'Expected account sync contract 14, found %.', cadence_private.account_sync_current_contract();
+  -- Ticket 410 (contract 15) moved the current contract on; this fixture needs contract 14's rules.
+  if cadence_private.account_sync_current_contract() < 14 then
+    raise exception 'Expected account sync contract 14 or later, found %.', cadence_private.account_sync_current_contract();
   end if;
   if cadence_private.account_sync_min_writer_contract() <> 14 then
     raise exception 'Expected the minimum writer contract 14, found %.', cadence_private.account_sync_min_writer_contract();

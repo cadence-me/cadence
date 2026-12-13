@@ -4,9 +4,9 @@ import { createClient } from "@supabase/supabase-js";
 import { FILES as CONTRACT_FILES, parseAccountSyncContract } from "./check-contract-numbers.mjs";
 import { buildSmokePassword, cleanupTemporaryUsers, readLocalSmokeConfig, readSmokeConfig } from "./supabase-rls-smoke.mjs";
 
-// Contract 14 (Ticket 405: branched status history, time session deletes) is the writer
-// floor: contracts 1-13 read but cannot write.
-const CURRENT_CONTRACT = 14;
+// Contract 15 (Ticket 410: delta read and apply) is current. Contract 14 (Ticket 405: branched
+// status history, time session deletes) is still the writer floor: contracts 1-13 cannot write.
+const CURRENT_CONTRACT = 15;
 // The first contract the server does not know. Read from ACCOUNT_SYNC_CONTRACT so it cannot lag a contract bump.
 const UNKNOWN_CONTRACT = parseAccountSyncContract(readFileSync(new URL(`../${CONTRACT_FILES.contract}`, import.meta.url), "utf8")) + 1;
 const config = process.argv.includes("--local") ? readLocalSmokeConfig() : readSmokeConfig();

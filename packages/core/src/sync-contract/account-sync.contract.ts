@@ -30,7 +30,7 @@
 // No runtime imports: scripts load this file on its own.
 
 /** Hosted sync shape this build understands. Raise it with every hosted registry entry; see docs/DESKTOP_DATA_MODEL.md. */
-export const ACCOUNT_SYNC_CONTRACT = 14;
+export const ACCOUNT_SYNC_CONTRACT = 15;
 
 /** Wire types. `json` is any JSON value; `string_array` is a hosted text[] column. `rust` on a field overrides the derived Rust type. */
 export type AccountSyncFieldType = "string" | "integer" | "boolean" | "json" | "string_array";
@@ -120,6 +120,10 @@ export const ACCOUNT_SYNC_SCHEMA = {
     // (B10) and a time session may be deleted (B21). Contract 13 readers refuse the first and
     // write reset sessions back, so contract 14 is also the minimum writer.
     { contract: 14, kind: "status_event", rule: "branched_history", registry: "row_rules" },
+    // Ticket 410 (D40): incremental account sync. Contract 15 adds no field, kind or fixed row;
+    // it is the first contract that reads a cursor, the change rows after it and the delta
+    // apply. The rule hides nothing: it only raises the hosted current contract to 15.
+    { contract: 15, kind: "profile", rule: "delta_cursor", registry: "row_rules" },
   ],
   kinds: [
     {
