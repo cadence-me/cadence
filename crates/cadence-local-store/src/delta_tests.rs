@@ -289,6 +289,12 @@ fn every_synced_table_keeps_its_three_triggers_after_every_migration() {
     assert_eq!(count(&db, "SELECT count(*) FROM sqlite_schema WHERE type='trigger' AND name LIKE '%\\_sync\\_log\\_%' ESCAPE '\\'"), 3 * TABLES.len() as i64);
     let kinds: BTreeSet<&str> = TABLES.iter().map(|(_, kind)| *kind).collect();
     assert_eq!(kinds.len(), 25);
+    // A synced table the generated contract adds fails here until TABLES (and so the trigger
+    // check above) names it.
+    let listed: BTreeSet<&str> = TABLES.iter().map(|(table, _)| *table).collect();
+    for (table, _) in crate::sync_contract::SYNCED_TABLES {
+        assert!(listed.contains(table), "{table} is synced but has no log triggers in TABLES");
+    }
     for kind_text in &kinds {
         kind(kind_text);
     }
@@ -806,6 +812,10 @@ fn the_store_commands_answer_their_json_shapes_and_compare_and_set() {
     // A round without seeds advances the cursor only with the stored token and cursor.
     let advance = |seq: i64, next: i64| json!({"expectedToken": hash('c'), "expectedCursor": {"epoch": "epoch-one", "seq": seq, "contract": 15}, "cursor": {"epoch": "epoch-one", "seq": next, "contract": 15}});
     assert_eq!(native(&mut db, "auth_advance_sync_cursor", advance(4, 6))["error"], STALE);
+    // A lower seq or another epoch is never stored: those mean a full round.
+    assert_eq!(native(&mut db, "auth_advance_sync_cursor", advance(5, 4))["error"], INVALID);
+    let other_epoch = json!({"expectedToken": hash('c'), "expectedCursor": {"epoch": "epoch-one", "seq": 5, "contract": 15}, "cursor": {"epoch": "epoch-two", "seq": 6, "contract": 15}});
+    assert_eq!(native(&mut db, "auth_advance_sync_cursor", other_epoch)["error"], INVALID);
     ok(native(&mut db, "auth_advance_sync_cursor", advance(5, 6)));
     assert_eq!(ok(native(&mut db, "auth_read_sync_delta_context", json!({"profileId": profile})))["cursor"]["seq"], 6);
     // A baseline row outside W is refused, and nothing changes.
@@ -817,6 +827,15 @@ fn the_store_commands_answer_their_json_shapes_and_compare_and_set() {
     }));
     assert_eq!(outside["error"], INVALID);
     assert_eq!(count(&db, "SELECT count(*) FROM account_sync_baseline_rows"), 2);
+    // A logMark above the log's own mark is refused, so compaction never deletes unread entries.
+    let ahead = native(&mut db, "auth_apply_account_sync_delta", json!({
+        "profileId": profile, "hostedUserId": "hosted-one", "expectedToken": hash('c'),
+        "expectedCursor": {"epoch": "epoch-one", "seq": 6, "contract": 15}, "localWrites": [], "logMark": 1_000_000,
+        "workingKeys": [["category", first]], "baselineRows": [],
+        "cursor": {"epoch": "epoch-one", "seq": 7, "contract": 15}, "token": hash('9'), "outboxHighWater": 0, "completedAt": "2026-12-01T00:30:00Z",
+    }));
+    assert_eq!(ahead["error"], INVALID);
+    assert_eq!(ok(native(&mut db, "auth_read_sync_delta_context", json!({"profileId": profile})))["cursor"]["seq"], 6);
     // The local audit appends keys and records its time.
     ok(native(&mut db, "auth_append_sync_log", json!({"keys": [["category", second]], "auditedAt": "2026-12-01T01:00:00Z"})));
     assert_eq!(logged(&db), BTreeSet::from([key("category", &second)]));

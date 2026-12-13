@@ -193,6 +193,15 @@ impl SyncCursor {
         }
         Ok(())
     }
+
+    /// A cursor a round stores in place of `expected`: the same epoch and never a lower seq. A
+    /// new epoch or an older head means a full round, never a stored cursor.
+    fn follows(&self, expected: &SyncCursor) -> Result<()> {
+        if self.epoch != expected.epoch || self.seq < expected.seq {
+            return Err(INVALID.into());
+        }
+        Ok(())
+    }
 }
 
 /// `(kind, id)`, sent as `[kind, id]`.
@@ -770,11 +779,18 @@ fn settle(tx: &Connection, profile: &str, keys: &BTreeSet<(String, String)>) -> 
     Ok(())
 }
 
-/// After a full round or a first link: entries up to r go, then every settled key's entries.
-pub(super) fn compact_full(tx: &Connection, profile: &str, log_mark: i64) -> Result<()> {
-    if log_mark < 0 {
+/// The round's r must be a mark the log has reached: one above it would delete entries the
+/// planner never read.
+fn require_read_mark(tx: &Connection, mark: i64) -> Result<()> {
+    if mark < 0 || mark > log_mark(tx)? {
         return Err(INVALID.into());
     }
+    Ok(())
+}
+
+/// After a full round or a first link: entries up to r go, then every settled key's entries.
+pub(super) fn compact_full(tx: &Connection, profile: &str, log_mark: i64) -> Result<()> {
+    require_read_mark(tx, log_mark)?;
     tx.execute("DELETE FROM sync_local_changes WHERE seq<=?1", [log_mark]).map_err(|_| SAVE_FAILED.to_string())?;
     let mut statement = tx
         .prepare("SELECT DISTINCT kind,entity_id FROM sync_local_changes")
@@ -790,9 +806,7 @@ pub(super) fn compact_full(tx: &Connection, profile: &str, log_mark: i64) -> Res
 /// After a delta round: only keys in W. Entries up to r of those keys go, then the settled
 /// ones; every entry of a key outside W stays (design §5.2).
 fn compact_working_set(tx: &Connection, profile: &str, log_mark: i64, keys: &BTreeSet<(String, String)>) -> Result<()> {
-    if log_mark < 0 {
-        return Err(INVALID.into());
-    }
+    require_read_mark(tx, log_mark)?;
     let mut delete = tx
         .prepare_cached("DELETE FROM sync_local_changes WHERE kind=?1 AND entity_id=?2 AND seq<=?3")
         .map_err(|_| SAVE_FAILED.to_string())?;
@@ -825,6 +839,7 @@ fn apply_delta(db: &mut Connection, args: DeltaArgs) -> Result<()> {
     require_token(&args.token)?;
     args.expected_cursor.validate()?;
     args.cursor.validate()?;
+    args.cursor.follows(&args.expected_cursor)?;
     db::instant_key(&args.completed_at)?;
     let working = key_set(&args.working_keys);
     if working.len() != args.working_keys.len() {
@@ -862,6 +877,7 @@ fn advance_cursor(db: &mut Connection, args: AdvanceArgs) -> Result<()> {
     require_token(&args.expected_token)?;
     args.expected_cursor.validate()?;
     args.cursor.validate()?;
+    args.cursor.follows(&args.expected_cursor)?;
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate).map_err(error)?;
     let profile = linked_profile(&tx)?;
     require_cursor(&tx, &profile, None, &args.expected_token, &args.expected_cursor)?;

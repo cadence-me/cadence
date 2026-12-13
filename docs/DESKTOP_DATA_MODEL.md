@@ -1380,7 +1380,7 @@ deletes the whole log; both Disconnect paths delete it too.
 
 **Rule for later store migrations.** A migration that touches a synced table (a rebuild or a
 data change) ends with `UPDATE account_sync_baselines SET force_full = 1` and recreates the
-three log triggers of every table it rebuilds. `delta_tests` fails when a table above lacks
+three log triggers and the `<table>_sync_lookup_<field>` indexes of every table it rebuilds. `delta_tests` fails when a table above lacks
 one of its triggers after all migrations.
 
 **The log mark and compaction.** The log's mark is the largest `seq` it ever assigned
@@ -1396,6 +1396,10 @@ new baseline compacts:
   new baseline row, both without `updated_at` (Rust's `local_entity_value`, the value the
   compare-and-set uses; a missing row on both sides is equal). Any doubt keeps the entry. This
   removes a round's own writes, so a first-link hydration leaves only the edits made during it.
+
+Each of these refuses a `logMark` above the log's current mark, which would delete entries the
+planner never read. A delta round and `auth_advance_sync_cursor` refuse a new cursor from
+another epoch or with a lower `seq` than the expected one; either means a full round.
 
 A completion without rows (today's runtime) keeps `baseline_json`, and deletes the baseline
 rows, the digest, the cursor and the whole log: the next round is full anyway, and the log
