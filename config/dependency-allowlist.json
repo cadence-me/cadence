@@ -41,6 +41,7 @@
   "apps/desktop/package.json": {
     "dependencies": [
       "@cadence/core",
+      "@cadence/local-runtime",
       "@cadence/ui",
       "@js-temporal/polyfill",
       "@supabase/supabase-js",
@@ -79,6 +80,12 @@
     "dependencies": [
       "@js-temporal/polyfill",
       "ohash"
+    ]
+  },
+  "packages/local-runtime/package.json": {
+    "dependencies": [
+      "@cadence/core",
+      "@js-temporal/polyfill"
     ]
   },
   "packages/mcp-views/package.json": {
