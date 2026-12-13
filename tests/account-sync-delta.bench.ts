@@ -12,7 +12,7 @@ import { finishFirstAccountLink } from "../apps/desktop/src/account/first-link";
 import { saveLocalDayNote } from "../apps/desktop/src/local-day-note.service";
 import { localCommand } from "../apps/desktop/src/local-store";
 import { playDay, type DayContext } from "./helpers/account-sync-delta-bench/day";
-import { adminClient, benchEmail, explainAs, readBenchHostedConfig, signIn, sqlText, type ExplainCapture } from "./helpers/account-sync-delta-bench/hosted";
+import { adminClient, benchEmail, explainAs, httpFetch, readBenchHostedConfig, signIn, sqlText, type ExplainCapture } from "./helpers/account-sync-delta-bench/hosted";
 import { Meter, type RoundResult } from "./helpers/account-sync-delta-bench/meter";
 import { BenchStore, benchBridge, contractBinaryExists } from "./helpers/account-sync-delta-bench/store";
 
@@ -40,14 +40,18 @@ vi.mock("@tauri-apps/api/core", async () => {
  * EXPLAIN (ANALYZE, BUFFERS) of `read_account_sync_changes` and of the delta apply (its step-2
  * and step-5 projections and the advisory-lock window), in a rolled-back transaction outside
  * the timed rounds. Run it from `npm run local -- exec` (docs/OPERATIONS.md, "Local
- * self-verification"); with NODE_OPTIONS=--jitless for the no-JIT numbers. It never touches the
- * shared chaos stack. Results go to .local/account-sync-delta-bench/.
+ * self-verification"); the no-JIT numbers come from the same file under
+ * `--config tests/helpers/account-sync-delta-bench/vitest.jitless.config.ts`, whose forked
+ * worker runs `--jitless`. It never touches the shared chaos stack. Results go to
+ * .local/account-sync-delta-bench/.
  */
 
 const config = readBenchHostedConfig();
 const enabled = Boolean(config) && contractBinaryExists();
 const jitless = /(^|\s)--jitless(\s|$)/.test(process.env.NODE_OPTIONS ?? "") || process.execArgv.includes("--jitless");
 const MODE = jitless ? "jitless" : "jit";
+// --jitless removes WebAssembly, which Node's fetch needs; every client then uses node:http.
+if (jitless) globalThis.fetch = httpFetch as typeof fetch;
 
 const ALL_FIXTURES = [
   { name: "year", slug: "delta-bench", scenario: "year" },
@@ -160,7 +164,11 @@ async function runFixture(fixture: (typeof ALL_FIXTURES)[number]): Promise<Fixtu
       }
       if (name === "applyAccountSyncPlan" && !explain.apply && (input as { mode?: unknown }).mode === "delta") {
         explain.applyKeys = ((input as { workingKeys: unknown[] }).workingKeys).length;
-        explain.apply = explainAs(cfg, mac.userId, `public.apply_account_sync_plan(${sqlText(JSON.stringify(input))}::jsonb)`);
+        // Step 5 is a PL/pgSQL assignment, which auto_explain does not log; the same expression
+        // after the apply, in its transaction, is its cost on the post-apply rows.
+        const working = sqlText(JSON.stringify((input as { workingKeys: unknown[] }).workingKeys));
+        explain.apply = explainAs(cfg, mac.userId, `public.apply_account_sync_plan(${sqlText(JSON.stringify(input))}::jsonb)`,
+          [`cadence_private.project_account_sync_snapshot(cadence_private.account_sync_working_snapshot(${working}::jsonb), 15)`]);
       }
     };
     await round("one-day delta (EXPLAIN captured; time includes nothing of it)");
@@ -232,10 +240,10 @@ function table(results: readonly FixtureResult[]) {
     if (readChanges) lines.push(`- read_account_sync_changes: ${readChanges.top.ms.toFixed(1)} ms, shared hit ${readChanges.top.sharedHit}, read ${readChanges.top.sharedRead}, ${readChanges.statements} nested statements; slowest: ${readChanges.nested.slice(0, 3).map((row) => `${row.ms.toFixed(1)} ms "${row.query.slice(0, 90)}"`).join("; ")}`);
     if (apply) {
       const step2 = apply.nested.find((row) => /account_sync_working_snapshot\(v_working\)/.test(row.query) && /head\.epoch/.test(row.query));
-      const step5 = apply.nested.find((row) => /project_account_sync_snapshot\(cadence_private\.account_sync_working_snapshot\(v_working\)/.test(row.query));
-      lines.push(`- apply_account_sync_plan (delta, ${applyKeys} working keys): ${apply.top.ms.toFixed(1)} ms in the call (the advisory lock is held from the call's first statements to commit), shared hit ${apply.top.sharedHit}, read ${apply.top.sharedRead}, temp ${apply.top.temp}`);
+      const step5 = apply.after[0];
+      lines.push(`- apply_account_sync_plan (delta, ${applyKeys} working keys): ${apply.top.ms.toFixed(1)} ms in the call, about the advisory-lock window (taken right after the request fingerprint, held to commit), shared hit ${apply.top.sharedHit}, read ${apply.top.sharedRead}, temp ${apply.top.temp}`);
       lines.push(`  - step 2 (head and W projected): ${step2 ? `${step2.ms.toFixed(1)} ms, shared hit ${step2.sharedHit}, read ${step2.sharedRead}` : "not found"}`);
-      lines.push(`  - step 5 (post-apply W projected): ${step5 ? `${step5.ms.toFixed(1)} ms, shared hit ${step5.sharedHit}, read ${step5.sharedRead}` : "not found (no seq taken)"}`);
+      lines.push(`  - step 5 (post-apply W projected; the same expression run after the call): ${step5 ? `${step5.ms.toFixed(1)} ms, shared hit ${step5.sharedHit}, read ${step5.sharedRead}` : "not captured"}`);
     }
   }
   return lines;
