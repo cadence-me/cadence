@@ -202,6 +202,8 @@ Ticket 120 stores one immutable hosted receipt per authenticated user and
 idempotency key. The receipt binds the request, baseline, local, hosted, and
 result fingerprints to the exact returned snapshot. Authenticated clients may
 select their own receipts. They cannot insert, update, or delete receipts.
+Ticket 410 adds `mode` (`full` or `delta`), `base_cursor` and `result_cursor`; a delta
+receipt stores its whole reply (see "Account sync change index and delta rounds").
 
 `read_account_sync_snapshot()` is a `SECURITY INVOKER` function. It returns one
 owner-scoped, canonical snapshot of the synchronized tables. It rejects any
@@ -1525,7 +1527,8 @@ and results do not depend on input, key or locale order. No synced field or kind
 but the meaning does: a reviewed answer may leave both branches of one Occurrence's
 status history on the account, and a time session deletion syncs. A contract 13 Mac
 refuses the first and writes a reset session back, so this is a breaking change
-(`docs/DESKTOP_DATA_MODEL.md`, "Sync contract"): `ACCOUNT_SYNC_CONTRACT` is 14 and the
+(`docs/DESKTOP_DATA_MODEL.md`, "Sync contract"): `ACCOUNT_SYNC_CONTRACT` became 14 (15
+since Ticket 410, which raises no floor) and the
 migration raises `account_sync_min_writer_contract()` to 14 (row rule
 `status_event`/`branched_history`, which hides nothing). Once the owner pushes the
 migration, Mac builds below contract 14 show "Update Cadence", so the contract 14 Mac
@@ -1771,6 +1774,122 @@ identity before its ownership check. Immutable receipts retain fingerprints,
 not duplicated account snapshots. A replay reconstructs its response only
 while the receipt result still matches the current hosted snapshot; otherwise,
 the client must replan.
+
+### Account sync change index and delta rounds (Ticket 410, D40)
+
+Migrations `20261213120000_account_sync_change_index.sql` (A) and
+`20261213130000_account_sync_delta_contract_15.sql` (B) let a device read only what changed
+since its last sync. Design: `docs/plans/2026-12-10-incremental-delta-sync.md`. Part A of
+Ticket 410 adds the hosted side; until part C the Mac runs full rounds at contract 15 and
+ignores the cursor.
+
+**Change index (A).** All tables are in `cadence_private`; authenticated callers may select
+their own head and change rows, and nothing else.
+
+- `account_sync_heads(user_id, epoch, seq, last_xact, floor)`: one per profile (created by the
+  `account_sync_create_head` row trigger on `profiles`; Migration A creates one for every
+  existing profile and backfills nothing else). `seq` is the account's last committed change;
+  `epoch` changes on a forced resync; `floor` is the lowest cursor a delta read still serves.
+- `account_sync_changes(user_id, kind, entity_id, seq, deleted, changed_at)`: one row per
+  snapshot key with its latest change, keyed `(user_id, kind, entity_id)`, indexed on
+  `(user_id, seq)`. The profile is one key, `('profile', 'profile')`, written from `profiles`
+  and `travel_settings`.
+- `account_sync_pending` and `account_sync_staged_keys`: unlogged per-transaction staging.
+- `account_sync_rule_controls(rule, controlling_kind, dependent_kind)`: for each contract row
+  rule, the kind whose rows decide a dependent row's visibility (null: the rule reads only
+  the row itself). A staged change to a controlling kind marks every row of the dependent
+  kind, but only for rules that hide something from a delta reader (contract 16 and later);
+  none does today. `tests/sql/account-sync-delta-smoke.sql` fails when a row rule has no row
+  here.
+
+Each of the 26 synced tables (the 24 kind tables, `profiles` and `travel_settings`) has three
+statement triggers with transition tables (`account_sync_stage_insert`, `_update`, `_delete`):
+78, plus the profile head trigger and the deferred constraint trigger
+`account_sync_assign_seq` on `account_sync_pending`, 80 in all. A statement stages the keys
+whose row changed (an update that changes only a noise column stages nothing: on `profiles`
+`email`, `display_name`, `created_at`, `updated_at`; on `travel_settings` `created_at`,
+`preparation_changed_at`; on `occurrences` the generated `effective_start_at` and
+`effective_end_at`; on `behavior_source_links` `selector_keys` and `account_digest`; on
+`occurrence_source_matches` the unsynchronized match columns; on `occurrence_moves`
+`client_ref`, `idempotency_key`, `request_hash`, `proposal_id`). At the transaction's last
+deferred event, `account_sync_assign_seq` locks the heads of every staged account in
+`user_id` order, takes one `seq` per account per transaction (a later deferred write in the
+same transaction reuses it through `last_xact`), upserts the change rows and clears the
+staging. Heads are held only for the commit phase, so commit order is `seq` order and no new
+lock cycle exists. No writer changed: web, MCP, imports, restore, crons and
+`apply_account_sync_plan` write ordinary SQL. `account_sync_snapshot()` now projects through
+`account_sync_project_rows(kind, ids)` with byte-identical output, which the delta read reuses.
+
+`account_sync_force_resync(user_id)` and `account_sync_force_resync_all()` give an account a
+new epoch with `floor = seq`, so every device runs one full round (docs/SUPABASE_WORKFLOW.md
+says when). `public.purge_account_sync_tombstones(p_max_users)` (service role only) deletes
+change rows of deleted keys older than 90 days (SYNC-01) for at most `p_max_users` accounts
+(1 to 1,000) and raises their floors; the daily maintenance route
+(`app/api/occurrences/sync/route.ts`, `runAccountSyncMaintenance`) calls it in batches of
+100 accounts until it returns 0, at most 50 times a run. Account deletion removes the head
+and its change rows by cascade.
+
+**Delta read and apply (B), contract 15.** Contract 15 adds no field, kind or fixed row: it
+registers the row rule `(15, 'profile', 'delta_cursor')`, which hides nothing, and its
+control row. The writer floor stays 14, and contracts 8 to 14 read and write exactly as
+before.
+
+- `read_account_sync_snapshot(15)` adds `"cursor": {"epoch", "seq"}`, read from the head in
+  the same statement as the rows.
+- `public.read_account_sync_changes(p_contract, p_epoch, p_after, p_max_rows)` (authenticated,
+  contract 15 and later) returns the caller's change rows after `p_after` in `seq` order,
+  projected with the full snapshot's per-kind code. Pages hold 2,000 rows by default and
+  5,000 at most (SYNC-05) and never split one transaction's rows; a single transaction above
+  10,000 rows (SYNC-06), another epoch, a cursor below the floor or above the head answers
+  `resync_required`. Kinds and fixed rows the reader's contract does not know are omitted; a
+  deleted row, or one a data-dependent row rule hides, is a tombstone (`value` null).
+- `public.read_account_sync_digest(p_contract)` returns the head and the XOR of the projected
+  snapshot's row hashes (`cadence_private.account_sync_row_hash`, the same term as
+  TypeScript's `accountSyncRowHash`; vectors in `tests/fixtures/account-sync-row-hash-vectors.json`).
+- `apply_account_sync_plan` accepts `"mode": "delta"` with `epoch`, `baseCursor` and the sorted
+  `workingKeys`. It reads the head and the working set's rows in one statement: another
+  epoch, or rows that differ from `hostedFingerprint` at the device's cursor, refuse with
+  "The hosted account changed during synchronization." and the hint `account_sync_force_full`;
+  a head that moved past the cursor refuses with the same message and no hint (the device
+  reads the delta and replans). After the writes it runs the commit-time step at once
+  (`set constraints all immediate`): its own `seq` must be `baseCursor + 1` and every key it
+  touched must be a working key, else it refuses (a cascade or product trigger wrote outside
+  the working set: hint `account_sync_force_full`). The reply carries the touched rows and the
+  new cursor instead of the whole snapshot, and the receipt stores it whole, so a replay
+  returns it unchanged. A full apply at 15 replies with the cursor of its own write.
+- `account_sync_apply_receipts` gains `mode` (`full` or `delta`), `base_cursor` and
+  `result_cursor`.
+
+**Hosted product triggers that write synced rows.** A delta apply whose writes fire one of
+these may write outside the working set; it then refuses with `account_sync_force_full` and
+the device runs a full round, as designed (§4.4):
+
+| Trigger | On | Writes |
+|---|---|---|
+| `on_auth_user_created` (`handle_new_user`) | `auth.users` insert | `profiles`, `categories` |
+| `on_auth_user_email_updated` (`sync_profile_email_from_auth_user`) | `auth.users` update | `profiles.email` (a noise column: stages nothing) |
+| `profiles_create_default_travel_settings` | `profiles` insert | `travel_settings` |
+| `supersede_moves_on_timezone_change` | `behaviors` timezone update | `occurrence_moves`, `occurrences` |
+| `occurrences_delete_label_when_not_completed` | `occurrences` status update | `completion_place_labels` |
+| `place_label_settings_clear_on_disable` | `place_label_settings` disable | `completion_place_labels`, `place_markers`, `where_suggestion_dismissals` |
+
+Foreign-key cascades between synced tables (`on delete cascade` and `set null`) write outside
+the working set in the same way. The other product triggers on synced tables change only
+their own row or write unsynced tables (`withdraw_moves_on_resolve`,
+`bring_leave_reminder_visit_forward`, `travel_settings_clear_place_cache`).
+
+**Measured cost** (local stack, Postgres 17.6, December 13, 2026; median of five committed
+transactions, triggers disabled for the baseline):
+
+| Write | Without the index | With the index | Added |
+|---|---|---|---|
+| 7,613-row Occurrence insert, statement (staging) | 189.2 ms | 197.6 ms | 8.4 ms |
+| Same insert, commit-time step | 2.5 ms | 77.1 ms | 74.6 ms (about 10 µs per row) |
+| 20-row Occurrence update, statement (staging) | 0.97 ms | 1.33 ms | 0.36 ms |
+| Same update, commit-time step | 0.09 ms | 0.61 ms | 0.52 ms |
+
+The commit-time step dominates large writes (it upserts one change row per key); an
+ordinary web write pays under 1 ms.
 
 ### `public.consume_launch_rate_limit(p_action text)`
 

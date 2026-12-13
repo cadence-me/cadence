@@ -278,6 +278,46 @@ order together before changing either contract.
    npm run build
    ```
 
+### Account sync change index rules (Ticket 410)
+
+Since `20261213120000_account_sync_change_index.sql`, every write to one of the 26 synced
+tables records the snapshot key it touched, and devices read only what changed after their
+cursor (`docs/DATA_MODEL.md`, "Account sync change index and delta rounds"). A change that
+bypasses that record leaves devices with a stale copy and nothing to tell them. So:
+
+- **Maintenance that bypasses triggers** (`session_replication_role = replica`, disabled
+  triggers, a bulk load) ends with `select cadence_private.account_sync_force_resync_all();`
+  (or `account_sync_force_resync(<user id>)` for one account) in its own short transaction,
+  after every row write and holding no other lock first. Every device then runs one full
+  round. `TRUNCATE` is never used on product tables.
+- **A restore from a backup or a point-in-time recovery** must run
+  `select cadence_private.account_sync_force_resync_all();` before the app takes traffic.
+  This step is mandatory: new writes after a restore reuse sequence numbers above the
+  restored heads, and a device cursor from before the restore would look valid again.
+- **A migration that changes projected output without a data write** (a change to
+  `account_sync_snapshot()`, `normalize_account_sync_row`, `project_account_sync_snapshot`,
+  `account_sync_project_rows`, the contract registry tables, or DDL that adds, drops,
+  rewrites or defaults a synced column) ends with
+  `select cadence_private.account_sync_force_resync_all();`, or bumps the account sync
+  contract and says `-- account-sync-projection: new contract <n> (<reason>)`, or says
+  `-- account-sync-projection: unchanged (<reason>)`.
+  `scripts/check-account-sync-projection-migrations.mjs` (part of `npm run migrations:check`)
+  fails a migration from the change index on that touches those names without one of the
+  three. A name in a comment does not count.
+- **Data migrations** that update synced rows are ordinary writes: they stage and record
+  every row they touch, and a large one sends every device to one full round. Batch per
+  account in separate transactions where possible.
+- **Locks.** A migration that creates triggers on synced tables takes `SHARE ROW EXCLUSIVE`
+  on each; set `set local lock_timeout = '5s'` as Migration A does. No code may take an
+  account's `account_sync_heads` row lock before its row work: only the commit-time trigger,
+  `force_resync` and the tombstone purge lock heads, and always in `user_id` order.
+
+`tests/sql/account-sync-delta-smoke.sql` and `tests/sql/account-sync-delta-write-smoke.sql`
+commit real transactions through `dblink` to the local stack's database on its Docker network
+(host `db`; a trusted loopback connection is refused by `dblink` for a non-superuser), and
+delete the accounts they create, also on failure. The tombstone purge runs from the daily
+maintenance route; nothing else needs scheduling.
+
 ## Type generation
 
 When the local stack is running, generate types from local schema:
@@ -372,6 +412,15 @@ Ticket 083 additionally proves the Settings timezone function rolls back a
 profile update after a later Behavior precondition failure. Its success case
 commits the profile, active Behavior, one configuration event, and exactly one
 sync-state version increment.
+
+Ticket 410 adds the account sync delta read, digest and tombstone purge: anonymous callers
+are refused all three, an authenticated caller is refused the purge, and a delta read
+returns only the caller's rows. The registry the smoke and
+`scripts/audit-public-database.mjs` share (`PUBLIC_DATA_API_RELATIONS`,
+`PUBLIC_AUTHENTICATED_FUNCTIONS`, `SERVICE_ROLE_ONLY_FUNCTIONS`) now lists every public
+relation and authenticated function; it had fallen behind the schema before Ticket 410.
+Run the audit with `npm run -s local -- exec -- node scripts/audit-public-database.mjs`
+(it needs a `psql` client on the host).
 
 Do not print Supabase keys, temporary user ids, emails, or auth responses in
 handoff notes. The command summary intentionally reports only counts.
