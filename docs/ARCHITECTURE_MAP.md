@@ -206,7 +206,7 @@ one on differs:
 - `src/account-sync.ts`: one round (read, merge with the core resolver, apply to the account,
   apply to the device, record the baseline), the reviewed answer, the day-note checkpoint
   recovery, `portabilityEntities`. `src/sync-journal.ts`: the two-commit journal and its
-  in-memory adapter. `src/sync-loop.ts`: `SyncStatus`, failure classification ("Update
+  in-memory adapter (the Mac's is durable, over the store's `account_sync_journal`, Ticket 414). `src/sync-loop.ts`: `SyncStatus`, failure classification ("Update
   Cadence", revoked, deleted), the retry rule and back-off, the review loop (Ticket 406).
   `src/sync-coordinator.ts`: `SyncCoordinator`, the state a host subscribes to and the
   serialization of rounds and answers. `src/first-link.ts`: the first account link.
@@ -214,7 +214,8 @@ one on differs:
   Occurrence commands.
 - The Mac's adapters: `apps/desktop/src/account/account-sync.ts` and `first-link.ts` (store
   and hosted ports), `apps/desktop/src/local-runtime-ports.ts` (clock, crypto),
-  `apps/desktop/src/local-occurrence.service.ts` (the Occurrence port). The sync simulator
+  `apps/desktop/src/local-occurrence.service.ts` (the Occurrence port and the command ledger
+  over the store's `occurrence_command_ledger`, Ticket 414). The sync simulator
   (`tests/helpers/sync-chaos`) drives the runtime through those adapters.
 
 ### `lib/services` clusters
@@ -360,7 +361,9 @@ Gotchas:
   `auth.rs` and `files.rs` keep only commands, `AppHandle` paths, dialogs, Keychain and
   threads. A new store command goes in `Request` and `execute()`; a new account command
   in `account::native_command` (`crates/cadence-local-store/src/account.rs`) and a
-  Tauri command in `auth.rs`.
+  Tauri command in `auth.rs`. The sync journal (`sync_journal.rs`, Tauri commands in
+  `auth.rs`) and the Occurrence command ledger (`command_ledger.rs`, Tauri commands in
+  `src-tauri/src/command_ledger.rs`) are reached the same way (Ticket 414).
 - Each mutation runs in one `IMMEDIATE` transaction that also writes the
   `mutation_outbox` row. A repeated `mutationId` replays the stored result.
 - SQLite schema: `src-tauri/migrations/NNNN_*.sql` (the one chain; existing databases
@@ -405,9 +408,10 @@ Gotchas:
   `npm run test` does not show that the SQLite adapters work. Run
   `npm run desktop:contract:test` (needs Rust). No CI workflow runs it.
 - The sync simulator (`npm run sync:chaos`) and the C ABI reach the `auth_*` account
-  commands through `account::native_command` in
+  commands (and `occurrence_command_*`) through `account::native_command` in
   `crates/cadence-local-store/src/account.rs`. A new account command that the sync
-  path calls must be added there too. No CI workflow runs the simulator.
+  path calls must be added there too, and to `ACCOUNT_COMMANDS` in
+  `tests/helpers/sync-chaos/mac-store.ts`. No CI workflow runs the simulator.
 - The `Desktop native` workflow triggers on `apps/desktop/src-tauri/**`, `crates/**`
   and `rust-toolchain.toml`, not on `apps/desktop/src/**`.
 - A new migration needs its line in `crates/cadence-local-store/migrations.sha256`;

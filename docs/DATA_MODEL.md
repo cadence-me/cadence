@@ -1432,10 +1432,11 @@ Where replay is kept:
 
 - **Cadence for Mac**: the `commandId` is the write's `mutationId`, and `mutation_outbox` keeps
   every write by id, so a command never writes twice, including after a restart (the store
-  refuses the second request with the text above, as a `command_reused` conflict). The original
-  outcome is returned from an in-memory ledger within one run of the app; after a restart, once
-  the store keeps the ledger (`occurrence_command_ledger`, `docs/DESKTOP_DATA_MODEL.md`, Ticket
-  408 follow-up).
+  refuses the second request with the text above, as a `command_reused` conflict). The store
+  keeps the ledger (`occurrence_command_ledger`, SQLite schema 34, Ticket 414;
+  `docs/DESKTOP_DATA_MODEL.md`), so the original outcome is returned after a restart too. The
+  record is written after the write commits: a quit between the two leaves the write without a
+  record, and its replay is refused by the outbox, never applied twice.
 - **Web**: no hosted ledger exists yet, so `commandId` replays only with a ledger passed by the
   caller. Without one, a repeated command is refused by its expectations (a status replay with
   `expectedLatestEventId` sees the event it wrote) instead of being applied twice. A durable web

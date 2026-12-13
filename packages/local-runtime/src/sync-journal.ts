@@ -10,9 +10,10 @@ import type { AccountSyncEntity, AccountSyncPlan, AccountSyncSnapshot, AccountSy
  * for the entry's idempotency key, with the entry's merged fingerprint, proves the hosted commit.
  *
  * A durable journal survives a restart; recovery then finishes the local apply from the entry.
- * A journal that is not durable lives as long as the process (Cadence for Mac today, until the
- * store gains its journal table): recovery then records the baseline the lost reply would have
- * given, exactly as Ticket 406 did. See docs/DESKTOP_DATA_MODEL.md, "Sync journal (Ticket 408)".
+ * Cadence for Mac's journal is durable since Ticket 414 (the store's `account_sync_journal`
+ * table). A journal that is not durable lives as long as the process (the in-memory test
+ * adapter): recovery then records the baseline the lost reply would have given, exactly as
+ * Ticket 406 did. See docs/DESKTOP_DATA_MODEL.md, "Local runtime and sync journal (Ticket 408)".
  */
 export type SyncJournalEntry = Readonly<{
   schemaVersion: 1;

@@ -281,6 +281,12 @@ pub fn complete_account_sync(
         &idempotency_key,
         day_note_checkpoint_keys,
     )?;
+    // Ticket 414: recording a result and clearing its sync journal entry are one commit.
+    tx.execute(
+        "DELETE FROM account_sync_journal WHERE local_profile_id=?1",
+        [&profile],
+    )
+    .map_err(|_| "Account synchronization state could not be saved.")?;
     tx.commit()
         .map_err(|_| "Account synchronization state could not be saved.".to_string())
 }
@@ -350,7 +356,8 @@ pub fn record_account_metadata(
 /// They reach the account link and synchronization commands here, through the functions
 /// the Tauri commands call, so a multi-device test keeps its baseline, outbox and
 /// tombstones in the real SQLite store. `auth_clear_account_metadata` and the Keychain
-/// commands are not reachable here, as before.
+/// commands are not reachable here, as before. Ticket 414 adds the sync journal
+/// (`auth_*_sync_journal`) and the Occurrence command ledger (`occurrence_command_*`).
 pub fn native_command(
     db: &mut rusqlite::Connection,
     command: &str,
@@ -423,6 +430,31 @@ pub fn native_command(
                     .ok_or("The contract command lacks outboxHighWater.")?,
                 text("completedAt")?,
                 &keys,
+            )?;
+            Ok(serde_json::Value::Null)
+        }
+        "auth_write_sync_journal" => {
+            crate::sync_journal::write_sync_journal(db, &args["entry"])?;
+            Ok(serde_json::Value::Null)
+        }
+        "auth_read_sync_journal" => Ok(crate::sync_journal::read_sync_journal(db)?
+            .unwrap_or(serde_json::Value::Null)),
+        "auth_clear_sync_journal" => {
+            crate::sync_journal::clear_sync_journal(db, &text("idempotencyKey")?)?;
+            Ok(serde_json::Value::Null)
+        }
+        "occurrence_command_read" => Ok(crate::command_ledger::read_occurrence_command(
+            db,
+            &text("commandId")?,
+        )?
+        .unwrap_or(serde_json::Value::Null)),
+        "occurrence_command_record" => {
+            crate::command_ledger::record_occurrence_command(
+                db,
+                &text("commandId")?,
+                &text("operation")?,
+                &text("requestFingerprint")?,
+                &args["outcome"],
             )?;
             Ok(serde_json::Value::Null)
         }
@@ -552,6 +584,7 @@ mod tests {
           CREATE TABLE mutation_outbox(sequence INTEGER PRIMARY KEY,mutation_id TEXT UNIQUE,user_id TEXT, synced_at TEXT);
           CREATE TABLE tombstones(user_id TEXT,entity_type TEXT,entity_id TEXT,deleted_at TEXT,mutation_id TEXT);
           CREATE TABLE sync_cursors(user_id TEXT,name TEXT,value TEXT,updated_at TEXT,PRIMARY KEY(user_id,name));
+          CREATE TABLE account_sync_journal(local_profile_id TEXT PRIMARY KEY);
           INSERT INTO account_sync_baselines VALUES('local-profile','hosted-one','old','a','a','aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa','{}','2026-09-01T00:00:00Z');
           INSERT INTO mutation_outbox VALUES(1,'one','local-profile',NULL),(2,'two','local-profile',NULL);
           INSERT INTO tombstones VALUES('local-profile','behavior','gone','2026-09-01T00:01:00Z','one');").unwrap();

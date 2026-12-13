@@ -6,7 +6,7 @@ import type { AccountSyncReadOperations, AccountSyncInputs } from "@cadence/loca
 import type {
   AccountStorePort, AccountHttpPort, AccountSyncContext, AccountSyncPorts, Cancellation, DayNoteCheckpoint,
 } from "@cadence/local-runtime/ports";
-import { createMemorySyncJournal, type SyncJournalPort } from "@cadence/local-runtime/sync-journal";
+import type { SyncJournalEntry, SyncJournalPort } from "@cadence/local-runtime/sync-journal";
 import type { SyncStatus } from "@cadence/local-runtime/sync-loop";
 import { localCommand } from "../local-store";
 import { macClock, macCrypto } from "../local-runtime-ports";
@@ -18,20 +18,24 @@ import { macClock, macCrypto } from "../local-runtime-ports";
 export { lostReplyBaseline, normalizeAccountSyncBaseline, portabilityEntities, everyKindReachesThePlanner } from "@cadence/local-runtime/account-sync";
 export type { AccountSyncInputs, AccountSyncReadOperations, HostedEnvelope } from "@cadence/local-runtime/account-sync";
 
-// The Mac's store has no journal table yet (the Rust follow-up of Ticket 408), so its journal
-// lives in memory, per account client, as Ticket 406's remembered plan did: quitting Cadence
-// forgets it. `durable: false` keeps Ticket 406's recovery rule.
-const journals = new WeakMap<SupabaseClient, SyncJournalPort>();
-function journalFor(client: SupabaseClient) {
-  let journal = journals.get(client);
-  if (!journal) { journal = createMemorySyncJournal(); journals.set(client, journal); }
-  return journal;
-}
+// Ticket 414: the Mac's store keeps the journal (`account_sync_journal`, SQLite migration 0034),
+// so an entry survives a quit or a crash and recovery finishes the local apply from it
+// (`durable: true`). The store deletes the entry when it records the result
+// (`auth_complete_account_sync`) and on Disconnect, which an account deleted elsewhere also runs.
+export const macSyncJournal: SyncJournalPort = {
+  durable: true,
+  read: async () => (await invoke<SyncJournalEntry | null>("auth_read_sync_journal")) ?? null,
+  write: async (entry) => { await invoke("auth_write_sync_journal", { entry }); },
+  clear: async (idempotencyKey) => { await invoke("auth_clear_sync_journal", { idempotencyKey }); },
+  // Nothing to drop here: Disconnect deletes the entry in the store, and a restart must keep it.
+  forget: () => undefined,
+};
 
-/** Quitting the app forgets an unconfirmed apply; the simulator calls this when it restarts a Mac. */
-export function forgetPendingAccountSyncApply(client: SupabaseClient) { journals.get(client)?.forget(); }
+/** Kept for its callers (Disconnect, a deleted account, the simulator's restart); the store owns the entry now. */
+// eslint-disable-next-line @typescript-eslint/no-unused-vars -- the signature callers use.
+export function forgetPendingAccountSyncApply(_client: SupabaseClient) { macSyncJournal.forget(); }
 
-export function macAccountStore(client: SupabaseClient): AccountStorePort {
+export function macAccountStore(): AccountStorePort {
   return {
     readAccountSyncContext: () => invoke<AccountSyncContext | null>("auth_account_sync_context"),
     readImportSnapshot: (profileId) => localCommand("readImportSnapshot", { profileId }),
@@ -40,7 +44,7 @@ export function macAccountStore(client: SupabaseClient): AccountStorePort {
     stageDayNoteCheckpoint: async (input) => { await invoke("auth_stage_day_note_checkpoint", input); },
     applyAccountSync: async ({ profileId, writes }) => { await localCommand("applyAccountSync", { profileId, writes }); },
     completeAccountSync: async (input) => { await invoke("auth_complete_account_sync", input); },
-    get journal() { return journalFor(client); },
+    journal: macSyncJournal,
   };
 }
 
@@ -91,7 +95,7 @@ export function macAccountHttp(client: SupabaseClient): AccountHttpPort {
 
 /** Cadence for Mac's ports for one account client. */
 export function macAccountSyncPorts(client: SupabaseClient, now?: () => string): AccountSyncPorts {
-  return { store: macAccountStore(client), http: macAccountHttp(client), clock: macClock(now), crypto: macCrypto };
+  return { store: macAccountStore(), http: macAccountHttp(client), clock: macClock(now), crypto: macCrypto };
 }
 
 export function readAccountSyncInputs(profileId: string, client: SupabaseClient, operations: Partial<AccountSyncReadOperations> = {}): Promise<AccountSyncInputs> {

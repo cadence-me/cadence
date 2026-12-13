@@ -1,7 +1,7 @@
 use crate::local_store::account::{
     self, AccountMetadata, AccountSyncContext, FirstLinkAttempt, FirstLinkBaseline,
 };
-use crate::local_store::LocalStore;
+use crate::local_store::{sync_journal, LocalStore};
 use std::ffi::{c_char, CStr, CString};
 use tauri::State;
 
@@ -262,6 +262,34 @@ pub fn auth_complete_account_sync(
         completed_at,
         &day_note_checkpoint_keys.unwrap_or_default(),
     )
+}
+
+// Ticket 414: the two-commit sync journal (`crates/cadence-local-store/src/sync_journal.rs`).
+
+#[tauri::command]
+pub fn auth_write_sync_journal(
+    store: State<'_, LocalStore>,
+    entry: serde_json::Value,
+) -> Result<(), String> {
+    let mut db = store.0.lock().map_err(|_| "SQLite lock is unavailable.")?;
+    sync_journal::write_sync_journal(&mut db, &entry)
+}
+
+#[tauri::command]
+pub fn auth_read_sync_journal(
+    store: State<'_, LocalStore>,
+) -> Result<Option<serde_json::Value>, String> {
+    let db = store.0.lock().map_err(|_| "SQLite lock is unavailable.")?;
+    sync_journal::read_sync_journal(&db)
+}
+
+#[tauri::command]
+pub fn auth_clear_sync_journal(
+    store: State<'_, LocalStore>,
+    idempotency_key: String,
+) -> Result<(), String> {
+    let db = store.0.lock().map_err(|_| "SQLite lock is unavailable.")?;
+    sync_journal::clear_sync_journal(&db, &idempotency_key)
 }
 
 #[cfg(test)]

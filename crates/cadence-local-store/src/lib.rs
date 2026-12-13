@@ -5,8 +5,8 @@
 //! calls [`invoke_json`].
 //!
 //! Every typed request is a variant of [`Request`] and is routed in [`execute`]; the
-//! account commands are routed in [`account::native_command`]. A new store command is
-//! added in those two places only.
+//! account commands, the sync journal and the Occurrence command ledger are routed in
+//! [`account::native_command`]. A new store command is added in those two places only.
 //!
 //! The one SQLite migration chain stays in `apps/desktop/src-tauri/migrations/`, where
 //! existing databases recorded it; `db.rs` embeds it and `boundary_tests`
@@ -16,6 +16,7 @@ pub mod account;
 mod adoption;
 mod behavior;
 mod category;
+pub mod command_ledger;
 mod day_note;
 mod db;
 mod export;
@@ -33,6 +34,7 @@ mod repair_tests;
 pub mod rows;
 mod sub_behavior;
 mod sync_apply;
+pub mod sync_journal;
 #[path = "sync_contract.generated.rs"]
 mod sync_contract;
 mod travel;
@@ -40,6 +42,8 @@ mod travel;
 mod account_mode_tests;
 #[cfg(test)]
 mod boundary_tests;
+#[cfg(test)]
+mod journal_tests;
 #[cfg(test)]
 mod tests;
 
@@ -133,7 +137,8 @@ pub fn restore_database(
 
 /// One request in the contract line protocol, answered as `{"result":…}` or `{"error":…}`.
 /// A request is either a typed [`Request`] (tagged by `operation`) or
-/// `{"nativeCommand":"auth_…","args":{…}}` for the account commands. The contract
+/// `{"nativeCommand":"auth_…","args":{…}}` for the account commands (and the sync journal
+/// and command ledger commands, Ticket 414). The contract
 /// harness ([`run_contract`]) and the C ABI (`cadence-local-store-ffi`) both answer
 /// through this function, so they accept the same command names and JSON shapes.
 pub fn invoke_json(db: &mut Connection, line: &str) -> Value {

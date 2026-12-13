@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { sha256 } from "@cadence/core/hash";
 import { accountSyncFingerprint, type AccountSyncEntity, type AccountSyncWrite } from "@cadence/core/resolvers/account-sync.resolver";
 import type { PortabilitySnapshot } from "@cadence/core/types/portability-rows";
@@ -7,6 +7,18 @@ import { canonicalJson } from "@cadence/local-runtime/canonical-json";
 import type { AccountSyncContext, AccountSyncPorts } from "@cadence/local-runtime/ports";
 import { createMemorySyncJournal, type SyncJournalPort } from "@cadence/local-runtime/sync-journal";
 import { emptyPortabilitySnapshot } from "./helpers/portability-fixture";
+import { MacStore, type NativeFault } from "./helpers/sync-chaos/mac-store";
+import { tauriBridge } from "./helpers/sync-chaos/tauri-bridge";
+import { macAccountStore } from "../apps/desktop/src/account/account-sync";
+import { createLocalCategoryAction } from "../apps/desktop/src/local-category.service";
+import { localCommand } from "../apps/desktop/src/local-store";
+import { categorySnapshot } from "@cadence/core/services/category.service";
+
+// The contract-binary run (Ticket 414) gives the Mac's real ports the real SQLite store.
+vi.mock("@tauri-apps/api/core", async () => {
+  const { tauriBridge: bridge } = await import("./helpers/sync-chaos/tauri-bridge");
+  return { isTauri: () => true, invoke: (command: string, args?: Record<string, unknown>) => bridge.invoke(command, args) };
+});
 
 // Ticket 408 (IOS-190e): the persisted two-commit sync journal. Each test crashes the round at
 // one step, "restarts" (new ports over the same stores and the same durable journal), and checks
@@ -267,5 +279,167 @@ describe("the persisted two-commit sync journal (Ticket 408)", () => {
     await synchronizeAccount(ports(state.mac, state.account, state.journal, "hosted_reply_lost"), PROFILE);
     state.journal.forget();
     await expectConverges(state);
+  });
+});
+
+// ---- Ticket 414: the same crash points against the real store (the contract binary) --------
+// The Mac's ports are the app's (`macAccountStore`, Tauri commands answered by the
+// `local-store-contract` binary over a SQLite file); the account is the fake above. A crash
+// kills the binary (SIGKILL) and starts it again over the same file, so whatever survives is
+// what SQLite committed: the journal entry, or not.
+
+type RealCrash = Crash | "journal_write" | "complete_committed";
+
+describe.skipIf(!process.env.CADENCE_SQLITE_CONTRACT)("the durable sync journal against the real store (Ticket 414)", () => {
+  let store: MacStore | null = null;
+  afterEach(async () => { await store?.destroy(); store = null; });
+
+  /** A Mac linked to the account with a saved baseline: the first link of a store with only its seeded rows. */
+  async function realWorld() {
+    store = new MacStore("journal");
+    await store.create();
+    const mac = store;
+    /** Commits of `applyAccountSync` that wrote rows, counted at SQLite (a lost reply still committed). */
+    const local = { rowWrites: 0, commits: 0 };
+    tauriBridge.invoke = async (command, args) => {
+      const request = args?.request as { operation?: string; writes?: unknown[] } | undefined;
+      const counted = command === "local_store" && request?.operation === "applyAccountSync" && (request.writes?.length ?? 0) > 0;
+      try {
+        const result = await mac.invoke(command, args);
+        if (counted) { local.commits += 1; local.rowWrites += request!.writes!.length; }
+        return result;
+      } catch (error) {
+        if (counted && String(error).startsWith("Injected native fault after")) { local.commits += 1; local.rowWrites += request!.writes!.length; }
+        throw error;
+      }
+    };
+    const profile = await localCommand("readProfile", {});
+    await tauriBridge.invoke("auth_record_account_metadata", { hostedUserId: USER, email: null, authenticatedAt: NOW });
+    const snapshot = await localCommand("readImportSnapshot", { profileId: profile.id });
+    const entities = portabilityEntities(snapshot);
+    const fingerprint = accountSyncFingerprint({ entities });
+    await tauriBridge.invoke("auth_begin_first_link", { hostedUserId: USER, choice: "ignore", attemptId: "journal-attempt", localFingerprint: fingerprint,
+      hostedFingerprint: fingerprint, preAttemptBaselineJson: JSON.stringify({ entities }), createdAt: NOW });
+    await localCommand("applyFirstLinkAccountSync", { profileId: profile.id, hostedUserId: USER, choice: "ignore", attemptId: "journal-attempt",
+      localFingerprint: fingerprint, hostedFingerprint: fingerprint, expectedRevision: snapshot.revision, idempotencyKey: "0".repeat(64), baselineFingerprint: fingerprint,
+      baselineJson: JSON.stringify({ schemaVersion: 1, userId: USER, fingerprint, entities }), backupPath: null, completedAt: NOW, writes: [] });
+    // The account renames "Admin"; the Mac adds "Travel". The plan writes "Travel" to the account and "Office" to the Mac.
+    const admin = snapshot.categories.find((row) => row.name === "Admin")!;
+    const account = new FakeAccount(entities.map((row) => row.kind === "category" && row.id === admin.id ? { ...row, value: { ...row.value as object, name: "Office" } } : row));
+    const added = await createLocalCategoryAction(() => undefined)({ status: "idle", message: "" }, form({ intent: "create", name: "Travel", description: "",
+      expected: categorySnapshot(await localCommand("readCategories", { profileId: profile.id })) }));
+    expect(added.status).toBe("success");
+    return { mac, account, profileId: profile.id, adminId: admin.id, local };
+  }
+  type RealWorld = Awaited<ReturnType<typeof realWorld>>;
+
+  function form(fields: Record<string, string>) {
+    const data = new FormData();
+    for (const [key, item] of Object.entries(fields)) data.set(key, item);
+    return data;
+  }
+
+  /** The app's ports over the real store; `crash` injects one crash at a step of the round. */
+  function realPorts(world: RealWorld, crash?: RealCrash): AccountSyncPorts {
+    const fault = (target: string, phase: NativeFault["phase"]) => world.mac.failNext({ target, phase, crash: true });
+    if (crash === "journal_write") fault("auth_write_sync_journal", "before");
+    if (crash === "before_local") fault("applyAccountSync", "before");
+    if (crash === "local_committed") fault("applyAccountSync", "after");
+    if (crash === "complete_committed") fault("auth_complete_account_sync", "after");
+    const hostedCrash = crash === "before_hosted" || crash === "hosted_rejected" || crash === "hosted_reply_lost" ? crash : undefined;
+    const base = ports(new FakeMac([]), world.account, createMemorySyncJournal(), hostedCrash);
+    const store = macAccountStore();
+    return { ...base, store: crash === "local_rejected"
+      ? { ...store, applyAccountSync: async () => { throw new Error("A local ownership, uniqueness, history, or data constraint rejected the transaction (injected)."); } }
+      : store };
+  }
+  const journalEntry = () => tauriBridge.invoke("auth_read_sync_journal");
+  const names = async (world: RealWorld) => Object.fromEntries((await localCommand("readCategories", { profileId: world.profileId }))
+    .filter((row) => row.name === "Travel" || row.id === world.adminId).map((row) => [row.name === "Travel" ? "travel" : "admin", row.name]));
+  const accountNames = (world: RealWorld) => Object.fromEntries(Object.entries(world.account.names())
+    .filter(([id, name]) => name === "Travel" || id === world.adminId).map(([id, name]) => [id === world.adminId ? "admin" : "travel", name]));
+  const realConverged = { admin: "Office", travel: "Travel" };
+
+  async function expectRealConverges(world: RealWorld) {
+    world.mac.clearFault();
+    await expect(synchronizeAccount(realPorts(world), world.profileId)).resolves.toMatchObject({ state: "current" });
+    await expect(journalEntry()).resolves.toBeNull();
+    expect(await names(world)).toEqual(realConverged);
+    expect(accountNames(world)).toEqual(realConverged);
+    // Every write applied once: the account took the Mac's new category once, the Mac took the rename once.
+    expect(world.account.rowWrites).toBe(1);
+    expect(world.local).toEqual({ commits: 1, rowWrites: 1 });
+    const next = await planAccountSync(realPorts(world), world.profileId);
+    expect(next.plan.conflicts).toEqual([]);
+    expect(next.plan.hostedWrites).toEqual([]);
+    expect(next.plan.localWrites).toEqual([]);
+  }
+
+  it("journals the entry in SQLite before the hosted call and clears it in the transaction that records the result", async () => {
+    const world = await realWorld();
+    const seen: unknown[] = [];
+    const base = realPorts(world);
+    const watched: AccountSyncPorts = { ...base, http: { ...base.http, applyAccountSyncPlan: async (payload) => { seen.push(await journalEntry()); return base.http.applyAccountSyncPlan(payload); } } };
+    await expect(synchronizeAccount(watched, world.profileId)).resolves.toMatchObject({ state: "current" });
+    expect(seen).toEqual([expect.objectContaining({ schemaVersion: 1, accountLinkId: USER, profileId: world.profileId, firstLink: false,
+      localWrites: [expect.objectContaining({ kind: "category", id: world.adminId })], hostedWrites: [expect.objectContaining({ kind: "category" })] })]);
+    await expect(journalEntry()).resolves.toBeNull();
+    await expectRealConverges(world);
+  });
+
+  it("a crash while writing the entry: nothing was journaled or sent, and the next sync plans afresh", async () => {
+    const world = await realWorld();
+    await expect(synchronizeAccount(realPorts(world, "journal_write"), world.profileId)).resolves.toMatchObject({ state: "failed" });
+    await expect(journalEntry()).resolves.toBeNull();
+    expect(world.account.commits).toBe(0);
+    await expectRealConverges(world);
+  });
+
+  it.each(["before_hosted", "hosted_rejected"] as const)("%s: the entry survives the crash, no receipt, discarded, the sync plans afresh", async (crash) => {
+    const world = await realWorld();
+    await synchronizeAccount(realPorts(world, crash), world.profileId);
+    await world.mac.crash();
+    await expect(journalEntry()).resolves.toMatchObject({ accountLinkId: USER });
+    expect(world.account.commits).toBe(0);
+    await expectRealConverges(world);
+  });
+
+  it("the reply was lost after the hosted commit: after a restart the Mac finishes its apply from the stored entry", async () => {
+    const world = await realWorld();
+    await expect(synchronizeAccount(realPorts(world, "hosted_reply_lost"), world.profileId)).resolves.toEqual({ state: "offline" });
+    await world.mac.crash();
+    expect(await names(world)).toEqual({ admin: "Admin", travel: "Travel" });
+    await expect(recoverSyncJournal(realPorts(world))).resolves.toBe(true);
+    // Finished from the entry: the rename is on the Mac and the baseline is the account's snapshot.
+    expect(await names(world)).toEqual(realConverged);
+    const context = await tauriBridge.invoke("auth_account_sync_context") as AccountSyncContext;
+    expect(context.baselineFingerprint).toBe(accountSyncFingerprint({ entities: world.account.entities }));
+    await expectRealConverges(world);
+  });
+
+  it.each(["before_local", "local_rejected"] as const)("%s: the local apply did not commit; the next sync finishes it from the stored entry", async (crash) => {
+    const world = await realWorld();
+    await expect(synchronizeAccount(realPorts(world, crash), world.profileId)).resolves.toMatchObject({ state: "failed" });
+    expect(world.account.commits).toBe(1);
+    expect(world.local.commits).toBe(0);
+    await expect(journalEntry()).resolves.toMatchObject({ accountLinkId: USER });
+    await expectRealConverges(world);
+  });
+
+  it("a crash after the local apply committed: the replayed writes are refused, the lost-reply baseline is recorded, and nothing is written twice", async () => {
+    const world = await realWorld();
+    await expect(synchronizeAccount(realPorts(world, "local_committed"), world.profileId)).resolves.toMatchObject({ state: "failed" });
+    expect(world.local.commits).toBe(1);
+    expect(await names(world)).toEqual(realConverged);
+    await expect(journalEntry()).resolves.toMatchObject({ accountLinkId: USER });
+    await expectRealConverges(world);
+  });
+
+  it("a crash after the result was recorded: the entry went with that commit, so nothing is left to recover", async () => {
+    const world = await realWorld();
+    await expect(synchronizeAccount(realPorts(world, "complete_committed"), world.profileId)).resolves.toMatchObject({ state: "failed" });
+    await expect(journalEntry()).resolves.toBeNull();
+    await expect(recoverSyncJournal(realPorts(world))).resolves.toBe(false);
+    await expectRealConverges(world);
   });
 });

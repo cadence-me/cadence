@@ -135,6 +135,25 @@ describe("a lost apply reply (B24)", () => {
   }
   const lose = async (client: ReturnType<typeof account>) =>
     expect(applyHostedAccountSync(client as unknown as SupabaseClient, inputs, plan, "2026-12-01T15:00:00Z")).rejects.toThrow("fetch failed");
+  // Ticket 414: the Mac's store keeps the journal entry (SQLite `account_sync_journal`), so it
+  // survives a restart. This models its commands: completing a sync deletes the entry in the
+  // same commit, and a stale completion (`staleOnce`) commits nothing.
+  const journal = { entry: null as { idempotencyKey: string } | null, staleOnce: false };
+  beforeEach(() => {
+    journal.entry = null;
+    journal.staleOnce = false;
+    native.invoke.mockImplementation(async (command: string, args?: { entry?: { idempotencyKey: string }; idempotencyKey?: string }) => {
+      if (command === "auth_write_sync_journal") journal.entry = JSON.parse(JSON.stringify(args!.entry));
+      if (command === "auth_read_sync_journal") return journal.entry;
+      if (command === "auth_clear_sync_journal" && journal.entry?.idempotencyKey === args!.idempotencyKey) journal.entry = null;
+      if (command === "auth_complete_account_sync") {
+        if (journal.staleOnce) { journal.staleOnce = false; throw "Account synchronization started from a stale baseline."; }
+        journal.entry = null;
+      }
+      return null;
+    });
+  });
+  const completions = () => native.invoke.mock.calls.filter(([command]) => command === "auth_complete_account_sync");
 
   it("keeps the merged rows, and this Mac's version of the rows the plan had still to write here", () => {
     expect(plan.conflicts).toEqual([]);
@@ -161,11 +180,12 @@ describe("a lost apply reply (B24)", () => {
       hostedUserId: "hosted", expectedBaselineFingerprint: "b".repeat(64), idempotencyKey: plan.idempotencyKey, baselineFingerprint: fingerprint,
       baselineJson: JSON.stringify({ schemaVersion: 1, userId: "hosted", fingerprint, entities }), dayNoteCheckpointKeys: [], outboxHighWater: 4, completedAt: "2026-12-01T15:01:00Z" });
     // Forgotten once recorded.
+    expect(journal.entry).toBeNull();
     await expect(recoverLostAccountSyncApply(client as unknown as SupabaseClient)).resolves.toBe(false);
-    expect(native.invoke).toHaveBeenCalledTimes(1);
+    expect(completions()).toHaveLength(1);
   });
 
-  it("forgets the plan without a receipt, with another result, after a later sync, or after a restart", async () => {
+  it("forgets the plan without a receipt, with another result, or after a later sync", async () => {
     for (const receipt of [null, { result_fingerprint: "c".repeat(64) }]) {
       const client = account(receipt);
       await lose(client);
@@ -175,16 +195,25 @@ describe("a lost apply reply (B24)", () => {
     }
     const later = account({ result_fingerprint: plan.fingerprints.merged! });
     await lose(later);
-    native.invoke.mockRejectedValueOnce("Account synchronization started from a stale baseline.");
+    journal.staleOnce = true;
     await expect(recoverLostAccountSyncApply(later as unknown as SupabaseClient)).resolves.toBe(false);
     await expect(recoverLostAccountSyncApply(later as unknown as SupabaseClient)).resolves.toBe(false);
     expect(later.from).toHaveBeenCalledTimes(1);
+    expect(completions()).toHaveLength(1);
+  });
 
+  it("recovers after a restart: the store kept the entry, so the receipt is read and the baseline recorded", async () => {
+    const lost = account({ result_fingerprint: plan.fingerprints.merged! });
+    await lose(lost);
+    // Quitting Cadence: a new account client, and the app's own forget leaves the stored entry alone.
+    forgetPendingAccountSyncApply(lost as unknown as SupabaseClient);
     const restarted = account({ result_fingerprint: plan.fingerprints.merged! });
-    await lose(restarted);
-    forgetPendingAccountSyncApply(restarted as unknown as SupabaseClient);
+    await expect(recoverLostAccountSyncApply(restarted as unknown as SupabaseClient, () => "2026-12-01T15:01:00Z")).resolves.toBe(true);
+    expect(restarted.eq2).toHaveBeenCalledWith("idempotency_key", plan.idempotencyKey);
+    const entities = lostReplyBaseline(plan, local), fingerprint = accountSyncFingerprint({ entities });
+    expect(completions()).toEqual([["auth_complete_account_sync", expect.objectContaining({ idempotencyKey: plan.idempotencyKey, baselineFingerprint: fingerprint, completedAt: "2026-12-01T15:01:00Z" })]]);
+    expect(journal.entry).toBeNull();
     await expect(recoverLostAccountSyncApply(restarted as unknown as SupabaseClient)).resolves.toBe(false);
-    expect(restarted.from).not.toHaveBeenCalled();
   });
 
   it("keeps the plan when the receipt cannot be read, to ask again on the next sync", async () => {
