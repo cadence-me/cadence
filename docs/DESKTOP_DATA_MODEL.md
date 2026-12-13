@@ -1537,8 +1537,8 @@ together. A store without a log mark gets none.
 
 **Counting.** The runtime logs every round as `account_sync_round` (`{mode: "delta", state}` or
 `{mode: "full", reason}`). The Mac counts them in memory (`accountSyncRoundTally`) and, with
-`CADENCE_SYNC_ROUND_LOG=1` in a development or test run (the sync simulator), writes every
-runtime event to the console.
+`CADENCE_SYNC_ROUND_LOG=1` in a test run (the sync simulator), writes every runtime event to
+the console. A built app never prints them.
 
 **Tests.** `tests/local-runtime-delta-sync.test.ts`: the preconditions, the audit cadence and
 the lost-reply rows; the round over an in-memory store (journal encoding, the idempotency key

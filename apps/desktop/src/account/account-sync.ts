@@ -131,7 +131,7 @@ export function accountSyncRoundTally(): ReadonlyMap<string, number> { return ro
 
 /**
  * The runtime's log events. `account_sync_round` is counted; with CADENCE_SYNC_ROUND_LOG=1 in a
- * development or test run (the sync simulator), every event is also written to the console.
+ * test run (the sync simulator), every event is also written to the console. A build never prints.
  */
 export const macAccountSyncLog: LogPort = {
   info(event, detail) {
