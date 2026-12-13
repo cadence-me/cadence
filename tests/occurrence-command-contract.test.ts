@@ -1,5 +1,5 @@
 import { Temporal } from "@js-temporal/polyfill";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { OccurrenceCommandLedger, OccurrenceRecord, OccurrenceStatusEventRecord } from "@cadence/core/data-store";
 import {
   OccurrenceCommandConflict, applyOccurrenceStatusTransition as applyCoreStatus, createMemoryOccurrenceCommandLedger,
@@ -116,6 +116,10 @@ vi.mock("@/lib/db/timeSessions.repo", async (importOriginal) => ({
 }));
 
 const web = await import("@/lib/services/occurrence.service");
+
+// Ticket 414: the contract-binary run below gives the Mac's real adapters the real SQLite store.
+const tauriBridge = vi.hoisted(() => ({ invoke: (command: string, args?: Record<string, unknown>): Promise<unknown> => Promise.reject(`No store for ${command} ${JSON.stringify(args)}.`) }));
+vi.mock("@tauri-apps/api/core", () => ({ isTauri: () => true, invoke: (command: string, args?: Record<string, unknown>) => tauriBridge.invoke(command, args) }));
 const SUPABASE = {} as never;
 
 // ---- The local-runtime path: the runtime's stores over a model of the local store -------------
@@ -274,7 +278,7 @@ describe("the Occurrence command contract (Ticket 408, IOS-190c)", () => {
     });
   });
 
-  it("on the Mac, the command id is the write's id: after a restart (the in-memory ledger gone) a replay is refused by the store, never applied twice", async () => {
+  it("on the Mac, the command id is the write's id: a write whose record was lost (a quit between the write and the record) is refused by the store on replay, never applied twice", async () => {
     const port = localPort();
     await localPath(createMemoryOccurrenceCommandLedger(), port).mark({ nextStatus: "completed", expectedStatus: "unresolved", commandId: COMMAND });
     expect(stored.writes).toBe(1);
@@ -302,5 +306,82 @@ describe("the Occurrence command contract (Ticket 408, IOS-190c)", () => {
     await path.mark({ nextStatus: "not_completed" });
     expect(stored.occurrence.status).toBe("not_completed");
     expect(stored.writes).toBe(2);
+  });
+});
+
+// ---- Ticket 414: the store keeps the ledger (the contract binary) ------------------------------
+// The Mac's own entry points (`markLocalOccurrence`, `localOccurrenceLedger`) over the
+// `local-store-contract` binary. A restart kills it (SIGKILL) and starts it over the same file.
+
+describe.skipIf(!process.env.CADENCE_SQLITE_CONTRACT)("the Occurrence command ledger against the real store (Ticket 414)", () => {
+  let mac: import("./helpers/sync-chaos/mac-store").MacStore | null = null;
+  afterEach(async () => { await mac?.destroy(); mac = null; });
+  const AT = Temporal.Instant.from("2026-08-30T12:00:00Z");
+
+  async function macWithOccurrence() {
+    const [{ MacStore }, { localCommand }, { createLocalBehaviorStore }, { createBehavior }, { loadLocalTimeline }] = await Promise.all([
+      import("./helpers/sync-chaos/mac-store"), import("../apps/desktop/src/local-store"),
+      import("../apps/desktop/src/local-behavior.service"), import("@cadence/core/services/behavior.service"), import("../apps/desktop/src/local-timeline.service"),
+    ]);
+    mac = new MacStore("ledger");
+    await mac.create();
+    const store = mac;
+    tauriBridge.invoke = (command, args) => store.invoke(command, args);
+    const profile = await localCommand("readProfile", {});
+    await createBehavior(createLocalBehaviorStore(profile.id, AT), { userId: profile.id, timezone: profile.timezone, recordedAt: AT.toString(), values: {
+      title: "Ledger walk", description: null, categoryId: null, recurrenceRule: { frequency: "daily", interval: 1 }, scheduledTime: "09:00",
+      schedules: [{ recurrenceRule: { frequency: "daily", interval: 1 }, sortOrder: 0, timeEntries: [{ kind: "exact", preset: null, startTime: "09:00", endTime: null, sortOrder: 0 }] }],
+      browserReminderEnabled: false, emailReminderEnabled: false, reminderOffsetMinutes: 0, active: true,
+    } });
+    const occurrence = (await loadLocalTimeline(7, AT)).timeline.daySections[0].occurrences[0];
+    const events = async () => (await localCommand("readOccurrenceHistory", { profileId: profile.id, occurrenceIds: [occurrence.id] })).statusEvents.length;
+    return { store, profileId: profile.id, occurrenceId: occurrence.id, events, invoke: tauriBridge.invoke };
+  }
+
+  /** The native calls a step makes: a replay the store's ledger answers reads it and writes nothing. */
+  async function calls<T>(step: () => Promise<T>) {
+    const seen: string[] = [];
+    const forward = tauriBridge.invoke;
+    tauriBridge.invoke = (command, args) => {
+      seen.push(command === "local_store" ? String((args?.request as { operation?: unknown }).operation) : command);
+      return forward(command, args);
+    };
+    try { return { result: await step(), seen }; } finally { tauriBridge.invoke = forward; }
+  }
+  const codeOf = (failure: unknown) => (failure as { code?: unknown }).code;
+
+  it("after a restart a replay returns the original outcome", async () => {
+    const { store, profileId, occurrenceId, events, invoke } = await macWithOccurrence();
+    const { markLocalOccurrence } = await import("../apps/desktop/src/local-occurrence.service");
+    const command = { occurrenceId, expectedStatus: "unresolved" as const, nextStatus: "completed" as const, commandId: COMMAND };
+    const first = await markLocalOccurrence(profileId, command, AT);
+    expect(await events()).toBe(1);
+    // Quit and reopen: the store process dies and starts again over the same file.
+    await store.crash();
+    // The replay is a minute later, so the store would refuse a second write of the id: only the ledger answers it.
+    const replay = await calls(() => markLocalOccurrence(profileId, command, AT.add({ minutes: 1 })));
+    expect(replay.result).toEqual(first);
+    expect(replay.seen).toEqual(["occurrence_command_read"]);
+    expect(await events()).toBe(1);
+    await expect(invoke("occurrence_command_read", { commandId: COMMAND })).resolves.toMatchObject({ operation: "occurrence_status", requestFingerprint: expect.stringMatching(/^[0-9a-f]{64}$/) });
+    // The same id with another request is still a reuse.
+    const reused = await markLocalOccurrence(profileId, { ...command, nextStatus: "not_completed" }, AT).catch((failure: unknown) => failure);
+    expect(codeOf(reused)).toBe("command_reused");
+    expect(await events()).toBe(1);
+  });
+
+  it("a quit between the write and its record: after the restart the replay is refused by the outbox, never applied twice", async () => {
+    const { store, profileId, occurrenceId, events, invoke } = await macWithOccurrence();
+    const { markLocalOccurrence } = await import("../apps/desktop/src/local-occurrence.service");
+    const command = { occurrenceId, expectedStatus: "unresolved" as const, nextStatus: "completed" as const, commandId: COMMAND };
+    store.failNext({ target: "occurrence_command_record", phase: "before", crash: true });
+    await expect(markLocalOccurrence(profileId, command, AT)).rejects.toMatch("Injected native fault before occurrence_command_record");
+    expect(await events()).toBe(1);
+    await expect(invoke("occurrence_command_read", { commandId: COMMAND })).resolves.toBeNull();
+    await store.crash();
+    // No expectation given, so only the write id stops the second write.
+    const replay = await markLocalOccurrence(profileId, { ...command, expectedStatus: undefined as never }, AT.add({ minutes: 1 })).catch((failure: unknown) => failure);
+    expect(codeOf(replay)).toBe("command_reused");
+    expect(await events()).toBe(1);
   });
 });

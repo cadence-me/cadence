@@ -1,7 +1,8 @@
 import { Temporal } from "@js-temporal/polyfill";
-import type { OccurrenceCommandLedger, OccurrenceDataStore } from "@cadence/core/data-store";
+import { invoke } from "@tauri-apps/api/core";
+import type { OccurrenceCommandLedger, OccurrenceCommandRecord, OccurrenceDataStore } from "@cadence/core/data-store";
 import {
-  applyOccurrenceStatusTransition, applyParentSlotStatusTransition, createMemoryOccurrenceCommandLedger, recordOccurrenceDoneAt,
+  applyOccurrenceStatusTransition, applyParentSlotStatusTransition, recordOccurrenceDoneAt,
   recordOccurrenceNotDoneReason, startOccurrenceTimeSession, stopOccurrenceTimeSession, updateOccurrenceNote,
 } from "@cadence/core/services/occurrence.service";
 import { resetOccurrenceTimeTracking, type TimeTrackingDataStore } from "@cadence/core/services/time-tracking.service";
@@ -32,14 +33,25 @@ export const macOccurrencePort: LocalOccurrenceStorePort = {
 };
 
 /**
- * Commands replayed by `commandId` within this run of the app, per profile. Across a restart the
- * outbox still refuses a second write with the same id (a typed `command_reused` conflict); it
- * returns the original outcome once the store keeps the ledger (Ticket 408's Rust follow-up).
+ * Commands replayed by `commandId`, per profile, from the store's ledger
+ * (`occurrence_command_ledger`, SQLite migration 0034, Ticket 414): a replay after a restart
+ * returns the original outcome. The record is written after the command's write commits, so a
+ * quit between the two leaves a write without a record, and its retry is refused by the
+ * outbox (`command_reused`), never applied twice. One ledger object per profile: the runtime
+ * keys its in-flight commands by the ledger, so two concurrent calls with one id share one run.
  */
 const ledgers = new Map<string, OccurrenceCommandLedger>();
 export function localOccurrenceLedger(profileId: string): OccurrenceCommandLedger {
   let ledger = ledgers.get(profileId);
-  if (!ledger) { ledger = createMemoryOccurrenceCommandLedger(); ledgers.set(profileId, ledger); }
+  if (!ledger) {
+    ledger = {
+      read: async (commandId) => (await invoke<OccurrenceCommandRecord | null>("occurrence_command_read", { commandId })) ?? null,
+      record: async (commandId, record) => {
+        await invoke("occurrence_command_record", { commandId, operation: record.operation, requestFingerprint: record.requestFingerprint, outcome: record.outcome });
+      },
+    };
+    ledgers.set(profileId, ledger);
+  }
   return ledger;
 }
 

@@ -101,6 +101,8 @@ describe("desktop account sync adapter", () => {
   it("stops incompatible downloads before either sync commit or acknowledgement", async () => {
     native.invoke.mockImplementation(async (command, args) => {
       if (command === "auth_account_sync_context") return context;
+      // Ticket 414: the sync first reads the durable journal; there is no entry.
+      if (command === "auth_read_sync_journal") return null;
       if (args?.request.operation === "readImportSnapshot") return emptyPortabilitySnapshot();
       if (args?.request.operation === "validateAccountSyncSnapshot") throw "Update Cadence before synchronizing account data.";
       throw new Error("Unexpected native write");
