@@ -22,6 +22,7 @@ Read this file when a task touches an area you have not worked in.
 | `lib/integrations/`, `lib/mcp/` | MCP transport, operation dispatch, session-less per-user callers |
 | `lib/auth/`, `lib/supabase/`, `lib/security/`, `lib/cache/`, `lib/ui/` | Sign-in, Supabase clients, rate limits and kill switches, read cache, client helpers |
 | `packages/core/` | `@cadence/core`: pure resolvers, portable services, types, MCP contract, notices. No I/O |
+| `packages/local-runtime/` | `@cadence/local-runtime` (Ticket 408): the local runtime outside React and Tauri. The account sync round, the sync journal, the first account link, the sync coordinator and the Occurrence stores, with every effect behind ports (`src/ports.ts`). Cadence for Mac supplies Tauri and Supabase ports; a later iPhone host supplies its own |
 | `packages/ui/` | `@cadence/ui`: `runtime.tsx`, `tokens.css`, `fonts.css`. No components |
 | `packages/mcp-views/` | `@cadence/mcp-views`: the "Cadence day" MCP Apps view (Preact, Vite, one HTML file). `npm run mcp-views:build` writes it into `lib/mcp/apps/day-view-html.ts`; `npm run test` fails when that file is stale. Holds `ext-apps`, `preact` and `zod`, which stay out of the root manifest |
 | `apps/desktop/` | Cadence for Mac: Tauri v2, Vite, React, SQLite, Rust and Objective-C |
@@ -178,12 +179,43 @@ one on differs:
     `comparePinnedEnglishOrder` only for the existing BehaviorLog bundle, restore and
     configuration canonical orders whose stored fingerprints were made with English
     collation; `foldCase` for case-insensitive matching.
+- `npm run core:check` also checks `packages/local-runtime` (Ticket 408) with the same
+  rules, plus: imports only `@cadence/core/*`, `@js-temporal/polyfill` and its own files;
+  forbidden `setTimeout clearTimeout setInterval clearInterval queueMicrotask AbortController AbortSignal crypto XMLHttpRequest WebSocket`
+  and `Math.random`. Time, timers, ids, randomness, hashing and I/O come from its ports
+  (`ClockPort`, `CryptoPort`, `AccountStorePort`, `AccountHttpPort`, `SecretPort`,
+  `NotifierPort`, `LogPort`). Unlike core, a property named like a forbidden global
+  (`ports.crypto`) is allowed.
 - `src/temporal-native-bigint.ts` is not imported by core. Web (`next.config.ts`
   `turbopack.resolveAlias`), the Mac (`apps/desktop/vite.config.ts`) and Vitest alias the
   `jsbi` package to it, so `@js-temporal/polyfill` runs on native BigInt.
 - Nine service names exist in both `lib/services` (I/O) and `packages/core/src/services`
   (pure): `behavior`, `timeline`, `occurrence`, `settings`, `category`, `day-note`,
   `time-tracking`, `note-shortcut`, `period`. Check the import path.
+
+### `packages/local-runtime` (`@cadence/local-runtime`, Ticket 408)
+
+- Runs the Mac's local runtime outside React, the DOM and Tauri, so a later iPhone host can
+  drive the same TypeScript. No root export; import by subpath (`@cadence/local-runtime/<file>`).
+- `src/ports.ts`: everything from the host. `ClockPort` (the instant and timers),
+  `CryptoPort` (ids, jitter, SHA-256), `AccountStorePort` and `FirstLinkStorePort` (the
+  local store, with the `SyncJournalPort`), `AccountHttpPort` and `FirstLinkHttpPort` (the
+  hosted RPCs), `SecretPort` (session tokens, for a host whose HTTP port signs requests; the
+  Mac's Supabase client keeps its own), `NotifierPort` (ask the host for the next sync),
+  `LogPort`.
+- `src/account-sync.ts`: one round (read, merge with the core resolver, apply to the account,
+  apply to the device, record the baseline), the reviewed answer, the day-note checkpoint
+  recovery, `portabilityEntities`. `src/sync-journal.ts`: the two-commit journal and its
+  in-memory adapter. `src/sync-loop.ts`: `SyncStatus`, failure classification ("Update
+  Cadence", revoked, deleted), the retry rule and back-off, the review loop (Ticket 406).
+  `src/sync-coordinator.ts`: `SyncCoordinator`, the state a host subscribes to and the
+  serialization of rounds and answers. `src/first-link.ts`: the first account link.
+  `src/occurrence-store.ts`: the local Occurrence and time-tracking stores behind the core
+  Occurrence commands.
+- The Mac's adapters: `apps/desktop/src/account/account-sync.ts` and `first-link.ts` (store
+  and hosted ports), `apps/desktop/src/local-runtime-ports.ts` (clock, crypto),
+  `apps/desktop/src/local-occurrence.service.ts` (the Occurrence port). The sync simulator
+  (`tests/helpers/sync-chaos`) drives the runtime through those adapters.
 
 ### `lib/services` clusters
 
@@ -339,8 +371,12 @@ Gotchas:
   The kinds, fields and `ACCOUNT_SYNC_CONTRACT` are in
   `packages/core/src/sync-contract/account-sync.contract.ts`; the Rust row types are
   generated from it (`crates/cadence-local-store/src/sync_contract.generated.rs`).
-  `src/sync-engine.ts` loops; `src/account/account-sync.ts` calls hosted RPCs
-  `read_account_sync_snapshot` and `apply_account_sync_plan`;
+  The round, the review loop, the journal, retries and the first link run in
+  `packages/local-runtime` (Ticket 408); `src/account/account-sync.ts` and
+  `src/account/first-link.ts` build the Mac's ports (`invoke` for the store, the Supabase
+  client for `read_account_sync_snapshot` and `apply_account_sync_plan`) and keep the entry
+  points; `product.tsx` subscribes to the runtime's `SyncCoordinator`.
+  `src/sync-engine.ts` re-exports the loop rules.
   `crates/cadence-local-store/src/sync_apply.rs` applies locally.
 - Auth: Supabase PKCE with Keychain storage (`src/account/auth.ts`). Callbacks arrive
   on the `cadence://` scheme. Keychain item names are allowlisted in
@@ -469,7 +505,9 @@ Dagger checks (`.dagger/modules/cadence/main.dang`): `agents`, `interactions`,
 | A token in `packages/ui/tokens.css` | A description comment on the token, or `map:check` fails |
 | A reusable component | `design-system.manifest.json` with `notes`, and the bench in `app/design-system/` |
 | A Supabase migration | `docs/DATA_MODEL.md`, `lib/db/database.types.ts`, the RLS smoke lists for a new table or function, and a `tests/sql` smoke where useful |
-| The account sync contract (a synced kind or field) | The entry and `ACCOUNT_SYNC_CONTRACT` in `packages/core/src/sync-contract/account-sync.contract.ts`, then `npm run codegen`. It writes `sync_contract.generated.rs`, `shapes/contract-<n>.json` and `tests/sql/account-sync-contract-shape.generated.sql`, and prints the registry `INSERT` and every copy that still disagrees. Then: a hosted migration with that `INSERT`, the desktop SQLite migration, `lib/db/database.types.ts` (gen types), and `lib/types/database.ts` for a new Behavior field. Still by hand: the contract literals in `tests/sql/account-sync-contract-smoke.sql`, `tests/sql/account-sync-contract-write-smoke.sql` and `tests/sql/ticket-374-period-sync-smoke.sql`, the frozen list in the contract smoke for a new table, the four exhaustive matches in `sync_apply.rs`, the snapshot key in `import.rs`, and, for a new kind, its place in `REQUIRED_FLAT_KINDS` or `OPTIONAL_FLAT_KINDS` in `apps/desktop/src/account/account-sync.ts`. Run `npm run local -- rehearse`: it runs every `tests/sql` smoke, the generated shape smoke included, against all migrations |
+| The account sync round, the review loop, the retry rule, the first link or the sync journal (`packages/local-runtime`) | The Mac's ports when a port changes (`apps/desktop/src/account/account-sync.ts`, `first-link.ts`, `local-runtime-ports.ts`), `docs/DESKTOP_DATA_MODEL.md`, and the sync simulator tests on the chaos stack (`tests/sync-known-bugs.*`, `npm run sync:chaos`) |
+| An Occurrence write command or its contract (`commandId`, `expected*`) in `packages/core/src/services/occurrence.service.ts` | `lib/services/occurrence.service.ts` (web), `packages/local-runtime/src/occurrence-store.ts` and `apps/desktop/src/local-occurrence.service.ts` (Mac), `tests/occurrence-command-contract.test.ts` (both paths), `docs/DATA_MODEL.md` ("Occurrence command contract") |
+| The account sync contract (a synced kind or field) | The entry and `ACCOUNT_SYNC_CONTRACT` in `packages/core/src/sync-contract/account-sync.contract.ts`, then `npm run codegen`. It writes `sync_contract.generated.rs`, `shapes/contract-<n>.json` and `tests/sql/account-sync-contract-shape.generated.sql`, and prints the registry `INSERT` and every copy that still disagrees. Then: a hosted migration with that `INSERT`, the desktop SQLite migration, `lib/db/database.types.ts` (gen types), and `lib/types/database.ts` for a new Behavior field. Still by hand: the contract literals in `tests/sql/account-sync-contract-smoke.sql`, `tests/sql/account-sync-contract-write-smoke.sql` and `tests/sql/ticket-374-period-sync-smoke.sql`, the frozen list in the contract smoke for a new table, the four exhaustive matches in `sync_apply.rs`, the snapshot key in `import.rs`, and, for a new kind, its place in `REQUIRED_FLAT_KINDS` or `OPTIONAL_FLAT_KINDS` in `packages/local-runtime/src/account-sync.ts`. Run `npm run local -- rehearse`: it runs every `tests/sql` smoke, the generated shape smoke included, against all migrations |
 | A desktop SQLite migration | The file, the `MIGRATIONS` entry in `db.rs`, and `schema_version` in `crates/cadence-local-store/src/tests.rs`, and its line in `crates/cadence-local-store/migrations.sha256` |
 | An MCP tool | `operations.ts` (definition, `since` = the new version), a handler in `read/index.ts` or `write/index.ts` and its service function, `tests/fixtures/integration/operations/<name>.json`, the live call in `scripts/acceptance/protocol.mjs` (a write tool also needs its `writes` entry), a fake in `lib/services/chat-eval/fake-tools.ts`, a step in `SMOKE_PLAN` in `scripts/local/mcp.mjs`, `INTEGRATION_CONTRACT_VERSION` in `version.ts`, then `npm run codegen`. A read tool also needs its input in `tests/integration-read.test.ts` and `tests/integration-read.local-integration.test.ts`. A write tool also needs the scope and destructive lists in `tests/integration-contract.test.ts`, the chat classification in `lib/services/chat/chat-tools.ts`, and a migration when `integration_lock_write` must know it |
 | The MCP contract | `npm run codegen`. A contract version is published when its lock entry is on `origin/main`, and a published version never changes. `codegen:check` names the bump a change needs. It refuses a version that moves with no change, a move back to an older published version, and a reorder of existing tools unless the version is in `DELIBERATE_REORDERS` (`scripts/codegen/mcp-contract.generator.mjs`) |

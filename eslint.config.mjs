@@ -52,6 +52,19 @@ const eslintConfig = defineConfig([
       ],
     },
   },
+  {
+    // Ticket 408: the local runtime runs outside React and Tauri (a future iPhone host). The hard
+    // gate is `npm run core:check`; this names the rule in the editor.
+    files: ["packages/local-runtime/**/*.ts"],
+    rules: {
+      "no-restricted-imports": ["error", {
+        patterns: [{
+          regex: "^(?!@cadence/core/|@js-temporal/polyfill$|\\./)",
+          message: "The local runtime imports only @cadence/core, @js-temporal/polyfill and its own files; take everything else through its ports (packages/local-runtime/src/ports.ts).",
+        }],
+      }],
+    },
+  },
   globalIgnores([
     ".agents/**",
     ".local/**",

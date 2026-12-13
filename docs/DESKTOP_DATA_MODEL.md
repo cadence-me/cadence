@@ -1004,9 +1004,10 @@ B37 and B38 are recorded with the routine and the end-and-pause rules above.
 
 ## Account sync loop (Ticket 406)
 
-The loop around the account merge lives in `apps/desktop/src/sync-engine.ts`
-(`runAccountSyncRound`, `answerAccountSyncReview`); `product.tsx` and the sync simulator both
-call it. Three rules close two defects the sync chaos simulator found
+The loop around the account merge lives in `packages/local-runtime/src/sync-loop.ts` since
+Ticket 408 (`runAccountSyncRound`, `answerAccountSyncReview`; `apps/desktop/src/sync-engine.ts`
+re-exports it); `product.tsx`, through the runtime's `SyncCoordinator`, and the sync simulator
+both call it. Three rules close two defects the sync chaos simulator found
 (`docs/qa/2026-12-09-sync-chaos-simulator.md`) and add one terminal state.
 
 1. **A review is planned again (B15).** An open account review no longer stops sync. Every
@@ -1136,3 +1137,132 @@ plan deletes the twin and moves its rows to the kept Occurrence with their ids u
 
 Postgres needs no change: the kept copy is the account's, so the account receives the
 moved rows as new rows and never deletes a twin.
+
+## Local runtime and sync journal (Ticket 408)
+
+The account sync round, the review loop, the retry rule, the first account link and the
+Occurrence stores run in `packages/local-runtime` (`@cadence/local-runtime`), outside React
+and Tauri (`docs/ARCHITECTURE_MAP.md`). The Mac constructs them with Tauri- and
+Supabase-backed ports; `product.tsx` subscribes to the `SyncCoordinator`'s state (the sync
+status and the open review) and asks it to sync or to apply an answer. The rules, their timing,
+the texts and the errors are the ones Tickets 406 and earlier set: retry an offline or failed
+round at most five times, one second doubling to 30 seconds with ±25% jitter; a round and an
+answer never overlap; a sync asked for during a round runs after a round that finished
+current; `deleted` stops sync. One ordering detail changed: the key that identifies a review's
+questions sorts by code point instead of the host locale (the key is only compared for
+equality, so the same questions still match).
+
+**The two-commit sync journal.** A sync commits twice, to the account
+(`apply_account_sync_plan`) and to this Mac (`applyAccountSync`). Before the hosted call the
+runtime writes one journal entry (`SyncJournalEntry`): the account and profile, the
+idempotency key, the merged fingerprint, the saved baseline it started from, the outbox
+high-water, both stores' writes, the merged rows, this Mac's planning-time version of each row
+it writes, the day-note checkpoint keys and whether it is a first link. Once this Mac records
+the result (`auth_complete_account_sync`) the entry is cleared. A day-note plan writes no entry;
+it keeps its persisted checkpoint. The next sync recovers an entry first:
+
+1. The account's receipt for the idempotency key decides. No receipt, or another result
+   fingerprint: the plan never committed; the entry is discarded and the sync plans afresh.
+2. A matching receipt with a durable journal: the runtime finishes the local apply from the
+   entry (the writes still carry their expected rows, so the store refuses them if a row
+   changed since) and records the merged rows as the baseline, under the saved-baseline CAS.
+   When the store refuses the writes, which happens when the person edited a row the plan
+   writes, or when the writes had already committed before a crash, the runtime records
+   Ticket 406's lost-reply baseline instead (the merged rows, with this Mac's version of the
+   rows still to write); the next plan then brings those rows in, or finds them equal, and
+   nothing is written twice. An entry whose link or baseline moved on is discarded without
+   writing. A first-link entry is cleared once the first link commits, and is never replayed
+   (the first-link retry owns it).
+3. A matching receipt without a durable journal: Ticket 406's rule, unchanged.
+
+Crash points, each tested through the ports (`tests/local-runtime-sync-journal.test.ts`):
+before the hosted call, during it (committed or not), after the hosted commit and before the
+local apply, during the local apply (before or after its commit). Each converges on the next
+sync with every write applied once.
+
+**What holds today on the Mac.** The Mac's store has no journal table yet, so the Mac's
+journal is in memory, per account client (`durable: false`): the behaviour is exactly Ticket
+406's, and quitting Cadence between the hosted commit and the local record still forgets the
+entry (the account keeps the commit; the next sync plans afresh, and a row the lost plan
+wrote can show a review). The durable journal arrives with the Rust follow-up below; the
+runtime and its tests are ready for it. No store command that exists today can hold the entry
+honestly (the day-note checkpoint table holds only day-note merges, and the account metadata
+only the link), so none is reused.
+
+**The Occurrence command contract on the Mac (IOS-190c).** The commands take a
+caller-supplied `commandId` and the caller's expectations (`docs/DATA_MODEL.md`, "Occurrence
+command contract"). The Mac uses the `commandId` as the write's `mutationId`: the outbox keeps
+every write by id (`mutation_outbox.mutation_id` is unique) and refuses another request with
+the same id ("The mutation ID was already used for a different plan."), so one command never
+writes twice, even after a restart; the runtime turns that refusal into a typed
+`command_reused` conflict. A replay that returns the original outcome works within one run of
+the app (an in-memory ledger per profile); after a restart it needs the store to keep the
+ledger (the follow-up below). Today's actions pass no `commandId`, so they behave as before.
+
+**Rust follow-up (on the new crate after Ticket 407, SQLite migration 0034).** Two pieces;
+nothing else in the runtime changes, and no hosted change is needed (the receipt table already
+holds what recovery reads).
+
+1. Table `account_sync_journal` (one row per profile):
+   `local_profile_id TEXT PRIMARY KEY REFERENCES profiles(id) ON DELETE CASCADE`,
+   `hosted_user_id TEXT NOT NULL`, `idempotency_key TEXT NOT NULL CHECK (length(idempotency_key) = 64)`,
+   `merged_fingerprint TEXT NOT NULL`, `baseline_fingerprint TEXT NOT NULL`,
+   `entry_json TEXT NOT NULL CHECK (json_valid(entry_json))` (the whole `SyncJournalEntry`,
+   at most 64 MiB like an import plan), `created_at TEXT NOT NULL`; `STRICT`. Commands:
+   - `auth_write_sync_journal { entry: SyncJournalEntry }` → `null`. One `IMMEDIATE`
+     transaction: `INSERT OR REPLACE` for the profile. Refuses an entry whose
+     `accountLinkId` is not the linked account ("Account synchronization state could not be
+     saved.").
+   - `auth_read_sync_journal {}` → `SyncJournalEntry | null`.
+   - `auth_clear_sync_journal { idempotencyKey: string }` → `null`. Deletes the row only when
+     it holds that key.
+   - `auth_complete_account_sync` gains, in its existing transaction, `DELETE FROM
+     account_sync_journal WHERE local_profile_id=?1` (so recording a result and clearing its
+     entry are one commit), and `disconnect_keep_local_copy` / the remove path delete the row.
+   - Optional, to close the last window: `auth_finish_sync_journal { idempotencyKey,
+     writes, baselineFingerprint, baselineJson, outboxHighWater, completedAt }` applies the
+     writes (the `applyAccountSync` validation), records the baseline under the CAS and deletes
+     the row in one transaction; the runtime would then call it instead of `applyAccountSync`
+     plus `auth_complete_account_sync` during recovery.
+   The Mac adapter (`macAccountStore` in `apps/desktop/src/account/account-sync.ts`) then
+   returns a journal with `durable: true` over these commands, and the simulator's
+   `MacStore.ACCOUNT_COMMANDS` lists them. Tests to switch from the in-memory adapter:
+   `tests/local-runtime-sync-journal.test.ts` gains a run against the contract binary; the
+   B24 case in `tests/desktop-sync-loop.test.ts` ("forgets the plan ... after a restart")
+   becomes "recovers after a restart"; Rust tests for write/read/clear, the clearing inside
+   `complete_account_sync`, and the cascade on disconnect.
+2. Command replay by id: a table that keeps the runtime's own `OccurrenceCommandRecord`.
+   The outbox cannot serve: its `request_json` is the store-level payload (it carries `now`, a
+   random event id and the `mutationId`), not the command-level request the fingerprint is
+   taken over; its `result_json` is not the command's outcome (a status command returns
+   `{ result, timezone }`, a time-session command a `TimeTrackingActionResult` built from
+   re-reads); and an "already running" or "already stopped" no-op writes no outbox row.
+   Table `occurrence_command_ledger`:
+   `local_profile_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE`,
+   `command_id TEXT NOT NULL`, `operation TEXT NOT NULL CHECK (operation IN ('occurrence_status',
+   'parent_slot_status', 'occurrence_done_at', 'occurrence_not_done_reason', 'occurrence_note',
+   'time_session_start', 'time_session_stop'))`, `request_fingerprint TEXT NOT NULL CHECK
+   (length(request_fingerprint) = 64)`, `outcome_json TEXT NOT NULL CHECK (json_valid(outcome_json))`
+  , `created_at TEXT NOT NULL`, `PRIMARY KEY (local_profile_id, command_id)`;
+   `STRICT`. The values are exactly what `runOccurrenceCommand` in
+   `packages/core/src/services/occurrence.service.ts` computes: the ledger operation name, the
+   SHA-256 hex of `stableJson({ operation, request })`, and `JSON.stringify(outcome)`
+   (every outcome is plain JSON today). Commands:
+   - `occurrence_command_read { commandId: string }` → `{ operation: string;
+     requestFingerprint: string; outcome: unknown } | null` (the outcome parsed from
+     `outcome_json`).
+   - `occurrence_command_record { commandId: string; operation: string; requestFingerprint:
+     string; outcome: unknown }` → `null`. `INSERT OR IGNORE` in one `IMMEDIATE` transaction:
+     the first record of an id wins, as in the in-memory ledger.
+   - The disconnect paths that remove the local profile's data delete its rows (the cascade
+     covers profile removal).
+   The Mac adapter (`localOccurrenceLedger` in `apps/desktop/src/local-occurrence.service.ts`)
+   then returns a ledger over these two commands instead of the in-memory one. The record is
+   written after the command's write commits, as today: a quit between the two leaves the write
+   without a record, and the retry after the restart is still refused by the outbox
+   (`command_reused`), never applied twice. Tests to switch: the restart case in
+   `tests/occurrence-command-contract.test.ts` ("after a restart ... a replay is refused by the
+   store") becomes "after a restart a replay returns the original outcome" against the
+   contract binary; Rust tests for read, record (first wins), the operation check and the
+   cascade.
+
