@@ -1,5 +1,5 @@
 import type {
-  AccountSyncDayNoteCheckpoint, AccountSyncEntity, AccountSyncWrite,
+  AccountSyncDayNoteCheckpoint, AccountSyncEntity, AccountSyncEntityKind, AccountSyncWrite,
 } from "@cadence/core/resolvers/account-sync.resolver";
 import type { BehaviorLogFile } from "@cadence/core/types/export";
 import type { NoteShortcutState } from "@cadence/core/types/note-shortcut";
@@ -63,6 +63,8 @@ export type ConnectorRecordRow = Readonly<Record<string, unknown> & { id: string
 export type AccountSyncPortabilitySnapshot = PortabilitySnapshot & {
   noteShortcutStates?: NoteShortcutState[]; sourceLinks?: ConnectorRecordRow[]; sourceMatches?: ConnectorRecordRow[];
   occurrenceMoves?: ConnectorRecordRow[];
+  /** Ticket 410: the local change log's mark r, read in the same read transaction (SQLite 0035). */
+  logMark?: number;
 };
 
 export type DayNoteCheckpoint = AccountSyncDayNoteCheckpoint & { idempotencyKey: string; resultFingerprint: string };
@@ -87,7 +89,57 @@ export type CompleteAccountSyncInput = {
   dayNoteCheckpointKeys: string[];
   outboxHighWater: number;
   completedAt: string;
-};
+} & AccountSyncBaselineRowsInput;
+
+/**
+ * Ticket 410: a full round's baseline as rows (SQLite 0035). All absent: the store keeps
+ * `baselineJson` and clears the rows and the cursor (today's runtime). `rowHashes` holds
+ * `accountSyncRowHash` of each entity of `baselineJson`, in its order.
+ */
+export type AccountSyncBaselineRowsInput = { logMark?: number; rowHashes?: string[]; cursor?: AccountSyncCursor | null };
+
+/** A hosted change-feed cursor and the sync contract it was read for (design §4.2). */
+export type AccountSyncCursor = Readonly<{ epoch: string; seq: number; contract: number }>;
+/** `[kind, id]`. Ticket 410 part A's core types replace these store-side copies of design §4.5. */
+export type AccountSyncStoreKey = readonly [kind: AccountSyncEntityKind, id: string];
+export type AccountSyncStoreCopies = Readonly<{ kind: AccountSyncEntityKind; id: string; baseline: unknown; local: unknown }>;
+export type AccountSyncStoreLookup =
+  | Readonly<{ op: "keys"; keys: readonly AccountSyncStoreKey[] }>
+  | Readonly<{ op: "kinds"; kinds: readonly AccountSyncEntityKind[] }>
+  | Readonly<{ op: "match"; kind: AccountSyncEntityKind; fields: readonly string[]; values: readonly (readonly string[])[] }>;
+/** A baseline row a round writes; `value: null` deletes it. */
+export type AccountSyncBaselineRowWrite = Readonly<{ kind: AccountSyncEntityKind; id: string; value: unknown; rowHash: string | null }>;
+
+/** `auth_read_sync_delta_context`; null while no baseline is saved. */
+export type AccountSyncDeltaContext = Readonly<{
+  accountLinkId: string; cursor: AccountSyncCursor | null; forceFull: boolean; token: string; digest: string | null;
+  baselineRowCount: number; logMark: number; logKeyCount: number;
+  /** Empty when `logKeyCount` is over the store's limit (20,000): the round is full. */
+  logKeys: AccountSyncStoreKey[];
+  outboxHighWater: number; digestCheckedAt: string | null; auditCheckedAt: string | null;
+}>;
+
+/**
+ * Ticket 410 (design §5.3): the store commands of a delta round, one transaction each. Type
+ * declarations only: part B implements them in the store (Tauri, the contract harness and the
+ * C ABI); the runtime that calls them is part C.
+ */
+export type AccountSyncDeltaStorePort = Readonly<{
+  readSyncDeltaContext(input: { profileId: string }): Promise<AccountSyncDeltaContext | null>;
+  syncLookups(input: { profileId: string; lookups: AccountSyncStoreLookup[] }): Promise<{ answers: { lookup: AccountSyncStoreLookup; rows: AccountSyncStoreCopies[] }[] }>;
+  readSyncRows(input: { profileId: string; keys: AccountSyncStoreKey[]; sinceMark: number }): Promise<{ logMark: number; rows: AccountSyncStoreCopies[]; newLogKeys: AccountSyncStoreKey[] }>;
+  applyAccountSyncDelta(input: {
+    profileId: string; hostedUserId: string; expectedToken: string; expectedCursor: AccountSyncCursor; localWrites: AccountSyncWrite[];
+    logMark: number; workingKeys: AccountSyncStoreKey[]; baselineRows: AccountSyncBaselineRowWrite[]; cursor: AccountSyncCursor;
+    token: string; outboxHighWater: number; completedAt: string;
+  }): Promise<void>;
+  advanceSyncCursor(input: { expectedToken: string; expectedCursor: AccountSyncCursor; cursor: AccountSyncCursor }): Promise<void>;
+  recordSyncLostReply(input: { expectedToken: string; baselineRows: AccountSyncBaselineRowWrite[]; outboxHighWater: number; completedAt?: string }): Promise<void>;
+  readSyncBaselineHashes(input: { profileId: string }): Promise<{ rows: [kind: AccountSyncEntityKind, id: string, rowHash: string][] }>;
+  appendSyncLog(input: { keys: AccountSyncStoreKey[]; auditedAt: string }): Promise<void>;
+  /** An addition to §5.3: sets `force_full` (never clears it) and records the digest audit's time. */
+  recordSyncCheck(input: { forceFull?: boolean; digestCheckedAt?: string }): Promise<void>;
+}>;
 
 export type FirstLinkChoice = "import" | "ignore" | "hydrate";
 export type FirstLinkAttempt = { attemptId: string; localFingerprint: string; hostedFingerprint: string; preAttemptBaselineJson: string };
@@ -114,7 +166,7 @@ export type FirstLinkStorePort = Readonly<{
     profileId: string; hostedUserId: string; choice: FirstLinkChoice; attemptId: string; localFingerprint: string; hostedFingerprint: string;
     expectedRevision: number; idempotencyKey: string; dayNoteCheckpointKeys?: string[]; baselineFingerprint: string; baselineJson: string;
     backupPath: string | null; completedAt: string; writes: AccountSyncWrite[];
-  }): Promise<void>;
+  } & AccountSyncBaselineRowsInput): Promise<void>;
   /** A protected copy of the local database; returns its path. */
   createProtectedBackup(): Promise<string>;
   /** Every local record as a BehaviorLog export, for "Import this Mac's data". */
