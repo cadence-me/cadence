@@ -23,7 +23,14 @@ export const SEED_EMAIL_DOMAIN = "example.invalid";
 export const SEED_TIMEZONE = "America/New_York";
 /** `up` and `reset` keep these present: "main" for looking at the app, "mcp" for tools that write. */
 export const DEFAULT_SEED_ACCOUNTS = Object.freeze(["main", "mcp"]);
-export const SEED_SCENARIOS = Object.freeze(["history", "empty"]);
+/**
+ * "year", "year-2x-history" and "year-2x-behaviors" are Ticket 410's delta sync fixture and its
+ * two doubled variants (docs/plans/2026-12-10-incremental-delta-sync.md §1, §8.5); they take
+ * minutes, not seconds.
+ */
+export const SEED_SCENARIOS = Object.freeze(["history", "empty", "year", "year-2x-history", "year-2x-behaviors"]);
+/** How long one seed may run: the year scenarios mark thousands of Occurrences through the product's writers. */
+const SEED_TIMEOUT_MS = Object.freeze({ history: 300_000, empty: 300_000, year: 1_200_000, "year-2x-history": 2_400_000, "year-2x-behaviors": 2_400_000 });
 const SLUG = /^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?$/;
 
 export function seedAccountEmail(slug) {
@@ -61,7 +68,7 @@ export async function runSeed({ repoDir, stack, slug = "main", scenario = "histo
   const { env } = createLocalAppEnv({ repoDir, stack, port, baseEnv: process.env });
   const { outfile } = await bundleEntry({ entry: "scripts/local/seed-entry.ts", repoDir, name: "seed" });
   const result = await runBundle(outfile, {
-    env, cwd: repoDir, stderr: "pipe",
+    env, cwd: repoDir, stderr: "pipe", timeoutMs: SEED_TIMEOUT_MS[scenario],
     input: { ...account, scenario, fresh, timezone: SEED_TIMEZONE },
   });
   let report = null;

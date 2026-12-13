@@ -320,7 +320,7 @@ export function accountSyncWorkingSet(input: AccountSyncWorkingSetInput): Accoun
       // R3: a row deleted, new or re-parented on one side brings in what references it.
       if (rootOfR3(kind, copies)) add(kind, id, false, true);
       // R3b: a slot new or moved brings in every slot that shares a version's schedule and start time.
-      if (kind === "schedule_slot" && slotMoved(copies)) slotNeighbours(present);
+      if (kind === "schedule_slot" && slotMoved(copies)) slotNeighbours(key, present);
       // R4: day notes of the same date.
       if (kind === "day_note") for (const value of present) { const date = text(value, "local_date"); if (date) ask("day_note", ["local_date"], [date], addKey(false)); }
       // R5: unique keys that span rows outside the spine and the Occurrence cluster.
@@ -386,17 +386,23 @@ export function accountSyncWorkingSet(input: AccountSyncWorkingSetInput): Accoun
     }
   }
 
-  function slotNeighbours(present: readonly Json[]): void {
+  function slotNeighbours(own: string, present: readonly Json[]): void {
     const groups = new Set(present.map((value) => `${text(value, "behavior_schedule_id") ?? `legacy:${text(value, "behavior_id") ?? ""}`}\u0000${clock(text(value, "start_time"))}`));
+    const members = new Set<string>();
     const visit = (match: string) => {
       const at = match.indexOf(":"), copies = copiesOf("schedule_slot", match.slice(at + 1));
-      if (versions(copies).some((value) => groups.has(`${text(value, "behavior_schedule_id") ?? `legacy:${text(value, "behavior_id") ?? ""}`}\u0000${clock(text(value, "start_time"))}`))) addKey(true)(match);
+      if (versions(copies).some((value) => groups.has(`${text(value, "behavior_schedule_id") ?? `legacy:${text(value, "behavior_id") ?? ""}`}\u0000${clock(text(value, "start_time"))}`))) members.add(match);
     };
     for (const value of present) {
       const schedule = text(value, "behavior_schedule_id"), behavior = text(value, "behavior_id");
       if (schedule) ask("schedule_slot", ["behavior_schedule_id"], [schedule], visit);
       else if (behavior) ask("schedule_slot", ["behavior_id"], [behavior], visit);
     }
+    // D2-1: oneSlotPerStartTime drops a slot only where two share a start, so a slot alone in
+    // its group brings in nothing: its own history is not read for a move (a new or re-parented
+    // slot is an R3 root anyway). The group is complete once the store answered the asks.
+    members.add(own);
+    if (members.size > 1) for (const member of members) addKey(true)(member);
   }
 
   function sharesField(match: string, field: string, expected: string): boolean {

@@ -129,6 +129,96 @@ The registry lacks the account sync relations and functions (`read_account_sync_
 `apply_account_sync_plan`, `account_sync_apply_receipts` and others). W1 fixes the registry
 while adding the new relations (§8).
 
+### 1.1 Measured after the build (Ticket 410 Part D, December 13, 2026)
+
+Same machine and local stack as §1. The benchmark is `tests/account-sync-delta.bench.ts`
+(docs/OPERATIONS.md, "Local self-verification"). One Mac (the contract binary's store, a
+debug build, driven through the Mac's ports by `packages/local-runtime`) and the web share a
+seeded account. The web side uses the product services; the hosted horizon run is the cron's
+own call (`ensureUserOccurrencesFresh` with reminder planning). Each run reseeds the account,
+links the Mac (hydrate), then plays days without syncing and syncs once per day. Hosted plans
+come from `auto_explain` (ANALYZE, BUFFERS) in a rolled-back transaction outside the timed
+rounds. The no-JIT run is a forked worker under `node --jitless`.
+
+**Fixtures** (`npm run local -- seed --scenario …`, rows D2-2 and D2-3 of §12):
+
+| Scenario | Entities | Snapshot JSON | Seed time |
+|---|---|---|---|
+| `year` | 17,731 (occurrence 7,781; status event 5,522; reminder 3,847; time session 404; day note 62; 20 Behaviors, 24 slots) | 10.9 MB | 12 s |
+| `year-2x-history` | 33,534 (two years) | 20.7 MB | 25 s |
+| `year-2x-behaviors` | 40,970 (40 Behaviors; 1,887 weekly edits: 1,927 definition events, 484 configuration events) | 26.4 MB | 42 s |
+
+**A day.** The hosted horizon run and the Mac's generation for the day, the reminder cron's
+"sent" updates due that day, 10 web marks and 10 Mac marks (different Behaviors, so no
+conflict), and one schedule edit: a simple Behavior's first time moves 5 minutes later, on
+the web or the Mac in turn. In the runs measured below a side looked back only six days for
+open Occurrences, and from the fourth day some days held fewer marks: on `year` the median
+rounds (days 4 and 5) held 10 web and 8–9 Mac marks and later days 9 web and 7–8 Mac, on
+`year-2x-history` days 4 and 5 held 10 web and 7–8 Mac (`year-2x-behaviors` always held 10
+and 10). A side now looks back over the year and the benchmark reports a day with fewer than 10
+marks a side as a failed target; the figures below were not measured again (row D2-8 of §12).
+
+**`year`, with JIT and jitless** (medians of five one-day rounds; the time is the whole
+`synchronizeAccount` call):
+
+| Round | JIT | jitless | \|W\| | R0 (share) | Largest read | Apply request / reply |
+|---|---|---|---|---|---|---|
+| First link (hydrate) | 22.3 s | 47.4 s | – | – | 10.9 MB | – |
+| First round after the first link (a web mark and a Mac day note made during the link) | 1.73 s | 4.17 s | 119 | 114 (96%) | 1.7 KB | 7.6 KB / 0.5 KB |
+| Full round, nothing changed | 15.8 s | 45.0 s | – | – | 11.5 MB | 0.6 KB / 11.5 MB |
+| **One-day delta** | **770 ms** (509–1,086) | **1,399 ms** (1,220–1,654) | 353–506 | 115–119 (23–34%) | 81 KB | ≤ 147 KB / ≤ 77 KB |
+| One-day delta without the schedule edit | 350–385 ms | 931–950 ms | 249–286 | 119 (42–48%) | 25 KB | 52 KB / 29 KB |
+| One-day delta with the daily audits due | 2.69 s | 5.89 s | 558 | 121 (22%) | 35 KB | 168 KB / 81 KB |
+| 35-day catch-up (one schedule edit) | 10.1 s | 23.0 s | 5,145–5,221 | 122 (2%) | 1.08–1.18 MB (one page, 1,754–1,922 rows) | 1.0 MB / 0.5 MB |
+| The round after the catch-up (nothing changed, digest audit due) | 2.50 s | 3.90 s | – | – | 0.2 KB | – |
+
+After every run both sides held the same rows (0 of 19,806 to 19,906 keys differ). The
+first round after a link and the audit-due round pay the local log audit
+(`readImportSnapshot`, 0.7 s, plus the comparison in JavaScript); the round after the
+catch-up pays the hosted digest audit, all of it `read_account_sync_digest` (2.45 s inside
+Postgres). Both run at most once a day (§5.6).
+
+**Before D2-1** (same harness, JIT): the one-day delta with the schedule edit took 1.82 s
+and 2.47 s, with |W| 1,562 and 1,807. R0 was 7% of W. R3b brought the moved slot into its
+own group and applied R3 to it, which pulled the slot's whole year into W (about 388
+Occurrences with their status events, reminders, time sessions and completion place label
+keys). D2-1 narrows R3b to groups where `oneSlotPerStartTime` can drop a slot.
+
+**Doubled fixtures** (JIT, one-day delta, medians):
+
+| Fixture | Time | \|W\| | R0 (share) | Full round | First link | Target (≤ ×1.2) |
+|---|---|---|---|---|---|---|
+| `year` | 770 ms | 460 | 118 (25%) | 15.8 s | 22.3 s | – |
+| `year-2x-history` | 681 ms (×0.88) | 453 (×0.98) | 118 (26%) | 30.2 s | 43.9 s | **met** |
+| `year-2x-behaviors` | 3,670 ms (×4.77) | 2,953 (×6.42) | 2,559 (87%) | 40.4 s | 58.2 s | **missed** |
+
+The miss is R0 (§4.2): it holds every definition and configuration event of the account, and
+those grow with each Behavior edit, not with the account's size. A year of weekly edits on 40
+Behaviors makes R0 2,557 rows; each round reads them by kind from the store, sends them as
+baseline rows, and the apply projects them in step 2. Not fixed here; the proposal is row
+D2-5 of §12.
+
+**Hosted** (`auto_explain`, local stack, all buffers already in cache):
+
+| Statement | `year` | `year-2x-history` | `year-2x-behaviors` |
+|---|---|---|---|
+| `read_account_sync_changes`, one-day page (about 105 rows) | 23.7–29.3 ms, shared hit about 3,400, about 295 nested statements | 26.1 ms | 22.7 ms |
+| `apply_account_sync_plan`, delta, the whole call (the advisory lock is taken right after the request fingerprint and held to commit, so this is the lock window) | 185–234 ms (381–384 keys), shared hit about 11,000 | 212 ms (386 keys) | 1,461 ms (2,900 keys) |
+| Step 2 (head and W projected in one statement) | 45–56 ms, shared hit about 2,900 | 54 ms | 584 ms |
+| Step 5 (W projected after the writes) | 60.5 ms, shared hit 436 | – | – |
+
+The slowest statements of the read are the page's change rows (9–12 ms), the row hashes
+(7–10 ms) and the canonical JSON (7–8 ms). Step 5 is a PL/pgSQL assignment, which
+`auto_explain` does not log; the figure is the same expression run right after the call in
+the same transaction.
+
+**Targets of §8.5.** The one-day delta on `year`: 770 ms with JIT (target 1 s) and 1.4 s
+jitless (target 3 s), **met**. No read or reply above 1 MB in a one-day round (largest
+93 KB on any fixture): **met**. Growth on `year-2x-history`: **met**. Growth on
+`year-2x-behaviors`: **missed** (×4.8 time, ×6.4 |W|), because of R0. The 35-day catch-up is
+not a one-day round, but its single read page (1.1–1.2 MB) and apply request (1.0 MB) are
+above 1 MB (row D2-6).
+
 ## 2. Hosted: the change index and the delta read
 
 ### 2.1 Change index
@@ -585,7 +675,7 @@ Then apply the following rules until nothing is added. "Any copy" means B, L or 
 | R1 parents | Every parent named by the contract's `parents`, transitively | Graph validation ("read a complete graph"), measured in §1 |
 | R2 Occurrence cluster | For an Occurrence in W: every row in any copy that references it. That covers status events, time sessions, reminders, interventions, completion place label, source matches, and moves that name it in any field. It also covers mappings by `local_id`, imported notes by `target_local_id`, and its **schedule-identity twins** in any copy, `(behavior_id, local_date, schedule_start_time, range identity)` for `origin = 'scheduled'`. Each twin brings in its own cluster | `referencedOrProtectedOccurrenceIds`, `protectedOccurrenceIds`, `unifyDataHoldingTwins`, `coalesceGeneratedOccurrences`, `historyBranches`, `compatibleInitialMarks`, `regeneratedTwin`, `regeneratedReminder`, `reconcileOccurrenceReminders`, `oneRunningSessionPerOccurrence`, `clearedMovedLineage`, `withoutOrphanReadOnlyRows`, D39 delete acceptance |
 | R3 spine deletes | A spine row that is deleted, new or re-parented on one side brings in every row in any copy that references it, transitively. Example: schedule → its slots → their Occurrences → their clusters | `withoutGeneratedOccurrencesOfRemovedSchedules`, `applyDeleteSemantics` (slot or Occurrence missing), `detachedLikeTheAccount`, `followKeptConfiguration` |
-| R3b slot moves | A slot that is new, or whose `behavior_schedule_id` or start time differs between any two copies, brings in every slot in any copy with the same schedule and the same start time as any of its versions, and R3 applies to each of them | `oneSlotPerStartTime` can drop a slot neither side deleted and repoint its Occurrences |
+| R3b slot moves | A slot that is new, or whose `behavior_schedule_id` or start time differs between any two copies, brings in every slot in any copy with the same schedule and the same start time as any of its versions, and R3 applies to each of them. When no other slot shares any of those (schedule, start time) pairs, nothing is added: the slot alone drops nothing (D2-1) | `oneSlotPerStartTime` can drop a slot neither side deleted and repoint its Occurrences |
 | R4 same day | Day notes in any copy with the same `local_date` as a day note in W | `mergeDayNoteDateCollisions`, `day_notes_user_date_key` |
 | R5 unique keys | For every unique key the database or the pre-pass enforces on a synced table, the rows in any copy sharing the key with a row in W. Example: `occurrence_source_matches_once_per_behavior` and the one-standing-completion index | Uniqueness pre-pass |
 | R6 place labels | A change to `place_label_settings` brings in every row of the place-label kinds | `retainPlaceLabelInvariants` (disabling labels removes them all) |
@@ -613,7 +703,10 @@ dismissals, import runs and source links accumulate. The benchmark (§8.5) measu
 share of W on the "more Behaviors, weekly edits" fixture. If R0 makes the one-day round
 miss its target, W1 narrows it: R0 keeps the definition set (profile, categories, behaviors,
 schedules, slots, settings, markers), and the history kinds come in per Behavior that is
-in W. The equivalence test (§4.3) must pass before and after.
+in W. The equivalence test (§4.3) must pass before and after. (Every Behavior is in W,
+because R0 holds them all, so "per Behavior in W" narrows nothing; row D2-5 of §12 proposes
+per Behavior that is a seed. The benchmark found the miss; the narrowing waits for the
+owner.)
 
 ### 4.3 Proof obligation
 
@@ -1605,3 +1698,16 @@ or in the code that holds it.
 | PC15 | §5.5: `local_change_large` | **Extended.** Also used when the context's key list does not match its count (the store sends no list above SYNC-03) |
 | PC16 | §8.5: one test per §5.5 fallback | **Split by store.** The precondition fallbacks (`no_cursor`, `contract_changed`, `force_full`, `local_change_large`) are pure tests; `too_large`, `hosted_delta_large`, `working_set_large`, `day_note_checkpoint` (a staged checkpoint), `planner_error`, `closure_moving`, `merge_induced_spine_change` and `invalid_reply` run over the in-memory store; `force_full`, `resync_required`, `delta_unavailable`, `unknown_kind`, `head_moved_twice`, `hosted_force_full`, `digest_mismatch` and the refused local finish run over the real store. A plan that itself carries a day-note checkpoint has no runtime test (core's resolver tests cover the plan) |
 | PC17 | The bridge list | `package.json` (`desktop:contract:test`) gained `tests/local-runtime-delta-sync.test.ts`, outside the part's listed paths, so the contract run covers the real-store tests |
+
+**Implementation (Ticket 410 Part D, benchmark).** The fixtures and the benchmark, built and run on December 13, 2026 (measurements in §1.1).
+
+| # | Design text | Built |
+|---|---|---|
+| D2-1 | §4.2 R3b: "R3 applies to each of them" | **Narrowed (core).** R3 applies to the group only when the group holds a slot other than the moved one, in any copy. `oneSlotPerStartTime` drops a slot only where two share a schedule and a start time, so a slot alone in its group drops nothing and its unchanged Occurrences need not come in; a new or re-parented slot is still an R3 root through R3. The benchmark found it: every schedule edit pulled the moved slot's year into W (one-day delta 1.8–2.5 s, \|W\| 1.6–1.8k; now 0.77 s, about 460). Test: "R3b: a time moved to a start no other time has keeps its own history out (D2-1)" in `tests/account-sync-working-set.resolver.test.ts`, which fails without the change; the equivalence test passes, and a one-off run of 1,500 slot-heavy and 2,000 more random histories through it passed too |
+| D2-2 | §1: the `year` scenario through the product writers or the replica-mode insert with `account_sync_force_resync` | **Product writers and service-role SQL.** Behaviors, edits, generation and marks go through the product services; the reminder "sent" updates, day notes and finished time sessions are ordinary service-role writes. No replica mode, so the change-index triggers see every row and no forced resync is needed. The shape differs from §1's hand-built account: Occurrences exist only where the schedule rules make them, and 4 of the 8 added Behaviors have two times a day (24 slots, not 20), which brings the account to 17,731 entities (§1: 17,749) |
+| D2-3 | §8.5: "two years of history; twice the Behaviors with weekly edits" | **Built as** `year-2x-history` (730 days, 33,534 entities) and `year-2x-behaviors` (28 added Behaviors, 40 in all, each edited weekly through `updateBehavior`: a new description each week and the reminder offset toggled every fourth week; 40,970 entities) |
+| D2-4 | §8.5: the measurement method | **Pinned.** `auto_explain` without an `EXPLAIN` wrapper (under one it logs no nested statement). Step 5 is a PL/pgSQL assignment, which `auto_explain` does not log, so the bench runs the same expression after the call in the same rolled-back transaction. The advisory-lock window is the call's own time: the lock is taken right after the request fingerprint and held to commit. The no-JIT run is a forked worker under `--jitless` (`tests/helpers/account-sync-delta-bench/vitest.jitless.config.ts`), whose HTTP goes through `node:http`, because Node's `fetch` and vite both need WebAssembly |
+| D2-5 | §8.5: on `year-2x-behaviors` the one-day delta grows by at most 20% | **Missed, not fixed.** ×4.8 time and ×6.4 \|W\|. R0 holds every definition and configuration event (1,927 and 484 on that fixture), which grow with each Behavior edit. Proposal: R0 keeps each Behavior's current configuration event and its latest definition event, and a Behavior's other history rows come in only when the Behavior, or one of those rows, is a seed (or R1 or R3 brings it in). The resolver's readers to check are `withBehaviorHistory` (the latest definition event and the current configuration of a Behavior whose merged row differs from the account's) and `historyStamp` (the latest stamp among a Behavior's history rows); both look only at Behaviors that changed, which are seeds. The equivalence generator needs an edit-history family first. This changes R0 in core, which is larger than a benchmark fix. The proposal also corrects this section's own wording: §4.2 says a Behavior's history comes in "per Behavior that is in W", but R0 puts every Behavior in W, so the narrowing has to be per Behavior that is a seed. **The §8.5 growth target on `year-2x-behaviors` stays open until the owner decides on this proposal or opens a follow-up ticket for it** |
+| D2-6 | §8.5: "no read or reply above 1 MB" | **Met for one-day rounds; above it on the 35-day catch-up.** Its one change page holds 1,754–1,922 rows (1.08–1.18 MB), and its apply request is 1.0 MB (the reply 0.5 MB). Proposal, if the rule is meant for catch-ups: cap a page of `read_account_sync_changes` at about 1 MB as well as by rows (a page still never splits a transaction). The catch-up takes 10.1 s with JIT and 23.0 s jitless, under the 30 s limit (`ACCOUNT_SYNC_TIME_LIMIT_MS`) but near it for a slower phone |
+| D2-7 | Part D's listed paths | **Outside them:** `scripts/local/cli.mjs` (help text of `seed --scenario`), and the D2-1 change in `packages/core/src/resolvers/account-sync-working-set.resolver.ts` with its test |
+| D2-8 | §8.5: "10 local and 10 web marks" a day | **Fewer on some measured days.** A side took its marks from the open Occurrences of its own Behaviors in the last six days, and on `year` and `year-2x-history` a side's Behaviors make fewer than ten Occurrences a day, so from the fourth day a round held 7–9 Mac marks and 9–10 web marks; `year-2x-behaviors` held 10 and 10. The figures in §1.1 come from those runs and were not measured again. A side now looks back 365 days (`MARK_LOOKBACK_DAYS` in `tests/helpers/account-sync-delta-bench/marks.ts`; the seeded year leaves a quarter of its older Occurrences open), and `judge` reports a one-day round with fewer than 10 marks a side as a failed target. Test: `tests/account-sync-delta-bench-marks.test.ts` |

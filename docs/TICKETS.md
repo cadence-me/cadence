@@ -21922,3 +21922,26 @@ Messaging impact: none. No new person-visible string. Refusals reuse "The hosted
 Rules: the runtime holds SYNC-02, SYNC-03, SYNC-07, SYNC-08, SYNC-09 and SYNC-10 as named constants in `account-sync-delta.ts`. The register's "where" column names them.
 
 Verification: see the pull request. In the chaos campaign (`npm run sync:chaos -- --seeds 0-29`), 30 scenarios converged with no violation. The rounds were 697 delta current, 5 delta conflict, 90 delta failed (all injected faults), 583 full `working_set_large`, 64 full `no_cursor` and 9 full `force_full`.
+
+### Part D (benchmark): the year fixtures and the delta benchmark
+
+Status: complete (the benchmark half of part D; the simulator half is separate), with one §8.5 target open: the one-day growth target on `year-2x-behaviors` is missed and waits for the owner's decision on design §12 D2-5 (narrow R0) or a follow-up ticket. December 13, 2026. Implements design §8.5's benchmark and the fixture W4-C owed (§1).
+
+- **Fixtures** (`scripts/local/seed.mjs`, `scripts/local/seed-entry.ts`): `npm run local -- seed --scenario year` (17,731 entities, a year of history on 20 Behaviors), `year-2x-history` (two years, 33,534) and `year-2x-behaviors` (40 Behaviors with weekly edits, 40,970). Every row goes through the product writers or service-role SQL, so the change index sees it. The seed report prints the count by kind. `docs/OPERATIONS.md` lists them.
+- **Benchmark** (`tests/account-sync-delta.bench.ts`, helpers in `tests/helpers/account-sync-delta-bench/`): one Mac (the contract binary's store through the Mac's ports) and the web on a reseeded fixture; the first round after a first link, a full round, one-day deltas (with and without a schedule edit), the daily audits, a 35-day catch-up, |W| and R0's share, wire sizes, the port split, and `auto_explain` plans of the delta read and apply (steps 2 and 5, the lock window). With JIT and under `--jitless`. It checks that both sides end with the same rows. Not part of `npm run verify`.
+- **Results** (design §1.1): on `year` the one-day delta takes 770 ms with JIT and 1.4 s jitless (targets 1 s and 3 s); the largest read or reply of a one-day round is 93 KB. `year-2x-history` meets the 20% growth target (×0.88 time, ×0.98 |W|). `year-2x-behaviors` misses it (×4.8, ×6.4) because R0 holds every definition and configuration event; the proposal is design §12 D2-5, and that target stays open until the owner decides on it. The 35-day catch-up reads one 1.1 MB page (D2-6); whether the 1 MB rule covers catch-ups is also the owner's call. In these runs some later days held 7–9 Mac marks instead of 10; a side now looks back over the year and the benchmark fails a day with fewer than 10 a side (D2-8; the figures were not measured again).
+- **Core fix D2-1**: R3b applies R3 to a moved slot's group only when another slot shares one of its (schedule, start time) pairs. Before it, every schedule edit brought the moved slot's year into W (one-day delta 1.8–2.5 s). Failing test first in `tests/account-sync-working-set.resolver.test.ts`; the equivalence test passes.
+- **Where the build differs from the design**: rows D2-1 to D2-8 of design §12, "Implementation (Ticket 410 Part D, benchmark)".
+
+| Platform | Impact |
+| --- | --- |
+| Web | None. No hosted change; the fixtures are local seed scenarios. |
+| Desktop | Delta rounds after a schedule edit read and send less (D2-1, in the shared core planner). Nothing visible changes. |
+| Marketing | None. |
+| Future mobile | The jitless numbers stand in for the iPhone: the one-day delta takes 1.4 s, the full round 45 s, the catch-up 23 s. D2-5 matters most there. |
+
+Messaging impact: none. No person-visible string.
+
+Rules: none new. The targets are design §8.5's; SYNC-04 (`ACCOUNT_SYNC_WORKING_SET_MAX_SHARE`) is unchanged.
+
+Verification: see the pull request.

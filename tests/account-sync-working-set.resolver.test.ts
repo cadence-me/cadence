@@ -165,6 +165,14 @@ describe("accountSyncWorkingSet (§4.2, §4.5)", () => {
     for (let day = 0; day < 6; day++) expect(keys.has(`occurrence:o-b1-${day}-0`)).toBe(true);
   });
 
+  it("R3b: a time moved to a start no other time has keeps its own history out (D2-1)", () => {
+    // oneSlotPerStartTime can drop a slot only where two share a start; a lone moved slot
+    // drops nothing, so its unchanged Occurrences stay out of W.
+    const { keys } = round((graph) => set(graph, "schedule_slot:slot-b1-1", { start_time: "21:37:00" }));
+    expect(keys.has("schedule_slot:slot-b1-1")).toBe(true);
+    for (let day = 0; day < 6; day++) expect(keys.has(`occurrence:o-b1-${day}-1`)).toBe(false);
+  });
+
   it("R4: a day note brings the other copies' notes of its date", () => {
     const { keys } = round(() => {}, (graph) => {
       graph.set("day_note:hosted", { kind: "day_note", id: "hosted", value: { id: "hosted", local_date: "2026-12-02", note: "Hosted", revision: 1, created_at: stamp(5), updated_at: stamp(5) } });
