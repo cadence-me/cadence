@@ -21,6 +21,10 @@
 --   checked against the working set's rows and the cursor instead of the whole account.
 begin;
 
+-- Adding the receipt columns and replacing apply_account_sync_plan take short exclusive locks;
+-- never queue behind a long transaction for longer than this.
+set local lock_timeout = '5s';
+
 insert into cadence_private.account_sync_contract_row_rules (contract, kind, rule)
 values (15, 'profile', 'delta_cursor');
 insert into cadence_private.account_sync_rule_controls (rule, controlling_kind, dependent_kind)
