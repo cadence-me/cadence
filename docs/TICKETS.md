@@ -21414,3 +21414,7 @@ tools") is already stale; it belongs to the messaging track.
 ## Tickets 399–412: reserved for the pre-iOS foundation program (December 10, 2026)
 
 Reservation only; this branch never merges. Each ticket lands with its own pull request.
+
+## Ticket 414: reserved for the pre-iOS foundation program (December 12, 2026)
+
+Reservation only; this branch never merges. The Rust half of Ticket 408 (durable sync journal and command ledger in the store crate, SQLite migration 0034).
