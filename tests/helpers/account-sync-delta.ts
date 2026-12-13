@@ -334,7 +334,7 @@ export const OPS: readonly (readonly [string, Op])[] = [
     const behavior = behaviorOf(graph, rng);
     if (!behavior) return;
     const id = `o-${side}-${step}`, at = stamp(10_000 + step), date = day(rng.int(3));
-    put(graph, occurrenceRow(id, behavior.id, null, date, "15:00:00", { status: "completed", completed_at: at, status_marked_at: at, origin: "opportunity", created_at: at, updated_at: at }));
+    put(graph, occurrenceRow(id, behavior.id, null, date, "15:00:00", { status: "completed", completed_at: at, status_marked_at: at, origin: "opportunity", added_by: "user", created_at: at, updated_at: at }));
     put(graph, { kind: "status_event", id: `se-${id}`, value: { id: `se-${id}`, occurrence_id: id, behavior_id: behavior.id, revises_event_id: null, previous_status: "unresolved", status: "completed", status_semantics: "explicit_user_mark", source_capture_method: "manual_tap", source_confidence: "high", reason_code: null, local_date: date, timezone: "UTC", recorded_at: at, effective_at: at, created_at: at } });
   }],
   ["group behavior", (graph, rng, _side, step) => {
