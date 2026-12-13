@@ -1839,9 +1839,10 @@ before.
 - `public.read_account_sync_changes(p_contract, p_epoch, p_after, p_max_rows)` (authenticated,
   contract 15 and later) returns the caller's change rows after `p_after` in `seq` order,
   projected with the full snapshot's per-kind code. Pages hold 2,000 rows by default and
-  5,000 at most (SYNC-05) and never split one transaction's rows; a single transaction above
-  10,000 rows (SYNC-06), another epoch, a cursor below the floor or above the head answers
-  `resync_required`. Kinds and fixed rows the reader's contract does not know are omitted; a
+  5,000 at most (SYNC-05) and never split one transaction's rows. Another epoch, or a cursor
+  below the floor or above the head, answers `resync_required`; a single transaction above
+  10,000 rows (SYNC-06) or a page over 16 MiB answers `too_large`. The runtime turns either
+  into a full round. Kinds and fixed rows the reader's contract does not know are omitted; a
   deleted row, or one a data-dependent row rule hides, is a tombstone (`value` null).
 - `public.read_account_sync_digest(p_contract)` returns the head and the XOR of the projected
   snapshot's row hashes (`cadence_private.account_sync_row_hash`, the same term as

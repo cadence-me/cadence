@@ -65,7 +65,7 @@ describe("delta planning equals full planning (Ticket 410, §4.3)", () => {
   it("matches on histories of only Occurrence edits, where W stays small", () => {
     const shares: number[] = [];
     for (let seed = 0; seed < 150; seed++) {
-      const result = compare(1000 + seed, { weights: Object.fromEntries(["rename behavior", "recategorize", "delete slot", "move slot", "add slot", "place labels", "delete schedule", "reconfigure", "timezone"].map((name) => [name, 0])) });
+      const result = compare(1000 + seed, { weights: Object.fromEntries(["rename behavior", "recategorize", "delete slot", "move slot", "add slot", "place labels", "delete schedule", "reconfigure", "timezone", "archive behavior", "end behavior", "delete behavior", "group behavior"].map((name) => [name, 0])) });
       if (result.outcome === "planned") shares.push(result.size / result.rows);
     }
     expect(shares.length).toBeGreaterThan(100);

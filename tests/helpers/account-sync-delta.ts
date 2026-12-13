@@ -183,6 +183,7 @@ function deleteOccurrence(graph: Graph, id: string) {
   graph.delete(keyOf("completion_place_label", id));
   for (const [key, entity] of [...graph]) if (["status_event", "time_session", "reminder_delivery"].includes(entity.kind) && valueOf(entity).occurrence_id === id) graph.delete(key);
 }
+const behaviorOf = (graph: Graph, rng: Prng) => graph.get(keyOf("behavior", rng.pick(["b1", "b2", "b3"])));
 function deleteSlot(graph: Graph, id: string) {
   graph.delete(keyOf("schedule_slot", id));
   for (const entity of pickKind(graph, "occurrence", (row) => valueOf(row).behavior_schedule_slot_id === id)) patch(graph, entity, { behavior_schedule_slot_id: null, behavior_configuration_event_id: null });
@@ -230,10 +231,12 @@ export const OPS: readonly (readonly [string, Op])[] = [
     put(graph, { kind: "time_session", id: `ts-${side}-${step}`, value: { id: `ts-${side}-${step}`, occurrence_id: target.id, behavior_id: valueOf(target).behavior_id, started_at: at, stopped_at: null, created_at: at, updated_at: at } });
   }],
   ["rename behavior", (graph, rng, side, step) => {
-    patch(graph, graph.get(keyOf("behavior", rng.pick(["b1", "b2", "b3"])))!, { title: `Renamed ${side} ${step}`, updated_at: stamp(10_000 + step) });
+    const behavior = behaviorOf(graph, rng);
+    if (behavior) patch(graph, behavior, { title: `Renamed ${side} ${step}`, updated_at: stamp(10_000 + step) });
   }],
   ["recategorize", (graph, rng, _side, step) => {
-    patch(graph, graph.get(keyOf("behavior", rng.pick(["b1", "b2", "b3"])))!, { category_id: rng.pick(["cat-1", "cat-2"]), updated_at: stamp(10_000 + step) });
+    const behavior = behaviorOf(graph, rng);
+    if (behavior) patch(graph, behavior, { category_id: rng.pick(["cat-1", "cat-2"]), updated_at: stamp(10_000 + step) });
   }],
   ["delete slot", (graph, rng) => {
     const candidates = pickKind(graph, "schedule_slot");
@@ -248,6 +251,7 @@ export const OPS: readonly (readonly [string, Op])[] = [
   }],
   ["add slot", (graph, rng, side, step) => {
     const b = rng.pick(["b1", "b2", "b3"]), start = rng.pick(["07:00:00", "12:00:00", "20:00:00"]);
+    if (!graph.has(keyOf("behavior", b))) return;
     if (pickKind(graph, "schedule_slot", (row) => valueOf(row).behavior_schedule_id === `s-${b}` && valueOf(row).start_time === start).length) return;
     const order = pickKind(graph, "schedule_slot", (row) => valueOf(row).behavior_schedule_id === `s-${b}`).length;
     put(graph, { kind: "schedule_slot", id: `slot-${side}-${step}`, value: { id: `slot-${side}-${step}`, behavior_id: b, behavior_schedule_id: `s-${b}`, kind: "exact", start_time: start, end_time: null, preset: null, sort_order: order, created_at: stamp(10_000 + step), updated_at: stamp(10_000 + step) } });
@@ -291,12 +295,53 @@ export const OPS: readonly (readonly [string, Op])[] = [
   }],
   ["reconfigure", (graph, rng, side, step) => {
     const b = rng.pick(["b1", "b2", "b3"]), id = `cfg-${side}-${step}`, at = stamp(10_000 + step);
+    if (!graph.has(keyOf("behavior", b))) return;
     put(graph, { kind: "configuration_event", id, value: { id, behavior_id: b, event_kind: "schedule_changed", changed_fields: ["scheduled_time"], previous_configuration: {}, next_configuration: {}, recorded_at: at, effective_at: at, effective_local_date: day(0), timezone: "UTC", source: "user", reason_code: null, created_at: at } });
     patch(graph, graph.get(keyOf("behavior", b))!, { current_configuration_event_id: id, reminder_offset_minutes: 5 + step, updated_at: at });
     for (const entity of pickKind(graph, "occurrence", (row) => valueOf(row).behavior_id === b && valueOf(row).status === "unresolved")) patch(graph, entity, { behavior_configuration_event_id: id });
   }],
   ["timezone", (graph, rng, _side, step) => {
     patch(graph, graph.get("profile:profile")!, { timezone: rng.pick(["UTC", "Europe/Madrid", "Asia/Tokyo"]), updated_at: stamp(10_000 + step) });
+  }],
+  // Behavior-level families of the simulator's operations (sync-chaos ops.ts: behavior.archive,
+  // behavior.restore, routine.attach and routine.detach, an added completed Occurrence), plus
+  // ending and deleting a Behavior, so R3's Behavior roots and the routine checks are exercised.
+  ["archive behavior", (graph, rng, _side, step) => {
+    const behavior = behaviorOf(graph, rng);
+    if (!behavior) return;
+    const archived = valueOf(behavior).archived_at === null, at = stamp(10_000 + step);
+    patch(graph, behavior, { archived_at: archived ? at : null, active: !archived, updated_at: at });
+  }],
+  ["end behavior", (graph, rng, _side, step) => {
+    const behavior = behaviorOf(graph, rng);
+    if (!behavior || valueOf(behavior).end_on !== null) return;
+    const endOn = day(3 + rng.int(3));
+    patch(graph, behavior, { end_on: endOn, updated_at: stamp(10_000 + step) });
+    // Ending removes the Behavior's later Occurrences that hold nothing.
+    for (const entity of pickKind(graph, "occurrence", (row) => valueOf(row).behavior_id === behavior.id && String(valueOf(row).local_date) > endOn
+      && valueOf(row).status === "unresolved" && valueOf(row).note === null
+      && !pickKind(graph, "time_session", (session) => valueOf(session).occurrence_id === row.id).length)) deleteOccurrence(graph, entity.id);
+  }],
+  ["delete behavior", (graph, rng) => {
+    const b = rng.pick(["b2", "b3"]);
+    if (!graph.has(keyOf("behavior", b))) return;
+    graph.delete(keyOf("behavior", b));
+    for (const entity of pickKind(graph, "occurrence", (row) => valueOf(row).behavior_id === b)) deleteOccurrence(graph, entity.id);
+    for (const [key, entity] of [...graph]) if (entity.value && typeof entity.value === "object" && !Array.isArray(entity.value) && valueOf(entity).behavior_id === b) graph.delete(key);
+    for (const entity of pickKind(graph, "behavior", (row) => valueOf(row).parent_behavior_id === b)) patch(graph, entity, { parent_behavior_id: null, sub_behavior_sort_order: 0 });
+  }],
+  ["add completed occurrence", (graph, rng, side, step) => {
+    const behavior = behaviorOf(graph, rng);
+    if (!behavior) return;
+    const id = `o-${side}-${step}`, at = stamp(10_000 + step), date = day(rng.int(3));
+    put(graph, occurrenceRow(id, behavior.id, null, date, "15:00:00", { status: "completed", completed_at: at, status_marked_at: at, origin: "opportunity", created_at: at, updated_at: at }));
+    put(graph, { kind: "status_event", id: `se-${id}`, value: { id: `se-${id}`, occurrence_id: id, behavior_id: behavior.id, revises_event_id: null, previous_status: "unresolved", status: "completed", status_semantics: "explicit_user_mark", source_capture_method: "manual_tap", source_confidence: "high", reason_code: null, local_date: date, timezone: "UTC", recorded_at: at, effective_at: at, created_at: at } });
+  }],
+  ["group behavior", (graph, rng, _side, step) => {
+    const child = graph.get(keyOf("behavior", rng.pick(["b2", "b3"])));
+    if (!child || !graph.has(keyOf("behavior", "b1"))) return;
+    const attach = valueOf(child).parent_behavior_id === null;
+    patch(graph, child, { parent_behavior_id: attach ? "b1" : null, sub_behavior_sort_order: attach ? (child.id === "b2" ? 0 : 1) : 0, updated_at: stamp(10_000 + step) });
   }],
 ];
 
