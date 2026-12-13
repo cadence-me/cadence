@@ -1398,6 +1398,46 @@ idempotent.
 The `(user_id, id, behavior_id)` uniqueness constraint exists so status events
 can enforce same-user ownership for their occurrence and behavior snapshot.
 
+## Occurrence command contract (Ticket 408, IOS-190c)
+
+Every Occurrence write command in `packages/core/src/services/occurrence.service.ts` (status,
+routine-slot status, "Done at", "Why not done", Note, and time-session start and stop) accepts,
+on the web (`lib/services/occurrence.service.ts`) and in the local runtime
+(`packages/local-runtime/src/occurrence-store.ts`) alike:
+
+- `commandId`, chosen by the caller (a UUID; the Mac's store requires one). With a command
+  ledger (`OccurrenceCommandLedger` in `packages/core/src/data-store.ts`), a command that
+  committed is recorded with a fingerprint of what the caller asked (never the time it asked).
+  Replaying the same `commandId` with the same request returns the original outcome and writes
+  nothing; the same `commandId` with another request is refused. Two concurrent calls with one
+  `commandId` make one write. The id also reaches the store's commit, so a store that keeps
+  writes by id never applies one command twice.
+- The state the caller last saw: `expectedStatus` and `expectedLatestEventId` (null: no status
+  event yet) for status and mark details, `expectedSessionId` (null: none running) for time
+  sessions, `expectedNote` for the Note (required, as before). A stored state that differs
+  refuses the command and writes nothing; so does the store's own compare-and-set when the row
+  changed between the read and the commit.
+
+A refusal is an `OccurrenceCommandConflict` (an `Error`) with `code` (`status_changed`,
+`latest_event_changed`, `session_changed`, `note_changed`, `command_reused`), `expected` and
+`actual`. Its message is an existing text: "Occurrence status changed. Review the latest status
+and try again." for status, latest-event and session conflicts, "This note changed elsewhere.
+Review the latest note before saving again." for the Note, and "The mutation ID was already used
+for a different plan." for a reused id. Today's callers pass no `commandId` and only the
+expectations they passed before, so they behave as before; no UI changed.
+
+Where replay is kept:
+
+- **Cadence for Mac**: the `commandId` is the write's `mutationId`, and `mutation_outbox` keeps
+  every write by id, so a command never writes twice, including after a restart (the store
+  refuses the second request with the text above, as a `command_reused` conflict). The original
+  outcome is returned from an in-memory ledger within one run of the app; after a restart, once
+  the store can read a write back by id (`docs/DESKTOP_DATA_MODEL.md`, Ticket 408 follow-up).
+- **Web**: no hosted ledger exists yet, so `commandId` replays only with a ledger passed by the
+  caller. Without one, a repeated command is refused by its expectations (a status replay with
+  `expectedLatestEventId` sees the event it wrote) instead of being applied twice. A durable web
+  ledger needs a hosted table and a migration (not part of Ticket 408).
+
 ## Database functions
 
 ### `public.read_account_sync_snapshot()` and `public.apply_account_sync_plan(jsonb)`
