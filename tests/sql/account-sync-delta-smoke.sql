@@ -785,3 +785,107 @@ end $$;
 reset role;
 
 rollback;
+
+-- Part 2: real commits. Two dblink sessions on this server write committed rows for two
+-- accounts created here, and the block deletes both accounts at the end and on any failure.
+-- The local stack's database answers on the Docker network as "db"; a loopback connection is
+-- trusted, which dblink refuses for a non-superuser.
+begin;
+create extension if not exists dblink schema extensions;
+
+create function pg_temp.open_session(session_name text) returns void language plpgsql as $$
+declare
+  candidate text;
+  same_server boolean;
+begin
+  foreach candidate in array array['db', 'supabase_db_habit-tracking-app'] loop
+    begin
+      perform extensions.dblink_connect(session_name, format('host=%s port=5432 dbname=%s user=postgres password=postgres application_name=ticket-410-smoke', candidate, current_database()));
+      select confirmed into same_server from extensions.dblink(session_name, format(
+        'select exists (select 1 from pg_stat_activity where pid = %s and backend_start = %L::timestamptz)',
+        pg_backend_pid(), (select backend_start from pg_stat_activity where pid = pg_backend_pid()))) as answer(confirmed boolean);
+      if same_server then return; end if;
+      perform extensions.dblink_disconnect(session_name);
+    exception when sqlclient_unable_to_establish_sqlconnection or connection_exception then null;
+    end;
+  end loop;
+  raise exception 'No dblink connection reaches this database server';
+end;
+$$;
+
+do $$
+declare
+  first_owner constant uuid := '41000000-0000-4000-8000-0000000000c1';
+  second_owner constant uuid := '41000000-0000-4000-8000-0000000000c2';
+  note_a constant uuid := '41000000-0000-4000-8000-0000000000a1';
+  note_b constant uuid := '41000000-0000-4000-8000-0000000000b1';
+  note_c constant uuid := '41000000-0000-4000-8000-0000000000a2';
+  start_seq bigint;
+  second_start bigint;
+  seq_a bigint;
+  seq_b bigint;
+begin
+  perform pg_temp.open_session('ticket410_first');
+  perform pg_temp.open_session('ticket410_second');
+  begin
+    perform extensions.dblink_exec('ticket410_first', format($remote$
+      insert into auth.users (id, aud, role, email, raw_app_meta_data, raw_user_meta_data) values
+        (%1$L, 'authenticated', 'authenticated', 'ticket-410-commit-a@example.invalid', '{}', '{}'),
+        (%2$L, 'authenticated', 'authenticated', 'ticket-410-commit-b@example.invalid', '{}', '{}');
+      insert into public.day_notes (id, user_id, local_date, note) values
+        (%3$L, %1$L, date '2026-02-01', 'A'), (%4$L, %1$L, date '2026-02-02', 'B'), (%5$L, %2$L, date '2026-02-01', 'C');
+    $remote$, first_owner, second_owner, note_a, note_b, note_c));
+    start_seq := (select seq from cadence_private.account_sync_heads where user_id = first_owner);
+    second_start := (select seq from cadence_private.account_sync_heads where user_id = second_owner);
+    if start_seq is null or second_start is null then raise exception 'A committed account has no head'; end if;
+
+    -- Commit order, not statement order: the first session writes first and commits last.
+    perform extensions.dblink_exec('ticket410_first', 'begin');
+    perform extensions.dblink_exec('ticket410_first', format('update public.day_notes set note = %L where id = %L', 'A2', note_a));
+    perform extensions.dblink_exec('ticket410_second', 'begin');
+    perform extensions.dblink_exec('ticket410_second', format('update public.day_notes set note = %L where id = %L', 'B2', note_b));
+    perform extensions.dblink_exec('ticket410_second', 'commit');
+    perform extensions.dblink_exec('ticket410_first', format('update public.day_notes set note = %L where id = %L', 'A3', note_a));
+    perform extensions.dblink_exec('ticket410_first', 'commit');
+    select seq into seq_a from cadence_private.account_sync_changes where user_id = first_owner and kind = 'day_note' and entity_id = note_a::text;
+    select seq into seq_b from cadence_private.account_sync_changes where user_id = first_owner and kind = 'day_note' and entity_id = note_b::text;
+    if seq_b <> start_seq + 1 or seq_a <> start_seq + 2 then
+      raise exception 'Seq order is not commit order: B % and A % after %', seq_b, seq_a, start_seq;
+    end if;
+    -- One seq per transaction: two statements in the first session took one seq.
+    if (select seq from cadence_private.account_sync_heads where user_id = first_owner) <> start_seq + 2 then
+      raise exception 'A committed transaction took more than one seq';
+    end if;
+
+    -- One transaction writing two accounts takes one seq on each head.
+    perform extensions.dblink_exec('ticket410_first', format(
+      'update public.day_notes set note = note || %L where id in (%L, %L)', '+', note_b, note_c));
+    if (select seq from cadence_private.account_sync_heads where user_id = first_owner) <> start_seq + 3
+      or (select seq from cadence_private.account_sync_heads where user_id = second_owner) <> second_start + 1
+      or (select seq from cadence_private.account_sync_changes where user_id = second_owner and kind = 'day_note' and entity_id = note_c::text) <> second_start + 1 then
+      raise exception 'A multi-account transaction did not take one seq per account';
+    end if;
+    -- A rolled-back transaction leaves no change row and no seq.
+    perform extensions.dblink_exec('ticket410_first', 'begin');
+    perform extensions.dblink_exec('ticket410_first', format('update public.day_notes set note = %L where id = %L', 'gone', note_a));
+    perform extensions.dblink_exec('ticket410_first', 'rollback');
+    if (select seq from cadence_private.account_sync_heads where user_id = first_owner) <> start_seq + 3 then
+      raise exception 'A rolled-back transaction moved the head';
+    end if;
+  exception when others then
+    perform extensions.dblink_exec('ticket410_second', 'rollback');
+    perform extensions.dblink_exec('ticket410_first', 'rollback');
+    perform extensions.dblink_exec('ticket410_first', format('delete from auth.users where id in (%L, %L)', first_owner, second_owner));
+    perform extensions.dblink_disconnect('ticket410_first');
+    perform extensions.dblink_disconnect('ticket410_second');
+    raise;
+  end;
+  perform extensions.dblink_exec('ticket410_first', format('delete from auth.users where id in (%L, %L)', first_owner, second_owner));
+  if exists (select 1 from cadence_private.account_sync_heads where user_id in (first_owner, second_owner)) then
+    raise exception 'Deleting the committed accounts left their heads';
+  end if;
+  perform extensions.dblink_disconnect('ticket410_first');
+  perform extensions.dblink_disconnect('ticket410_second');
+end $$;
+
+rollback;
