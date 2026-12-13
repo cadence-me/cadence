@@ -420,9 +420,11 @@ Mac readers are strict, `docs/plans/2026-10-27-sync-compatibility.md` A.5):
 
 Every completed full round at 15 leaves the device with a baseline and a cursor that agree
 in the sense of I1 (§5.2): the baseline is hosted at the cursor, except that when the cursor
-is the head below the apply's own seq `s`, the keys of `s` already hold their value at `s`
-(a seq another transaction took in between is not in the reply). Their change rows lie after
-the cursor, so the next delta read carries them and restores exact agreement (§12 I18).
+is the head below the apply's own seq `s`, the keys of `s` may differ from hosted at the
+cursor: they hold the apply's own writes as written, before the deferred triggers (a row only
+a trigger wrote keeps its value at the head; a row a trigger rewrote keeps the value the apply
+wrote). Their change rows lie after the cursor, so the next delta read carries their committed
+values and restores exact agreement (§12 I18).
 
 ### 3.2 `apply_account_sync_plan` with `mode: "delta"`
 
@@ -861,7 +863,7 @@ There are two invariants. Both are asserted by the simulator after every step (�
 - **I1:** while `force_full = 0` and the cursor is set, `account_sync_baseline_rows` equals
   hosted's projected snapshot at `(hosted_epoch, hosted_cursor)` for `cursor_contract`, row by
   row under the row hash, except at keys whose change row carries a seq after the cursor:
-  there the baseline may already hold a later hosted value. Only a full reply at 15 whose
+  there the baseline may differ from hosted at the cursor (it holds the apply's own writes as written, before the deferred triggers). Only a full reply at 15 whose
   cursor is below its own seq leaves such keys (§3.1, §12 I18), and every one of them is in
   the next delta read, so I1 holds exactly once the delta up to the head is read. A delta
   read can therefore return a row equal to its baseline row; it is no change. The hosted
