@@ -2219,3 +2219,99 @@ function canonical(value: Json | readonly AccountSyncEntity[]): string {
   if (value && typeof value === "object") return `{${Object.entries(value).sort(([a], [b]) => compareText(a, b)).map(([key, item]) => `${JSON.stringify(key)}:${canonical(item as Json)}`).join(",")}}`;
   return JSON.stringify(value);
 }
+
+// ---------------------------------------------------------------------------------------------
+// Ticket 410: delta synchronization helpers (docs/plans/2026-12-10-incremental-delta-sync.md
+// §3.2, §4.2, §5.6, §8.1). They reuse this file's normalization and canonical JSON, so a delta
+// round compares and fingerprints rows exactly as a full round does.
+
+/** One entity key: [kind, id]. Sorted by kind then id in code-point order where a list is sent. */
+export type AccountSyncKey = readonly [kind: AccountSyncEntityKind, id: string];
+
+/**
+ * The per-row term of the hosted digest and of the device's baseline digest:
+ * sha256(canonical({ kind, id, value without updated_at })) over the normalized entity.
+ * PostgreSQL computes the same term (cadence_private.account_sync_row_hash); the shared
+ * vectors are tests/fixtures/account-sync-row-hash-vectors.json.
+ */
+export function accountSyncRowHash(entity: AccountSyncEntity): string {
+  const normalized = normalize(entity);
+  return sha256(canonical({ kind: normalized.kind, id: normalized.id, value: comparableValue(normalized.value) }));
+}
+
+/** One row hash per entity, in the snapshot's order. */
+export function accountSyncRowHashes(snapshot: AccountSyncSnapshot): string[] {
+  return snapshot.entities.map(accountSyncRowHash);
+}
+
+/** The resolver's own "unchanged" test on two copies of one key (null: no row), after normalizing both. */
+export function accountSyncSame(left: AccountSyncEntity | null, right: AccountSyncEntity | null): boolean {
+  return same(left === null ? null : normalize(left), right === null ? null : normalize(right));
+}
+
+/** accountSyncFingerprint over exactly these entities: fp(B_W), fp(L_W), fp(H_W) and the merged rows of W. */
+export function accountSyncPartialFingerprint(entities: readonly AccountSyncEntity[]): string {
+  return fingerprint(prepare({ entities }).values());
+}
+
+/** A schedule identity of a scheduled Occurrence (null for any other row), as twin coalescing compares it. */
+export function accountSyncOccurrenceScheduleIdentity(entity: AccountSyncEntity): string | null {
+  try { return occurrenceScheduleIdentity(normalize(entity)); } catch { return null; }
+}
+
+function compareKeys(left: AccountSyncKey, right: AccountSyncKey): number {
+  return compareText(left[0], right[0]) || compareText(left[1], right[1]);
+}
+
+/** Keys sorted by kind then id (code points), without duplicates. */
+export function accountSyncSortedKeys(keys: Iterable<AccountSyncKey>): AccountSyncKey[] {
+  const unique = new Map<string, AccountSyncKey>();
+  for (const key of keys) unique.set(`${key[0]}:${key[1]}`, [key[0], key[1]]);
+  return [...unique.values()].sort(compareKeys);
+}
+
+/**
+ * The delta apply's idempotency key (§3.2). It covers what the fingerprints miss: a working
+ * key with no row in any copy, and the baseline token, which changes after every round.
+ */
+export function accountSyncDeltaIdempotencyKey(input: Readonly<{ accountLinkId: string; epoch: string; baseCursor: number;
+  baselineToken: string; workingKeys: readonly AccountSyncKey[]; baselineFingerprint: string; localFingerprint: string;
+  hostedFingerprint: string; mergedFingerprint: string }>): string {
+  if (!Number.isSafeInteger(input.baseCursor) || input.baseCursor < 0) throw new Error("The delta base cursor is invalid.");
+  for (let index = 1; index < input.workingKeys.length; index++) {
+    if (compareKeys(input.workingKeys[index - 1]!, input.workingKeys[index]!) >= 0) throw new Error("The working keys must be sorted and unique.");
+  }
+  const keys = sha256(canonical(input.workingKeys.map(([kind, id]) => [kind, id]) as Json));
+  return sha256(`contract:${ACCOUNT_SYNC_CONTRACT}:delta:${input.accountLinkId}:${input.epoch}:${input.baseCursor}:${input.baselineToken}:${keys}:${input.baselineFingerprint}:${input.localFingerprint}:${input.hostedFingerprint}:${input.mergedFingerprint}`);
+}
+
+/** The kinds every working set holds whole (rule R0 of §4.2). */
+export const ACCOUNT_SYNC_SPINE_KINDS: readonly AccountSyncEntityKind[] = ["profile", "category", "behavior", "schedule", "schedule_slot",
+  "definition_event", "configuration_event", "note_shortcut_state", "place_label_settings", "place_marker", "where_suggestion_dismissal",
+  "period", "behavior_source_link", "import_run"];
+const SPINE = new Set<AccountSyncEntityKind>(ACCOUNT_SYNC_SPINE_KINDS);
+
+/**
+ * §4.2, merge-induced spine changes. A spine row of W whose merged value matches neither
+ * the local nor the hosted copy was deleted or changed by the merge itself; rows outside W
+ * that reference it may then change too. Called first with `references: []` for
+ * `changedSpine`; the runtime then looks up the rows that reference those keys and calls
+ * again: `extraSeeds` are those rows outside W. A plan with conflicts writes nothing, so it
+ * reports nothing. A row the merge adds (a system history event) has a new id that no row
+ * outside W can reference, so it is not reported.
+ */
+export function accountSyncMergeSpineCheck(input: Readonly<{ plan: AccountSyncPlan; local: AccountSyncSnapshot;
+  hosted: AccountSyncSnapshot; workingKeys: readonly AccountSyncKey[]; references: readonly AccountSyncKey[] }>):
+  Readonly<{ changedSpine: readonly AccountSyncKey[]; extraSeeds: readonly AccountSyncKey[] }> {
+  if (input.plan.conflicts.length) return { changedSpine: [], extraSeeds: [] };
+  const index = (entities: readonly AccountSyncEntity[]) => new Map(entities.map((entity) => { const normalized = normalize(entity); return [entityKey(normalized), normalized] as const; }));
+  const merged = index(input.plan.mergedEntities), local = index(input.local.entities), hosted = index(input.hosted.entities);
+  const working = new Set(input.workingKeys.map(([kind, id]) => `${kind}:${id}`));
+  const changedSpine: AccountSyncKey[] = [];
+  for (const [kind, id] of input.workingKeys) {
+    if (!SPINE.has(kind)) continue;
+    const key = `${kind}:${id}`, value = merged.get(key) ?? null;
+    if (!same(value, local.get(key) ?? null) && !same(value, hosted.get(key) ?? null)) changedSpine.push([kind, id]);
+  }
+  return { changedSpine: accountSyncSortedKeys(changedSpine), extraSeeds: accountSyncSortedKeys(input.references.filter(([kind, id]) => !working.has(`${kind}:${id}`))) };
+}

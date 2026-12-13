@@ -290,6 +290,12 @@ const resolverRegistry = [
     source: "docs/DESKTOP_BUILD.md",
   },
   {
+    domain: "account synchronization working set",
+    resolver: "packages/core/src/resolvers/account-sync-working-set.resolver.ts",
+    test: "tests/account-sync-working-set.resolver.test.ts",
+    source: "docs/plans/2026-12-10-incremental-delta-sync.md",
+  },
+  {
     domain: "analytics",
     resolver: "packages/core/src/resolvers/analytics.resolver.ts",
     compatibility: "lib/resolvers/analytics.resolver.ts",
