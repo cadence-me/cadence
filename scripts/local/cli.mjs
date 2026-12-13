@@ -5,7 +5,7 @@
 //   npm run local -- up                     start or repair the stack, apply pending migrations, seed
 //   npm run local -- status [--json]        one screen: health, ports, keys, drift, accounts (alias: doctor)
 //   npm run local -- env [--port N]         write .local/cadence-local/app.env; print names, never values
-//   npm run local -- seed [--account S] [--fresh] [--scenario history|empty]
+//   npm run local -- seed [--account S] [--fresh] [--scenario history|empty|year|year-2x-history|year-2x-behaviors]
 //   npm run local -- exec -- <command...>   run a command with the local environment
 //   npm run local -- psql [args...]         psql inside the local database container
 //   npm run local -- rehearse               the CI database gate, locally (resets the database)
@@ -54,7 +54,7 @@ const USAGE = `Usage: npm run local -- <command> [options]
   env [--port N] [--json] Build and prove the local app environment, write
                           .local/cadence-local/app.env (mode 0600) and print key names with a
                           class (blank | local | loopback-url). Values are never printed.
-  seed [--account <slug>] [--fresh] [--scenario history|empty]
+  seed [--account <slug>] [--fresh] [--scenario history|empty|year|...]
                           Create or converge cadence-local-<slug>@example.invalid through the
                           product's own services. Prints JSON.
   exec [--port N] [--] <command...>
@@ -114,7 +114,7 @@ The proof loads the dotenv files in development, production and test mode. Migra
 does not change keys, so env only warns about it (exit 0).
 Load the file with: set -a; . .local/cadence-local/app.env; set +a
 or skip the file: npm run local -- exec -- <command>`,
-  seed: `Usage: npm run local -- seed [--account <slug>] [--fresh] [--scenario history|empty]
+  seed: `Usage: npm run local -- seed [--account <slug>] [--fresh] [--scenario <name>]
 
 Creates or converges one local account and prints JSON (email, password, userId, counts,
 sample Occurrence ids).
@@ -125,6 +125,10 @@ sample Occurrence ids).
                      unresolved), notes, a move when today still allows one, a Period around
                      today, day notes, profile time zone America/New_York, AI features question
                      answered. empty: the account only.
+                     year: history grown to a year of use (20 Behaviors, about 17,700 synced
+                     rows; the delta sync benchmark's fixture, several minutes).
+                     year-2x-history: the same over two years. year-2x-behaviors: one year,
+                     40 Behaviors, each edited every week. The JSON adds the synced rows per kind.
   --fresh            Delete the account and create it again.
 
 Password of every seeded account (local stack only): ${SEED_PASSWORD}
