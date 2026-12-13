@@ -1332,7 +1332,7 @@ fn normalize_utc_instant(value: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::local_store::{behavior, execute, Request};
+    use crate::{behavior, execute, Request};
     use serde_json::json;
     use std::sync::atomic::{AtomicU64, Ordering};
 

@@ -435,6 +435,16 @@ never permits insecure transport or invalid certificates.
 
 ## Local preparation
 
+The repository's `rust-toolchain.toml` pins Rust 1.100.1, the version the macOS CI
+job and the Linux build image use (Ticket 407). Inside the checkout `rustup` selects
+it, and installs it on first use if it is missing. Release builds still add the
+`aarch64-apple-darwin` target. The file lists no target, so the Linux image needs
+nothing extra. The shared store crates under `crates/` belong to the Cargo workspace
+rooted at `apps/desktop/src-tauri`, so `Cargo.lock`, `target/` and the bundle paths
+did not move. The future iPhone build needs `aarch64-apple-ios` (device) and
+`aarch64-apple-ios-sim` (Apple silicon simulator) for `crates/cadence-local-store-ffi`
+(`crates/cadence-local-store-ffi/README.md`). No Mac release uses them.
+
 Provide real owner-controlled values through the shell environment. Do not
 commit private keys, certificates, passwords, or generated release output.
 The release commands do not create keys or publish artifacts. The optional
@@ -767,7 +777,8 @@ Mac to the published version from its protected copies.
 4. **Real updater.** When the SQLite schema changes, or the last published version
    changed its updater files, check 3 installs through the real updater: **Install
    update**, then **Restart Cadence**. The schema changes when any file under
-   `apps/desktop/src-tauri/migrations/` changes. The updater files are
+   `apps/desktop/src-tauri/migrations/` changes (the one chain; the store crate in
+   `crates/cadence-local-store` embeds it). The updater files are
    `apps/desktop/src/desktop-updater.ts`, `native-updater.ts`,
    `desktop-update-panel.tsx` and `desktop-restart.ts`,
    `apps/desktop/src-tauri/src/updates.rs`, and the updater entries in

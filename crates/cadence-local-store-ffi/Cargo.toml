@@ -1,0 +1,19 @@
+[package]
+name = "cadence-local-store-ffi"
+version = "0.1.0"
+description = "C ABI over cadence-local-store, for the future iPhone app"
+edition = "2021"
+publish = false
+# The workspace root is the desktop app's crate; see the [workspace] table there.
+workspace = "../../apps/desktop/src-tauri"
+
+[lib]
+name = "cadence_local_store_ffi"
+# staticlib: what a later XCFramework packages (device, simulator and macOS slices).
+# rlib: lets the Rust tests call the exported functions directly.
+crate-type = ["staticlib", "rlib"]
+
+[dependencies]
+# No tauri, directly or transitively (crates/cadence-local-store/src/boundary_tests.rs).
+cadence-local-store = { path = "../cadence-local-store" }
+serde_json = "1"

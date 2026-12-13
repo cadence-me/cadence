@@ -6,6 +6,8 @@ on:
       - .github/workflows/desktop-native.yml
       - .github/actions/setup/**
       - apps/desktop/src-tauri/**
+      - crates/**
+      - rust-toolchain.toml
       - apps/desktop/package.json
       - package.json
       - package-lock.json
@@ -23,6 +25,8 @@ on:
       - .github/workflows/desktop-native.yml
       - .github/actions/setup/**
       - apps/desktop/src-tauri/**
+      - crates/**
+      - rust-toolchain.toml
       - apps/desktop/package.json
       - package.json
       - package-lock.json
@@ -104,10 +108,12 @@ jobs:
           key: rust-build-${{ runner.os }}-${{ runner.arch }}-${{ env.CADENCE_RUST_TOOLCHAIN }}-${{ env.MACOSX_DEPLOYMENT_TARGET }}-${{ hashFiles('apps/desktop/src-tauri/Cargo.lock') }}
       - name: Build desktop frontend assets
         run: npm run desktop:build
+      # --workspace covers the desktop crate and the shared store crates under crates/
+      # (Ticket 407), including the migration-hash, no-Tauri and C ABI tests.
       - name: Check native application
-        run: cargo +"$CADENCE_RUST_TOOLCHAIN" check --locked --target aarch64-apple-darwin --manifest-path apps/desktop/src-tauri/Cargo.toml
+        run: cargo +"$CADENCE_RUST_TOOLCHAIN" check --locked --workspace --target aarch64-apple-darwin --manifest-path apps/desktop/src-tauri/Cargo.toml
       - name: Run native unit tests
-        run: cargo +"$CADENCE_RUST_TOOLCHAIN" test --locked --lib --target aarch64-apple-darwin --manifest-path apps/desktop/src-tauri/Cargo.toml
+        run: cargo +"$CADENCE_RUST_TOOLCHAIN" test --locked --workspace --lib --target aarch64-apple-darwin --manifest-path apps/desktop/src-tauri/Cargo.toml
       # Pull requests only read the cache. A push to main or a manual run saves
       # it once per key, so pull requests cannot fill the 10 GB cache quota.
       - name: Save the Rust build cache

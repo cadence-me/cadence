@@ -2,7 +2,7 @@
 //
 // generate() writes the Rust side: AccountSyncEntityKind, the synced row structs with their
 // StoredRow impls, the upsert key lists and the SQLite shape table
-// (apps/desktop/src-tauri/src/local_store/sync_contract.generated.rs), and one add-only shape
+// (crates/cadence-local-store/src/sync_contract.generated.rs), and one add-only shape
 // file per contract from 13 to the current one (packages/core/src/sync-contract/shapes/), and
 // the SQL shape smoke (tests/sql/account-sync-contract-shape.generated.sql) that the Local
 // Supabase rehearsal runs against the migrated database. TypeScript imports the contract module

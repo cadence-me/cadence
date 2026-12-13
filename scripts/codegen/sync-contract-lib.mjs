@@ -5,7 +5,7 @@
 import ts from "typescript";
 
 export const CONTRACT_MODULE = "packages/core/src/sync-contract/account-sync.contract.ts";
-export const RUST_IMPORT = "apps/desktop/src-tauri/src/local_store/import.rs";
+export const RUST_IMPORT = "crates/cadence-local-store/src/import.rs";
 export const SUPABASE_MIGRATIONS = "supabase/migrations";
 export const CONTRACT_SMOKE = "tests/sql/account-sync-contract-smoke.sql";
 export const DATABASE_TYPES = "lib/db/database.types.ts";
@@ -277,7 +277,7 @@ export function checkDatabaseTypes(schema, tables) {
 // per-kind matches stay hand-written so the compiler forces a decision for a new kind; these
 // checks read their arguments so that a flag changed on one side only is reported.
 
-export const RUST_SYNC_APPLY = "apps/desktop/src-tauri/src/local_store/sync_apply.rs";
+export const RUST_SYNC_APPLY = "crates/cadence-local-store/src/sync_apply.rs";
 /** protectedDelete kinds that sync_apply.rs guards outside the shared delete refusal, and where. */
 export const RUST_PROTECTED_ELSEWHERE = new Map([
   ["reminder_delivery", "validate_reminder_write accepts a reminder delete only together with its Occurrence's delete"],
@@ -326,14 +326,14 @@ export function checkSnapshotKeys(schema, importRs) {
 }
 
 // ---------------------------------------------------------------------------
-// Generated Rust: apps/desktop/src-tauri/src/local_store/sync_contract.generated.rs.
+// Generated Rust: crates/cadence-local-store/src/sync_contract.generated.rs.
 // Formatted here, line by line, so the output never depends on rustfmt (no CI job runs it).
 // This renderer is the template for a future Swift renderer (iOS): it reads the schema's
 // neutral entries (kind, table, fields, type, nullable, default, doc, comment) and maps them to
 // one language. Keep that mapping here, and keep language-specific data out of the schema
 // unless it has no neutral form (the `rust` type overrides and `serdeDefault`).
 
-export const RUST_GENERATED = "apps/desktop/src-tauri/src/local_store/sync_contract.generated.rs";
+export const RUST_GENERATED = "crates/cadence-local-store/src/sync_contract.generated.rs";
 const RUST_STD = new Set(["Option", "Vec", "String", "i64", "bool", "Value"]);
 const rustString = (text) => JSON.stringify(text);
 const rustList = (names) => `&[${names.map(rustString).join(", ")}]`;

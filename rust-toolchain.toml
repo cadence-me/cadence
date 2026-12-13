@@ -1,0 +1,14 @@
+# The Rust toolchain every Cadence crate builds with (Ticket 407): the one the macOS CI
+# job pins (CADENCE_RUST_TOOLCHAIN in .github/workflows/desktop-native.yml) and the Linux
+# build image provides (scripts/desktop-cargo.Dockerfile). tests/rust-toolchain.test.ts
+# fails if the three disagree.
+#
+# No components or targets are listed: a target here would be installed on every host,
+# including the Linux image, where it is not needed. Release builds add
+# aarch64-apple-darwin themselves. The future iPhone build adds aarch64-apple-ios
+# (device) and aarch64-apple-ios-sim (Apple silicon simulator) with
+# `rustup target add` when it packages crates/cadence-local-store-ffi
+# (crates/cadence-local-store-ffi/README.md).
+[toolchain]
+channel = "1.100.1"
+profile = "minimal"

@@ -27,7 +27,7 @@ describe.skipIf(!config)("known sync bugs: timezone operations", () => {
   // stopped Unresolved rows go, past ones included). The planner
   // (packages/core/src/resolvers/occurrence.resolver.ts `removedByPlan`) and Postgres
   // (`apply_occurrence_generation_plan`, `behavior_stops_occurrence`) both judge a row by its
-  // instant in the Behavior's zone. The Mac's guard (apps/desktop/src-tauri/src/local_store/
+  // instant in the Behavior's zone. The Mac's guard (crates/cadence-local-store/src/
   // occurrence.rs `run_may_stop_day`, called from `generate`) instead compares the row's stored
   // `local_date`, written in the old zone, with the pause days in the new zone, finds the row
   // after the back-on day, treats it as protected and refuses the whole plan.

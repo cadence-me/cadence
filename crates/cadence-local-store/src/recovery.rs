@@ -6,7 +6,6 @@ use std::{
     fs::{File, OpenOptions},
     io::Write,
     path::{Path, PathBuf},
-    process::Command,
 };
 
 const PLAN: &str = "commitNativeReminderPlan";
@@ -238,26 +237,63 @@ fn read_marker(path: &Path) -> Result<Option<Marker>> {
     Ok(Some(marker))
 }
 
+/// The space available to Cadence in the folder at `path`, in bytes: the same number
+/// `/bin/df -Pk` reported before Ticket 407 (blocks available to an unprivileged process,
+/// in whole KiB), read without a subprocess. iOS forbids subprocesses, and the Mac App
+/// Store sandbox may. Apple platforms read `statfs`, as macOS `df` does (64-bit counts);
+/// other Unix hosts, used only for tests and the contract harness, read `statvfs`, as GNU
+/// `df` does.
+#[cfg(unix)]
 fn available_bytes(path: &Path) -> Result<u64> {
-    let output = Command::new("/bin/df")
-        .args(["-Pk"])
-        .arg(path)
-        .output()
+    use std::os::unix::ffi::OsStrExt;
+    let path = std::ffi::CString::new(path.as_os_str().as_bytes())
         .map_err(|_| "Storage recovery could not read available disk space.")?;
-    if !output.status.success() {
-        return Err("Storage recovery could not read available disk space.".into());
-    }
-    let blocks = std::str::from_utf8(&output.stdout)
-        .map_err(|_| "Storage recovery received invalid disk-space data.")?
-        .lines()
-        .last()
-        .and_then(|line| line.split_whitespace().nth(3))
-        .and_then(|value| value.parse::<u64>().ok())
-        .ok_or("Storage recovery could not parse available disk space.")?;
+    let (blocks, block_size) =
+        free_blocks(&path).ok_or("Storage recovery could not read available disk space.")?;
     blocks
-        .checked_mul(1024)
+        .checked_mul(block_size)
+        .map(|bytes| bytes / 1024 * 1024)
         .ok_or_else(|| "Storage recovery received invalid disk-space data.".into())
 }
+
+#[cfg(not(unix))]
+fn available_bytes(_: &Path) -> Result<u64> {
+    Err("Storage recovery could not read available disk space.".into())
+}
+
+/// Available blocks and their size in bytes, or `None` when the call fails.
+#[allow(clippy::useless_conversion)] // The field widths differ between targets.
+#[cfg(target_vendor = "apple")]
+fn free_blocks(path: &std::ffi::CStr) -> Option<(u64, u64)> {
+    let mut stats = std::mem::MaybeUninit::<libc::statfs>::uninit();
+    // SAFETY: `path` is NUL-terminated and outlives the call, and `stats` points to
+    // writable memory for one `statfs`, which the call fills when it returns 0.
+    if unsafe { libc::statfs(path.as_ptr(), stats.as_mut_ptr()) } != 0 {
+        return None;
+    }
+    // SAFETY: the call returned 0, so it initialized `stats`.
+    let stats = unsafe { stats.assume_init() };
+    Some((u64::from(stats.f_bavail), u64::from(stats.f_bsize)))
+}
+
+/// Available blocks and their size in bytes, or `None` when the call fails.
+#[allow(clippy::useless_conversion)] // The field widths differ between targets.
+#[cfg(all(unix, not(target_vendor = "apple")))]
+fn free_blocks(path: &std::ffi::CStr) -> Option<(u64, u64)> {
+    let mut stats = std::mem::MaybeUninit::<libc::statvfs>::uninit();
+    // SAFETY: `path` is NUL-terminated and outlives the call, and `stats` points to
+    // writable memory for one `statvfs`, which the call fills when it returns 0.
+    if unsafe { libc::statvfs(path.as_ptr(), stats.as_mut_ptr()) } != 0 {
+        return None;
+    }
+    // SAFETY: the call returned 0, so it initialized `stats`.
+    let stats = unsafe { stats.assume_init() };
+    Some((u64::from(stats.f_bavail), u64::from(stats.f_frsize)))
+}
+
+#[cfg(all(test, unix))]
+#[path = "free_space_tests.rs"]
+mod free_space_tests;
 
 fn preflight(live_path: &Path, bytes: u64) -> Result<()> {
     #[cfg(test)]

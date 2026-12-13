@@ -219,10 +219,8 @@ name = "cadence-desktop-spike"
 version = "0.1.0"
 dependencies = [
  "base64 0.23.1",
+ "cadence-local-store",
  "cc",
- "chrono",
- "icu_normalizer",
- "jiff 1.0.3",
  "reqwest",
  "ring",
  "rusqlite",
@@ -234,6 +232,28 @@ dependencies = [
  "tauri-build",
  "tauri-plugin-deep-link",
  "tauri-plugin-updater",
+]
+
+[[package]]
+name = "cadence-local-store"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "icu_normalizer",
+ "jiff 1.0.3",
+ "libc",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+]
+
+[[package]]
+name = "cadence-local-store-ffi"
+version = "0.1.0"
+dependencies = [
+ "cadence-local-store",
+ "serde_json",
 ]
 
 [[package]]

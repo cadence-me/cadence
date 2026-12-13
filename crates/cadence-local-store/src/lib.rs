@@ -1,3 +1,18 @@
+//! Cadence's local SQLite store, shared by Cadence for Mac and, later, the iPhone app
+//! (Ticket 407). Pure Rust: no Tauri, no subprocess. The desktop app's Tauri commands
+//! (`apps/desktop/src-tauri/src/local_store.rs`, `auth.rs`, `files.rs`) lock a
+//! [`LocalStore`] and call this crate; the C ABI in `crates/cadence-local-store-ffi`
+//! calls [`invoke_json`].
+//!
+//! Every typed request is a variant of [`Request`] and is routed in [`execute`]; the
+//! account commands are routed in [`account::native_command`]. A new store command is
+//! added in those two places only.
+//!
+//! The one SQLite migration chain stays in `apps/desktop/src-tauri/migrations/`, where
+//! existing databases recorded it; `db.rs` embeds it and `boundary_tests`
+//! fails if a file changes or a second chain appears.
+
+pub mod account;
 mod adoption;
 mod behavior;
 mod category;
@@ -22,6 +37,10 @@ mod sync_apply;
 mod sync_contract;
 mod travel;
 #[cfg(test)]
+mod account_mode_tests;
+#[cfg(test)]
+mod boundary_tests;
+#[cfg(test)]
 mod tests;
 
 use db::{error, Result};
@@ -31,7 +50,6 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::{path::Path, sync::Mutex};
-use tauri::State;
 
 pub use recovery::RecoveryReport;
 
@@ -113,6 +131,33 @@ pub fn restore_database(
     db::restore(&mut live, live_path, source)
 }
 
+/// One request in the contract line protocol, answered as `{"result":…}` or `{"error":…}`.
+/// A request is either a typed [`Request`] (tagged by `operation`) or
+/// `{"nativeCommand":"auth_…","args":{…}}` for the account commands. The contract
+/// harness ([`run_contract`]) and the C ABI (`cadence-local-store-ffi`) both answer
+/// through this function, so they accept the same command names and JSON shapes.
+pub fn invoke_json(db: &mut Connection, line: &str) -> Value {
+    let result = if line.len() > 64 * 1024 * 1024 {
+        Err("The contract request exceeds 64 MiB.".into())
+    } else if line.starts_with("{\"nativeCommand\":") {
+        // The account commands are separate Tauri commands in the app, not `Request`s.
+        serde_json::from_str::<Value>(line)
+            .map_err(|error| format!("Invalid native contract request: {error}"))
+            .and_then(|request| {
+                let command = request["nativeCommand"].as_str().unwrap_or_default();
+                account::native_command(db, command, &request["args"])
+            })
+    } else {
+        serde_json::from_str::<Request>(line)
+            .map_err(|error| format!("Invalid typed local request: {error}"))
+            .and_then(|request| execute(db, request))
+    };
+    match result {
+        Ok(result) => json!({"result":result}),
+        Err(error) => json!({"error":error}),
+    }
+}
+
 // Explicitly gated test transport. Production builds expose only the typed Tauri command.
 #[cfg(feature = "contract-harness")]
 pub fn run_contract(path: &Path) -> Result<()> {
@@ -133,25 +178,7 @@ pub fn run_contract(path: &Path) -> Result<()> {
     let mut stdout = std::io::stdout().lock();
     for line in stdin.lock().lines() {
         let line = line.map_err(|_| "The contract request could not be read.")?;
-        let result = if line.len() > 64 * 1024 * 1024 {
-            Err("The contract request exceeds 64 MiB.".into())
-        } else if line.starts_with("{\"nativeCommand\":") {
-            // The account commands are separate Tauri commands in the app, not `Request`s.
-            serde_json::from_str::<Value>(&line)
-                .map_err(|error| format!("Invalid native contract request: {error}"))
-                .and_then(|request| {
-                    let command = request["nativeCommand"].as_str().unwrap_or_default();
-                    crate::auth::contract_command(&mut db, command, &request["args"])
-                })
-        } else {
-            serde_json::from_str::<Request>(&line)
-                .map_err(|error| format!("Invalid typed local request: {error}"))
-                .and_then(|request| execute(&mut db, request))
-        };
-        let output = match result {
-            Ok(result) => json!({"result":result}),
-            Err(error) => json!({"error":error}),
-        };
+        let output = invoke_json(&mut db, &line);
         writeln!(stdout, "{output}")
             .and_then(|_| stdout.flush())
             .map_err(|_| "The contract result could not be written.")?;
@@ -655,15 +682,6 @@ pub enum Request {
     },
 }
 
-#[tauri::command]
-pub async fn local_store(store: State<'_, LocalStore>, request: Request) -> Result<Value> {
-    let mut db = store
-        .0
-        .lock()
-        .map_err(|_| "The local database lock is unavailable.")?;
-    execute(&mut db, request)
-}
-
 pub fn execute(db: &mut Connection, request: Request) -> Result<Value> {
     if let Request::ApplyFirstLinkAccountSync {
         profile_id,
@@ -712,7 +730,7 @@ pub fn execute(db: &mut Connection, request: Request) -> Result<Value> {
         tx.execute("UPDATE mutation_outbox SET synced_at=?2 WHERE user_id=?1 AND sequence<=?3 AND synced_at IS NULL", params![profile_id,completed_at,outbox_high_water]).map_err(error)?;
         tx.execute("DELETE FROM tombstones WHERE user_id=?1 AND mutation_id IN (SELECT mutation_id FROM mutation_outbox WHERE user_id=?1 AND sequence<=?2 AND synced_at IS NOT NULL)", params![profile_id,outbox_high_water]).map_err(error)?;
         tx.execute("INSERT INTO sync_cursors(user_id,name,value,updated_at) VALUES(?1,'account-sync',?2,?3) ON CONFLICT(user_id,name) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at", params![profile_id,baseline_fingerprint,completed_at]).map_err(error)?;
-        crate::auth::clear_day_note_checkpoints(&tx, profile_id, hosted_user_id, idempotency_key, day_note_checkpoint_keys)?;
+        account::clear_day_note_checkpoints(&tx, profile_id, hosted_user_id, idempotency_key, day_note_checkpoint_keys)?;
         tx.execute(
             "DELETE FROM account_first_link_attempts WHERE local_profile_id=?1",
             [profile_id],
@@ -1432,7 +1450,7 @@ impl Request {
     }
 }
 
-pub(super) fn tombstone(
+pub(crate) fn tombstone(
     db: &Connection,
     profile_id: &str,
     mutation_id: &str,

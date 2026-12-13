@@ -511,7 +511,7 @@
         "apps/desktop/src/local-database-controls.tsx",
         "apps/desktop/src/local-database.ts",
         "apps/desktop/src-tauri/src/files.rs",
-        "apps/desktop/src-tauri/src/local_store/recovery.rs"
+        "crates/cadence-local-store/src/recovery.rs"
       ],
       "test_coverage": {
         "level": "direct",
@@ -533,7 +533,7 @@
             "apps/desktop/src/local-database-controls.tsx",
             "apps/desktop/src/local-database.ts",
             "apps/desktop/src-tauri/src/files.rs",
-            "apps/desktop/src-tauri/src/local_store/recovery.rs"
+            "crates/cadence-local-store/src/recovery.rs"
           ],
           "evidence": [
             "tests/desktop-settings-ui.test.tsx"
@@ -9091,7 +9091,7 @@
         "apps/desktop/src/local-database-controls.tsx",
         "apps/desktop/src/local-database.ts",
         "apps/desktop/src-tauri/src/files.rs",
-        "apps/desktop/src-tauri/src/local_store/db.rs"
+        "crates/cadence-local-store/src/db.rs"
       ],
       "test_coverage": {
         "level": "direct",
@@ -9113,7 +9113,7 @@
           "implementation": [
             "apps/desktop/src/local-database-controls.tsx",
             "apps/desktop/src-tauri/src/files.rs",
-            "apps/desktop/src-tauri/src/local_store/db.rs"
+            "crates/cadence-local-store/src/db.rs"
           ],
           "evidence": [
             "tests/desktop-settings-ui.test.tsx",
@@ -9173,7 +9173,7 @@
         "apps/desktop/src/local-database-controls.tsx",
         "apps/desktop/src/local-database.ts",
         "apps/desktop/src-tauri/src/files.rs",
-        "apps/desktop/src-tauri/src/local_store/db.rs"
+        "crates/cadence-local-store/src/db.rs"
       ],
       "test_coverage": {
         "level": "direct",
@@ -9195,7 +9195,7 @@
           "implementation": [
             "apps/desktop/src/local-database-controls.tsx",
             "apps/desktop/src-tauri/src/files.rs",
-            "apps/desktop/src-tauri/src/local_store/db.rs"
+            "crates/cadence-local-store/src/db.rs"
           ],
           "evidence": [
             "tests/desktop-settings-ui.test.tsx",
@@ -9699,7 +9699,7 @@
           "implementation": [
             "apps/desktop/src/account/account-panel.tsx",
             "apps/desktop/src/account/account-sync.ts",
-            "apps/desktop/src-tauri/src/local_store/sync_apply.rs"
+            "crates/cadence-local-store/src/sync_apply.rs"
           ],
           "evidence": [
             "tests/desktop-settings-ui.test.tsx",
@@ -9999,7 +9999,7 @@
         "apps/desktop/src/account/account-panel.tsx",
         "apps/desktop/src/account/auth.ts",
         "apps/desktop/src-tauri/src/files.rs",
-        "apps/desktop/src-tauri/src/local_store/db.rs"
+        "crates/cadence-local-store/src/db.rs"
       ],
       "test_coverage": {
         "level": "direct",
@@ -19435,7 +19435,7 @@
         "lib/services/behavior.service.ts",
         "apps/desktop/src/behaviors-screen.tsx",
         "apps/desktop/src/local-actions.ts",
-        "apps/desktop/src-tauri/src/local_store/behavior.rs"
+        "crates/cadence-local-store/src/behavior.rs"
       ],
       "test_coverage": {
         "level": "direct",
@@ -19464,7 +19464,7 @@
           "implementation": [
             "apps/desktop/src/behaviors-screen.tsx",
             "apps/desktop/src/local-actions.ts",
-            "apps/desktop/src-tauri/src/local_store/behavior.rs"
+            "crates/cadence-local-store/src/behavior.rs"
           ],
           "evidence": [
             "tests/desktop-opportunity.dom.test.tsx",
@@ -19544,7 +19544,7 @@
         "lib/services/behavior.service.ts",
         "apps/desktop/src/behaviors-screen.tsx",
         "apps/desktop/src/local-actions.ts",
-        "apps/desktop/src-tauri/src/local_store/behavior.rs"
+        "crates/cadence-local-store/src/behavior.rs"
       ],
       "test_coverage": {
         "level": "direct",
@@ -19574,7 +19574,7 @@
           "implementation": [
             "apps/desktop/src/behaviors-screen.tsx",
             "apps/desktop/src/local-actions.ts",
-            "apps/desktop/src-tauri/src/local_store/behavior.rs"
+            "crates/cadence-local-store/src/behavior.rs"
           ],
           "evidence": [
             "tests/desktop-opportunity.dom.test.tsx",
@@ -19723,7 +19723,7 @@
       "implementation": [
         "components/behaviors/BehaviorForm.tsx",
         "apps/desktop/src/behaviors-screen.tsx",
-        "apps/desktop/src-tauri/src/local_store/db.rs"
+        "crates/cadence-local-store/src/db.rs"
       ],
       "test_coverage": {
         "level": "direct",
@@ -19748,7 +19748,7 @@
           "status": "implemented",
           "implementation": [
             "apps/desktop/src/behaviors-screen.tsx",
-            "apps/desktop/src-tauri/src/local_store/db.rs"
+            "crates/cadence-local-store/src/db.rs"
           ],
           "evidence": [
             "tests/desktop-sub-behaviors.test.ts"
@@ -20757,7 +20757,7 @@
         "packages/core/src/services/behavior.service.ts",
         "apps/desktop/src/behaviors-screen.tsx",
         "apps/desktop/src/local-behavior.service.ts",
-        "apps/desktop/src-tauri/src/local_store/behavior.rs"
+        "crates/cadence-local-store/src/behavior.rs"
       ],
       "test_coverage": {
         "level": "direct",
@@ -20788,7 +20788,7 @@
           "implementation": [
             "apps/desktop/src/behaviors-screen.tsx",
             "apps/desktop/src/local-behavior.service.ts",
-            "apps/desktop/src-tauri/src/local_store/behavior.rs"
+            "crates/cadence-local-store/src/behavior.rs"
           ],
           "evidence": [
             "tests/desktop-opportunity.dom.test.tsx",
@@ -20851,7 +20851,7 @@
         "packages/core/src/services/behavior.service.ts#storedRecurrence",
         "apps/desktop/src/behaviors-screen.tsx",
         "apps/desktop/src/local-behavior.service.ts",
-        "apps/desktop/src-tauri/src/local_store/behavior.rs",
+        "crates/cadence-local-store/src/behavior.rs",
         "components/behaviors/ReminderEditor.tsx"
       ],
       "test_coverage": {
@@ -20884,7 +20884,7 @@
           "implementation": [
             "apps/desktop/src/behaviors-screen.tsx",
             "apps/desktop/src/local-behavior.service.ts",
-            "apps/desktop/src-tauri/src/local_store/behavior.rs"
+            "crates/cadence-local-store/src/behavior.rs"
           ],
           "evidence": [
             "tests/desktop-opportunity.dom.test.tsx",
@@ -21038,7 +21038,7 @@
         "apps/desktop/src/timeline-screen.tsx",
         "apps/desktop/src/local-actions.ts",
         "apps/desktop/src/local-opportunity.service.ts",
-        "apps/desktop/src-tauri/src/local_store/opportunity.rs"
+        "crates/cadence-local-store/src/opportunity.rs"
       ],
       "test_coverage": {
         "level": "direct",
@@ -21071,7 +21071,7 @@
             "apps/desktop/src/timeline-screen.tsx",
             "apps/desktop/src/local-actions.ts",
             "apps/desktop/src/local-opportunity.service.ts",
-            "apps/desktop/src-tauri/src/local_store/opportunity.rs"
+            "crates/cadence-local-store/src/opportunity.rs"
           ],
           "evidence": [
             "tests/desktop-opportunity.dom.test.tsx",
@@ -21133,7 +21133,7 @@
         "apps/desktop/src/timeline-screen.tsx",
         "apps/desktop/src/local-actions.ts",
         "apps/desktop/src/local-opportunity.service.ts",
-        "apps/desktop/src-tauri/src/local_store/opportunity.rs"
+        "crates/cadence-local-store/src/opportunity.rs"
       ],
       "test_coverage": {
         "level": "direct",
@@ -21166,7 +21166,7 @@
             "apps/desktop/src/timeline-screen.tsx",
             "apps/desktop/src/local-actions.ts",
             "apps/desktop/src/local-opportunity.service.ts",
-            "apps/desktop/src-tauri/src/local_store/opportunity.rs"
+            "crates/cadence-local-store/src/opportunity.rs"
           ],
           "evidence": [
             "tests/desktop-opportunity.dom.test.tsx",
@@ -21232,7 +21232,7 @@
         "apps/desktop/src/timeline-screen.tsx",
         "apps/desktop/src/local-actions.ts",
         "apps/desktop/src/local-opportunity.service.ts",
-        "apps/desktop/src-tauri/src/local_store/opportunity.rs",
+        "crates/cadence-local-store/src/opportunity.rs",
         "apps/desktop/src/local-timeline.service.ts"
       ],
       "test_coverage": {
@@ -21267,7 +21267,7 @@
             "apps/desktop/src/timeline-screen.tsx",
             "apps/desktop/src/local-actions.ts",
             "apps/desktop/src/local-opportunity.service.ts",
-            "apps/desktop/src-tauri/src/local_store/opportunity.rs",
+            "crates/cadence-local-store/src/opportunity.rs",
             "apps/desktop/src/local-timeline.service.ts"
           ],
           "evidence": [
