@@ -1180,14 +1180,17 @@ before the hosted call, during it (committed or not), after the hosted commit an
 local apply, during the local apply (before or after its commit). Each converges on the next
 sync with every write applied once.
 
-**What holds today on the Mac.** The Mac's store has no journal table yet, so the Mac's
-journal is in memory, per account client (`durable: false`): the behaviour is exactly Ticket
-406's, and quitting Cadence between the hosted commit and the local record still forgets the
-entry (the account keeps the commit; the next sync plans afresh, and a row the lost plan
-wrote can show a review). The durable journal arrives with the Rust follow-up below; the
-runtime and its tests are ready for it. No store command that exists today can hold the entry
-honestly (the day-note checkpoint table holds only day-note merges, and the account metadata
-only the link), so none is reused.
+**What holds today on the Mac.** Since Ticket 414 the Mac's store keeps the journal (SQLite
+schema 34, `account_sync_journal`), and the Mac's journal is durable (`durable: true`, over
+`auth_write_sync_journal`, `auth_read_sync_journal` and `auth_clear_sync_journal`): quitting
+Cadence or a crash between the hosted commit and the local record keeps the entry, and the next
+sync finishes the local apply from it (rule 2). `auth_complete_account_sync` deletes the entry in
+the transaction that records the result, and both Disconnect paths delete it, so an account
+deleted elsewhere (which runs "Disconnect, keep local copy") leaves none behind. Before Ticket 414
+the journal lived in memory per account client (`durable: false`, Ticket 406's rule), and
+quitting forgot it. The crash points above are also tested against the real store
+(`tests/local-runtime-sync-journal.test.ts`, the contract-binary run, which kills the store
+process at each point): every write applies once.
 
 **The Occurrence command contract on the Mac (IOS-190c).** The commands take a
 caller-supplied `commandId` and the caller's expectations (`docs/DATA_MODEL.md`, "Occurrence
@@ -1195,13 +1198,44 @@ command contract"). The Mac uses the `commandId` as the write's `mutationId`: th
 every write by id (`mutation_outbox.mutation_id` is unique) and refuses another request with
 the same id ("The mutation ID was already used for a different plan."), so one command never
 writes twice, even after a restart; the runtime turns that refusal into a typed
-`command_reused` conflict. A replay that returns the original outcome works within one run of
-the app (an in-memory ledger per profile); after a restart it needs the store to keep the
-ledger (the follow-up below). Today's actions pass no `commandId`, so they behave as before.
+`command_reused` conflict. A replay returns the original outcome from the store's ledger
+(`occurrence_command_ledger`, SQLite schema 34, Ticket 414), after a restart too. Today's
+actions pass no `commandId`, so they behave as before.
 
-**Rust follow-up (on the new crate after Ticket 407, SQLite migration 0034).** Two pieces;
-nothing else in the runtime changes, and no hosted change is needed (the receipt table already
-holds what recovery reads).
+**Rust follow-up (built in Ticket 414: SQLite schema 34,
+`0034_sync_journal_and_command_ledger.sql`).** Two pieces; nothing else in the runtime changes,
+and no hosted change is needed (the receipt table already holds what recovery reads). Both
+tables are local only, never synchronize (the account sync contract stays 14), and are pure
+additions: a schema 33 database upgrades in place and keeps every row. The commands are Tauri
+commands (`apps/desktop/src-tauri/src/auth.rs`, `command_ledger.rs`) and `nativeCommand`s of
+the contract harness and the C interface (`account::native_command`), over the functions in
+`crates/cadence-local-store/src/sync_journal.rs` and `command_ledger.rs`. Where the built
+store differs from the plan below:
+
+- `auth_read_sync_journal` returns the entry only for the current link (the row's profile and
+  account are the linked ones), so an entry never outlives its link.
+- Every journal refusal (another account or profile, no link, an entry that lacks a field the
+  table needs, a key that is not 64 characters, more than 64 MiB) is "Account synchronization
+  state could not be saved."; a read failure is "Account synchronization state could not be
+  read.". The 64 MiB bound is the one the store already puts on a saved baseline and an
+  import plan.
+- `occurrence_command_record` uses `INSERT ... ON CONFLICT (local_profile_id, command_id) DO
+  NOTHING`, not `INSERT OR IGNORE`: the first record still wins, but SQLite's `OR IGNORE` also
+  skips a row that fails a CHECK, so an unknown operation or a short fingerprint would be
+  dropped without an error. The commands carry no profile: both use the store's profile, as
+  `auth_complete_account_sync` does. `created_at` is the store's clock. `commandId` must be a
+  UUID ("A local identifier must be a UUID.", as for every write id), and a constraint refusal
+  uses the store's existing constraint text.
+- "Disconnect, keep local copy" deletes the journal entry and keeps the command ledger, which
+  belongs to the kept local data as the outbox does; removing the account data removes both
+  with the profile (the cascade).
+- `auth_finish_sync_journal` is not built. Recovery is already crash-safe without it: a crash
+  after the local apply committed and before the result was recorded leaves the entry; the
+  replayed writes are then refused (their expected rows changed), the lost-reply baseline is
+  recorded, and the next plan finds those rows equal, so nothing is written twice or lost (the
+  contract-binary run tests that crash point). The optional command would only record the
+  merged baseline in that window instead of the lost-reply one.
+
 
 1. Table `account_sync_journal` (one row per profile):
    `local_profile_id TEXT PRIMARY KEY REFERENCES profiles(id) ON DELETE CASCADE`,
