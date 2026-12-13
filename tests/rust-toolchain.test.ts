@@ -1,6 +1,5 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { IMAGE } from "../scripts/desktop-cargo.mjs";
 
 // Ticket 407: rust-toolchain.toml pins the Rust toolchain every Cadence crate builds with.
 // The macOS CI job and the Linux build image pin it too; all of them must name the same
@@ -20,7 +19,8 @@ describe("Rust toolchain pin", () => {
     const dockerfile = read("scripts/desktop-cargo.Dockerfile");
     expect(/rustup toolchain install (\S+)/u.exec(dockerfile)?.[1]).toBe(pinned);
     expect(/rustup default (\S+)/u.exec(dockerfile)?.[1]).toBe(pinned);
-    expect(IMAGE.split(":").at(-1)).toBe(pinned);
+    const image = /export const IMAGE = "([^"]+)";/u.exec(read("scripts/desktop-cargo.mjs"))?.[1];
+    expect(image?.split(":").at(-1)).toBe(pinned);
   });
 
   it("requires no target or component the Linux image lacks", () => {
