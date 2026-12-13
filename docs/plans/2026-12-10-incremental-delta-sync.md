@@ -552,7 +552,9 @@ point through lookup ports, with no I/O of its own.
 
 - Every key in the local change log (§5.1).
 - The keys in the hosted delta.
-- The day-note checkpoint keys.
+- No day-note checkpoint keys: a **pending** day-note checkpoint at the start of a round (one
+  `committedDayNoteCheckpoints` has not cleared) makes the round full, so `dayNoteRecovery`
+  and `committedDayNoteCheckpoints` run only in full rounds, exactly as today.
 
 No seeds: the round reads no rows, plans nothing and calls no apply, but it **stores the
 read's head** as the cursor (`auth_advance_sync_cursor`, §5.3). The pages up to that head
@@ -640,6 +642,13 @@ Keys where L and B differ but are same need no seed: the resolver treats them as
 - **Day-note checkpoints.** A delta plan that carries a `dayNoteCheckpoint` is not applied;
   the round reruns full, so the day-note checkpoint and `dayNoteRecovery` stay exactly as
   they are. Same-date day notes on two sides are rare.
+- **Hosted product triggers that write synced rows.** Some product triggers write synced rows
+  outside W during the delta apply, for example `supersede_moves_on_timezone_change`
+  (`20261117105000`) inserts `occurrence_moves` and updates the Occurrences of a Behavior whose
+  timezone changes, which a profile timezone change produces through `followProfileTimezone`.
+  Such a round fails `T ⊆ W` (§3.2) and runs full: correct, and expected. W1 lists every
+  product trigger that writes synced rows (as §2.1 does for deferred constraints), and the
+  simulator and benchmark mark those scenarios as full by design rather than as failures.
 
 ### 4.5 The working-set interface (frozen at step B)
 
@@ -671,7 +680,7 @@ export type AccountSyncLookup =
 export type AccountSyncLookupAnswer = Readonly<{ lookup: AccountSyncLookup; rows: readonly AccountSyncStoredCopies[] }>;
 
 export type AccountSyncWorkingSetInput = Readonly<{
-  seeds: readonly AccountSyncKey[];                  // log keys ∪ Δ_H keys ∪ day-note checkpoint keys
+  seeds: readonly AccountSyncKey[];                  // log keys ∪ Δ_H keys (a pending day-note checkpoint makes the round full, §4.2)
   hostedChanges: readonly AccountSyncHostedChange[];
   answers: readonly AccountSyncLookupAnswer[];       // a later answer wins per key
   baselineRowCount: number;                          // for the 50% rule (§5.5)
@@ -698,7 +707,7 @@ on both copies, and a crate test runs `EXPLAIN QUERY PLAN` for each and fails on
 | `occurrence` | `behavior_id`, `local_date` | R2 schedule-identity twins; core then compares `occurrenceScheduleIdentity` (it normalizes times, so the store must not compare them) |
 | `mapping` | `local_id` | R2 |
 | `imported_note` | `target_local_id` | R2 |
-| `occurrence_move` | `revises_move_id`; `chain_root_id` | R2 (move chains name moves, not parents) |
+| `occurrence_move` | `occurrence_id`; `revises_move_id`; `chain_root_id` | R2 (`occurrence_id` is not a contract parent edge of `occurrence_move`, whose only parent is `behavior_id`, but the resolver reads and repoints it: `OCCURRENCE_ROW_KINDS`, `moveTwinRows`; move chains name moves, not parents) |
 | `day_note` | `local_date` | R4 |
 | `schedule_slot` | `behavior_schedule_id` (a parent edge) | R3b; core then compares start times in every version |
 | each R5 unique key | its first field that is a parent edge or listed here | R5; core compares the rest of the key |
@@ -903,7 +912,8 @@ shapes; the contract-test binary implements them.
 ```ts
 type AccountSyncKey = readonly [kind: AccountSyncEntityKind, id: string];
 /** Raw local row (§5.7): for every kind but the profile, the element import::snapshot returns
- *  for that key; for the profile, { profile: <db::profile row>, travelSettings: <travel::read_value> | null }. */
+ *  for that key; for the profile, { profile: <db::profile row>, travelSettings: <travel::read_value> }
+ *  (travel::read_value always returns an object or an error; the null default lives in portabilityEntities). */
 type LocalSyncRow = Json;
 type StoreSyncRow = { kind: AccountSyncEntityKind; id: string; baseline: Json | null; local: LocalSyncRow | null };
 /** value null deletes the baseline row. rowHash: accountSyncRowHash, computed by TypeScript. */
@@ -938,8 +948,8 @@ Changed existing commands:
 `auth_apply_account_sync_delta` runs these steps in one transaction:
 
 1. Compare-and-set the token and the cursor.
-2. Apply `localWrites` with the existing per-row compare against `localRows`, using the same
-   code as `sync_apply.rs`. A refused row refuses the whole transaction, as today.
+2. Apply `localWrites` with the existing per-row compare of each write's expected value
+   (`validate_row_write`), using the same code as `sync_apply.rs`. A refused row refuses the whole transaction, as today.
 3. Upsert or delete `baselineRows` (H_W with the reply's rows for T). Every row of W that
    changes is listed; Rust XORs each old `row_hash` out of the digest and each new one in.
 4. Set the cursor, `cursor_contract`, the token, `delta_rounds = delta_rounds + 1`.
@@ -1021,20 +1031,20 @@ edits, not a second full round.
 
 ### 5.6 Audits
 
-**Row hash.** Defined once, in core, as the per-entity term of the existing fingerprint:
+**Row hash.** A new per-row expression, defined once in core and built from the same canonicalization as the existing fingerprint. (Neither fingerprint has a per-entity term today: the TypeScript `fingerprint()` and the `20261027120000` SQL function each hash one canonical JSON array of all entities.)
 
 ```ts
 // packages/core/src/resolvers/account-sync.resolver.ts
 export function accountSyncRowHash(entity: AccountSyncEntity): string; // = sha256(canonical({ kind, id, value: comparableValue(normalize(entity).value) }))
-export function accountSyncRowHashes(snapshot: AccountSyncSnapshot): string[]; // one per entity, in order; shares the fingerprint's canonicalization pass
-export function accountSyncSame(left: AccountSyncEntity | null, right: AccountSyncEntity | null): boolean; // the resolver's same()
+export function accountSyncRowHashes(snapshot: AccountSyncSnapshot): string[]; // one per entity, in order; uses the fingerprint's canonicalization
+export function accountSyncSame(left: AccountSyncEntity | null, right: AccountSyncEntity | null): boolean; // normalize (prepare) both sides first, then the resolver's same()
 ```
 
 `normalize` is the resolver's (`prepare`), `comparableValue` drops `updated_at`, and
 `canonical` is the fingerprint's. Postgres computes the same term with
 `encode(extensions.digest(convert_to(cadence_private.canonical_account_sync_json(jsonb_set(entity, '{value}', (entity -> 'value') - 'updated_at')), 'UTF8'), 'sha256'), 'hex')`,
-the per-entity body of `cadence_private.account_sync_fingerprint`, which already agrees with
-`accountSyncFingerprint` on every full apply. **Only TypeScript and Postgres compute row
+a new per-row expression using the same canonicalization as `cadence_private.account_sync_fingerprint`, which already agrees with
+`accountSyncFingerprint` on every full apply. The digest XORs the hashes as bits: `bit_xor(('x' || row_hash)::bit(256))`, rendered back to 64 hex characters. **Only TypeScript and Postgres compute row
 hashes**; Rust stores them (§5.3). A shared test vector file
 (`tests/fixtures/account-sync-row-hash-vectors.json`: entities with numbers, nested JSON,
 non-ASCII text and instants, and their hashes) is checked by a core unit test and by the SQL
@@ -1207,7 +1217,28 @@ These are frozen when step B starts:
 - **Core:** `ACCOUNT_SYNC_CONTRACT = 15`. `accountSyncWorkingSet(input)`, its types and
   `ACCOUNT_SYNC_LOOKUP_FIELDS` exactly as in §4.5. `accountSyncRowHash`,
   `accountSyncRowHashes` and `accountSyncSame` (§5.6), the fingerprint over partial
-  snapshots, the delta idempotency key (§3.2) and the merge-induced spine check (§4.2).
+  snapshots, the delta idempotency key (§3.2) and the merge-induced spine check (§4.2),
+  with these signatures (W1 ships them before W2 step 3):
+
+  ```ts
+  /** accountSyncFingerprint over exactly these entities: same canonicalization, sorted by (kind, id). fp(B_W), fp(L_W), fp(H_W). */
+  export function accountSyncPartialFingerprint(entities: readonly AccountSyncEntity[]): string;
+  /** The §3.2 key; workingKeys must be sorted and unique (throws otherwise). */
+  export function accountSyncDeltaIdempotencyKey(input: Readonly<{ accountLinkId: string; epoch: string; baseCursor: number;
+    baselineToken: string; workingKeys: readonly AccountSyncKey[]; baselineFingerprint: string; localFingerprint: string;
+    hostedFingerprint: string; mergedFingerprint: string }>): string;
+  /** §4.2: rows outside W that reference a spine row whose merged value matches neither L nor H.
+   *  extraSeeds empty: plan stands. Non-empty: feed them to accountSyncWorkingSet once and plan again;
+   *  non-empty a second time: the runtime runs a full round. */
+  export function accountSyncMergeSpineCheck(input: Readonly<{ plan: AccountSyncPlan; local: AccountSyncSnapshot;
+    hosted: AccountSyncSnapshot; workingKeys: readonly AccountSyncKey[]; references: readonly AccountSyncKey[] }>):
+    Readonly<{ changedSpine: readonly AccountSyncKey[]; extraSeeds: readonly AccountSyncKey[] }>;
+  ```
+
+  `references` is the answer to `match` lookups (§4.5) for the changed spine rows: the runtime
+  first calls it with `references: []` to get `changedSpine`, asks the store and hosted delta
+  for rows referencing those keys, then calls it again; the second call's `extraSeeds` are
+  those rows minus W.
 - **Store:** the `AccountStorePort` methods and JSON shapes in §5.3; the local value
   composition in §5.7 (`localAccountSyncEntity`, `localProfileEntity`).
 - **Test vectors:** `tests/fixtures/account-sync-row-hash-vectors.json`, which the
@@ -1490,3 +1521,4 @@ was checked against the code.
 | R10 | The closure is not checked again at r | **Changed.** `auth_read_sync_rows` returns `newLogKeys` since `h0`; the closure reruns on the rows at r; three moving reads fall back to full (§4.5) |
 | R11 | Retry count, expansion limit, trigger count, the no-op rule | **Changed.** One replan, then full (§5.5, §7); register rows for the replan, the expansion and the recheck limits (§10); 80 triggers (§2.1); `delta_cursor` justified by `account_sync_current_contract()` and the contract-14 precedent (§6) |
 | R12 | Unresolved S12, C5/D7, C14, C3/C4 residue | **Changed.** As R4, R2 and R5 (audit composition), R2 (C14), R10 and R6 |
+| R13 | Round 2 critic minors: `occurrence_move.occurrence_id` lookup, row-hash wording and digest cast, signatures of the three frozen core APIs, pending day-note checkpoints, product triggers writing synced rows, `validate_row_write`, `accountSyncSame` normalizes first, `travelSettings` non-null | **Changed** by the orchestrator (§4.2, §4.4, §4.5, §5.3, §5.6, §8.1) |
