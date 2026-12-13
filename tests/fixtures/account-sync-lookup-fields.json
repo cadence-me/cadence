@@ -1,5 +1,5 @@
 {
-  "$comment": "A copy of ACCOUNT_SYNC_LOOKUP_FIELDS (design docs/plans/2026-12-10-incremental-delta-sync.md section 4.5) until Ticket 410 part A lands it in packages/core. crates/cadence-local-store/src/delta_tests.rs compares delta::LOOKUP_FIELDS with this list; part A's core test should compare its constant with it too, then this copy can be generated from core.",
+  "$comment": "A copy of ACCOUNT_SYNC_LOOKUP_FIELDS (packages/core/src/resolvers/account-sync-working-set.resolver.ts, design section 4.5). crates/cadence-local-store/src/delta_tests.rs compares delta::LOOKUP_FIELDS with it, and tests/account-sync-lookup-fields.test.ts compares its (kind, fields) pairs with the core list. The rule names are labels.",
   "fields": [
     {
       "kind": "behavior",
