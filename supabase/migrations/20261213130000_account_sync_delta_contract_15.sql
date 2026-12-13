@@ -226,12 +226,17 @@ begin
   projected := cadence_private.project_account_sync_snapshot(jsonb_build_object('schemaVersion', 1, 'userId', current_user_id,
     'fingerprint', cadence_private.account_sync_fingerprint(page_entities), 'entities', page_entities), p_contract);
 
+  -- The projected page is expanded once and joined: a lookup per change row would scan the
+  -- whole page each time, quadratic in the page size.
   select coalesce(jsonb_agg(jsonb_build_object('kind', change.kind, 'id', change.entity_id, 'seq', change.seq,
-      'value', (select entity -> 'value' from jsonb_array_elements(projected -> 'entities') entity
-        where entity ->> 'kind' = change.kind and entity ->> 'id' = change.entity_id))
+      'value', projected_row.value)
     order by change.seq, change.kind collate "C", change.entity_id collate "C"), '[]'::jsonb)
   into changes
   from cadence_private.account_sync_changes change
+  left join (
+    select entity ->> 'kind' as kind, entity ->> 'id' as id, entity -> 'value' as value
+    from jsonb_array_elements(projected -> 'entities') entity
+  ) projected_row on projected_row.kind = change.kind and projected_row.id = change.entity_id
   where change.user_id = current_user_id and change.seq > p_after and change.seq <= page_end
     and not exists (
       select 1 from cadence_private.account_sync_contract_additions addition
@@ -453,11 +458,9 @@ $old$, $new$  if v_mode = 'delta' then
       from cadence_private.account_sync_changes change
       where change.user_id = current_user_id and change.seq = head_seq;
       if exists (
-        select 1 from jsonb_array_elements(touched_keys) touched
-        where not exists (
-          select 1 from jsonb_array_elements(v_working) working
-          where working ->> 0 = touched ->> 0 and working ->> 1 = touched ->> 1
-        )
+        select touched ->> 0, touched ->> 1 from jsonb_array_elements(touched_keys) touched
+        except
+        select working ->> 0, working ->> 1 from jsonb_array_elements(v_working) working
       ) then
         -- A cascade or a trigger wrote outside the working set.
         raise exception 'The hosted account changed during synchronization.' using errcode = 'P0001', hint = 'account_sync_force_full';
@@ -501,11 +504,13 @@ $old$, $new$  if v_mode = 'delta' then
       'fingerprint', current_snapshot ->> 'fingerprint',
       'cursor', jsonb_build_object('epoch', v_epoch, 'seq', result_cursor),
       'rows', coalesce((
-        select jsonb_agg(jsonb_build_object('kind', touched ->> 0, 'id', touched ->> 1,
-          'value', (select entity -> 'value' from jsonb_array_elements(current_snapshot -> 'entities') entity
-            where entity ->> 'kind' = touched ->> 0 and entity ->> 'id' = touched ->> 1))
+        select jsonb_agg(jsonb_build_object('kind', touched ->> 0, 'id', touched ->> 1, 'value', entity_row.value)
           order by position)
         from jsonb_array_elements(touched_keys) with ordinality listed(touched, position)
+        left join (
+          select entity ->> 'kind' as kind, entity ->> 'id' as id, entity -> 'value' as value
+          from jsonb_array_elements(current_snapshot -> 'entities') entity
+        ) entity_row on entity_row.kind = touched ->> 0 and entity_row.id = touched ->> 1
       ), '[]'::jsonb)
     );
   else

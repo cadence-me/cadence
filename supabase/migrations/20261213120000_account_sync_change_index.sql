@@ -68,6 +68,10 @@ create unlogged table cadence_private.account_sync_staged_keys (
   primary key (xact, user_id, kind, entity_id)
 );
 
+-- No profile may commit between the backfill and the head trigger on profiles (created below):
+-- it would never get a head. This blocks signups until the migration commits; CREATE TRIGGER
+-- on profiles takes the same lock anyway.
+lock table public.profiles in share row exclusive mode;
 insert into cadence_private.account_sync_heads (user_id)
 select id from public.profiles
 on conflict (user_id) do nothing;

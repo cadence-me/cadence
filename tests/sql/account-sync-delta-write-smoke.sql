@@ -234,6 +234,48 @@ begin
 end $$;
 reset role;
 
+-- A large working set within the authenticated role's 8 s statement timeout (the apply's own
+-- 25 s applies through PostgREST): T = W = 4,000 day notes. The reply rows and the T-within-W
+-- check once looked up each key by scanning the whole set, quadratic in |W|.
+insert into auth.users (id, aud, role, email, raw_app_meta_data, raw_user_meta_data) values
+  ('41000000-0000-4000-8000-000000000012', 'authenticated', 'authenticated', 'ticket-410-write-large@example.invalid', '{}', '{}');
+insert into public.day_notes (user_id, local_date, note)
+select '41000000-0000-4000-8000-000000000012', date '2000-01-01' + day, 'Large ' || day from generate_series(1, 4000) day;
+select pg_temp.next_transaction();
+set local role authenticated;
+select pg_temp.act_as('41000000-0000-4000-8000-000000000012');
+create temp table large_payload on commit drop as
+with keys as (
+  select jsonb_agg(jsonb_build_array('day_note', id::text) order by id::text collate "C") as value
+  from public.day_notes where user_id = '41000000-0000-4000-8000-000000000012'
+), working as (
+  select keys.value as keys, pg_temp.working(keys.value) -> 'entities' as entities from keys
+), head as (
+  select pg_temp.head('41000000-0000-4000-8000-000000000012') as value
+)
+select (head.value).seq as base, pg_temp.delta_payload(working.keys,
+  (select jsonb_agg(jsonb_build_object('kind', 'day_note', 'id', entity ->> 'id', 'operation', 'upsert',
+      'expected', entity -> 'value', 'value', jsonb_set(entity -> 'value', '{note}', '"Bulk"')) order by position)
+    from jsonb_array_elements(working.entities) with ordinality listed(entity, position)),
+  (select jsonb_agg(jsonb_set(entity, '{value,note}', '"Bulk"') order by position)
+    from jsonb_array_elements(working.entities) with ordinality listed(entity, position)),
+  (head.value).epoch, (head.value).seq) as payload
+from working cross join head;
+set local statement_timeout = '8s';
+do $$
+declare
+  base bigint := (select base from large_payload);
+  reply jsonb := public.apply_account_sync_plan((select payload from large_payload));
+begin
+  if reply ->> 'status' <> 'applied' or (reply #>> '{cursor,seq}')::bigint <> base + 1
+    or jsonb_array_length(reply -> 'rows') <> 4000
+    or exists (select 1 from jsonb_array_elements(reply -> 'rows') item where item #>> '{value,note}' is distinct from 'Bulk') then
+    raise exception 'A 4,000-key delta apply replied % at % with % rows', reply ->> 'status', reply #>> '{cursor,seq}', jsonb_array_length(reply -> 'rows');
+  end if;
+end $$;
+reset statement_timeout;
+reset role;
+
 rollback;
 
 -- Part 2: real commits through dblink sessions on this server ("db" on the local stack's

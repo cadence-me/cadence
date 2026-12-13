@@ -784,6 +784,63 @@ begin
 end $$;
 reset role;
 
+-- Large pages (§2.2, SYNC-05, SYNC-06): a transaction of 9,909 synced rows is sent whole, and
+-- a 5,000-row page of smaller transactions is read, each within the authenticated role's
+-- 8 s statement timeout (the function's own 25 s applies through PostgREST). A lookup per
+-- change row into the projected page was quadratic: 5,000 rows took 5 to 17 s, 9,909 rows 20 s or more.
+insert into auth.users (id, aud, role, email, raw_app_meta_data, raw_user_meta_data) values
+  ('41000000-0000-4000-8000-000000000003', 'authenticated', 'authenticated', 'ticket-410-delta-large@example.invalid', '{}', '{}');
+insert into public.day_notes (user_id, local_date, note)
+select '41000000-0000-4000-8000-000000000003', date '2000-01-01' + day, 'Large ' || day from generate_series(1, 9900) day;
+select pg_temp.next_transaction();
+create temp table large_start on commit drop as select pg_temp.head('41000000-0000-4000-8000-000000000003') as head;
+grant select on large_start to authenticated;
+set local role authenticated;
+select pg_temp.act_as('41000000-0000-4000-8000-000000000003');
+set local statement_timeout = '8s';
+do $$
+declare
+  head cadence_private.account_sync_heads := (select head from large_start);
+  reply jsonb := public.read_account_sync_changes(15, head.epoch, 0, 5000);
+begin
+  if reply ->> 'status' <> 'ok' or jsonb_array_length(reply -> 'changes') <> 9909
+    or (reply ->> 'nextCursor')::bigint <> head.seq or not (reply ->> 'complete')::boolean
+    or exists (select 1 from jsonb_array_elements(reply -> 'changes') change
+      where (change ->> 'seq')::bigint <> head.seq or change ->> 'kind' = 'day_note' and change -> 'value' = 'null'::jsonb) then
+    raise exception 'A 9,909-row transaction was not read whole: % % % %', reply ->> 'status',
+      jsonb_array_length(reply -> 'changes'), reply ->> 'nextCursor', reply ->> 'remaining';
+  end if;
+end $$;
+reset statement_timeout;
+reset role;
+do $$
+begin
+  for batch in 0..5 loop
+    update public.day_notes set note = note || '.'
+    where user_id = '41000000-0000-4000-8000-000000000003'
+      and local_date between date '2000-01-01' + batch * 1000 + 1 and date '2000-01-01' + (batch + 1) * 1000;
+    perform pg_temp.next_transaction();
+  end loop;
+end $$;
+set local role authenticated;
+select pg_temp.act_as('41000000-0000-4000-8000-000000000003');
+set local statement_timeout = '8s';
+do $$
+declare
+  head cadence_private.account_sync_heads := (select head from large_start);
+  reply jsonb := public.read_account_sync_changes(15, head.epoch, head.seq, 5000);
+begin
+  if reply ->> 'status' <> 'ok' or jsonb_array_length(reply -> 'changes') <> 5000
+    or (reply ->> 'nextCursor')::bigint <> head.seq + 5 or (reply ->> 'remaining')::integer <> 1000
+    or (reply ->> 'complete')::boolean
+    or not exists (select 1 from jsonb_array_elements(reply -> 'changes') change where change #>> '{value,note}' like 'Large %.') then
+    raise exception 'A 5,000-row page is wrong: % % % %', reply ->> 'status',
+      jsonb_array_length(reply -> 'changes'), reply ->> 'nextCursor', reply ->> 'remaining';
+  end if;
+end $$;
+reset statement_timeout;
+reset role;
+
 rollback;
 
 -- Part 2: real commits. Two dblink sessions on this server write committed rows for two
