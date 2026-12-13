@@ -7,12 +7,13 @@ import {
   type AccountSyncEntity, type AccountSyncKey,
 } from "@cadence/core/resolvers/account-sync.resolver";
 import {
-  ACCOUNT_SYNC_LOOKUP_FIELDS, ACCOUNT_SYNC_UNIQUE_KEYS, accountSyncWorkingSet,
+  ACCOUNT_SYNC_BEHAVIOR_HISTORY_KINDS, ACCOUNT_SYNC_LOOKUP_FIELDS, ACCOUNT_SYNC_UNIQUE_KEYS, ACCOUNT_SYNC_WORKING_SET_R0_KINDS, accountSyncWorkingSet,
+  type AccountSyncCopies,
 } from "@cadence/core/resolvers/account-sync-working-set.resolver";
 import type { Json } from "@cadence/core/types/json";
 import { ACCOUNT_SYNC_KIND_NAMES, accountSyncParents } from "../packages/core/src/sync-contract/account-sync.contract";
 import { createPrng } from "./helpers/sync-chaos/prng";
-import { baseAccount, closeWorkingSet, keyOf, occurrenceRow, roundInputs, stamp, type Graph } from "./helpers/account-sync-delta";
+import { baseAccount, closeWorkingSet, configurationEventRow, definitionEventRow, keyOf, occurrenceRow, restrict, roundInputs, stamp, type Graph } from "./helpers/account-sync-delta";
 
 const vectors = JSON.parse(readFileSync("tests/fixtures/account-sync-row-hash-vectors.json", "utf8")) as { vectors: { entity: AccountSyncEntity; hash: string }[] };
 const deltaSmoke = readFileSync("tests/sql/account-sync-delta-smoke.sql", "utf8");
@@ -113,9 +114,11 @@ describe("accountSyncWorkingSet (§4.2, §4.5)", () => {
     expect(closed.calls).toBeGreaterThan(1);
   });
 
-  it("R0: holds every spine row", () => {
+  it("R0: holds every row of the definition set, which is the spine without the history kinds (part E)", () => {
     const { keys, baseline } = round((graph) => set(graph, "occurrence:o-b1-3-0", { note: "x" }));
-    for (const [key, entity] of baseline) if (ACCOUNT_SYNC_SPINE_KINDS.includes(entity.kind)) expect(keys.has(key), key).toBe(true);
+    expect(ACCOUNT_SYNC_WORKING_SET_R0_KINDS).toEqual(ACCOUNT_SYNC_SPINE_KINDS.filter((kind) => kind !== "definition_event" && kind !== "configuration_event"));
+    expect(ACCOUNT_SYNC_BEHAVIOR_HISTORY_KINDS).toEqual(["definition_event", "configuration_event"]);
+    for (const [key, entity] of baseline) if (ACCOUNT_SYNC_WORKING_SET_R0_KINDS.includes(entity.kind)) expect(keys.has(key), key).toBe(true);
   });
 
   it("R1 and R2: a new status event brings its Occurrence and the Occurrence's rows and twins", () => {
@@ -228,6 +231,102 @@ describe("accountSyncWorkingSet (§4.2, §4.5)", () => {
       // The row read at r: the note moved to another date since the lookups ran.
       { lookup: { op: "keys" as const, keys: seeds }, rows: [{ kind: "day_note" as const, id: "d", baseline: null, local: { local_date: "2026-12-02" } }] }];
     expect(accountSyncWorkingSet({ seeds, hostedChanges: [], answers, baselineRowCount: 100 })).toEqual({ status: "lookup", lookups: [{ op: "match", kind: "day_note", fields: ["local_date"], values: [["2026-12-02"]] }] });
+  });
+});
+
+/**
+ * Part E: a Behavior's history (§4.2, R7). Each test gives the readers a minimal history: b1
+ * and b2 hold past events, one stamped after the Behavior's own updated_at and not current
+ * (the configuration of a concurrent edit the merge did not keep). The plan on the closed W
+ * equals the full plan, and the plan on W without that Behavior's history differs, so the
+ * reader really reads those rows.
+ */
+describe("R7: a Behavior's definition and configuration events (part E)", () => {
+  function historyAccount(): Graph {
+    const graph = baseAccount(createPrng("behavior-history"));
+    for (const b of ["b1", "b2", "b3"]) {
+      for (const entity of [definitionEventRow(`def-${b}-0`, b, stamp(-500), "Older", `Behavior ${b}`), configurationEventRow(`cfg-${b}-past`, b, stamp(-400)),
+        configurationEventRow(`cfg-${b}-lost`, b, stamp(700))]) graph.set(keyOf(entity.kind, entity.id), entity);
+    }
+    return graph;
+  }
+  const history = (behaviorId: string, graph: Graph) => [...graph.values()].filter((entity) => ACCOUNT_SYNC_BEHAVIOR_HISTORY_KINDS.includes(entity.kind)
+    && (entity.value as Record<string, Json>).behavior_id === behaviorId && entity.id !== `cfg-${behaviorId}`).map((entity) => keyOf(entity.kind, entity.id));
+  const sortedWrites = (writes: readonly { kind: string; id: string }[]) => [...writes].sort((left, right) => keyOf(left.kind, left.id) < keyOf(right.kind, right.id) ? -1 : 1);
+  function planOn(copies: readonly AccountSyncCopies[], without: ReadonlySet<string> = new Set()) {
+    const kept = copies.filter((row) => !without.has(keyOf(row.kind, row.id)));
+    const plan = resolveAccountSync({ accountLinkId: "link", baseline: restrict(kept, "baseline"), local: restrict(kept, "local"), hosted: restrict(kept, "hosted") });
+    return { conflicts: plan.conflicts, localWrites: sortedWrites(plan.localWrites), hostedWrites: sortedWrites(plan.hostedWrites) };
+  }
+  function close(edit: (graph: Graph) => void, hostedEdit: (graph: Graph) => void = () => {}, prepare: (graph: Graph) => void = () => {}) {
+    const baseline = historyAccount();
+    prepare(baseline);
+    const local = new Map(baseline), hosted = new Map(baseline);
+    edit(local); hostedEdit(hosted);
+    const closed = closeWorkingSet({ baseline, local, ...roundInputs(baseline, local, hosted) });
+    if (closed.status !== "closed") throw new Error(closed.reason);
+    return { baseline, local, hosted, closed, keys: new Set(closed.keys.map(([kind, id]) => keyOf(kind, id))) };
+  }
+  /** Close W on the round, and check the reader: W holds `behaviorId`'s history, and planning without it plans something else. */
+  function reads(behaviorId: string, edit: (graph: Graph) => void, hostedEdit: (graph: Graph) => void = () => {}) {
+    const { baseline, local, hosted, closed, keys } = close(edit, hostedEdit);
+    const rows = history(behaviorId, baseline);
+    for (const key of rows) expect(keys.has(key), key).toBe(true);
+    const full = resolveAccountSync({ accountLinkId: "link", baseline: { entities: [...baseline.values()] }, local: { entities: [...local.values()] }, hosted: { entities: [...hosted.values()] } });
+    const delta = planOn(closed.copies);
+    expect(delta).toEqual({ conflicts: full.conflicts, localWrites: sortedWrites(full.localWrites), hostedWrites: sortedWrites(full.hostedWrites) });
+    expect(delta.hostedWrites.length).toBeGreaterThan(0);
+    // A rule that left the Behavior's past history out would plan something else.
+    expect(planOn(closed.copies, new Set(rows))).not.toEqual(delta);
+    return keys;
+  }
+
+  it("leaves out the history of a Behavior nothing changed; R1 still brings every current configuration event", () => {
+    const { baseline, keys } = close((graph) => set(graph, "occurrence:o-b2-3-0", { note: "x" }));
+    for (const b of ["b1", "b2", "b3"]) {
+      expect(keys.has(`configuration_event:cfg-${b}`)).toBe(true);
+      for (const key of history(b, baseline)) expect(keys.has(key), key).toBe(false);
+    }
+  });
+
+  it("withBehaviorHistory and historyStamp: an edited Behavior's event is stamped after its whole history", () => {
+    // The Mac renamed b1 without an event (an older client); the merge writes the definition
+    // event, one microsecond after the latest stamp among b1's rows: cfg-b1-lost.
+    const keys = reads("b1", (graph) => set(graph, "behavior:b1", { title: "Renamed", updated_at: stamp(5) }));
+    for (const key of history("b2", historyAccount())) expect(keys.has(key), key).toBe(false);
+  });
+
+  it("withBehaviorHistory: a configuration edit without its event takes the same stamp", () => {
+    // The account's copy is the reference, so a Mac edit is the one the merge writes history for.
+    reads("b2", (graph) => set(graph, "behavior:b2", { reminder_offset_minutes: 45, updated_at: stamp(6) }));
+  });
+
+  it("followProfileTimezone: a profile timezone change brings every active Behavior's history", () => {
+    // b3 changed nowhere, but the merge moves it to the new zone and writes its event.
+    reads("b3", (graph) => set(graph, "profile:profile", { timezone: "Europe/Madrid", updated_at: stamp(7) }));
+    // A profile change that keeps the zone brings none.
+    const { baseline, keys } = close((graph) => set(graph, "profile:profile", { travel_enabled: true, updated_at: stamp(7) }));
+    for (const b of ["b1", "b2", "b3"]) for (const key of history(b, baseline)) expect(keys.has(key), key).toBe(false);
+  });
+
+  it("oneSlotPerStartTime: a routine naming a dropped time brings its Behavior's history", () => {
+    // b1 leads a routine that names both its times; each side moves a different one to
+    // 12:00, so the merge drops slot-b1-1 and repoints b1's routine, a Behavior neither side changed.
+    const { baseline, local, hosted, closed, keys } = close((graph) => set(graph, "schedule_slot:slot-b1-1", { start_time: "12:00:00", updated_at: stamp(8) }),
+      (graph) => set(graph, "schedule_slot:slot-b1-0", { start_time: "12:00:00", updated_at: stamp(8) }),
+      (graph) => set(graph, "behavior:b1", { routine_schedule: { kind: "parent", times: [{ slotId: "slot-b1-0", name: "08:00" }, { slotId: "slot-b1-1", name: "18:00" }] } }));
+    const rows = history("b1", baseline);
+    for (const key of rows) expect(keys.has(key), key).toBe(true);
+    for (const key of history("b2", baseline)) expect(keys.has(key), key).toBe(false);
+    const full = resolveAccountSync({ accountLinkId: "link", baseline: { entities: [...baseline.values()] }, local: { entities: [...local.values()] }, hosted: { entities: [...hosted.values()] } });
+    const delta = planOn(closed.copies);
+    expect(delta.conflicts).toEqual(full.conflicts);
+    // The plan on W holds every write of rows in W and every row the merge adds; a full plan
+    // also repoints Occurrences outside W (the spine check's expansion brings them, §4.2).
+    const inW = (write: { kind: string; id: string }) => keys.has(keyOf(write.kind, write.id)) || !baseline.has(keyOf(write.kind, write.id));
+    expect(delta.hostedWrites).toEqual(sortedWrites(full.hostedWrites).filter(inW));
+    expect(delta.hostedWrites.some((write) => write.kind === "configuration_event")).toBe(true);
+    expect(planOn(closed.copies, new Set(rows))).not.toEqual(delta);
   });
 });
 
