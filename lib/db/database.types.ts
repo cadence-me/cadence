@@ -36,34 +36,43 @@ export type Database = {
     Tables: {
       account_sync_apply_receipts: {
         Row: {
+          base_cursor: number | null
           baseline_fingerprint: string
           created_at: string
           hosted_fingerprint: string
           idempotency_key: string
           local_fingerprint: string
+          mode: string
           request_fingerprint: string
+          result_cursor: number | null
           result_fingerprint: string
           result_json: Json
           user_id: string
         }
         Insert: {
+          base_cursor?: number | null
           baseline_fingerprint: string
           created_at?: string
           hosted_fingerprint: string
           idempotency_key: string
           local_fingerprint: string
+          mode?: string
           request_fingerprint: string
+          result_cursor?: number | null
           result_fingerprint: string
           result_json: Json
           user_id: string
         }
         Update: {
+          base_cursor?: number | null
           baseline_fingerprint?: string
           created_at?: string
           hosted_fingerprint?: string
           idempotency_key?: string
           local_fingerprint?: string
+          mode?: string
           request_fingerprint?: string
+          result_cursor?: number | null
           result_fingerprint?: string
           result_json?: Json
           user_id?: string
@@ -3889,6 +3898,20 @@ export type Database = {
       purge_expired_agent_run_contents: { Args: never; Returns: number }
       purge_ended_brief_move_text: { Args: never; Returns: number }
       purge_expired_completion_place_labels: { Args: never; Returns: number }
+      purge_account_sync_tombstones: {
+        Args: { p_max_users?: number }
+        Returns: number
+      }
+      read_account_sync_changes: {
+        Args: {
+          p_after: number
+          p_contract: number
+          p_epoch: string
+          p_max_rows?: number
+        }
+        Returns: Json
+      }
+      read_account_sync_digest: { Args: { p_contract: number }; Returns: Json }
       read_account_sync_snapshot:
         | { Args: never; Returns: Json }
         | { Args: { contract: number }; Returns: Json }
