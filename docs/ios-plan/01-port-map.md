@@ -4,7 +4,7 @@
 > implementation. No iOS code, real ticket or ticket number exists. `docs/PRODUCT_SPEC.md`
 > lists the native mobile app under "Out of scope" until the owner activates the track.
 >
-> **Synced through:** `2ed46141` (`origin/main`, December 2, 2026).
+> **Synced through:** `ade1bb87` (`origin/main`, December 12, 2026).
 >
 > **Not a source of truth.** Product behavior is owned by `docs/UI_SPEC.md`,
 > `docs/USER_FLOWS.md`, `docs/ROUTE_MAP.md`, `interaction-registry.json` and
@@ -47,6 +47,7 @@ this file. Messaging impact: none.
 | Notices | Every notice's words come from `packages/core/src/notices/catalog/*.json` through `noticeText(id)`. Swift never hard-codes notice text. | `components/feedback/Notice.tsx` |
 | Avatar | States and gestures come from `packages/core/src/advisor-avatar/catalog.json`; one resolver picks the state. Assets are generated from `assets/advisor-avatar/master.svg`. | `components/advisor/AdvisorAvatar.tsx` |
 | Hosted features | AI (Daily Brief, Coach, Chat, AI Notes), connectors, travel routing and place search call the same hosted routes as the Mac, with a Bearer session. | `docs/ROUTE_MAP.md` |
+| Ordering and validation | Core sorts titles, category names and places in English collation whatever the phone's language, and BehaviorLog fingerprints match every host (Ticket 401). The Behavior editor validates through `validateBehaviorForm` and shows its messages and limits (title 160, description 1,000, place 500, 6 schedules, 8 times each; Ticket 398). Clock labels and notification text pass a formatter that honors the phone's 12/24-hour setting to `formatClockTimeLabel`. | `packages/core/src/text-order.ts`; `packages/core/src/services/behavior-form-validation.ts`; `packages/core/src/services/schedule.ts` |
 | Interaction inventory | Each `interaction-registry.json` intent with mobile status `deferred` becomes `implemented` with an iOS reference at build time. `not_applicable` intents stay so. | `interaction-registry.json`; `npm run interactions:check` |
 
 ### 2.1 Design tokens
@@ -516,7 +517,7 @@ Same four groups, order and state rows as web (Ticket 301), auto-save everywhere
 | **General** | Profile, Timezone, Notifications (device permission state, **Reminders on this device**, **Lock Screen privacy**, **Reminders scheduled through {date}**), Categories drawer ("Edit N categories", drag to reorder, edit/delete with affected count). |
 | **Connections** | Connected sources rows (Google Calendar, Outlook, iCloud, Hevy) with icon, kind and state; opening shows the source panel. Google Calendar has one row with a state pill (Not connected, Timeline only, AI only, Timeline & AI) and two parts with separate disconnects: **Timeline & Travel** and **AI features (Daily Brief & Chat)**, the second on Google's Calendar MCP grant. AI connect chains right after Timeline connect when AI features are on, both in `ASWebAuthenticationSession`. The AI calendar picker starts collapsed as pills with checkboxes, seeded once from Timeline's selection; Timeline's picker shows the drift hint with **Sync to AI**. **Connected apps** (MCP grants): view and revoke only. OAuth **consent** screens stay web-only (`not_applicable`). |
 | **Planning** | **Travel** (usual travel, Travel estimates toggle with Google Maps disclosure, Home with Geoapify autocomplete and **Use my current location**, remembered places, How you travel, Completion places, **leave reminders** opt-in), **Daily Brief** (one choice for every connected source, per-source exclusions under Advanced; **Connect Google Calendar for AI** shortcut when only Timeline is connected; the separate opt-in, off by default, for the weekly or monthly longitudinal calendar-load review). |
-| **Account and data** | **Sign-in methods** (list, add Google / Apple, change email, remove while another way in remains, 15-minute recent sign-in rule), **AI features** (one approval covering Notes, Daily Brief, Coach and Chat, with the "not medical advice" line), Open Export, Privacy / Terms / Trust links, Sign out, **Delete account** (typed address or `DELETE`; in-app deletion required by App Store rules; Apple token revocation). |
+| **Account and data** | **Sign-in methods** (list, add Google / Apple, change email, remove while another way in remains, 15-minute recent sign-in rule), **AI features** (one approval covering Notes, Daily Brief, Coach and Chat, with the "not medical advice" line), Open Export, Privacy / Terms / Trust links, Sign out, **Delete account** (a sign-in within 15 minutes, a typed confirmation, then `POST /api/account/delete`, which revokes Apple and deletes the Sequenzy subscriber, Ticket 404; the web types the address or `DELETE`, the API takes `DELETE`: Q4 in `docs/IOS_PLAN.md`; in-app deletion is required by App Store rules). |
 | **This iPhone** (new, like Mac's "This Mac") | **Live Activities** (global switch, default on; timer Live Activity on/off), **Spotlight** (index Behaviors; off clears the index at once), **Siri & Shortcuts** link to system settings, storage and sync status. |
 
 Not on iPhone: the Mac-only Daily Brief on the person's ChatGPT plan (D27) stays outside

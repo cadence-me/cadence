@@ -80,12 +80,12 @@ with its own tickets after activation.
 
 | Step | Contents | Depends on | Size |
 |---|---|---|---|
-| `IOS-190a` | Code-point or explicit-locale comparisons in core (102 `localeCompare`/`toLocaleLowerCase` uses on November 25, 2026; Lithuanian reorders titles and changes restore fingerprints); Temporal on native BigInt; locale-aware time display and a host time formatter for notification text (`formatClockTimeLabel` hard-codes 12-hour English) | M1 | M |
-| `IOS-190b` | Typed Behavior validation in core (move `parseBehaviorFormData` limits out of `lib/services/behavior-form.ts`) | M1 | S |
+| `IOS-190a` | **Done on web and Mac (Ticket 401, December 10, 2026).** `packages/core/src/text-order.ts` replaced every bare `localeCompare`/`toLocaleLowerCase` in core, and `core:check` rejects host-locale calls; Temporal runs on native BigInt through a `jsbi` alias to `packages/core/src/temporal-native-bigint.ts`; `formatClockTimeLabel(value, formatClockTime?)` takes a host `ClockTimeFormatter`. Left for iOS: apply the same `jsbi` alias in the iOS engine bundle and pass a formatter that honors the phone's 12/24-hour setting | M1 | S (iOS side) |
+| `IOS-190b` | **Done (Ticket 398, December 10, 2026).** `validateBehaviorForm` in `packages/core/src/services/behavior-form-validation.ts` takes typed values, returns today's messages and field errors, and exports the form limits. The MCP limits (`packages/core/src/integration/limits.ts`) still repeat some of them | — | — |
 | `IOS-190c` | Command contract: `commandId` replay from retained outbox rows, `expectedStatus`, `expectedLatestEventId`, `expectedSessionId`, and `expectedNote` for Note writes; `applyOccurrenceStatusTransition` honors the caller's expectation | M1 | M |
 | `IOS-190d` | `crates/cadence-local-store` and `crates/cadence-local-store-ffi` (`open`, `invoke(json) -> json`, `close`, `free`; `catch_unwind`; static XCFramework for device, simulator and macOS); move `auth.rs` account metadata, first-link and sync-completion transactions and `files.rs` disconnect and backup into the crate; replace `/bin/df` in `recovery.rs` (also `IOS-MAS-1`); one migration chain, CI compares hashes | M1 | L |
-| `IOS-190e` | `packages/local-runtime` with `SyncCoordinator` out of React; persisted sync journal; `history_branch` as a reviewable conflict (today `account-sync.resolver.ts` throws "branched status history"); uniqueness pre-pass (same-slot Occurrences, two running sessions) | `IOS-190d` | L |
-| `IOS-190f` | Incremental sync backend and contract if M1 selects it; APNs Live Activity push-to-start and update endpoint; deletion API with bearer auth, Apple token revocation parity (L-025), Sign in with Apple server notifications, Sequenzy subscriber deletion; desktop terminal "account deleted" state | M1 decision | L (XL with incremental sync) |
+| `IOS-190e` | `packages/local-runtime` with `SyncCoordinator` out of React; persisted sync journal. Already landed on `main`: divergent marks are a review, not a halt (Ticket 405, B9/B10); same-slot duplicates, one running session per Occurrence and unique positions merge (Tickets 405 and 412); the Mac's loop lives in `apps/desktop/src/sync-engine.ts` with receipt-proven lost-reply recovery and a re-planned stale review (Ticket 406). Left: move that loop into `packages/local-runtime` and persist the remembered plan as a sync journal | `IOS-190d` | M |
+| `IOS-190f` | Incremental sync backend and contract if M1 selects it; APNs Live Activity push-to-start and update endpoint. Already landed on `main`: `POST /api/account/delete` with bearer auth, typed `DELETE`, a sign-in within 15 minutes (AUTH-01), Apple revocation with a native authorization code, Sequenzy subscriber deletion and the Apple notification endpoint (Ticket 404); the Mac's terminal "account deleted" state (Ticket 406). Left before an iPhone release: native client secret, notification URL registered with Apple, notification migration pushed (owner steps, L-025) | M1 decision | M (XL with incremental sync) |
 
 Exit: web and desktop suites pass, native tests pass, installed desktop smoke
 passes on the Mac (`.claude/skills/desktop-acceptance`).
@@ -415,8 +415,10 @@ From B 17. Most items are also wired into the modules; this is the checklist vie
    checks after each P step; P lands as ordinary Mac releases.
 3. **Sync on the v1.0 critical path.** No-JIT makes the snapshot planner about
    10× slower. M1 freezes the sync path before M2 starts; `IOS-190f` builds it.
-4. **Offline divergence with accounts on day one.** Command contract,
-   `history_branch` review, uniqueness pre-pass and sync journal land in P;
+4. **Offline divergence with accounts on day one.** Command contract and
+   sync journal land in P (the `history_branch` review and the uniqueness
+   rules landed in Tickets 405 and 412; the sync chaos simulator, Ticket 395,
+   replays multi-device schedules against the real stores);
    scenarios 14–16 and 19 gate M2.
 5. **App Review blockers at the first submission.** Reviewer sign-in, in-app
    deletion, AI consent and 18+ are all v1.0 duties now

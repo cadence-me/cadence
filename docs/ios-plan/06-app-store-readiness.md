@@ -245,10 +245,11 @@ v1.0 requires sign-in, so App Review needs a way in (guidelines 2.1(a) and
       pre-filled demo account), and where each feature lives.
 - [ ] **Agent.** Screen recordings for system surfaces: Live Activities
       (timer and upcoming Behavior), Widgets, Controls, Siri and Shortcuts.
-- [ ] **Agent.** State Calendar status. Google verification is incomplete, and
-      Calendar requires the sign-in Google account (`same_account_required`).
-      Either Calendar passes its identity and verification gates before
-      submission, or the notes say it is unavailable to reviewers.
+- [ ] **Agent.** State Calendar status. Google verification is incomplete. A
+      reviewer signed in with Apple can connect: Connect adds Google as a
+      sign-in method first (Ticket 404 audit, D31.5). Either Calendar passes
+      its verification gate before submission, or the notes say it is
+      unavailable to reviewers.
 - [ ] **Agent.** Describe every extension in the listing.
 
 ### 6.5 Test hardware
@@ -309,6 +310,11 @@ From B 13. These follow the organization upgrade.
       Services ID and Sign in with Apple key (6-month client secret rotation);
       Private Email Relay sender registration with SPF and DKIM aligned
       (L-024).
+- [ ] Account deletion and Apple notifications (Ticket 404, L-025): set
+      `APPLE_SIGN_IN_NATIVE_CLIENT_ID` and `_SECRET`, add the iPhone bundle ID
+      to `APPLE_SIGN_IN_NOTIFICATION_AUDIENCES`, register
+      `/api/auth/apple-notifications` with Apple, and approve the push of
+      migration `20261210174800_apple_sign_in_notification_receipts.sql`.
 - [ ] Associated domains and `apple-app-site-association` for Universal Links
       and the Google callback. Apple's CDN can take up to 24 hours to fetch
       changes. Smart App Banner on web after release.
