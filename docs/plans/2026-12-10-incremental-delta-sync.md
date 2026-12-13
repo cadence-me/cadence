@@ -1,7 +1,7 @@
 # Ticket 410: incremental (delta) account sync
 
 Status: design for review (Ticket 410, step A), revised December 13, 2026 after three
-adversarial reviews (§12). No product code and no migration have been written. Decision D40
+adversarial reviews and a completeness review (§12). No product code and no migration have been written. Decision D40
 is drafted in §10 for the orchestrator to record in `docs/DECISIONS.md`. The owner questions
 are in §11.
 
@@ -23,9 +23,11 @@ Terms used below:
 - **r** is the local change-log mark of one round: the log's largest `seq` when the round
   read the local rows.
 - **W** is the working set of keys that one delta round reads and plans.
-- **same** is the resolver's row comparison (`same()` in the resolver): it drops `updated_at`
-  and reads pre-travel configuration events in the canonical shape. The **row hash** (§5.6)
-  drops `updated_at` only, so equal row hashes imply same.
+- **same** is the resolver's row comparison (`same()` in the resolver) on normalized rows: it
+  drops `updated_at` and reads pre-travel configuration events in the canonical shape
+  (`sameShape`). The **row hash** (§5.6) hashes the normalized row minus `updated_at` only, so
+  equal row hashes imply same; the converse does not hold.
+- A **local value** is a local row composed into its entity value by TypeScript (§5.7).
 
 ## 1. Measurements (December 10–13, 2026)
 
@@ -135,9 +137,11 @@ All tables are private, in `cadence_private`, and not exposed through the Data A
 in §2.4).
 
 ```sql
-account_sync_heads(user_id uuid primary key, epoch uuid not null default gen_random_uuid(),
+account_sync_heads(user_id uuid primary key references public.profiles(id) on delete cascade,
+  epoch uuid not null default gen_random_uuid(),
   seq bigint not null default 0, last_xact xid8, floor bigint not null default 0)
-account_sync_changes(user_id uuid, kind text, entity_id text, seq bigint not null,
+account_sync_changes(user_id uuid references account_sync_heads(user_id) on delete cascade,
+  kind text, entity_id text, seq bigint not null,
   deleted boolean not null, changed_at timestamptz not null default now(),
   primary key (user_id, kind, entity_id))
 create index on account_sync_changes (user_id, seq);
@@ -157,9 +161,19 @@ contract's **25 kinds** (`ACCOUNT_SYNC_KIND_NAMES`): 24 tables named by the cont
 
 **Heads always exist with a profile.** Migration A inserts one head per existing profile
 (`insert … select id from public.profiles on conflict do nothing`: one row per user, no scan
-of entity tables). An `AFTER INSERT` trigger on `profiles` creates the head of a new
-account. An `AFTER DELETE` trigger on `profiles` removes the head and the change rows. So
-the STABLE readers only ever read a head, and a missing head means the account is gone.
+of entity tables). An `AFTER INSERT` row trigger on `profiles` creates the head of a new
+account. Deleting the profile removes the head and its change rows through the two foreign
+keys above. So the STABLE readers only ever read a head, and a missing head means the
+account is gone.
+
+**Account deletion is order-independent.** Deleting `auth.users` cascades to `profiles` and
+to every synced table (each references `auth.users(id)` or `profiles(id)` `on delete
+cascade`), in RI-trigger order. A child cascade
+can stage keys while the head still exists. The commit-time step (below) writes change rows
+only for users whose head it locked, an inner join of the staged keys with
+`account_sync_heads … for update`. It then deletes every staged key of the transaction,
+whatever the user. So no change row survives the deletion, in any cascade order, and no
+foreign-key error can abort it.
 
 **What a change row means.** There is one row per key, holding the latest change. The
 commit-time upsert overwrites `seq`, `deleted` and `changed_at`.
@@ -194,10 +208,12 @@ read in §2.2 projects it to `null` for the reader's contract.
    deferred foreign keys).
 2. It locks the heads of every staged user at once,
    `select … from account_sync_heads where user_id = any(…) order by user_id for update`.
-3. For each user it sets
+   A user with no head (deleted in this transaction) has no row here.
+3. For each locked head it sets
    `seq = case when last_xact = pg_current_xact_id() then seq else seq + 1 end, last_xact = pg_current_xact_id()`.
-4. It upserts the change rows from the staged keys with that seq and `changed_at = now()`,
-   then deletes the staged keys and the pending row.
+4. It upserts the change rows from the staged keys **joined to the locked heads**, with that
+   seq and `changed_at = now()`, then deletes all of the transaction's staged keys and its
+   pending row.
 
 A deferred trigger that writes a synced row after step 4 stages new keys and re-creates the
 pending row, which queues one more event; it reuses the same seq through `last_xact`.
@@ -255,9 +271,14 @@ covers:
 
 Data migrations that update synced rows are ordinary writes: they stage and mark every row
 they touch, and a large one sends every device to one full round (§5.5). Migrations that
-touch many users batch per user in separate transactions where they can. Migration A sets
-`set local lock_timeout = '5s'` like other migrations, because creating about 27 triggers
-takes `SHARE ROW EXCLUSIVE` on each table. `docs/SUPABASE_WORKFLOW.md` gains these rules.
+touch many users batch per user in separate transactions where they can.
+
+**Trigger count.** Postgres allows transition tables only on a trigger for a single event,
+so each of the **26 tables** (the 24 kind tables, `profiles` and `travel_settings`) gets three
+statement triggers: 78 in all. Add the `AFTER INSERT` row trigger on `profiles` and the
+constraint trigger on `account_sync_pending`: 80 triggers. Migration A sets
+`set local lock_timeout = '5s'` like other migrations, because creating them takes
+`SHARE ROW EXCLUSIVE` on each table. `docs/SUPABASE_WORKFLOW.md` gains these rules.
 
 ### 2.2 `public.read_account_sync_changes`
 
@@ -380,8 +401,16 @@ Mac readers are strict, `docs/plans/2026-10-27-sync-compatibility.md` A.5):
   `set constraints all immediate`, so the deferred triggers and the sequence (§2.1) run
   first. If the transaction took a seq `s`, the cursor is `s` and the snapshot is read after
   it: the apply holds its head, so nothing else can commit in between. If it took none, the
-  snapshot and the head are read in one statement. A replayed receipt returns the stored
-  reply, whose cursor matches its snapshot.
+  snapshot and the head are read in one statement.
+- **A replayed full receipt.** The full apply stores only `result_json = {"status":"applied"}`
+  and, on replay, re-projects the current snapshot and refuses unless its fingerprint equals
+  `result_fingerprint` (`apply_account_sync_plan`, as of `20261027221625`). Writers outside
+  sync do not take the advisory lock, so at 15 the replay reads the head and the re-projected
+  snapshot **in one statement**:
+  `select h.epoch, h.seq, cadence_private.project_account_sync_snapshot(cadence_private.account_sync_snapshot(), 15) from cadence_private.account_sync_heads h where h.user_id = current_user_id`.
+  The reply's cursor is that head, so it matches the snapshot it is sent with, even when the
+  head moved after the receipt through writes the fingerprint ignores (`updated_at` only).
+  Receipts stay as they are; no cursor is stored for a full apply.
 
 Every completed full round at 15 leaves the device with a baseline and a cursor that agree.
 
@@ -439,8 +468,21 @@ receipt per idle round would grow the receipts table without end.
 6. Insert the receipt with the new columns `mode`, `base_cursor` and `result_cursor`
    (nullable; `mode` defaults to `'full'`; any check on `mode` is added `NOT VALID`, because
    the receipts table has no retention). `result_fingerprint` is `fp(post-apply W)`.
-7. Reply `{ "status": "applied", "fingerprint", "cursor": {"epoch","seq"}, "rows": [post-apply projected rows of T] }`.
-   The reply is also stored as `result_json`. It is small, because T ⊆ W.
+7. Reply, stored whole as `result_json` (small, because T ⊆ W); a delta replay returns it
+   unchanged, because its cursor and rows describe hosted at `s`:
+
+   ```ts
+   type DeltaApplyReply = {
+     status: "applied";
+     fingerprint: string;                       // fp(post-apply W)
+     cursor: { epoch: string; seq: number };    // s, or baseCursor when T is empty
+     rows: { kind: AccountSyncEntityKind; id: string; value: Json | null }[];
+   };
+   ```
+
+   `rows` holds **every key of T** exactly once, sorted like `workingKeys`, projected for
+   contract 15. `value: null` means the apply deleted the row (or a row rule hides it); the
+   device deletes that baseline row.
 
 **Why this is enough.** Step 2 saw hosted at `baseCursor` and found W as the device planned
 it. Every commit after that snapshot takes a seq of at least `baseCursor + 1` before the
@@ -512,8 +554,12 @@ point through lookup ports, with no I/O of its own.
 - The keys in the hosted delta.
 - The day-note checkpoint keys.
 
-No seeds: the round ends at once, with no read of rows, no plan and no apply. The cursor
-stays.
+No seeds: the round reads no rows, plans nothing and calls no apply, but it **stores the
+read's head** as the cursor (`auth_advance_sync_cursor`, §5.3). The pages up to that head
+held nothing this contract sees, so I1 holds at the head. Without this, from contract 16 on,
+changes to omitted kinds or fixed rows would leave the cursor behind for good: every round
+would rescan them, and the digest audit (which runs only when `head == cursor`) would never
+run.
 
 Then apply the following rules until nothing is added. "Any copy" means B, L or H.
 
@@ -537,8 +583,10 @@ W fails `T ⊆ W` (§3.2); locally, a trigger side effect outside W keeps its ow
 
 **Where hosted rows come from.** No extra hosted read is needed:
 `H|W = B|W ⊕ Δ_H|W`. Outside the delta, hosted equals the baseline by invariant I1 (§5.2).
-Every lookup above runs against `account_sync_baseline_rows` (covering B and, through the
-delta, H) and the local tables (L), using the indexes in §5.1.
+The store answers lookups over B (`account_sync_baseline_rows`) and L (the local tables)
+only, using the indexes in §5.1. Core evaluates the same lookups over the Δ_H rows it holds
+in memory. A row that matches in H is either a B row (returned by the store, since "any copy"
+includes B) or a Δ_H row (a seed), so the store never needs Δ_H. The exact interface is §4.5.
 
 **R5 can be checked mechanically.** A SQL test lists every unique index on a synced table
 from `pg_indexes`. It fails if `accountSyncWorkingSet` has no declared key for that index
@@ -561,8 +609,9 @@ Then:
 2. Outside W, the full merge is the identity: B = L = H there (under same), and no rule reads
    a row outside W to decide a row inside it, or the other way round.
 
-The seeds cover every differing key: L differs from B only at log keys (I2, §5.2), and H
-differs from B only at delta keys (I1 plus the change index).
+The seeds cover every differing key: L is not same as B only at log keys (I2, §5.2, with the
+recheck at r of §4.5), and H differs from B only at delta keys (I1 plus the change index).
+Keys where L and B differ but are same need no seed: the resolver treats them as unchanged.
 
 **Delta ≡ full for any history.** The design discharges this four ways:
 
@@ -592,14 +641,100 @@ differs from B only at delta keys (I1 plus the change index).
   the round reruns full, so the day-note checkpoint and `dayNoteRecovery` stay exactly as
   they are. Same-date day notes on two sides are rare.
 
+### 4.5 The working-set interface (frozen at step B)
+
+`accountSyncWorkingSet` is pure and re-entrant. The runtime calls it, answers the lookups it
+asks for through the store, and calls it again with every answer so far, until it returns
+`closed` or `full`. It recomputes the closure from scratch on each call.
+
+```ts
+// packages/core/src/resolvers/account-sync-working-set.resolver.ts (W1)
+export type AccountSyncKey = readonly [kind: AccountSyncEntityKind, id: string];
+
+/** One key as the store holds it, after the runtime composed `local` (§5.7). null: no row. */
+export type AccountSyncStoredCopies = Readonly<{ kind: AccountSyncEntityKind; id: string;
+  baseline: Json | null; local: Json | null }>;
+/** The three copies the planner reads. hosted = Δ_H value if the key is in Δ_H, else baseline. */
+export type AccountSyncCopies = AccountSyncStoredCopies & Readonly<{ hosted: Json | null }>;
+/** Δ_H: the union of the delta pages, later page wins. null is a tombstone. */
+export type AccountSyncHostedChange = Readonly<{ kind: AccountSyncEntityKind; id: string; value: Json | null }>;
+
+export type AccountSyncLookup =
+  /** Copies of exactly these keys (parents by id, R1; completion labels and dismissals by id). */
+  | Readonly<{ op: "keys"; keys: readonly AccountSyncKey[] }>
+  /** Every row of these kinds (R0 spine, R6 place labels). */
+  | Readonly<{ op: "kinds"; kinds: readonly AccountSyncEntityKind[] }>
+  /** Rows of `kind` whose top-level text fields equal one of the tuples, in B or in L.
+   *  (kind, fields) must be a row of ACCOUNT_SYNC_LOOKUP_FIELDS; core filters further. */
+  | Readonly<{ op: "match"; kind: AccountSyncEntityKind; fields: readonly string[]; values: readonly (readonly string[])[] }>;
+
+export type AccountSyncLookupAnswer = Readonly<{ lookup: AccountSyncLookup; rows: readonly AccountSyncStoredCopies[] }>;
+
+export type AccountSyncWorkingSetInput = Readonly<{
+  seeds: readonly AccountSyncKey[];                  // log keys ∪ Δ_H keys ∪ day-note checkpoint keys
+  hostedChanges: readonly AccountSyncHostedChange[];
+  answers: readonly AccountSyncLookupAnswer[];       // a later answer wins per key
+  baselineRowCount: number;                          // for the 50% rule (§5.5)
+}>;
+export type AccountSyncWorkingSetResult =
+  | Readonly<{ status: "lookup"; lookups: readonly AccountSyncLookup[] }>
+  | Readonly<{ status: "closed"; keys: readonly AccountSyncKey[]; copies: readonly AccountSyncCopies[] }>
+  | Readonly<{ status: "full"; reason: "working_set_large" | "unknown_kind" }>;
+
+export function accountSyncWorkingSet(input: AccountSyncWorkingSetInput): AccountSyncWorkingSetResult;
+export const ACCOUNT_SYNC_LOOKUP_FIELDS: readonly Readonly<{ kind: AccountSyncEntityKind; fields: readonly string[]; rule: string }>[];
+```
+
+`closed.keys` is sorted by kind then id in code-point order, without duplicates: it is the
+apply's `workingKeys`. `closed.copies` holds one entry per key, absent rows as null, and is
+what the planner restricts B, L and H to.
+
+`ACCOUNT_SYNC_LOOKUP_FIELDS` is the whole list of `match` lookups. W2 indexes every row of it
+on both copies, and a crate test runs `EXPLAIN QUERY PLAN` for each and fails on a scan.
+
+| Kind | Fields | Rule |
+|---|---|---|
+| every child kind | each `parents[].field` of the contract (`account-sync.contract.ts`), except `field: "id"` (asked with `keys`) | R2, R3, R3b (reverse references) |
+| `occurrence` | `behavior_id`, `local_date` | R2 schedule-identity twins; core then compares `occurrenceScheduleIdentity` (it normalizes times, so the store must not compare them) |
+| `mapping` | `local_id` | R2 |
+| `imported_note` | `target_local_id` | R2 |
+| `occurrence_move` | `revises_move_id`; `chain_root_id` | R2 (move chains name moves, not parents) |
+| `day_note` | `local_date` | R4 |
+| `schedule_slot` | `behavior_schedule_id` (a parent edge) | R3b; core then compares start times in every version |
+| each R5 unique key | its first field that is a parent edge or listed here | R5; core compares the rest of the key |
+
+**Store semantics.** For `match`, B compares `json_extract(value_json, '$.<field>')` and L
+compares the column of the same name in the kind's local table (local tables carry the
+hosted names, §5.1). Both compare text exactly. A row returned for B but absent in L (or the
+reverse) comes back with the other copy null. Every lookup reads B and L in one read
+transaction.
+
+**The closure is checked again at r.** Seeds come from `auth_read_sync_delta_context` (log
+mark `h0`) and the lookups run before the rows are read, so a local write between them
+could add a neighbour the closure never saw. Example: a new time session on an Occurrence in
+W, which would let D39 delete that Occurrence and the local cascade remove the session. So:
+
+1. Close W through lookups.
+2. `auth_read_sync_rows(W, sinceMark: h0)` returns, in one read transaction, the mark r, the
+   copies of W at r and `newLogKeys`: the distinct keys with log entries in `(h0, r]`.
+3. Call `accountSyncWorkingSet` again with `seeds ∪ newLogKeys` and the rows at r as the
+   latest answers. If it returns `closed` with the same keys, plan on the copies at r.
+4. Otherwise answer its lookups and repeat from step 2 (with the same `h0`). After **3** row
+   reads the runtime runs a full round instead.
+
+This is enough: a row that matches a lookup in L at r but did not when the lookup ran has
+changed since `h0`, so it is in `newLogKeys`, so it is a seed of step 3.
+
 ## 5. The local side (Mac now, iPhone later)
 
 ### 5.1 SQLite migration 0035, `0035_incremental_account_sync.sql`
 
-**`account_sync_baselines` is rebuilt** with the table-rebuild pattern. The rebuild:
+**`account_sync_baselines` is rebuilt** with the table-rebuild pattern (create, copy, drop,
+rename), because SQLite cannot drop a column's `NOT NULL`. The rebuild:
 
-- **drops `baseline_json`**;
-- keeps every existing column, with `baseline_fingerprint` becoming an opaque **baseline
+- makes **`baseline_json` nullable**. It keeps today's value until the first full round at
+  15, which writes the baseline rows and sets it to `NULL`; nothing writes it again;
+- keeps every other column, with `baseline_fingerprint` becoming an opaque **baseline
   token** (the full fingerprint after a full round; `sha256(previous token + ":" + idempotencyKey)`
   after a delta round);
 - adds:
@@ -610,6 +745,11 @@ delta_rounds INTEGER NOT NULL DEFAULT 0, full_round_at TEXT,
 digest_checked_at TEXT, audit_checked_at TEXT,
 force_full INTEGER NOT NULL DEFAULT 0 CHECK (force_full IN (0,1))
 ```
+
+No table references `account_sync_baselines` today (only `0008` names it), and 0035 creates
+`account_sync_baseline_rows` after the rename. So 0035 does not join `TABLE_REBUILD_VERSIONS`
+in `crates/cadence-local-store/src/db.rs` (`[27, 32]`, the migrations that rebuild a table
+other tables reference). Any later rebuild of `account_sync_baselines` must join it.
 
 **New table for the baseline rows:**
 
@@ -622,14 +762,19 @@ CREATE TABLE account_sync_baseline_rows (
   PRIMARY KEY (local_profile_id, kind, entity_id)) STRICT, WITHOUT ROWID;
 ```
 
-- **Indexes:** partial expression indexes on `json_extract(value_json, '$.<field>')` for
-  `occurrence_id`, `behavior_id`, `behavior_schedule_slot_id`, `behavior_schedule_id`,
-  `import_run_id`, `local_id`, `target_local_id`, and `(behavior_id, local_date)` for
-  Occurrences and day notes.
-- **Backfill:** `json_each` over the old `baseline_json` fills the rows. `row_hash` is the
-  canonical per-row hash defined in §5.6.
-- **Cursor after migration:** `hosted_cursor` stays null, so the first round after the update
-  is full and stores the cursor.
+- **Indexes:** one partial expression index per distinct field name in
+  `ACCOUNT_SYNC_LOOKUP_FIELDS` (§4.5), on
+  `(local_profile_id, kind, json_extract(value_json, '$.<field>')) WHERE json_extract(value_json, '$.<field>') IS NOT NULL`:
+  `behavior_id`, `category_id`, `current_configuration_event_id`, `parent_behavior_id`,
+  `behavior_schedule_id`, `behavior_schedule_slot_id`, `behavior_configuration_event_id`,
+  `occurrence_id`, `revises_event_id`, `import_run_id`, `accepted_preview_run_id`,
+  `imported_intervention_id`, `local_id`, `target_local_id`, `revises_move_id`,
+  `chain_root_id`, `local_date`. The local tables get an index where a listed column lacks one.
+- **No backfill.** 0035 writes no baseline rows: SQLite has no SHA-256, and the row hash must
+  be the TypeScript one (§5.6). `hosted_cursor` is null after the migration, so the first
+  round is full; it reads B from `baseline_json` as today (`auth_account_sync_context`), and
+  its completion writes every baseline row with the hashes the runtime computed. The delta
+  path needs a cursor, so it never reads `baseline_json`.
 
 **New table for the entity-level change log:**
 
@@ -652,8 +797,9 @@ CREATE INDEX sync_local_changes_key ON sync_local_changes(kind, entity_id);
 - `migrations.sha256` and the embedded list in `crates/cadence-local-store` gain the file.
 
 **Which table logs which key.** The local snapshot is built by `portabilityEntities`
-(`packages/local-runtime/src/account-sync.ts`) from the store's export. Local tables carry the
-hosted names:
+(`packages/local-runtime/src/account-sync.ts`) from the store's import snapshot
+(`import::snapshot` in `crates/cadence-local-store/src/import.rs`, the `readImportSnapshot`
+command). Local tables carry the hosted names:
 
 | Kind | Local table(s) | Logged key |
 |---|---|---|
@@ -694,15 +840,18 @@ There are two invariants. Both are asserted by the simulator after every step (�
 - **I1:** while `force_full = 0` and the cursor is set, `account_sync_baseline_rows` equals
   hosted's projected snapshot at `(hosted_epoch, hosted_cursor)` for `cursor_contract`, row by
   row under the row hash.
-- **I2:** every key whose live local row and baseline row differ under the row hash has at
-  least one entry in `sync_local_changes`.
+- **I2:** every key whose local value (§5.7) and baseline row are **not same** has at least
+  one entry in `sync_local_changes`. I2 is stated under same, not under the row hash, because
+  the resolver and compaction work under same: a key in W whose L differs from H only where
+  `sameShape` bridges (a pre-travel configuration event) gets no write, its entry is
+  compacted and its baseline becomes H_W, and that is correct.
 
 **After a full round:**
 
 - Replace every baseline row with the returned snapshot.
 - Set the cursor from the reply.
 - Delete the log entries with `seq <= r`, where r was read before L. Entries written after
-  r stay, including the round's own local writes.
+  r stay, except those of settled keys (below).
 - Set the token to the full fingerprint.
 
 **After a delta round:**
@@ -712,45 +861,94 @@ There are two invariants. Both are asserted by the simulator after every step (�
   to it, and the baseline mirrors hosted (I1).
 - Set the cursor to the reply's cursor, or to the read's head when the plan had no hosted
   writes.
-- Delete the log entries with `seq <= r` **whose key is in W**. Every other entry stays: keys
-  outside W, writes the person made during the round, the round's own local writes and the
-  side effects of local triggers. They seed the next round, which finds the settled ones
-  same and deletes them.
+- Delete the log entries with `seq <= r` **whose key is in W**, and every entry of a settled
+  key in W (below). Every other entry stays: keys outside W, writes the person made during
+  the round that left a key unsettled, and the side effects of local triggers outside W.
+  They seed the next round, which finds the settled ones same and deletes them.
 - Set the token to `sha256(previous token + ":" + idempotencyKey)`; for a round without a
   hosted apply, the key is computed the same way and only used here.
 - Update the digest incrementally.
+
+**Settled-key compaction (the round's own writes).** The round's local writes log entries
+after r. Left alone, a first-link hydration (about 17.7k rows on the fixture) or any large
+full round would seed the next round with most of the account, cross the 50% rule and run a
+second full round. So every completing transaction (`auth_apply_account_sync_delta`,
+`auth_complete_account_sync`, and the first-link commit inside `ApplyFirstLinkAccountSync`)
+ends with this step, after the new baseline rows are written:
+
+- For each key that still has log entries (delta: only keys in W), compare its stored local
+  row with its new baseline row, both without `updated_at`. A missing row on both sides is
+  equal. If equal, delete **every** entry of that key.
+- The comparison is Rust's `local_entity_value` (§5.7): `normalized::<T>()` of the stored
+  row, or `profile_value()` for the profile. These are the values `sync_apply.rs` already
+  compares with each write's `expected`, so the store's compare-and-set already depends on
+  them equalling the TypeScript-composed values. Equal there implies same.
+- The decision is made in the transaction that sets the baseline, so no edit can fall
+  between the comparison and the baseline it is compared with. An edit that leaves a key
+  unequal keeps its entry.
 
 **Why keys outside W stay right.** Hosted did not change them: the apply's
 `s = baseCursor + 1` check proves no other commit, and T ⊆ W (§3.2); a round without hosted
 writes stores the read's head, and every key changed up to that head was in the delta. The
 device's changes to them still have their log entries, because compaction never deletes an
-entry outside W or after r.
+entry outside W, and deletes an entry after r only for a key whose local row equals its new
+baseline row.
 
 ### 5.3 Store commands (Rust, `crates/cadence-local-store` + Tauri)
 
-| Command | Does |
-|---|---|
-| `auth_read_sync_delta_context(profile)` | Returns `{accountLinkId, epoch, cursor, cursorContract, logKeys (distinct), forceFull, token, digest, digestCheckedAt, auditCheckedAt}` |
-| `auth_read_sync_rows(profile, keys)` | Returns `{logMark: r, rows: [{kind, id, baseline \| null, local \| null}]}`, with r and the rows read in one read transaction |
-| `auth_sync_neighbors(profile, query)` | Lookups for §4.2: rows referencing ids, twins by schedule identity, day notes by date, slots by schedule and start time, all rows of given kinds (spine, place labels), in baseline and local |
-| `auth_apply_account_sync_delta(profile, payload)` | One transaction (below) |
-| `auth_record_sync_lost_reply(profile, payload)` | One transaction: writes the given baseline rows for W, sets `force_full = 1`, marks the outbox, clears the journal; no log compaction |
-| `auth_audit_sync_log(profile)` | The local audit (§5.6): appends a log entry for every key whose local row hash differs from its baseline row hash and that has no entry; returns the count |
+Each command is one SQLite transaction (reads: one read transaction). The TypeScript port
+methods on `AccountStorePort` (`packages/local-runtime/src/ports.ts`) carry these exact
+shapes; the contract-test binary implements them.
+
+```ts
+type AccountSyncKey = readonly [kind: AccountSyncEntityKind, id: string];
+/** Raw local row (§5.7): for every kind but the profile, the element import::snapshot returns
+ *  for that key; for the profile, { profile: <db::profile row>, travelSettings: <travel::read_value> | null }. */
+type LocalSyncRow = Json;
+type StoreSyncRow = { kind: AccountSyncEntityKind; id: string; baseline: Json | null; local: LocalSyncRow | null };
+/** value null deletes the baseline row. rowHash: accountSyncRowHash, computed by TypeScript. */
+type BaselineRowWrite = { kind: AccountSyncEntityKind; id: string; value: Json | null; rowHash: string | null };
+type Cursor = { epoch: string; seq: number; contract: number };
+```
+
+| Command (port method) | Input | Result |
+|---|---|---|
+| `auth_read_sync_delta_context` (`readSyncDeltaContext`) | `profileId` | `{accountLinkId, cursor: Cursor \| null, forceFull, token, digest \| null, baselineRowCount, logMark: h0, logKeyCount, logKeys: AccountSyncKey[]` (empty when `logKeyCount` > 20,000)`, outboxHighWater, digestCheckedAt, auditCheckedAt}` |
+| `auth_sync_lookups` (`syncLookups`) | `profileId, lookups: AccountSyncLookup[]` (§4.5) | `{answers: {lookup, rows: StoreSyncRow[]}[]}`, all read in one read transaction |
+| `auth_read_sync_rows` (`readSyncRows`) | `profileId, keys: AccountSyncKey[], sinceMark: h0` | `{logMark: r, rows: StoreSyncRow[], newLogKeys: AccountSyncKey[]}`; `newLogKeys` are the distinct keys with entries in `(h0, r]` (§4.5) |
+| `auth_apply_account_sync_delta` (`applyAccountSyncDelta`) | `{profileId, hostedUserId, expectedToken, expectedCursor: Cursor, localWrites: AccountSyncWrite[], logMark: r, workingKeys, baselineRows: BaselineRowWrite[], cursor: Cursor, token, outboxHighWater, completedAt}` | `null`; steps below |
+| `auth_advance_sync_cursor` (`advanceSyncCursor`) | `{expectedToken, expectedCursor: Cursor, cursor: Cursor}` | `null`; a round with no seeds (§4.2): compare-and-set, then store the cursor; nothing else changes |
+| `auth_record_sync_lost_reply` (`recordSyncLostReply`) | `{expectedToken, baselineRows: BaselineRowWrite[], outboxHighWater}` | `null`; writes the rows, sets `force_full = 1`, marks the outbox, clears the journal; no log compaction |
+| `auth_read_sync_baseline_hashes` (`readSyncBaselineHashes`) | `profileId` | `{rows: [kind, id, rowHash][]}`, for the local audit (§5.6) |
+| `auth_append_sync_log` (`appendSyncLog`) | `{keys: AccountSyncKey[], auditedAt}` | `null`; appends one entry per key and sets `audit_checked_at` |
+
+Changed existing commands:
+
+- `readImportSnapshot` (`import::snapshot`) adds `logMark`, `max(seq)` of the log read in
+  the same read transaction, so a full round's r is read with L.
+- `auth_account_sync_context` returns `baselineJson` from `baseline_json` while it is not
+  null, otherwise builds it from the baseline rows, so the runtime's full round does not
+  change.
+- `auth_complete_account_sync` and the first-link commit in `ApplyFirstLinkAccountSync` add
+  `logMark`, `rowHashes: string[]` (one per entity of `baselineJson`, in its order) and
+  `cursor: Cursor | null`. They replace the baseline rows, set `baseline_json = NULL`, set
+  the digest and cursor, delete entries with `seq <= r`, then run settled-key compaction
+  (§5.2).
 
 `auth_apply_account_sync_delta` runs these steps in one transaction:
 
 1. Compare-and-set the token and the cursor.
 2. Apply `localWrites` with the existing per-row compare against `localRows`, using the same
    code as `sync_apply.rs`. A refused row refuses the whole transaction, as today.
-3. Upsert or delete the baseline rows of W (H_W with the reply's rows for T).
-4. Set the cursor, `cursor_contract`, the token and the digest.
-5. Delete log entries with `seq <= r` whose key is in W.
+3. Upsert or delete `baselineRows` (H_W with the reply's rows for T). Every row of W that
+   changes is listed; Rust XORs each old `row_hash` out of the digest and each new one in.
+4. Set the cursor, `cursor_contract`, the token, `delta_rounds = delta_rounds + 1`.
+5. Delete log entries with `seq <= r` whose key is in `workingKeys`, then run settled-key
+   compaction over `workingKeys` (§5.2).
 6. Mark the outbox up to `outboxHighWater`.
 7. Clear the journal.
 
-`auth_account_sync_context` (the full path) builds `baselineJson` from the rows, so the
-runtime's full round does not change. `auth_complete_account_sync` and the first-link commit
-gain the r compaction of §5.2.
+Rust never computes a row hash. It stores the hashes TypeScript sends and XORs hex strings.
 
 ### 5.4 Journal (Tickets 408 and 414)
 
@@ -807,22 +1005,40 @@ any of these holds:
 | Large local change | More than **20,000** distinct keys in the log |
 | Large working set | `|W|` > **50%** of baseline rows (the full path is cheaper then) |
 | Merge-induced spine change | A second expansion would be needed (§4.2) |
+| Closure keeps moving | Three row reads at r did not close W (§4.5) |
 | Day-note checkpoint | The delta plan carries a `dayNoteCheckpoint` (§4.4) |
-| Head moves twice | The apply refused with "hosted account changed" twice in a row: the round is retried full once (rare; the full path has its own compare-and-set) |
+| Head moved twice | The apply refused with "The hosted account changed during synchronization." (step 2 or step 5): the runtime re-reads the delta from its cursor, widens W and replans **once**. A second refusal in the same round runs one full round (the full path has its own compare-and-set) |
 
 A completed full round clears `force_full`. Thresholds go to `docs/RULES_REGISTER.md` (§10).
 
-**First link.** First link reads r before it reads L. Its commit deletes log entries with
-`seq <= r` and keeps the rest. A write made while first link plans (a day note, a travel
-setting, a reminder marked sent, in tables the first-link revision guard does not cover)
-therefore has an entry after r and seeds the first delta round.
+**First link.** First link reads r with L (`readImportSnapshot.logMark`). Its commit deletes
+log entries with `seq <= r`, then runs settled-key compaction (§5.2), which removes the
+entries of the hydration's own writes. A write made while first link plans (a day note, a
+travel setting, a reminder marked sent, in tables the first-link revision guard does not
+cover) leaves its key unequal to the new baseline, so its entry stays and seeds the first
+delta round. The round after a first link is therefore a delta round over the person's own
+edits, not a second full round.
 
 ### 5.6 Audits
 
-**Row hash.** `row_hash` is the SHA-256 of canonical `{kind, id, value}` with `updated_at`
-dropped, using the existing fingerprint's canonicalization. Core exports it as
-`accountSyncRowHash`; Rust implements the same function and a shared test vector file pins
-both. `baseline_digest` is the XOR of the baseline's row hashes, kept in O(changed rows).
+**Row hash.** Defined once, in core, as the per-entity term of the existing fingerprint:
+
+```ts
+// packages/core/src/resolvers/account-sync.resolver.ts
+export function accountSyncRowHash(entity: AccountSyncEntity): string; // = sha256(canonical({ kind, id, value: comparableValue(normalize(entity).value) }))
+export function accountSyncRowHashes(snapshot: AccountSyncSnapshot): string[]; // one per entity, in order; shares the fingerprint's canonicalization pass
+export function accountSyncSame(left: AccountSyncEntity | null, right: AccountSyncEntity | null): boolean; // the resolver's same()
+```
+
+`normalize` is the resolver's (`prepare`), `comparableValue` drops `updated_at`, and
+`canonical` is the fingerprint's. Postgres computes the same term with
+`encode(extensions.digest(convert_to(cadence_private.canonical_account_sync_json(jsonb_set(entity, '{value}', (entity -> 'value') - 'updated_at')), 'UTF8'), 'sha256'), 'hex')`,
+the per-entity body of `cadence_private.account_sync_fingerprint`, which already agrees with
+`accountSyncFingerprint` on every full apply. **Only TypeScript and Postgres compute row
+hashes**; Rust stores them (§5.3). A shared test vector file
+(`tests/fixtures/account-sync-row-hash-vectors.json`: entities with numbers, nested JSON,
+non-ASCII text and instants, and their hashes) is checked by a core unit test and by the SQL
+smoke. `baseline_digest` is the XOR of the baseline's row hashes, kept in O(changed rows).
 
 **Hosted audit (I1).** When the delta read shows `head == cursor`, the runtime calls
 `public.read_account_sync_digest(p_contract)`. It returns `{epoch, cursor, digest, rows}`
@@ -830,11 +1046,21 @@ both. `baseline_digest` is the XOR of the baseline's row hashes, kept in O(chang
 fixture, with a reply of a few bytes). A mismatch at the same cursor sets `force_full` and
 records a sync event. This catches a change-index miss that the step-2 check did not hit.
 
-**Local audit (I2).** `auth_audit_sync_log` compares the row hash of every live local synced
-row with its baseline row hash, entirely on the device, and appends a log entry for every
-differing key that has none. It does not force a full round: the next delta round merges
-those keys like any other change. Keys that differ in a way `same` ignores (pre-travel
-configuration events) are rechecked on each audit and settle without writes.
+**Local audit (I2).** Run by the runtime (`auditAccountSyncLog` in
+`packages/local-runtime/src/account-sync.ts`), between rounds inside the same serialized
+sync loop, entirely on the device:
+
+1. `readImportSnapshot`, then `portabilityEntities` (§5.7) and `accountSyncRowHashes`.
+2. `readSyncBaselineHashes`. A candidate is a key present on one side only, or whose two
+   hashes differ (a null baseline hash always differs).
+3. For the candidates, `readSyncRows` returns the baseline values; a candidate whose local
+   value and baseline row are `accountSyncSame` is dropped. This is what keeps I2 under same.
+4. `appendSyncLog` with the rest.
+
+It costs about one full local read and hash pass (about 0.56 s plus 1 s on the fixture,
+§1) and no hosted time. It does not force a full round: the next delta round merges those
+keys like any other change. Because it composes values with the same TypeScript code as the
+planner, it also catches a Rust `local_entity_value` that drifted (§5.7).
 
 **Cadence.** Each audit runs when its `…_checked_at` is null, more than **24 hours** old, or
 in the future (a device clock that jumped back must not stop the audits).
@@ -844,12 +1070,53 @@ change) ends with `UPDATE account_sync_baselines SET force_full = 1` and recreat
 log triggers of every rebuilt table. A crate test runs all migrations and fails if a table in
 §5.1 lacks any of its three log triggers. `docs/DESKTOP_DATA_MODEL.md` states this rule.
 
+### 5.7 Local entity values
+
+**TypeScript is the single place that composes a local value** for anything that feeds the
+planner, the row hash or the local audit. Rust returns raw rows; it composes a value only to
+compare, where an error would show up as a refused write today.
+
+| Use | Composed by | How |
+|---|---|---|
+| Planner inputs, full and delta; row hashes; local audit | TypeScript: `localAccountSyncEntity(kind, row)` and `localProfileEntity(profile, travelSettings)`, exported from `packages/local-runtime/src/account-sync.ts` | `portabilityEntities` is refactored to call these per row, so the full path and the delta path compose with one function |
+| Keyed reads and lookups (`auth_read_sync_rows`, `auth_sync_lookups`) | Rust returns raw rows | The per-kind readers of `import::snapshot` are factored into `import::snapshot_rows(db, profile, kind, filter)` (by ids or by §4.5 fields). A crate test asserts that, for every kind, the rows by id equal the full snapshot's elements for those ids |
+| Compare-and-set in `sync_apply.rs` (today) and settled-key compaction (new) | Rust `local_entity_value(db, profile, kind, id)`: `normalized::<T>()` of the stored row (`T` the contract-generated row struct), or `profile_value()` for the profile | Factored out of `validate_row_write` and `profile_write`; no new transform |
+
+**The TypeScript transforms**, exactly as `portabilityEntities` and `add()` apply them today:
+
+| Kind | Transform of the raw row |
+|---|---|
+| `profile` | `{timezone: profile.timezone, travel_enabled, base_location_text, travel_mode, navigation_preference, routing_consent_at, onboarding_completed_at, updated_at, ...travelHabitSyncJson(habits)}` from `travel::read_value`'s camelCase fields. With no travel settings: `enabled: false`, every other field `null`, `updated_at = profile.created_at` |
+| `category` | `{description: null, ...row}` |
+| `note_shortcut_state` | the row without `user_id` |
+| every other kind | the raw row, unchanged (`behavior`, `schedule`, `schedule_slot` come from `import::snapshot`'s `graphs` members) |
+
+The resolver's `normalize` (inside `prepare`) then applies to every copy alike: it drops
+`user_id` and `schedule_range_identity`, rounds every `*_at` and `scheduled_for` instant to
+UTC microseconds (half-even, six digits), fills Behavior and Occurrence defaults, reads a
+legacy `end_date` and derives `where_kind`, and normalizes the profile. Rust's
+`normalized()` applies the same row transforms (`user_id`, `schedule_range_identity`,
+`normalize_utc_instant`); its structs carry every contract field, so no default is needed.
+
+**The pinning test.** A contract test in `packages/local-runtime` (through the contract-test
+binary) writes generated rows of every kind and asserts
+`local_entity_value(kind, id) == normalize(localAccountSyncEntity(kind, raw)).value` for each.
+A Rust value that differs only over-logs or refuses a write; the daily local audit, which
+uses only TypeScript, catches one that wrongly says equal.
+
 ## 6. Contract and compatibility
 
 **Contract 15 is additive:**
 
-- Register `(15, 'profile', 'delta_cursor')` in `account_sync_contract_row_rules`. The rule
-  hides nothing. It only makes 15 current, the same device contract 14 used.
+- Register `(15, 'profile', 'delta_cursor')` in `account_sync_contract_row_rules`, and
+  `{ contract: 15, kind: "profile", rule: "delta_cursor", registry: "row_rules" }` in
+  `ACCOUNT_SYNC_SCHEMA.rowRules`. **Why a row that hides nothing:**
+  `cadence_private.account_sync_current_contract()` is the largest contract in
+  `account_sync_contract_additions`, `…_contract_rows` and `…_contract_row_rules`
+  (`20261126250000`). Contract 15 adds no field, kind or fixed row, so without a registry
+  row hosted would stay at 14 and refuse `p_contract = 15` as "not supported". Contract 14
+  did the same with `branched_history`, which also hides nothing. No projection code reads
+  `delta_cursor`; the rule-control test of §2.1 lists it as row-local.
 - Set `ACCOUNT_SYNC_CONTRACT = 15`.
 - Add `shapes/contract-15.json` through `npm run codegen`, with no field changes. Regenerate
   `sync_contract.generated.rs`.
@@ -916,9 +1183,9 @@ If the Mac meets a hosted database with contract 15 but without the delta RPC (P
 | **Crash, step 5** (after the local commit) | The journal was cleared in the same transaction; nothing to do |
 | **Crash, step 6** (during an audit) | The hosted audit only reads; the local audit appends log entries in one transaction, which is safe to repeat |
 | **Clock skew** | Cursors are server seqs and local autoincrement seqs. Retention uses server time. Audit cadence also runs when the stored time is in the future. `updated_at` tie-breaks are the resolver's, unchanged from full |
-| **Concurrent web or MCP edit during a round** | A commit after the read moves the head: step 2 refuses, or step 5 finds `s ≠ baseCursor + 1`. The runtime re-reads the delta from the cursor (cheap), widens W, replans and retries up to 2 times |
+| **Concurrent web or MCP edit during a round** | A commit after the read moves the head: step 2 refuses, or step 5 finds `s ≠ baseCursor + 1`. The runtime re-reads the delta from the cursor (cheap), widens W, replans and retries **once**; a second refusal in the round runs one full round (§5.5) |
 | **The person edits during a round** | An edit to a row the plan writes locally refuses the local transaction; §5.4 item 4 records today's lost-reply baseline and runs one full round. An edit to any other row keeps its log entry and seeds the next round |
-| **Account deletion** | Heads and changes are removed with the profile. The delta read returns `no_profile`, and the runtime takes the existing Ticket 406 path for a hosted account that no longer exists. The local data stays and becomes local-only |
+| **Account deletion** | Heads and changes are removed with the profile through the foreign keys, and the commit-time step writes no change row for a user without a head, whatever the cascade order (§2.1). The delta read returns `no_profile`, and the runtime takes the existing Ticket 406 path for a hosted account that no longer exists. The local data stays and becomes local-only |
 | **Disconnect** | Clears the baseline row (cascades to the baseline rows), the cursor, `sync_local_changes` and the journal, as today plus the new tables |
 | **Re-link** | A first link, which is full |
 | **Hosted BehaviorLog restore or import while a device is offline** | Ordinary writes, so the change index records them. A large restore exceeds 20,000 rows, and the device falls back to full |
@@ -937,11 +1204,14 @@ These are frozen when step B starts:
   `{epoch, cursor, digest, rows}`.
 - **Apply:** `apply_account_sync_plan` with the delta payload and reply in §3.2, called only
   with hosted writes. The full replies at 15 add `cursor: {epoch, seq}`.
-- **Core:** `ACCOUNT_SYNC_CONTRACT = 15`. `accountSyncWorkingSet(seeds, lookups) → { keys, reason? }`.
-  `accountSyncRowHash(entity)`, the fingerprint over partial snapshots, the delta
-  idempotency key (§3.2) and the merge-induced spine check (§4.2).
-- **Test vectors:** a shared JSON file of row hashes and keys that both the TypeScript and the
-  Rust row hash must reproduce.
+- **Core:** `ACCOUNT_SYNC_CONTRACT = 15`. `accountSyncWorkingSet(input)`, its types and
+  `ACCOUNT_SYNC_LOOKUP_FIELDS` exactly as in §4.5. `accountSyncRowHash`,
+  `accountSyncRowHashes` and `accountSyncSame` (§5.6), the fingerprint over partial
+  snapshots, the delta idempotency key (§3.2) and the merge-induced spine check (§4.2).
+- **Store:** the `AccountStorePort` methods and JSON shapes in §5.3; the local value
+  composition in §5.7 (`localAccountSyncEntity`, `localProfileEntity`).
+- **Test vectors:** `tests/fixtures/account-sync-row-hash-vectors.json`, which the
+  TypeScript row hash and the Postgres per-row expression must both reproduce (§5.6).
 
 ### 8.2 Workstream 1: Postgres, core resolver, SQL smokes
 
@@ -951,7 +1221,7 @@ Owned paths: `supabase/migrations/`, `packages/core/src/resolvers/`,
 `lib/services/` and `app/api/occurrences/sync/route.ts`, and a new
 `scripts/check-account-sync-projection-migrations.mjs` wired into `migrations:check`.
 
-1. **Migration A:** the head backfill and profile triggers, the staging tables, the
+1. **Migration A:** the head backfill, the head and change foreign keys, the profile insert trigger, the staging tables, the
    statement and commit-time triggers, the change index, the purge and force-resync helpers,
    and `account_sync_project_rows`. Refactor `account_sync_snapshot()` onto it. Patch
    functions with `pg_get_functiondef` and `replace()`, per `docs/SUPABASE_WORKFLOW.md`.
@@ -959,8 +1229,9 @@ Owned paths: `supabase/migrations/`, `packages/core/src/resolvers/`,
 2. **Migration B:** contract 15, the rule-control registry, `read_account_sync_changes`,
    `read_account_sync_digest`, the cursor in the contract-15 full replies, delta mode in
    `apply_account_sync_plan`, and the receipt columns.
-3. **Core:** `accountSyncWorkingSet` with R0–R6 and R3b, the row hash, the delta key,
-   contract 15 and codegen. The equivalence property test.
+3. **Core:** `accountSyncWorkingSet` with R0–R6 and R3b and `ACCOUNT_SYNC_LOOKUP_FIELDS`,
+   the row hash and the vectors, `accountSyncSame`, the delta key, contract 15 and codegen.
+   The equivalence property test.
 4. **SQL smokes:**
    - `tests/sql/account-sync-delta-smoke.sql`: one seq per transaction, commit order, a
      multi-user transaction, a deferred trigger write counted in the same seq, a savepoint
@@ -988,17 +1259,20 @@ Owned paths: `supabase/migrations/`, `packages/core/src/resolvers/`,
 Owned paths: `crates/cadence-local-store/`, `apps/desktop/src-tauri/migrations/0035_*`,
 `apps/desktop/src-tauri/src/`, `packages/local-runtime/`, `apps/desktop/src/`.
 
-1. Migration 0035, the backfill and triggers, with crate tests for I2: every column of every
-   table in §5.1 logs its key; every table keeps its three triggers after all migrations; a
-   write to each synced table during a first link appears in the next delta's seeds; the
-   local-only startup prune.
-2. The store commands in §5.3, plus Tauri wiring, and the Rust row hash against the shared
-   vectors.
+1. Migration 0035 (rebuild, rows table, indexes, log and triggers; no backfill), with crate
+   tests for I2: every column of every table in §5.1 logs its key; every table keeps its
+   three triggers after all migrations; a write to each synced table during a first link
+   appears in the next delta's seeds; the local-only startup prune; each
+   `ACCOUNT_SYNC_LOOKUP_FIELDS` query uses an index.
+2. The store commands in §5.3, plus Tauri wiring: `import::snapshot_rows`,
+   `local_entity_value` and settled-key compaction, with the crate test of §5.7 and a
+   compaction test (a first-link hydration leaves only the edits made during it).
 3. **Runtime:** a delta round in `account-sync.ts` behind the fallbacks in §5.5, for the
    automatic `synchronize` operation only (§4.4). It recovers the journal, reads pages,
-   computes W through ports, reads the rows of W with r in one read transaction, plans, runs
-   the merge-induced spine check, journals (hosted writes only), applies and completes. Also
-   journal v2 recovery and both audits.
+   computes W through ports, reads the rows of W with r and rechecks the closure (§4.5),
+   plans, runs the merge-induced spine check, journals (hosted writes only), applies and
+   completes. Also `localAccountSyncEntity` and `localProfileEntity` (§5.7) with
+   `portabilityEntities` rebuilt on them, journal v2 recovery, and both audits.
 4. **Ports:** `AccountHttpPort.readChanges` and `readDigest`, and the `AccountStorePort`
    delta commands. The contract-test binary implements them.
 
@@ -1019,6 +1293,16 @@ Owned paths: `crates/cadence-local-store/`, `apps/desktop/src-tauri/migrations/0
     (baseline = today's lost-reply rule, `force_full` set) and a transport error (entry kept);
   - key-scoped compaction: an edit landing between the context read and the row read, and a
     local trigger side effect outside W, both keep their entries;
+  - settled-key compaction: the round's own writes leave no entry, an edit after r that
+    leaves its key unequal keeps its entry;
+  - the closure recheck at r (§4.5): a time session added on an Occurrence in W between the
+    lookups and the row read joins W, so D39 does not delete the Occurrence; three moving
+    reads fall back to full;
+  - a round with no seeds stores the read's head (§4.2);
+  - a key in W that differs from H only where `sameShape` bridges: no write, entry
+    compacted, I2 (under same) still holds;
+  - a delta apply reply row with `value: null` deletes the baseline row;
+  - the local audit drops a candidate that is same and appends one that is not;
   - two consecutive rounds that differ only in a rowless working key get distinct
     idempotency keys;
   - a tombstone for a key absent from B, and an unknown kind in a delta page (`force_full`);
@@ -1033,14 +1317,17 @@ Owned paths: `crates/cadence-local-store/`, `apps/desktop/src-tauri/migrations/0
   - a 35-day offline catch-up scenario with horizon generation on both sides and a schedule
     change;
   - a backup-restore scenario;
-  - every `tests/sync-known-bugs.*` case runs in both modes, plus the two-slots-moved case.
+  - every `tests/sync-known-bugs.*` case runs in both modes, plus the two-slots-moved case;
+  - I1 (row hash) and I2 (same) are asserted after every step.
 - **Benchmark** (`tests/account-sync-delta.bench.ts`, on the `year` fixture and its two
   doubled variants), timing, with JIT and with `node --jitless`:
   - a full round;
   - a one-day delta: 10 local and 10 web marks, one day of horizon generation on both sides
     (the hosted 00:05 UTC `/api/occurrences/sync` run and local generation), the day's
     reminder-delivery updates, and one schedule edit;
-  - a 35-day catch-up.
+  - a 35-day catch-up;
+  - the first round after a first link (expected: a delta round over the edits made during
+    the link, not a second full round; §5.5).
   It records |W| and R0's share of W, and on hosted the
   `EXPLAIN (ANALYZE, BUFFERS)` of `read_account_sync_changes` and of the apply's step-2 and
   step-5 projections, plus the time the apply holds the advisory lock and the head. W1 also
@@ -1111,6 +1398,9 @@ Owned paths: `crates/cadence-local-store/`, `apps/desktop/src-tauri/migrations/0
 | Delta page size (default and maximum) | 2,000 and 5,000 rows | `read_account_sync_changes` |
 | Largest single transaction a delta page carries | 10,000 rows | `read_account_sync_changes` |
 | Hosted digest audit and local log audit cadence | 24 h (or a stored time in the future) | local runtime |
+| Delta replans after "The hosted account changed during synchronization." before a full round | 1 | local runtime |
+| Merge-induced spine expansions before a full round | 1 | local runtime |
+| Row reads at r that may still grow W before a full round | 3 | local runtime (§4.5) |
 
 ## 11. Owner questions
 
@@ -1131,13 +1421,16 @@ Owned paths: `crates/cadence-local-store/`, `apps/desktop/src-tauri/migrations/0
    no further raise. Confirm that a 14 floor is acceptable at the time of the push.
 5. **iPhone.** The full rounds that remain (first link, fallbacks, conflict review, after an
    update) still exceed the no-JIT budget on the measured account (planner 24 s jitless
-   here). Is a slow but rare full round acceptable for the iPhone? The alternative is a
-   separate streaming first-link design.
+   here). The round right after a first link is not one of them: settled-key compaction
+   (§5.2) removes the hydration's own log entries, so that round is a small delta, and the
+   benchmark checks it (§8.5). Is a slow but rare full round acceptable for the iPhone? The
+   alternative is a separate streaming first-link design.
 
 ## 12. Review answers
 
 Three adversarial reviews (convergence C, durability D, compatibility and security S) were
-answered on December 13, 2026. Each finding was checked against the code.
+answered on December 13, 2026, then a completeness review (round 1, R below). Each finding
+was checked against the code.
 
 | # | Finding | Answer |
 |---|---|---|
@@ -1145,7 +1438,7 @@ answered on December 13, 2026. Each finding was checked against the code.
 | C2 | The baseline is both merge ancestor and hosted mirror; the lost-reply rule needs the device's row as ancestor | **Changed.** Real. A refused local finish records today's `lostReplyBaseline` restricted to W and sets `force_full`, so the next round is exactly today's full round on today's baseline (§5.4 item 4). No ancestor table: the full round is the simplest rule that is equal to today by construction, and the delta round's short window makes it rare |
 | C3 | Compaction by seq alone deletes entries of keys outside W (h moved; local trigger side effects) | **Changed.** Real (0032 and 0033 triggers confirmed). Compaction is key-scoped: only entries with `seq <= r` whose key is in W are deleted; everything else, including side effects and the round's own writes, seeds the next round (§5.2). The stored high-water and the three-expansion cap are gone |
 | C4 | Local triggers log nothing during first link; the first-link guard misses eight tables | **Changed.** Real (`reminder_deliveries`, `travel_settings`, `day_notes`, `periods`, `behavior_source_links`, `occurrence_source_matches`, `occurrence_moves`, `behaviorlog_import_runs` have no revision trigger). Triggers log unconditionally; first link compacts at r read before L; local-only stores prune at start (§5.1, §5.5). Crate test added |
-| C5 | Nothing audits I2 | **Changed.** Local audit `auth_audit_sync_log` appends entries for differing keys daily (§5.6); store migrations that touch a synced table set `force_full` and recreate the triggers, with a crate test |
+| C5 | Nothing audits I2 | **Changed.** A daily local audit appends entries for keys that are not same (§5.6; its composition is pinned in round 1, R2 and R5); store migrations that touch a synced table set `force_full` and recreate the triggers, with a crate test |
 | C6 | Idempotency key misses `workingKeys`; two zero-write rounds collide | **Changed.** The key adds `sha256(workingKeys)` and the baseline token; `workingKeys` must be sorted and unique; a plan without hosted writes no longer calls the apply (§3.2) |
 | C7 | Conflict review in delta mode is unspecified | **Changed.** Real gap, but the reported loop does not occur with the existing loop: `plan` and `answer` are separate full operations. The design now says only automatic `synchronize` may be delta; review stays full (§4.4) |
 | C8 | STABLE readers cannot create a head; an absent head's epoch is undefined | **Changed.** Migration A backfills one head per profile and a profile insert trigger creates new ones; a missing head means `no_profile` (§2.1) |
@@ -1178,5 +1471,22 @@ answered on December 13, 2026. Each finding was checked against the code.
 | S9 | The benchmark cannot show cost follows change | **Changed.** Two doubled fixtures, |W| and R0 share, jitless timings, hosted `EXPLAIN (ANALYZE, BUFFERS)`, a realistic one-day delta, and a pre-specified R0 narrowing (§4.2, §8.5) |
 | S10 | Data migrations hold every user's head; Migration A locks | **Changed.** Commit-time assignment holds heads only during commit; data-migration rule, `lock_timeout` in Migration A and a `NOT VALID` receipt check (§2.1, §3.2) |
 | S11 | Deferred constraint triggers write after T is computed | **Changed.** The apply runs `set constraints all immediate` before T, the fingerprint and the reply (§3.2) |
-| S12 | A cursor added in `account_sync_snapshot()` leaks below 15 | **Changed.** The cursor is added only in the contract-15 wrappers; a replayed full receipt returns its stored, consistent cursor (§3.1) |
+| S12 | A cursor added in `account_sync_snapshot()` leaks below 15 | **Changed.** The cursor is added only in the contract-15 wrappers. The first answer also said a replayed full receipt returns a stored cursor; that was wrong and is corrected in round 1 (R4 below) |
 | S13 | No pg_cron; purge needs an index, batching and a grant | **Changed.** Purge is a service-role-only public function called from the daily maintenance route, per user in batches, with a partial index; the multi-user writer list is corrected (§2.3, §2.1) |
+
+**Round 1: completeness review.**
+
+| # | Gap | Answer |
+|---|---|---|
+| R1 | The `lookups` type of `accountSyncWorkingSet` is undefined | **Changed.** §4.5 pins the types: a pure, re-entrant function that returns `lookup`, `closed` or `full`; three lookup ops (`keys`, `kinds`, `match`); `ACCOUNT_SYNC_LOOKUP_FIELDS` lists every `match` (contract parent edges, twins by `behavior_id` + `local_date`, `local_id`, `target_local_id`, move chains, day notes by date). The store answers over B and L only; core derives H = B ⊕ Δ_H. §5.3 pins the store's JSON shapes |
+| R2 | How a local value is formed for keyed reads, the row hash and the audit | **Changed.** Verified: `portabilityEntities` composes the profile from `profiles.timezone`, `travel_settings` and `travelHabitSyncJson`, defaults `category.description`, strips `note_shortcut_state.user_id`; the resolver's `normalize` does the rest; Rust's `normalized()`/`profile_value()` already reproduce it for the compare-and-set. §5.7: TypeScript is the single composer for the planner, hashes and audit; Rust returns raw rows (`import::snapshot_rows`) and composes only to compare; a contract test pins Rust against TypeScript |
+| R3 | Account deletion: child cascades may stage keys before the head goes | **Changed.** Heads reference `profiles` and changes reference heads, both `on delete cascade`; the commit-time upsert joins staged keys to the locked heads and drops the rest (§2.1) |
+| R4 | S12: a full replay re-projects the snapshot; it has no stored cursor | **Changed.** Confirmed in `20261027221625`. At 15 the replay reads the head and the re-projected snapshot in one statement (§3.1) |
+| R5 | I2 under the row hash fails for `sameShape`-bridged keys | **Changed.** I2 is stated under same; the local audit drops candidates that are same; simulator and unit test (§5.2, §5.6, §8.5) |
+| R6 | The round's own writes seed the next round; a first link forces a second full round | **Changed.** Settled-key compaction in every completing transaction, compared with Rust's existing compare-and-set values against the new baseline row (§5.2); first link, benchmark and owner question 5 updated |
+| R7 | 0035 cannot compute `row_hash` in SQL | **Changed.** No backfill: `baseline_json` becomes nullable and serves the first, forced full round, whose completion writes the rows with TypeScript hashes. Rust never hashes. 0035 rebuilds `account_sync_baselines`, which no table references, so it does not join `TABLE_REBUILD_VERSIONS` (§5.1) |
+| R8 | Delta reply rows for deleted keys | **Changed.** `rows` lists every key of T; `value: null` deletes the baseline row (§3.2) |
+| R9 | A round with no seeds never advances the cursor | **Changed.** It stores the read's head with `auth_advance_sync_cursor` (§4.2, §5.3) |
+| R10 | The closure is not checked again at r | **Changed.** `auth_read_sync_rows` returns `newLogKeys` since `h0`; the closure reruns on the rows at r; three moving reads fall back to full (§4.5) |
+| R11 | Retry count, expansion limit, trigger count, the no-op rule | **Changed.** One replan, then full (§5.5, §7); register rows for the replan, the expansion and the recheck limits (§10); 80 triggers (§2.1); `delta_cursor` justified by `account_sync_current_contract()` and the contract-14 precedent (§6) |
+| R12 | Unresolved S12, C5/D7, C14, C3/C4 residue | **Changed.** As R4, R2 and R5 (audit composition), R2 (C14), R10 and R6 |
