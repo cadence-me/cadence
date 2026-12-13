@@ -671,7 +671,7 @@ Then apply the following rules until nothing is added. "Any copy" means B, L or 
 
 | Rule | Brings in | Why (resolver code that reads it) |
 |---|---|---|
-| R0 spine | Always: the profile, categories, behaviors, schedules, slots, definition and configuration events, note shortcut states, place label settings, place markers, Where dismissals, periods, Behavior source links, import runs. About 150 rows on the fixture | `validateInputGraphs`, `mergeFieldGroups`, `followProfileTimezone`, `uniqueSortOrders`, group checks (`nestedGroupLeaders`, `unmirroredRoutines`, `archivedParentsWithNewSteps`), `retainNoteShortcutExclusions`, `oneSlotPerStartTime`, `withBehaviorHistory` |
+| R0 definition set | Always: the profile, categories, behaviors, schedules, slots, note shortcut states, place label settings, place markers, Where dismissals, periods, Behavior source links, import runs (`ACCOUNT_SYNC_WORKING_SET_R0_KINDS`). Not the history kinds, definition and configuration events (part E, row E1 of §12): R1 brings every Behavior's current configuration event through `current_configuration_event_id`, and R7 the rest of a Behavior's history. About 115 rows on the fixture | `validateInputGraphs`, `mergeFieldGroups`, `followProfileTimezone`, `uniqueSortOrders`, group checks (`nestedGroupLeaders`, `unmirroredRoutines`, `archivedParentsWithNewSteps`), `retainNoteShortcutExclusions`, `oneSlotPerStartTime`, `configurationSnapshotOf` (the Behavior, its schedules and slots, for `withBehaviorHistory`'s configuration plans), `followKeptConfiguration` and `clearedMovedLineage` (a Behavior's current pointer) |
 | R1 parents | Every parent named by the contract's `parents`, transitively | Graph validation ("read a complete graph"), measured in §1 |
 | R2 Occurrence cluster | For an Occurrence in W: every row in any copy that references it. That covers status events, time sessions, reminders, interventions, completion place label, source matches, and moves that name it in any field. It also covers mappings by `local_id`, imported notes by `target_local_id`, and its **schedule-identity twins** in any copy, `(behavior_id, local_date, schedule_start_time, range identity)` for `origin = 'scheduled'`. Each twin brings in its own cluster | `referencedOrProtectedOccurrenceIds`, `protectedOccurrenceIds`, `unifyDataHoldingTwins`, `coalesceGeneratedOccurrences`, `historyBranches`, `compatibleInitialMarks`, `regeneratedTwin`, `regeneratedReminder`, `reconcileOccurrenceReminders`, `oneRunningSessionPerOccurrence`, `clearedMovedLineage`, `withoutOrphanReadOnlyRows`, D39 delete acceptance |
 | R3 spine deletes | A spine row that is deleted, new or re-parented on one side brings in every row in any copy that references it, transitively. Example: schedule → its slots → their Occurrences → their clusters | `withoutGeneratedOccurrencesOfRemovedSchedules`, `applyDeleteSemantics` (slot or Occurrence missing), `detachedLikeTheAccount`, `followKeptConfiguration` |
@@ -679,6 +679,7 @@ Then apply the following rules until nothing is added. "Any copy" means B, L or 
 | R4 same day | Day notes in any copy with the same `local_date` as a day note in W | `mergeDayNoteDateCollisions`, `day_notes_user_date_key` |
 | R5 unique keys | For every unique key the database or the pre-pass enforces on a synced table, the rows in any copy sharing the key with a row in W. Example: `occurrence_source_matches_once_per_behavior` and the one-standing-completion index | Uniqueness pre-pass |
 | R6 place labels | A change to `place_label_settings` brings in every row of the place-label kinds | `retainPlaceLabelInvariants` (disabling labels removes them all) |
+| R7 Behavior history | Every definition and configuration event in any copy of a Behavior (a) whose copies differ; (b) with a version that is active, when the profile's timezone differs between copies; (c) whose routine names, in a version, a slot of an R3b group that holds more than one slot (a parent's `times[].slotId`, a follower's `slotIds`). Asked by `behavior_id` on both kinds, which are parent edges already in `ACCOUNT_SYNC_LOOKUP_FIELDS` | `withBehaviorHistory` writes a system event for a Behavior whose merged row differs from the account's copy; `historyStamp` stamps it one microsecond after the latest stamp among **all** the Behavior's events, and the event's id derives from the rows, so an event of that id already held is replaced. A Behavior's merged row differs from the account's only when its copies differ (a; `detachedLikeTheAccount` changes only such a Behavior), when `followProfileTimezone` moves it to the merged zone (b; its own `historyStamp` also judges which stops already happened), or when `oneSlotPerStartTime` repoints its routine to a kept time (c) |
 
 **Merge-induced spine changes.** After planning on W, the runtime checks the plan: if a
 spine row's merged value matches neither L nor H (the merge itself deleted or changed it)
@@ -698,19 +699,25 @@ includes B) or a Δ_H row (a seed), so the store never needs Δ_H. The exact int
 from `pg_indexes`. It fails if `accountSyncWorkingSet` has no declared key for that index
 (§8.5).
 
-**R0 grows with account age.** Definition events, configuration events, periods, Where
-dismissals, import runs and source links accumulate. The benchmark (§8.5) measures R0's
-share of W on the "more Behaviors, weekly edits" fixture. If R0 makes the one-day round
-miss its target, W1 narrows it: R0 keeps the definition set (profile, categories, behaviors,
-schedules, slots, settings, markers), and the history kinds come in per Behavior that is
-in W. The equivalence test (§4.3) must pass before and after. (Every Behavior is in W,
-because R0 holds them all, so "per Behavior in W" narrows nothing; row D2-5 of §12 proposes
-per Behavior that is a seed. The benchmark found the miss; the narrowing waits for the
-owner.)
+**R0 grows with account age.** Periods, Where dismissals, import runs and source links
+accumulate slowly; definition and configuration events accumulate with every Behavior edit.
+The benchmark (§8.5) found that R0 made the one-day round miss its growth target on the
+"more Behaviors, weekly edits" fixture (row D2-5 of §12), so part E narrowed it (rows E1 to
+E5): R0 keeps the definition set (profile, categories, behaviors, schedules, slots,
+settings, markers and the other small spine kinds), R1 brings each Behavior's current
+configuration event, and R7 brings the whole history of a Behavior whose merged row may
+differ from the account's. "Per Behavior that is in W" narrows nothing, because R0 puts
+every Behavior in W; "per Behavior that is a seed" (D2-5's proposal) misses the Behaviors a
+merge rule changes, (b) and (c) of R7. Keeping only the latest definition event and the
+current configuration event is not enough either: `historyStamp` reads the latest stamp
+among all of a Behavior's events, and that can be a configuration event that is not current
+(the side of a concurrent edit the merge did not keep) or a system event an earlier merge
+stamped after the Behavior's `updated_at`. The equivalence test (§4.3) passes before and
+after.
 
 ### 4.3 Proof obligation
 
-**Claim.** Let W contain every key where B, L or H differ, and let W be closed under R0–R6.
+**Claim.** Let W contain every key where B, L or H differ, and let W be closed under R0–R7.
 Then:
 
 1. `resolve(B,L,H)` restricted to W equals `resolve(B|W, L|W, H|W)`, including writes and
@@ -778,7 +785,7 @@ export type AccountSyncHostedChange = Readonly<{ kind: AccountSyncEntityKind; id
 export type AccountSyncLookup =
   /** Copies of exactly these keys (parents by id, R1; completion labels and dismissals by id). */
   | Readonly<{ op: "keys"; keys: readonly AccountSyncKey[] }>
-  /** Every row of these kinds (R0 spine, R6 place labels). */
+  /** Every row of these kinds (R0 definition set, R6 place labels). */
   | Readonly<{ op: "kinds"; kinds: readonly AccountSyncEntityKind[] }>
   /** Rows of `kind` whose top-level text fields equal one of the tuples, in B or in L.
    *  (kind, fields) must be a row of ACCOUNT_SYNC_LOOKUP_FIELDS; core filters further. */
@@ -810,7 +817,7 @@ on both copies, and a crate test runs `EXPLAIN QUERY PLAN` for each and fails on
 
 | Kind | Fields | Rule |
 |---|---|---|
-| every child kind | each `parents[].field` of the contract (`account-sync.contract.ts`), except `field: "id"` (asked with `keys`) | R2, R3, R3b (reverse references) |
+| every child kind | each `parents[].field` of the contract (`account-sync.contract.ts`), except `field: "id"` (asked with `keys`) | R2, R3, R3b (reverse references); R7 asks `definition_event` and `configuration_event` by `behavior_id` |
 | `occurrence` | `behavior_id`, `local_date` | R2 schedule-identity twins; core then compares `occurrenceScheduleIdentity` (it normalizes times, so the store must not compare them) |
 | `mapping` | `local_id` | R2 |
 | `imported_note` | `target_local_id` | R2 |
@@ -1431,7 +1438,7 @@ Owned paths: `crates/cadence-local-store/`, `apps/desktop/src-tauri/migrations/0
 ### 8.5 Tests
 
 - **Unit:**
-  - each closure rule R0–R6 and R3b with a minimal history that fails without it;
+  - each closure rule R0–R7 and R3b with a minimal history that fails without it;
   - the fallback conditions;
   - journal v2 encoding and each recovery branch of §5.4, including a refused local finish
     (baseline = today's lost-reply rule, `force_full` set) and a transport error (entry kept);
@@ -1711,3 +1718,13 @@ or in the code that holds it.
 | D2-6 | §8.5: "no read or reply above 1 MB" | **Met for one-day rounds; above it on the 35-day catch-up.** Its one change page holds 1,754–1,922 rows (1.08–1.18 MB), and its apply request is 1.0 MB (the reply 0.5 MB). Proposal, if the rule is meant for catch-ups: cap a page of `read_account_sync_changes` at about 1 MB as well as by rows (a page still never splits a transaction). The catch-up takes 10.1 s with JIT and 23.0 s jitless, under the 30 s limit (`ACCOUNT_SYNC_TIME_LIMIT_MS`) but near it for a slower phone |
 | D2-7 | Part D's listed paths | **Outside them:** `scripts/local/cli.mjs` (help text of `seed --scenario`), and the D2-1 change in `packages/core/src/resolvers/account-sync-working-set.resolver.ts` with its test |
 | D2-8 | §8.5: "10 local and 10 web marks" a day | **Fewer on some measured days.** A side took its marks from the open Occurrences of its own Behaviors in the last six days, and on `year` and `year-2x-history` a side's Behaviors make fewer than ten Occurrences a day, so from the fourth day a round held 7–9 Mac marks and 9–10 web marks; `year-2x-behaviors` held 10 and 10. The figures in §1.1 come from those runs and were not measured again. A side now looks back 365 days (`MARK_LOOKBACK_DAYS` in `tests/helpers/account-sync-delta-bench/marks.ts`; the seeded year leaves a quarter of its older Occurrences open), and `judge` reports a one-day round with fewer than 10 marks a side as a failed target. Test: `tests/account-sync-delta-bench-marks.test.ts` |
+
+**Implementation (Ticket 410 Part E, narrowing R0).** Built and measured on December 13, 2026 (measurements in §1.1, "Part E").
+
+| # | Design text | Built |
+|---|---|---|
+| E1 | §4.2 R0: "always: … definition and configuration events"; D2-5's proposal (R0 keeps each Behavior's current configuration event and latest definition event, the rest per seeded Behavior) | **Narrowed (core).** R0 is the definition set, `ACCOUNT_SYNC_WORKING_SET_R0_KINDS`: every spine kind except `definition_event` and `configuration_event` (`ACCOUNT_SYNC_BEHAVIOR_HISTORY_KINDS`). Nothing new keeps the current configuration event: R1 already brings it for every Behavior through `current_configuration_event_id` (every version). D2-5's proposal is too narrow: `historyStamp` takes the latest stamp among all of a Behavior's events, and that can be a configuration event that is not current (the losing side of a concurrent edit) or a system event an earlier merge stamped after the Behavior's `updated_at` (the merge never moves `updated_at`); and a Behavior can change in the merge without being a seed (E2 (b), (c)). `ACCOUNT_SYNC_SPINE_KINDS` in `account-sync.resolver.ts` is unchanged, so the merge-induced spine check still reports a history row the merge rewrites |
+| E2 | §4.2: "the history kinds come in per Behavior that is in W" | **Built as R7**, per Behavior whose merged row may differ from the account's copy, because only for such a Behavior does `withBehaviorHistory` write an event (and only then read `historyStamp`): (a) its copies differ (`accountSyncSame` on B, L and H; this also covers `detachedLikeTheAccount` and `mergeFieldGroups`); (b) the profile's timezone differs between copies and a version is active (`followProfileTimezone`; rare, and such a round usually runs full anyway, §4.4); (c) a version's routine names a slot of an R3b group with more than one slot (`oneSlotPerStartTime` repoints a parent's `times[].slotId` or a follower's `slotIds`). The whole history of such a Behavior comes in, through the `behavior_id` lookups on both kinds, which are parent edges already in `ACCOUNT_SYNC_LOOKUP_FIELDS` and in the store's `delta::LOOKUP_FIELDS`, indexed on both copies (B9): no new lookup, no SQLite migration (0036 not used). `uniqueSortOrders` moves only schedules and slots, and `followKeptConfiguration` and `clearedMovedLineage` read only a Behavior's current pointer, so neither needs history. Readers checked and not depending on rows across Behaviors: `validateInputGraphs` (a history row's only parent is its Behavior, in R0), `historyProblem` (per key), B10 (`historyBranches`, status history, R2) |
+| E3 | §4.3: the equivalence property test | **Extended.** A history family (`randomHistory({ history: true })`, `addBehaviorHistory`, `HISTORY_OPS` in `tests/helpers/account-sync-delta.ts`): six Behaviors, each with one to four past definition and configuration events, half with a late system definition event and 40% with a late non-current configuration event (late: after the Behavior's `updated_at`, sometimes among the round's own edit stamps), b1 leading a routine half the time, and edits with and without their events across all six Behaviors; 300 histories, every fourth leaning on timezone changes and on moving b1's times. The test also compares the plan on the **first** closed W, before any spine expansion, with the full plan inside that W and on the rows the merge adds (claim 2 of §4.3): without that check the merge-induced spine expansion re-plans a Behavior the merge changed with its references, which hides a closure gap for (b) and (c). Mutations, each reverted: no R7, no (a), no (b), no (c), and D2-5's rule each fail the property test (and a unit test per reader); the old R0 passes every equivalence case and fails only the new boundary test (W never leaves history out) |
+| E4 | §8.5: the growth target on `year-2x-behaviors` (D2-5) | See §1.1, "Part E" |
+| E5 | Part E's listed paths | **Outside them:** `tests/helpers/account-sync-delta-bench/meter.ts` counts R0 with `ACCOUNT_SYNC_WORKING_SET_R0_KINDS` instead of every spine kind, a measurement fix: R0's count would otherwise include the history rows R1 and R7 bring |

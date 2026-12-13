@@ -296,6 +296,24 @@ describe("R7: a Behavior's definition and configuration events (part E)", () => 
     for (const key of history("b2", historyAccount())) expect(keys.has(key), key).toBe(false);
   });
 
+  it("leaves out the history of a Behavior only the account changed: it merges as the account's copy", () => {
+    const { baseline, keys } = close(() => {}, (graph) => {
+      graph.set("configuration_event:cfg-web", configurationEventRow("cfg-web", "b2", stamp(9)));
+      set(graph, "behavior:b2", { current_configuration_event_id: "cfg-web", reminder_offset_minutes: 15, updated_at: stamp(9) });
+    });
+    expect(keys.has("configuration_event:cfg-web")).toBe(true);
+    for (const key of history("b2", baseline)) expect(keys.has(key), key).toBe(false);
+  });
+
+  it("treats a baseline Behavior without a routine column as changed: upgradeRoutineBaseline may rewrite it", () => {
+    const { baseline, keys } = close(() => {}, (graph) => set(graph, "behavior:b1", { reminder_offset_minutes: 15, updated_at: stamp(9) }), (graph) => {
+      const { routine_schedule: _dropped, ...older } = value(graph, "behavior:b1");
+      graph.set("behavior:b1", { kind: "behavior", id: "b1", value: older });
+      set(graph, "behavior:b2", { parent_behavior_id: "b1" });
+    });
+    for (const key of history("b1", baseline)) expect(keys.has(key), key).toBe(true);
+  });
+
   it("withBehaviorHistory: a configuration edit without its event takes the same stamp", () => {
     // The account's copy is the reference, so a Mac edit is the one the merge writes history for.
     reads("b2", (graph) => set(graph, "behavior:b2", { reminder_offset_minutes: 45, updated_at: stamp(6) }));

@@ -363,11 +363,13 @@ export function accountSyncWorkingSet(input: AccountSyncWorkingSetInput): Accoun
         const intervention = text(value, "imported_intervention_id");
         if (intervention) ask("reminder_delivery", ["imported_intervention_id"], [intervention], addKey(false));
       }
-      // R7: a Behavior whose copies differ (the merge may write its history, and stamps it after
-      // its latest event), and every active Behavior when the profile's timezone differs
-      // (followProfileTimezone moves them to the merged zone, and withBehaviorHistory writes
-      // the event). R3b adds the Behaviors whose routine names a time that may be dropped.
-      if (kind === "behavior" && !allSame(copies)) behaviorHistory(id);
+      // R7: a Behavior the Mac changed (the merge may then leave it unlike the account's copy,
+      // write its history and stamp it after its latest event), and every active Behavior when
+      // the profile's timezone differs (followProfileTimezone moves them to the merged zone, and
+      // withBehaviorHistory writes the event). R3b adds the Behaviors whose routine names a
+      // time that may be dropped. A Behavior only the account changed merges as the account's
+      // copy, so the merge writes no history for it.
+      if (kind === "behavior" && macChanged(copies)) behaviorHistory(id);
       if (kind === "profile" && new Set(present.map((value) => text(value, "timezone")).filter((zone) => zone !== null)).size > 1) {
         behaviorHistoryWhere((value) => isObject(value) && value.active !== false);
       }
@@ -456,6 +458,17 @@ function routineSlotIds(value: Json): string[] {
   const times = Array.isArray(routine.times) ? routine.times.map((time) => isObject(time) ? time.slotId : null) : [];
   const selected = Array.isArray(routine.slotIds) ? routine.slotIds : [];
   return [...times, ...selected].filter((slotId): slotId is string => typeof slotId === "string");
+}
+
+/**
+ * R7 (a): the local copy is not the baseline's, under the resolver's own `same`. A baseline
+ * Behavior without `routine_schedule` counts as changed too: `upgradeRoutineBaseline` may give
+ * it one before the merge, and the merge then no longer sees the local copy as unchanged.
+ */
+function macChanged(copies: AccountSyncCopies): boolean {
+  if (isObject(copies.baseline) && !("routine_schedule" in copies.baseline)) return true;
+  try { return !accountSyncSame(entity(copies.kind, copies.id, copies.baseline), entity(copies.kind, copies.id, copies.local)); }
+  catch { return true; }
 }
 
 function entity(kind: AccountSyncEntityKind, id: string, value: Json | null): AccountSyncEntity | null {
