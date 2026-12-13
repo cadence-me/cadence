@@ -117,7 +117,7 @@
     "local:see": "node scripts/local/see.mjs",
     "local:mcp": "node scripts/local/mcp.mjs",
     "sequenzy": "npm exec --yes --package=@sequenzy/cli@0.0.34 -- sequenzy",
-    "desktop:contract:test": "node scripts/desktop-cargo.mjs build --offline --manifest-path apps/desktop/src-tauri/Cargo.toml --features contract-harness --bin local-store-contract && CADENCE_SQLITE_CONTRACT=1 node scripts/legacy-zoneinfo.mjs -- vitest run tests/desktop-store-contract.test.ts tests/desktop-portability-contract.test.ts tests/parent-schedule-generation.test.ts tests/local-runtime-sync-journal.test.ts tests/occurrence-command-contract.test.ts",
+    "desktop:contract:test": "node scripts/desktop-cargo.mjs build --offline --manifest-path apps/desktop/src-tauri/Cargo.toml --features contract-harness --bin local-store-contract && CADENCE_SQLITE_CONTRACT=1 node scripts/legacy-zoneinfo.mjs -- vitest run tests/desktop-store-contract.test.ts tests/desktop-portability-contract.test.ts tests/parent-schedule-generation.test.ts tests/local-runtime-sync-journal.test.ts tests/local-runtime-delta-sync.test.ts tests/occurrence-command-contract.test.ts",
     "sync:chaos": "node scripts/sync-chaos.mjs",
     "services:preflight": "node scripts/service-preflight.mjs",
     "services:preflight:network": "node scripts/service-preflight.mjs --network",

@@ -1,24 +1,33 @@
 import { Temporal } from "@js-temporal/polyfill";
 import {
-  ACCOUNT_SYNC_CONTRACT, ACCOUNT_SYNC_ENTITY_KINDS, ACCOUNT_SYNC_TIME_LIMIT_MS, accountSyncBaselineFingerprint, accountSyncSnapshotKey,
-  accountSyncFingerprint, resolveAccountSync, resolveReviewedAccountSync, type AccountSyncConflictDecision, type AccountSyncDayNoteCheckpoint,
-  type AccountSyncEntity, type AccountSyncPlan, type AccountSyncSnapshot, type AccountSyncSnapshotKey,
+  ACCOUNT_SYNC_CONTRACT, ACCOUNT_SYNC_ENTITY_KINDS, ACCOUNT_SYNC_TIME_LIMIT_MS, accountSyncBaselineFingerprint,
+  accountSyncFingerprint, accountSyncRowHashes, resolveAccountSync, resolveReviewedAccountSync, type AccountSyncConflictDecision, type AccountSyncDayNoteCheckpoint,
+  type AccountSyncEntity, type AccountSyncPlan, type AccountSyncSnapshot,
 } from "@cadence/core/resolvers/account-sync.resolver";
-import { travelHabitSyncJson } from "@cadence/core/services/travel-habits";
-import type { Json } from "@cadence/core/types/json";
 import type { PortabilitySnapshot } from "@cadence/core/types/portability-rows";
+import { deltaRoundsSupported, recoverDeltaSyncJournal, refuseProfilelessSnapshot, synchronizeAccountDelta, type AccountSyncFullReason } from "./account-sync-delta";
 import { withDeadline } from "./cancellation";
 import { canonicalJson } from "./canonical-json";
+import { isRecord, json, portabilityEntities } from "./local-entities";
 import type {
-  AccountSyncContext, AccountSyncPortabilitySnapshot, AccountSyncPorts, Cancellation, DayNoteCheckpoint,
+  AccountSyncBaselineRowsInput, AccountSyncContext, AccountSyncPortabilitySnapshot, AccountSyncPorts, Cancellation, DayNoteCheckpoint,
 } from "./ports";
-import { syncJournalEntry, type SyncJournalEntry } from "./sync-journal";
-import { ACCOUNT_DELETED_CODE, runAccountSync, syncFailureStatus, type AccountSyncOperations, type SyncStatus } from "./sync-loop";
+import { isDeltaSyncJournalEntry, syncJournalEntry, type SyncJournalEntry } from "./sync-journal";
+import { runAccountSync, syncFailureStatus, type AccountSyncOperations, type SyncStatus } from "./sync-loop";
+
+export { everyKindReachesThePlanner, localAccountSyncEntity, localProfileEntity, portabilityEntities } from "./local-entities";
+export {
+  ACCOUNT_SYNC_AUDIT_INTERVAL_MS, ACCOUNT_SYNC_DELTA_MAX_BYTES, ACCOUNT_SYNC_DELTA_MAX_ROWS, ACCOUNT_SYNC_DELTA_REPLANS, ACCOUNT_SYNC_LOG_KEYS_LIMIT,
+  ACCOUNT_SYNC_ROW_READS, ACCOUNT_SYNC_SPINE_EXPANSIONS, accountSyncAuditDue, auditAccountSyncLog, type AccountSyncFullReason,
+} from "./account-sync-delta";
 
 // Ticket 408: the account sync round, moved from apps/desktop/src/account/account-sync.ts. Every
 // effect goes through the ports; behaviour, texts and errors are unchanged.
 
-export type HostedEnvelope = { schemaVersion: number; userId: string; fingerprint: string; entities: AccountSyncEntity[] };
+/** A hosted change-feed cursor (contract 15, design §4.2). */
+export type HostedSyncCursor = { epoch: string; seq: number };
+/** `cursor` is present when the reply carried one (contract 15's snapshot read). */
+export type HostedEnvelope = { schemaVersion: number; userId: string; fingerprint: string; entities: AccountSyncEntity[]; cursor?: HostedSyncCursor };
 export type AccountSyncInputs = {
   accountLinkId: string;
   baseline: AccountSyncSnapshot;
@@ -29,6 +38,10 @@ export type AccountSyncInputs = {
   outboxHighWater: number;
   committedDayNoteCheckpoints?: readonly AccountSyncDayNoteCheckpoint[];
   dayNoteCheckpointKeys?: string[];
+  /** Ticket 410: the local change log's mark r of the local read, absent from a store without it. */
+  logMark?: number;
+  /** Ticket 410: the hosted read's cursor. */
+  hostedCursor?: HostedSyncCursor | null;
 };
 /** Overrides for the three reads, for tests and callers that already hold one of them. */
 export type AccountSyncReadOperations = {
@@ -36,7 +49,8 @@ export type AccountSyncReadOperations = {
   readLocal: () => Promise<AccountSyncPortabilitySnapshot>;
   readHosted: () => Promise<unknown>;
 };
-export type HostedApplyResult = { fingerprint: string; snapshot: HostedEnvelope };
+/** `cursor`: the apply reply's cursor beside its snapshot (contract 15), null when absent. */
+export type HostedApplyResult = { fingerprint: string; snapshot: HostedEnvelope; cursor?: HostedSyncCursor | null };
 
 const DEADLINE_MESSAGE = "The account synchronization attempt exceeded 30 seconds.";
 const deadline = <T>(ports: Pick<AccountSyncPorts, "clock">, operation: (cancellation: Cancellation) => Promise<T>) =>
@@ -66,22 +80,27 @@ async function readAccountSyncInputsWithin(ports: AccountSyncPorts, profileId: s
     hostedFingerprint: hosted.fingerprint,
     outboxHighWater: context.outboxHighWater,
     ...await dayNoteRecovery(ports, hosted.userId, context.dayNoteCheckpoints ?? [], cancellation),
+    ...(local.logMark === undefined ? {} : { logMark: local.logMark }),
+    ...(hosted.cursor ? { hostedCursor: hosted.cursor } : {}),
   };
 }
 
 /**
- * Ticket 406. Every live account has a profile row. A deleted account's access token stays
- * valid until it expires, and the snapshot RPC then answers an empty snapshot: planning
- * against it would read as the account deleting every row. Never plan against it. Supabase
- * Auth answers the same token with 403 `user_not_found` (checked on the local stack); that
- * proves the deletion. Anything else is an invalid snapshot, which fails and retries.
+ * Ticket 410 (B4): a full round and a first link record their baseline as rows too: the log
+ * mark of the local read, each row's hash in the baseline's order, and the cursor the baseline
+ * was read at, all together. Without a log mark (a store before SQLite 0035) none is sent.
  */
-async function refuseProfilelessSnapshot(ports: AccountSyncPorts): Promise<never> {
-  let code: unknown;
-  try { code = await ports.http.authErrorCode(); } catch { code = undefined; }
-  if (code === ACCOUNT_DELETED_CODE) throw Object.assign(new Error("The Cadence account was deleted."), { code: ACCOUNT_DELETED_CODE });
-  throw new Error("The hosted account snapshot is invalid.");
+export function syncBaselineRows(logMark: number | undefined, baseline: AccountSyncSnapshot, cursor: HostedSyncCursor | null | undefined): AccountSyncBaselineRowsInput {
+  if (logMark === undefined) return {};
+  return { logMark, rowHashes: accountSyncRowHashes(baseline), cursor: cursor ? { epoch: cursor.epoch, seq: cursor.seq, contract: ACCOUNT_SYNC_CONTRACT } : null };
 }
+
+// Ticket 406. Every live account has a profile row. A deleted account's access token stays
+// valid until it expires, and the snapshot RPC then answers an empty snapshot: planning
+// against it would read as the account deleting every row. Never plan against it. Supabase
+// Auth answers the same token with 403 `user_not_found` (checked on the local stack); that
+// proves the deletion. Anything else is an invalid snapshot, which fails and retries.
+// (`refuseProfilelessSnapshot`, in account-sync-delta.ts, which the delta read shares.)
 
 /** A checkpoint is written before the RPC. Only the hosted account's receipt proves it committed. */
 export async function dayNoteRecovery(ports: AccountSyncPorts, hostedUserId: string, checkpoints?: DayNoteCheckpoint[], cancellation?: Cancellation) {
@@ -120,11 +139,17 @@ export function lostReplyBaseline(plan: Pick<AccountSyncPlan, "localWrites" | "m
     ...[...unwritten].flatMap((rowKey) => localRows.get(rowKey) ?? [])];
 }
 
-/** Recovers a journal entry left behind. True when it recorded the plan's result. */
+/**
+ * Recovers a journal entry left behind. True when it recorded the plan's result. Ticket 410:
+ * a delta entry replays its stored request (`recoverDeltaSyncJournal`); a full entry, of
+ * either version, recovers as before, and its completion clears the delta state, so the next
+ * round is full.
+ */
 export async function recoverSyncJournal(ports: AccountSyncPorts): Promise<boolean> {
   const { journal } = ports.store;
   const entry = await journal.read();
   if (!entry) return false;
+  if (isDeltaSyncJournalEntry(entry)) return recoverDeltaSyncJournal(ports, entry);
   const receipt = await ports.http.readApplyReceipt({ userId: entry.accountLinkId, idempotencyKey: entry.idempotencyKey });
   // No receipt: the plan never committed. Another result: not this plan. Plan afresh.
   if (!receipt || receipt.result_fingerprint !== entry.mergedFingerprint) { await journal.clear(entry.idempotencyKey); return false; }
@@ -174,6 +199,7 @@ async function completeAccountSync(ports: AccountSyncPorts, inputs: AccountSyncI
     dayNoteCheckpointKeys: inputs.dayNoteCheckpointKeys ?? [],
     outboxHighWater: inputs.outboxHighWater,
     completedAt,
+    ...syncBaselineRows(inputs.logMark, hosted.snapshot, hosted.cursor),
   });
   // Clears whatever entry is there, as Ticket 406's in-memory plan was forgotten here.
   const left = await ports.store.journal.read();
@@ -220,10 +246,37 @@ export async function applyHostedAccountSync(ports: AccountSyncPorts, inputs: Ac
   if (!isRecord(result) || result.status !== "applied" || typeof result.fingerprint !== "string") throw new Error("Hosted account synchronization returned an invalid result.");
   const snapshot = hostedEnvelope(result.snapshot);
   if (snapshot.fingerprint !== result.fingerprint || accountSyncFingerprint(snapshot) !== result.fingerprint) throw new Error("Hosted account synchronization returned an invalid fingerprint.");
-  return { fingerprint: result.fingerprint, snapshot };
+  return { fingerprint: result.fingerprint, snapshot, cursor: hostedCursor(result.cursor) };
 }
 
-export async function synchronizeAccount(ports: AccountSyncPorts, profileId: string): Promise<SyncStatus> {
+/** `deltaRounds: false` runs every automatic sync full (tests and the simulator; never person-visible). */
+export type SynchronizeAccountOptions = Readonly<{ deltaRounds?: boolean }>;
+
+/**
+ * One automatic sync. Ticket 410: a delta round when the store and the hosted account carry
+ * the delta commands, after the journal recovery; any §5.5 condition hands over to today's
+ * full round, whose reason is logged (`account_sync_round`).
+ */
+export async function synchronizeAccount(ports: AccountSyncPorts, profileId: string, options: SynchronizeAccountOptions = {}): Promise<SyncStatus> {
+  let reason: AccountSyncFullReason = "full_only";
+  if (options.deltaRounds !== false && deltaRoundsSupported(ports)) {
+    try {
+      const outcome = await synchronizeAccountDelta(ports, profileId, () => recoverSyncJournal(ports));
+      if ("status" in outcome) {
+        ports.log?.info("account_sync_round", { mode: "delta", state: outcome.status.state });
+        return outcome.status;
+      }
+      reason = outcome.full;
+    } catch (error) {
+      ports.log?.info("account_sync_round", { mode: "delta", state: "failed" });
+      return syncFailureStatus(error);
+    }
+  }
+  ports.log?.info("account_sync_round", { mode: "full", reason });
+  return synchronizeAccountFull(ports, profileId);
+}
+
+async function synchronizeAccountFull(ports: AccountSyncPorts, profileId: string): Promise<SyncStatus> {
   let inputs: AccountSyncInputs | null = null;
   let planned: AccountSyncPlan | null = null;
   let hosted: HostedApplyResult | null = null;
@@ -274,67 +327,8 @@ export async function synchronizeReviewedAccount(ports: AccountSyncPorts, profil
   }
 }
 
-export function portabilityEntities(snapshot: AccountSyncPortabilitySnapshot): AccountSyncEntity[] {
-  const travel = snapshot.travelSettings ?? {
-    enabled: false, baseLocationText: null, mode: null, navigationPreference: null,
-    routingConsentAt: null, onboardingCompletedAt: null, updatedAt: snapshot.profile.created_at,
-  };
-  const entities: AccountSyncEntity[] = [{ kind: "profile", id: "profile", value: {
-    timezone: snapshot.profile.timezone,
-    travel_enabled: travel.enabled,
-    base_location_text: travel.baseLocationText,
-    travel_mode: travel.mode,
-    navigation_preference: travel.navigationPreference,
-    routing_consent_at: travel.routingConsentAt,
-    onboarding_completed_at: travel.onboardingCompletedAt,
-    updated_at: travel.updatedAt,
-    ...travelHabitSyncJson(travel.habits),
-  } }];
-  add(entities, "category", snapshot.categories);
-  for (const graph of snapshot.graphs) {
-    add(entities, "behavior", [graph.behavior]);
-    add(entities, "schedule", graph.schedules);
-    add(entities, "schedule_slot", graph.slots);
-  }
-  // The snapshot key of each kind comes from the account sync contract; tsc fails when it is
-  // not a key of the snapshot. The order is kept as it was, because the saved baseline JSON keeps it.
-  // A required collection has no fallback: a snapshot without it stops the sync (add() throws)
-  // instead of reading as empty. Only a collection that older snapshots lack reads as empty.
-  for (const kind of REQUIRED_FLAT_KINDS) add(entities, kind, snapshot[accountSyncSnapshotKey(kind)]);
-  for (const kind of OPTIONAL_FLAT_KINDS) add(entities, kind, snapshot[accountSyncSnapshotKey(kind)] ?? []);
-  return entities;
-}
-
-// Every kind outside the profile and the Behavior graphs, split by whether the snapshot key is
-// optional. tsc fails when a kind is missing, or when a kind sits in the wrong list.
-type FlatKind = Exclude<AccountSyncEntity["kind"], "profile" | "category" | "behavior" | "schedule" | "schedule_slot">;
-type FlatKindWithOptionalKey = {
-  [K in FlatKind]: undefined extends AccountSyncPortabilitySnapshot[AccountSyncSnapshotKey<K>] ? K : never;
-}[FlatKind];
-const REQUIRED_FLAT_KINDS = [
-  "definition_event", "configuration_event", "occurrence", "status_event", "time_session", "import_run", "mapping",
-  "imported_note", "imported_intervention",
-] as const satisfies readonly Exclude<FlatKind, FlatKindWithOptionalKey>[];
-const OPTIONAL_FLAT_KINDS = [
-  "reminder_delivery", "note_shortcut_state", "place_label_settings",
-  "place_marker", "completion_place_label", "where_suggestion_dismissal", "day_note", "period",
-  "behavior_source_link", "occurrence_source_match", "occurrence_move",
-] as const satisfies readonly FlatKindWithOptionalKey[];
-type UnlistedKind = Exclude<FlatKind, (typeof REQUIRED_FLAT_KINDS)[number] | (typeof OPTIONAL_FLAT_KINDS)[number]>;
-export const everyKindReachesThePlanner: [UnlistedKind] extends [never] ? true : UnlistedKind = true;
-
 export function normalizeAccountSyncBaseline(snapshot: AccountSyncSnapshot | AccountSyncPortabilitySnapshot): AccountSyncSnapshot {
   return "entities" in snapshot ? { entities: snapshot.entities.map(entity) } : { entities: portabilityEntities(snapshot) };
-}
-
-function add(output: AccountSyncEntity[], kind: AccountSyncEntity["kind"], rows: readonly unknown[]) {
-  for (const row of rows) {
-    if (!isRecord(row) || typeof row.id !== "string") throw new Error(`The local ${kind} snapshot contains an invalid row.`);
-    const value = kind === "category" ? { description: null, ...row }
-      : kind === "note_shortcut_state" ? Object.fromEntries(Object.entries(row).filter(([key]) => key !== "user_id"))
-      : row;
-    output.push({ kind, id: row.id, value: json(value) });
-  }
 }
 
 function baselineSnapshot(value: string): AccountSyncSnapshot {
@@ -349,7 +343,14 @@ export function hostedEnvelope(value: unknown): HostedEnvelope {
   if (!isRecord(value) || value.schemaVersion !== 1 || typeof value.userId !== "string" || typeof value.fingerprint !== "string" || !/^[a-f0-9]{64}$/.test(value.fingerprint) || !Array.isArray(value.entities)) {
     throw new Error("The hosted account snapshot is invalid.");
   }
-  return { schemaVersion: 1, userId: value.userId, fingerprint: value.fingerprint, entities: value.entities.map(entity) };
+  const cursor = hostedCursor(value.cursor);
+  return { schemaVersion: 1, userId: value.userId, fingerprint: value.fingerprint, entities: value.entities.map(entity), ...(cursor ? { cursor } : {}) };
+}
+
+/** A contract-15 cursor `{ epoch, seq }`, or null when absent or malformed (the baseline then keeps no cursor and the next round is full). */
+function hostedCursor(value: unknown): HostedSyncCursor | null {
+  if (!isRecord(value) || typeof value.epoch !== "string" || !value.epoch || typeof value.seq !== "number" || !Number.isSafeInteger(value.seq) || value.seq < 0) return null;
+  return { epoch: value.epoch, seq: value.seq };
 }
 
 function entity(value: unknown): AccountSyncEntity {
@@ -358,11 +359,4 @@ function entity(value: unknown): AccountSyncEntity {
 }
 function isPortabilitySnapshot(value: unknown): value is PortabilitySnapshot {
   return isRecord(value) && isRecord(value.profile) && typeof value.profile.timezone === "string" && Array.isArray(value.categories) && Array.isArray(value.graphs) && Array.isArray(value.occurrences);
-}
-function isRecord(value: unknown): value is Record<string, unknown> { return Boolean(value) && typeof value === "object" && !Array.isArray(value); }
-function json(value: unknown): Json {
-  if (value === null || typeof value === "string" || typeof value === "number" || typeof value === "boolean") return value;
-  if (Array.isArray(value)) return value.map(json);
-  if (isRecord(value)) return Object.fromEntries(Object.entries(value).filter(([, item]) => item !== undefined).map(([key, item]) => [key, json(item)]));
-  throw new Error("The account snapshot contains a non-JSON value.");
 }

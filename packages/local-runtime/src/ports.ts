@@ -1,6 +1,7 @@
 import type {
   AccountSyncDayNoteCheckpoint, AccountSyncEntity, AccountSyncEntityKind, AccountSyncWrite,
 } from "@cadence/core/resolvers/account-sync.resolver";
+import type { AccountSyncKey, AccountSyncLookup } from "@cadence/core/resolvers/account-sync-working-set.resolver";
 import type { BehaviorLogFile } from "@cadence/core/types/export";
 import type { NoteShortcutState } from "@cadence/core/types/note-shortcut";
 import type { PortabilitySnapshot } from "@cadence/core/types/portability-rows";
@@ -100,13 +101,16 @@ export type AccountSyncBaselineRowsInput = { logMark?: number; rowHashes?: strin
 
 /** A hosted change-feed cursor and the sync contract it was read for (design §4.2). */
 export type AccountSyncCursor = Readonly<{ epoch: string; seq: number; contract: number }>;
-/** `[kind, id]`. Ticket 410 part A's core types replace these store-side copies of design §4.5. */
-export type AccountSyncStoreKey = readonly [kind: AccountSyncEntityKind, id: string];
+/** `[kind, id]`: core's key (design §4.5). */
+export type AccountSyncStoreKey = AccountSyncKey;
+/**
+ * Both copies of one key as the store holds them: `baseline` is the saved baseline row's value,
+ * `local` the raw local row (design §5.3, `LocalSyncRow`), which the runtime composes with
+ * `localAccountSyncEntity` before the working set reads it. null: no row.
+ */
 export type AccountSyncStoreCopies = Readonly<{ kind: AccountSyncEntityKind; id: string; baseline: unknown; local: unknown }>;
-export type AccountSyncStoreLookup =
-  | Readonly<{ op: "keys"; keys: readonly AccountSyncStoreKey[] }>
-  | Readonly<{ op: "kinds"; kinds: readonly AccountSyncEntityKind[] }>
-  | Readonly<{ op: "match"; kind: AccountSyncEntityKind; fields: readonly string[]; values: readonly (readonly string[])[] }>;
+/** Core's lookups (design §4.5). */
+export type AccountSyncStoreLookup = AccountSyncLookup;
 /** A baseline row a round writes; `value: null` deletes it. */
 export type AccountSyncBaselineRowWrite = Readonly<{ kind: AccountSyncEntityKind; id: string; value: unknown; rowHash: string | null }>;
 
@@ -120,9 +124,9 @@ export type AccountSyncDeltaContext = Readonly<{
 }>;
 
 /**
- * Ticket 410 (design §5.3): the store commands of a delta round, one transaction each. Type
- * declarations only: part B implements them in the store (Tauri, the contract harness and the
- * C ABI); the runtime that calls them is part C.
+ * Ticket 410 (design §5.3): the store commands of a delta round, one transaction each. Part B
+ * implements them in the store (Tauri, the contract harness and the C ABI); the delta round
+ * (`account-sync-delta.ts`) calls them.
  */
 export type AccountSyncDeltaStorePort = Readonly<{
   readSyncDeltaContext(input: { profileId: string }): Promise<AccountSyncDeltaContext | null>;
@@ -157,6 +161,11 @@ export type AccountStorePort = Readonly<{
   completeAccountSync(input: CompleteAccountSyncInput): Promise<void>;
   /** The two-commit sync journal (`sync-journal.ts`). */
   journal: SyncJournalPort;
+  /**
+   * Ticket 410: the delta store commands. Absent (a store without SQLite 0035, a test double):
+   * every round is full, as before.
+   */
+  delta?: AccountSyncDeltaStorePort;
 }>;
 
 export type FirstLinkStorePort = Readonly<{
@@ -190,6 +199,13 @@ export type AccountHttpPort = Readonly<{
   readApplyReceipt(input: { userId: string; idempotencyKey: string; withCreatedAt?: boolean; cancellation?: Cancellation }): Promise<ApplyReceipt | null>;
   /** The Auth error code for the current session (`user_not_found` for a deleted account), or undefined. */
   authErrorCode(): Promise<unknown>;
+  /**
+   * Ticket 410: `read_account_sync_changes`, one page of the change feed after a cursor: the raw
+   * reply (design §2.2). Absent: every round is full.
+   */
+  readChanges?(input: { contract: number; epoch: string; after: number; maxRows?: number; cancellation: Cancellation }): Promise<unknown>;
+  /** Ticket 410: `read_account_sync_digest`, the hosted audit (design §5.6): the raw reply. */
+  readDigest?(input: { contract: number; cancellation: Cancellation }): Promise<unknown>;
 }>;
 
 export type FirstLinkHttpPort = Readonly<{
