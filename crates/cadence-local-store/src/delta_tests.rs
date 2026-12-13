@@ -218,7 +218,7 @@ fn insert_row(db: &Connection, table: &str, kind: &str, profile: &str, n: u32) -
             continue;
         } else if json_columns(table).contains(&name.as_str()) {
             "[]".to_owned().into()
-        } else if name.ends_with("_at") || name == "scheduled_for" {
+        } else if name.ends_with("_at") || name.starts_with("scheduled_") {
             NOW.to_owned().into()
         } else if name.ends_with("_date") {
             format!("2026-12-{n:02}").into()
