@@ -23,6 +23,7 @@ import { createLocalPlaceLabelClient } from "../apps/desktop/src/local-place-lab
 import { portabilityEntities } from "../apps/desktop/src/account/account-sync";
 import { accountSyncFingerprint, resolveAccountSync, type AccountSyncEntity } from "@cadence/core/resolvers/account-sync.resolver";
 import { useSqliteContractRunner } from "./helpers/desktop-sqlite-contract";
+import type { AccountSyncContext, AccountSyncDeltaContext, AccountSyncStoreCopies } from "@cadence/local-runtime/ports";
 
 const transport = vi.hoisted(() => ({ notify: (_request: unknown): Promise<unknown> => { void _request; return Promise.reject(new Error("OS adapter not configured.")); }, send: (_request: unknown): Promise<unknown> => { void _request; return Promise.reject(new Error("SQLite runner is not started.")); } }));
 vi.mock("@tauri-apps/api/core", () => ({ isTauri: () => true, invoke: (command: string, args: { request: unknown }) => {
@@ -626,5 +627,51 @@ describe.skipIf(!process.env.CADENCE_SQLITE_CONTRACT)("TypeScript adapters again
     timeline = (await loadLocalTimeline(7)).timeline;
     expect(timeline.daySections.find((day) => day.localDate === TODAY)!.occurrences
       .map((row) => [row.id, row.addedBy, row.canRemove])).toEqual([[loggedId, "user", false], [fromBrief.id, "daily_brief", true]]);
+  }, 20_000);
+
+  // Ticket 410 part B: SQLite 0035 through the contract harness. The runtime that calls these
+  // commands is part C; this proves the binary answers them with the shapes ports.ts declares.
+  //  - a write made during a first link must reach the next delta round's seeds;
+  //  - a full round stored as rows must still give today's runtime a baselineJson;
+  //  - the lookups and row reads must return both copies of a key.
+  it("stores a first link as baseline rows and answers the delta store commands (Ticket 410)", async () => {
+    const native = <T,>(nativeCommand: string, args: Record<string, unknown>) => transport.send({ nativeCommand, args }) as Promise<T>;
+    const profile = await localCommand("readProfile", {});
+    expect(await native("auth_read_sync_delta_context", { profileId: profile.id })).toBeNull();
+    const fingerprint = "a".repeat(64);
+    await native("auth_record_account_metadata", { hostedUserId: "hosted-one", email: null, authenticatedAt: NOW.toString() });
+    await native("auth_begin_first_link", { hostedUserId: "hosted-one", choice: "import", attemptId: "attempt", localFingerprint: fingerprint,
+      hostedFingerprint: fingerprint, preAttemptBaselineJson: "{\"entities\":[]}", createdAt: NOW.toString() });
+    // The runtime reads L with its mark; then the person adds a Behavior before the commit.
+    const before = await transport.send({ operation: "readImportSnapshot", profileId: profile.id }) as { logMark: number };
+    expect(before.logMark).toBe(0);
+    const entities = portabilityEntities(before as never);
+    const created = await createBehavior(createLocalBehaviorStore(profile.id, NOW), {
+      userId: profile.id, timezone: profile.timezone, recordedAt: NOW.toString(), values: VALUES,
+    });
+    const revision = (await transport.send({ operation: "readImportSnapshot", profileId: profile.id }) as { revision: number }).revision;
+    await transport.send({ operation: "applyFirstLinkAccountSync", profileId: profile.id, hostedUserId: "hosted-one", choice: "import",
+      attemptId: "attempt", localFingerprint: fingerprint, hostedFingerprint: fingerprint, expectedRevision: revision, idempotencyKey: fingerprint,
+      baselineFingerprint: fingerprint, baselineJson: JSON.stringify({ schemaVersion: 1, userId: "hosted-one", fingerprint, entities }),
+      dayNoteCheckpointKeys: [], backupPath: null, completedAt: NOW.toString(), writes: [], logMark: before.logMark,
+      rowHashes: entities.map((_, index) => (index + 1).toString(16).padStart(64, "0")), cursor: { epoch: "epoch-one", seq: 3, contract: 15 } });
+    const context = (await native<AccountSyncDeltaContext | null>("auth_read_sync_delta_context", { profileId: profile.id }))!;
+    expect(context).toMatchObject({ accountLinkId: "hosted-one", token: fingerprint, forceFull: false, baselineRowCount: entities.length,
+      cursor: { epoch: "epoch-one", seq: 3, contract: 15 } });
+    expect(context.logKeys).toContainEqual(["behavior", created.id]);
+    // Today's runtime still reads a baseline: rebuilt from the rows.
+    const saved = (await native<AccountSyncContext | null>("auth_account_sync_context", {}))!;
+    expect(JSON.parse(saved.baselineJson).entities).toHaveLength(entities.length);
+    const answers = await native<{ answers: { rows: AccountSyncStoreCopies[] }[] }>("auth_sync_lookups", { profileId: profile.id, lookups: [
+      { op: "keys", keys: [["behavior", created.id], ["profile", "profile"]] },
+      { op: "match", kind: "schedule", fields: ["behavior_id"], values: [[created.id]] },
+    ] });
+    expect(answers.answers[0].rows[0]).toMatchObject({ kind: "behavior", id: created.id, baseline: null, local: { id: created.id, title: "Contract walk" } });
+    expect(answers.answers[0].rows[1].baseline).toEqual(entities.find(({ kind }) => kind === "profile")!.value);
+    expect(answers.answers[1].rows).toHaveLength(1);
+    const read = await native<unknown>("auth_read_sync_rows", { profileId: profile.id, keys: [["behavior", created.id]], sinceMark: context.logMark });
+    expect(read).toMatchObject({ logMark: context.logMark, newLogKeys: [] });
+    await native("auth_record_sync_check", { forceFull: true });
+    expect((await native<AccountSyncDeltaContext>("auth_read_sync_delta_context", { profileId: profile.id })).forceFull).toBe(true);
   }, 20_000);
 });
