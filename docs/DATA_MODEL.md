@@ -1855,9 +1855,17 @@ before.
   reads the delta and replans). After the writes it runs the commit-time step at once
   (`set constraints all immediate`): its own `seq` must be `baseCursor + 1` and every key it
   touched must be a working key, else it refuses (a cascade or product trigger wrote outside
-  the working set: hint `account_sync_force_full`). The reply carries the touched rows and the
-  new cursor instead of the whole snapshot, and the receipt stores it whole, so a replay
-  returns it unchanged. A full apply at 15 replies with the cursor of its own write.
+  the working set: hint `account_sync_force_full`). Working rows that then differ from the
+  merge (a deferred product trigger wrote one) refuse with the same hint. The reply carries
+  the touched rows and the new cursor instead of the whole snapshot, and the receipt stores
+  it whole, so a replay returns it unchanged.
+- A full apply at 15 checks the merge, as contracts 8 to 14 do, against the snapshot it reads
+  with the head in one statement **before** the deferred triggers run, and replies with that
+  snapshot. Its cursor is its own `seq` when that is the head plus one and every row the
+  `seq` carries projects as in the reply; otherwise it is that head, and the device's next
+  delta read carries the rows a deferred trigger wrote (`verify_behavior_routine` filling a
+  parent's default shared times when a written child's parent has none) as hosted changes.
+  The receipt stores no cursor.
 - `account_sync_apply_receipts` gains `mode` (`full` or `delta`), `base_cursor` and
   `result_cursor`.
 
