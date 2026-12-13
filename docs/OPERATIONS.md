@@ -100,6 +100,36 @@ npm run local:mcp -- smoke [--via route]           # every MCP tool on the worki
   `@next/env`. No hosted or provider value reaches a child process.
 - Seeded accounts are `cadence-local-<slug>@example.invalid`: `main` for pages, `mcp` for MCP,
   and any slug made with `npm run local -- seed --account <slug> [--fresh]`.
+- `seed --scenario` picks the data: `history` (default, ten days), `empty`, or one of the
+  year fixtures of the delta sync benchmark (Ticket 410, design §1.1). `year` holds a year of
+  history in about 17,700 synced entities (20 Behaviors, 24 times, about 7,800 Occurrences,
+  5,500 status events, 3,800 reminders, 400 time sessions, 62 day notes; about 15 s).
+  `year-2x-history` holds two years (about 33,500 entities, 25 s); `year-2x-behaviors` holds
+  twice the Behaviors with a weekly description edit on each (about 41,000 entities, 45 s).
+  Every row goes through the product writers or ordinary service-role SQL, so the change
+  index sees it and no `account_sync_force_resync` is needed. The seed report prints the
+  entity count by kind.
+- The delta sync benchmark (`tests/account-sync-delta.bench.ts`) runs on this stack and a
+  debug build of the store's contract binary
+  (`npm run desktop:cargo -- build --manifest-path apps/desktop/src-tauri/Cargo.toml --features contract-harness --bin local-store-contract`).
+  It reseeds `delta-bench`, `delta-bench-2y` and `delta-bench-wide` first and writes its
+  tables to `.local/account-sync-delta-bench/`:
+
+  ```bash
+  npm run -s local -- exec -- npx vitest bench --run --project "isolated (bench)" tests/account-sync-delta.bench.ts
+  npm run -s local -- exec -- npx vitest bench --run --config tests/helpers/account-sync-delta-bench/vitest.jitless.config.ts
+  ```
+
+  The second line is the no-JIT run (the iPhone has no JIT): a forked worker with
+  `--jitless`, because vite needs WebAssembly and `--jitless` removes it; the bench then
+  sends HTTP through `node:http`, since Node's `fetch` needs WebAssembly too.
+
+  `CADENCE_DELTA_BENCH_FIXTURES=year,year-2x-history,year-2x-behaviors` picks fixtures,
+  `CADENCE_DELTA_BENCH_DAYS` (5) sets the one-day rounds, `CADENCE_DELTA_BENCH_CATCHUP`
+  (`year`, or `none`) the fixtures that also run the 35-day catch-up,
+  `CADENCE_DELTA_BENCH_RESEED=0` skips the reseed, and `CADENCE_DELTA_BENCH_STRICT=1` fails
+  the run on a missed target. Without the local stack or the binary it is skipped. It
+  is not part of `npm run verify`.
 - The app clock cannot be pinned, so "today" in the rendered Timeline and in MCP results is
   the real date.
 
