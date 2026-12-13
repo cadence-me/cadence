@@ -2321,6 +2321,52 @@ also `true`. Leave it unset in Production until the marketing site overhaul (Tic
 Details: `docs/MCP_INTEGRATION.md`, section 17, and `docs/MCP_CONTRACT.md`, "MCP Apps
 trial".
 
+## iPhone push and associated domains (Ticket 409)
+
+Server pieces for the future iPhone app (`docs/IOS_PLAN.md`). All are off: no variable
+below is set anywhere, and nothing in the web or Mac app calls them. Default: off.
+Server-only. No migration.
+
+- **Associated domains.** `/.well-known/apple-app-site-association` returns 404 until
+  `APPLE_IOS_TEAM_ID` (10 characters, for example `HK26VT477G`) and
+  `APPLE_IOS_BUNDLE_ID` (`app.cadence.ios`) are both set and well formed. Then it returns
+  `application/json`, cacheable for an hour, with `applinks` for the emailed sign-in link
+  (`/login/confirm` with a `token_hash`) and `webcredentials` for the app ID
+  `<Team ID>.<bundle ID>`. The route is outside the `proxy.ts` matcher, so it needs no
+  session and never redirects. Changing the Team ID (an Organization Team ID later) is a
+  variable change and a redeploy. Apple's CDN can take up to a day to pick up a change.
+- **Live Activity pushes.** `lib/services/apns-live-activity.service.ts` sends start,
+  update and end pushes through an injected HTTP/2 transport. It also needs
+  `APPLE_APNS_KEY_ID`, `APPLE_APNS_PRIVATE_KEY` (the `.p8` file's contents; escaped `\n`
+  line breaks are accepted) and `APPLE_APNS_ENVIRONMENT` (`sandbox` or `production`).
+  With any of them blank or malformed it returns `not_configured` and sends nothing.
+  The token registration validator is in `lib/services/apns-live-activity.types.ts`;
+  no table or route stores registrations yet.
+- **The `.p8` key.** The owner creates it in the Apple Developer account at iPhone
+  activation; agents never create, request or download it. It is read from the
+  environment on each send, never logged, written to disk or returned in a result.
+  Never put the `.p8` file in the repository (`.gitignore` excludes `*.p8`).
+  - Agent runs on the Mac and on the Linux server: the owner saves the key's contents in
+    the **Cadence Agents** 1Password vault as an API Credential item `apns-auth-key`,
+    key in the `credential` field. A run receives it for one child process only:
+
+    ```bash
+    npm run agent:secret -- --caller ticket-409 \
+      --env APPLE_APNS_PRIVATE_KEY=apns-auth-key \
+      -- <command>
+    ```
+
+    The wrapper reads the service-account token from the macOS Keychain on the Mac and
+    from the mode-0600 token file under `~/.config/cadence-agent/` on Linux
+    (`docs/qa/agent-secrets.md`, "Linux / dev server setup"). Check the item without
+    reading it: `npm run agent:secret -- --check --env APPLE_APNS_PRIVATE_KEY=apns-auth-key`.
+  - Hosted: the owner sets the five variables in the application project as sensitive
+    values (`docs/VERCEL_WORKFLOW.md`, "Environment Variables"). Agents do not.
+- **Generated Swift tokens.** `node scripts/generate-ios-tokens.mjs --out
+  <path>/CadenceTokens.swift` writes design tokens from `packages/ui/tokens.css`;
+  `--check <path>` exits 1 when that file is stale. No generated Swift file is committed.
+- **Rollback.** Unset the variables and redeploy.
+
 ## Desktop implementation and release gates
 
 Tickets 107–114 implement the macOS track in `docs/DESKTOP_BUILD.md`. Ticket 115

@@ -63,8 +63,12 @@ in full.
   `google-calendar`, `outlook-calendar`, `icloud-calendar`, `hevy`, `travel`, `push`,
   `public`, `reminders`, `occurrences`, `dev`.
 - `app/mcp/route.ts` is the MCP endpoint. The path is `/mcp`, not `/api/mcp`.
-- `app/oauth/{authorize,token,register,revoke}` and `app/.well-known/*` are short
-  files that call `lib/services/oauth/server.ts`.
+- `app/oauth/{authorize,token,register,revoke}` and the OAuth discovery routes in
+  `app/.well-known/` are short files that call `lib/services/oauth/server.ts`.
+  `app/.well-known/openai-apps-challenge` and `app/.well-known/apple-app-site-association`
+  (Ticket 409) read their own environment variables and return 404 when unset. No
+  `.well-known` path is in the `proxy.ts` matcher: they need no session and never
+  redirect.
 - Scheduled routes (`vercel.json`):
 
 | Route | Schedule | Work |
@@ -196,6 +200,7 @@ one on differs:
 | Model transport | `agent-model.ts` (AI SDK; gateway or direct keys) |
 | MCP and OAuth | `oauth/server.ts`, `oauth/protocol.ts`, `integration-read.service.ts`, `integration-write.service.ts` |
 | Sign-in and account | `account.service.ts`, `sign-in-methods.service.ts`, `desktop-sign-in.service.ts` |
+| Future iPhone app (off) | `apns-live-activity.service.ts` (APNs Live Activity sender, injected HTTP/2 transport), `apns-live-activity.types.ts` (token registration validator); Ticket 409 |
 
 Session-less jobs act as one user through a short-lived per-user JWT:
 `lib/integrations/{agent,leave-reminder,connector-completion}-caller.ts`.
@@ -438,6 +443,7 @@ Dagger checks (`.dagger/modules/cadence/main.dang`): `agents`, `interactions`,
 |---|---|
 | A `<button>`, `<a>`, `<Link>`, `<form>`, `<input>`, `<select>`, `<textarea>`, `<summary>` or an `onClick`-style handler in `app`, `components`, `apps/desktop/src`, `apps/marketing/src`, `public` or `packages/mcp-views/src` | Run `npm run codegen`. It rewrites `interaction-markers.lock.json` and prints, per file, the controls added or removed and the interactions that cite the file. Re-read those entries' text, then commit the lock. A new interactive file must be cited by an interaction's `implementation` list, or listed with a reason in `source_exclusions` in `interaction-registry.json`. A file that uses `data-interaction` names the interaction on every control (`docs/OPERATIONS.md`, "Interaction registry") |
 | A desktop record (`platforms.desktop`) marked implemented | Cite the `apps/desktop` file that renders or wires the control, so that its imports reach the control: at least one interactive file of the top-level `implementation`, and every shared file the desktop record cites. Type-only imports do not count. Add an `apps/desktop` file to the top-level `implementation` only when that file itself renders the control (a Mac-only control); the file then witnesses itself, so the check confirms only that it exists and holds controls. Read the file before citing it. There is no exception list: if no Mac file reaches the control, report it to the owner and leave the status alone |
+| `packages/ui/tokens.css` | Nothing committed. An iPhone checkout regenerates `CadenceTokens.swift` with `node scripts/generate-ios-tokens.mjs --out <path>`; `--check <path>` fails on a stale file, and the generator fails on a value kind it cannot map (Ticket 409) |
 | A file in `packages/mcp-views` that the view imports, or `packages/core/src/notices/catalog/day-view.json` | Run `npm run mcp-views:build` and commit `lib/mcp/apps/day-view-html.ts`. `tests/mcp-apps-show-day.test.ts` fails on a stale file |
 | A user-facing interaction | An `INT-<DOMAIN>-NNN` entry with feature, journey, implementation references, a `docs/user-guide` anchor, test coverage and platform records |
 | A file in `packages/core/src/resolvers` | The `resolverRegistry` array in `scripts/check-resolvers.mjs`, and a paired test |
