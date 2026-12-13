@@ -11,8 +11,9 @@ import { macAccountSyncPorts, portabilityEntities } from "../apps/desktop/src/ac
 import { finishFirstAccountLink } from "../apps/desktop/src/account/first-link";
 import { saveLocalDayNote } from "../apps/desktop/src/local-day-note.service";
 import { localCommand } from "../apps/desktop/src/local-store";
-import { playDay, type DayContext } from "./helpers/account-sync-delta-bench/day";
+import { playDay, type DayContext, type DayReport } from "./helpers/account-sync-delta-bench/day";
 import { adminClient, benchEmail, explainAs, httpFetch, readBenchHostedConfig, signIn, sqlText, type ExplainCapture } from "./helpers/account-sync-delta-bench/hosted";
+import { MARKS_PER_SIDE, markShortfalls } from "./helpers/account-sync-delta-bench/marks";
 import { Meter, type RoundResult } from "./helpers/account-sync-delta-bench/meter";
 import { BenchStore, benchBridge, contractBinaryExists } from "./helpers/account-sync-delta-bench/store";
 
@@ -73,7 +74,8 @@ type FixtureResult = {
   fixture: string; slug: string; entities: number; snapshotBytes: number; linkMs: number;
   rounds: RoundResult[]; explain: { readChanges: ExplainCapture | null; apply: ExplainCapture | null; applyKeys: number | null; errors: string[] };
   converged: { keys: number; differing: number; examples: string[] };
-  days: unknown[];
+  /** Every played day in order; the first DAYS are the days of "one-day delta 1" to DAYS. */
+  days: DayReport[];
 };
 
 const median = (values: readonly number[]) => {
@@ -139,7 +141,7 @@ async function runFixture(fixture: (typeof ALL_FIXTURES)[number]): Promise<Fixtu
 
     await round("first round after the first link");
     await round("full round, nothing changed", { deltaRounds: false });
-    const days: unknown[] = [];
+    const days: DayReport[] = [];
     let day = today;
     for (let index = 1; index <= DAYS; index += 1) {
       day = day.add({ days: 1 });
@@ -257,6 +259,8 @@ function judge(results: readonly FixtureResult[]) {
     const rows = oneDay(result);
     const allDelta = rows.every((row) => row.mode === "delta" && !row.error);
     verdicts.push({ target: `${result.fixture}: every one-day round ran delta`, value: rows.map((row) => `${row.mode} ${row.outcome}`).join(", "), pass: allDelta });
+    const short = markShortfalls(result.days.slice(0, rows.length));
+    verdicts.push({ target: `${result.fixture}: every one-day round held ${MARKS_PER_SIDE} web and ${MARKS_PER_SIDE} Mac marks`, value: short.length ? short.join("; ") : "all held", pass: short.length === 0 });
     const wall = median(rows.map((row) => row.wallMs));
     if (result.fixture === "year") {
       verdicts.push(jitless

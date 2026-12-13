@@ -11,12 +11,13 @@ import { createLocalBehaviorStore } from "../../../apps/desktop/src/local-behavi
 import { ensureLocalOccurrencesFresh } from "../../../apps/desktop/src/local-generation.service";
 import { markLocalOccurrence } from "../../../apps/desktop/src/local-occurrence.service";
 import { localCommand } from "../../../apps/desktop/src/local-store";
+import { MARK_LOOKBACK_DAYS, newestOpen } from "./marks";
 
 /**
  * Ticket 410 benchmark: one simulated day of use (design §8.5, "a one-day delta"): the hosted
  * 00:05 UTC horizon run (`processOccurrenceSyncHorizons` calls `ensureUserOccurrencesFresh` with
  * reminder planning) and the Mac's own generation, the reminder cron's "sent" updates due that
- * day, ten marks on the web and ten on the Mac, and, when asked, one schedule edit on one side.
+ * day, ten marks on the web and ten on the Mac (`judge` in the benchmark flags a day with fewer), and, when asked, one schedule edit on one side.
  * The two sides mark Occurrences of different Behaviors, so the day holds no conflict.
  */
 export type DayContext = {
@@ -24,7 +25,6 @@ export type DayContext = {
 };
 export type DayReport = { date: string; webMarks: number; macMarks: number; remindersSent: number; scheduleEdit: string | null };
 
-const MARKS_PER_SIDE = 10;
 const hhmm = (time: string) => time.slice(0, 5);
 
 function stable(text: string): number {
@@ -93,20 +93,18 @@ function partition(behaviors: readonly BehaviorGraphRecord[]) {
   return { web: new Set(simple.filter((_, index) => index % 2 === 0)), mac: new Set(simple.filter((_, index) => index % 2 === 1)) };
 }
 
-const byTime = (a: DayOccurrence, b: DayOccurrence) => a.local_date.localeCompare(b.local_date) || a.scheduled_for.localeCompare(b.scheduled_for) || a.behavior_id.localeCompare(b.behavior_id);
-
-/** Ten marks a side: the day's open Occurrences of its Behaviors, then the days before it. */
+/** Ten marks a side: the day's open Occurrences of its Behaviors, then the days before it (see `MARK_LOOKBACK_DAYS`). */
 async function marks(ctx: DayContext, date: Temporal.PlainDate, at: Temporal.Instant, own: { web: Set<string>; mac: Set<string> }) {
-  const from = date.subtract({ days: 6 }).toString(), to = date.toString();
+  const from = date.subtract({ days: MARK_LOOKBACK_DAYS }).toString(), to = date.toString();
   const hosted = await ctx.web.from("occurrences").select("id,behavior_id,local_date,scheduled_for,status").eq("user_id", ctx.userId)
-    .eq("status", "unresolved").gte("local_date", from).lte("local_date", to).order("local_date", { ascending: false }).limit(1000);
+    .eq("status", "unresolved").in("behavior_id", [...own.web]).gte("local_date", from).lte("local_date", to).order("local_date", { ascending: false }).limit(1000);
   if (hosted.error) throw new Error(`reading hosted Occurrences failed: ${hosted.error.message}`);
-  const webRows = (hosted.data as DayOccurrence[]).filter((row) => own.web.has(row.behavior_id)).sort(byTime).reverse().slice(0, MARKS_PER_SIDE);
+  const webRows = newestOpen(hosted.data as DayOccurrence[], own.web);
   for (const row of webRows) {
     await applyOccurrenceStatusTransition(ctx.web, ctx.userId, { occurrenceId: row.id, expectedStatus: "unresolved", nextStatus: nextStatus(row.id), now: at });
   }
   const local = await localCommand("readOccurrences", { profileId: ctx.profileId, startLocalDate: from, endLocalDate: to, status: "unresolved" }) as DayOccurrence[];
-  const macRows = local.filter((row) => own.mac.has(row.behavior_id)).sort(byTime).reverse().slice(0, MARKS_PER_SIDE);
+  const macRows = newestOpen(local, own.mac);
   for (const row of macRows) {
     await markLocalOccurrence(ctx.profileId, { occurrenceId: row.id, expectedStatus: "unresolved", nextStatus: nextStatus(row.id) }, at);
   }
