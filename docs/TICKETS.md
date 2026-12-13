@@ -21868,7 +21868,7 @@ The Mac release at contract 15 and the combined hosted push (the floor-14 migrat
 | Platform | Impact |
 | --- | --- |
 | Web | None visible. Every write to a synced table now stages its keys and takes a sequence number at commit. Measured on the local stack: a 7,613-row insert pays 8.4 ms more while staging and 74.6 ms more at commit; a 20-row update 0.36 ms and 0.52 ms (`docs/DATA_MODEL.md`). |
-| Desktop | None until Parts B and C: the Mac still speaks contract 14 and gets the same replies. A contract-15 Mac (Part C) gets faster rounds. |
+| Desktop | None visible until Parts B and C: the Mac's generated contract reads 15, but it still runs full rounds, whose replies only add a cursor it does not use yet. Part C gives it delta rounds. |
 | Marketing | None. |
 | Future mobile | The delta read and apply are what make the no-JIT budget reachable for ordinary rounds (design §1). |
 

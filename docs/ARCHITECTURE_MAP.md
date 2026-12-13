@@ -234,6 +234,7 @@ one on differs:
 | Model transport | `agent-model.ts` (AI SDK; gateway or direct keys) |
 | MCP and OAuth | `oauth/server.ts`, `oauth/protocol.ts`, `integration-read.service.ts`, `integration-write.service.ts` |
 | Sign-in and account | `account.service.ts`, `sign-in-methods.service.ts`, `desktop-sign-in.service.ts` |
+| Account sync upkeep | `account-sync-maintenance.service.ts` (purges change-index tombstones past SYNC-01, called from `app/api/occurrences/sync/route.ts`; Ticket 410) |
 | Future iPhone app (off) | `apns-live-activity.service.ts` (APNs Live Activity sender, injected HTTP/2 transport), `apns-live-activity.types.ts` (token registration validator); Ticket 409 |
 
 Session-less jobs act as one user through a short-lived per-user JWT:
@@ -334,6 +335,11 @@ Gotchas:
   must start with `BEGIN;` and end with `COMMIT;` (`scripts/check-agents.mjs`). The
   rule also matches those statements inside function bodies.
 - A changed function signature needs a new revoke and grant.
+- From `20261213120000` on, a migration that touches an account sync projection function
+  or registry, or alters a synced table, must call
+  `cadence_private.account_sync_force_resync_all()` or carry an
+  `-- account-sync-projection:` line; `npm run migrations:check` runs
+  `scripts/check-account-sync-projection-migrations.mjs` (Ticket 410).
 - A new `public` table or `authenticated` function must be added to
   `PUBLIC_DATA_API_RELATIONS` or `PUBLIC_AUTHENTICATED_FUNCTIONS` in
   `scripts/supabase-rls-smoke.mjs`.
@@ -371,6 +377,8 @@ Gotchas:
   `crates/cadence-local-store/src/db.rs` and hashed in
   `crates/cadence-local-store/migrations.sha256`.
 - Sync: the pure planner is `packages/core/src/resolvers/account-sync.resolver.ts`.
+  A delta round's working set (the rows the planner must read), row hashes and delta
+  keys are `packages/core/src/resolvers/account-sync-working-set.resolver.ts` (Ticket 410).
   The kinds, fields and `ACCOUNT_SYNC_CONTRACT` are in
   `packages/core/src/sync-contract/account-sync.contract.ts`; the Rust row types are
   generated from it (`crates/cadence-local-store/src/sync_contract.generated.rs`).
