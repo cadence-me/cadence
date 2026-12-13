@@ -1,0 +1,272 @@
+{
+  "$comment": "A copy of ACCOUNT_SYNC_LOOKUP_FIELDS (packages/core/src/resolvers/account-sync-working-set.resolver.ts, design section 4.5). crates/cadence-local-store/src/delta_tests.rs compares delta::LOOKUP_FIELDS with it, and tests/account-sync-lookup-fields.test.ts compares its (kind, fields) pairs with the core list. The rule names are labels.",
+  "fields": [
+    {
+      "kind": "behavior",
+      "fields": [
+        "category_id"
+      ],
+      "rule": "parent"
+    },
+    {
+      "kind": "behavior",
+      "fields": [
+        "current_configuration_event_id"
+      ],
+      "rule": "parent"
+    },
+    {
+      "kind": "behavior",
+      "fields": [
+        "parent_behavior_id"
+      ],
+      "rule": "parent"
+    },
+    {
+      "kind": "schedule",
+      "fields": [
+        "behavior_id"
+      ],
+      "rule": "parent"
+    },
+    {
+      "kind": "schedule_slot",
+      "fields": [
+        "behavior_id"
+      ],
+      "rule": "parent"
+    },
+    {
+      "kind": "schedule_slot",
+      "fields": [
+        "behavior_schedule_id"
+      ],
+      "rule": "parent; R3b"
+    },
+    {
+      "kind": "definition_event",
+      "fields": [
+        "behavior_id"
+      ],
+      "rule": "parent"
+    },
+    {
+      "kind": "configuration_event",
+      "fields": [
+        "behavior_id"
+      ],
+      "rule": "parent"
+    },
+    {
+      "kind": "occurrence",
+      "fields": [
+        "behavior_id"
+      ],
+      "rule": "parent"
+    },
+    {
+      "kind": "occurrence",
+      "fields": [
+        "behavior_configuration_event_id"
+      ],
+      "rule": "parent"
+    },
+    {
+      "kind": "occurrence",
+      "fields": [
+        "behavior_schedule_slot_id"
+      ],
+      "rule": "parent"
+    },
+    {
+      "kind": "occurrence",
+      "fields": [
+        "behavior_id",
+        "local_date"
+      ],
+      "rule": "R2 schedule-identity twins"
+    },
+    {
+      "kind": "status_event",
+      "fields": [
+        "behavior_id"
+      ],
+      "rule": "parent"
+    },
+    {
+      "kind": "status_event",
+      "fields": [
+        "occurrence_id"
+      ],
+      "rule": "parent"
+    },
+    {
+      "kind": "status_event",
+      "fields": [
+        "revises_event_id"
+      ],
+      "rule": "parent"
+    },
+    {
+      "kind": "time_session",
+      "fields": [
+        "behavior_id"
+      ],
+      "rule": "parent"
+    },
+    {
+      "kind": "time_session",
+      "fields": [
+        "occurrence_id"
+      ],
+      "rule": "parent"
+    },
+    {
+      "kind": "import_run",
+      "fields": [
+        "accepted_preview_run_id"
+      ],
+      "rule": "parent"
+    },
+    {
+      "kind": "mapping",
+      "fields": [
+        "import_run_id"
+      ],
+      "rule": "parent"
+    },
+    {
+      "kind": "mapping",
+      "fields": [
+        "local_id"
+      ],
+      "rule": "R2"
+    },
+    {
+      "kind": "imported_note",
+      "fields": [
+        "import_run_id"
+      ],
+      "rule": "parent"
+    },
+    {
+      "kind": "imported_note",
+      "fields": [
+        "target_local_id"
+      ],
+      "rule": "R2"
+    },
+    {
+      "kind": "imported_intervention",
+      "fields": [
+        "import_run_id"
+      ],
+      "rule": "parent"
+    },
+    {
+      "kind": "imported_intervention",
+      "fields": [
+        "behavior_id"
+      ],
+      "rule": "parent"
+    },
+    {
+      "kind": "imported_intervention",
+      "fields": [
+        "occurrence_id"
+      ],
+      "rule": "parent"
+    },
+    {
+      "kind": "reminder_delivery",
+      "fields": [
+        "occurrence_id"
+      ],
+      "rule": "parent"
+    },
+    {
+      "kind": "reminder_delivery",
+      "fields": [
+        "import_run_id"
+      ],
+      "rule": "parent"
+    },
+    {
+      "kind": "reminder_delivery",
+      "fields": [
+        "imported_intervention_id"
+      ],
+      "rule": "parent"
+    },
+    {
+      "kind": "note_shortcut_state",
+      "fields": [
+        "behavior_id"
+      ],
+      "rule": "parent"
+    },
+    {
+      "kind": "completion_place_label",
+      "fields": [
+        "behavior_id"
+      ],
+      "rule": "parent"
+    },
+    {
+      "kind": "behavior_source_link",
+      "fields": [
+        "behavior_id"
+      ],
+      "rule": "parent"
+    },
+    {
+      "kind": "occurrence_source_match",
+      "fields": [
+        "behavior_id"
+      ],
+      "rule": "parent"
+    },
+    {
+      "kind": "occurrence_source_match",
+      "fields": [
+        "occurrence_id"
+      ],
+      "rule": "parent"
+    },
+    {
+      "kind": "occurrence_move",
+      "fields": [
+        "behavior_id"
+      ],
+      "rule": "parent"
+    },
+    {
+      "kind": "occurrence_move",
+      "fields": [
+        "occurrence_id"
+      ],
+      "rule": "R2"
+    },
+    {
+      "kind": "occurrence_move",
+      "fields": [
+        "revises_move_id"
+      ],
+      "rule": "R2 move chains"
+    },
+    {
+      "kind": "occurrence_move",
+      "fields": [
+        "chain_root_id"
+      ],
+      "rule": "R2 move chains"
+    },
+    {
+      "kind": "day_note",
+      "fields": [
+        "local_date"
+      ],
+      "rule": "R4"
+    }
+  ]
+}

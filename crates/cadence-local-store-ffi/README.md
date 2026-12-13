@@ -23,7 +23,11 @@ harness's and the desktop app's:
   the desktop's `auth_*` Tauri commands (`account::native_command`). The same shape
   reaches the sync journal (`auth_write_sync_journal`, `auth_read_sync_journal`,
   `auth_clear_sync_journal`) and the Occurrence command ledger
-  (`occurrence_command_read`, `occurrence_command_record`), Ticket 414.
+  (`occurrence_command_read`, `occurrence_command_record`), Ticket 414, and the delta store
+  commands (`auth_read_sync_delta_context`, `auth_sync_lookups`, `auth_read_sync_rows`,
+  `auth_apply_account_sync_delta`, `auth_advance_sync_cursor`,
+  `auth_record_sync_lost_reply`, `auth_read_sync_baseline_hashes`, `auth_append_sync_log`,
+  `auth_record_sync_check`; `delta::native_command`), Ticket 410.
 
 The answer is `{"result":…}` or `{"error":"…"}`. Requests over 64 MiB are refused, as in
 the harness.

@@ -145,6 +145,37 @@ fn the_sync_journal_is_written_read_and_cleared_through_the_c_abi() {
 }
 
 #[test]
+fn the_delta_store_commands_answer_through_the_c_abi() {
+    // Ticket 410: the delta store commands use the harness's nativeCommand shape too.
+    let path = database("delta");
+    let handle = open(&path);
+    let profile = invoke(handle, r#"{"operation":"readProfile"}"#)["result"]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let category = invoke(handle, &format!(r#"{{"operation":"readCategories","profileId":"{profile}"}}"#))["result"][0]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    // No baseline yet: no delta context.
+    let context = format!(r#"{{"nativeCommand":"auth_read_sync_delta_context","args":{{"profileId":"{profile}"}}}}"#);
+    assert_eq!(invoke(handle, &context), json!({ "result": null }));
+    let rows = invoke(
+        handle,
+        &format!(r#"{{"nativeCommand":"auth_read_sync_rows","args":{{"profileId":"{profile}","keys":[["category","{category}"]],"sinceMark":0}}}}"#),
+    );
+    assert_eq!(rows["result"]["logMark"], 0);
+    assert_eq!(rows["result"]["newLogKeys"], json!([]));
+    assert_eq!(rows["result"]["rows"][0]["baseline"], Value::Null);
+    assert_eq!(rows["result"]["rows"][0]["local"]["id"], category.as_str());
+    // Shapes are checked: an unknown argument is an error.
+    let refused = invoke(handle, r#"{"nativeCommand":"auth_read_sync_delta_context","args":{"profileId":"x","extra":1}}"#);
+    assert!(error(&refused).starts_with("Invalid native contract request"));
+    assert!(cadence_local_store_close(handle));
+    std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
+}
+
+#[test]
 fn invalid_json_and_unknown_commands_are_errors() {
     let handle = open(&database("unknown"));
     assert!(error(&invoke(handle, "{not json")).starts_with("Invalid typed local request:"));

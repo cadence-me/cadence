@@ -191,12 +191,17 @@ pub fn first_link_baseline(db: &rusqlite::Connection) -> Result<Option<FirstLink
 }
 
 pub fn account_sync_context(db: &rusqlite::Connection) -> Result<Option<AccountSyncContext>, String> {
-    let baseline: Option<(String, String, String)> = db.query_row(
-        "SELECT hosted_user_id,baseline_fingerprint,baseline_json FROM account_sync_baselines LIMIT 1", [],
-        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+    let baseline: Option<(String, String, String, Option<String>)> = db.query_row(
+        "SELECT local_profile_id,hosted_user_id,baseline_fingerprint,baseline_json FROM account_sync_baselines LIMIT 1", [],
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
     ).optional().map_err(|_| "Account synchronization state could not be read.")?;
-    let Some((hosted_user_id, baseline_fingerprint, baseline_json)) = baseline else {
+    let Some((profile, hosted_user_id, baseline_fingerprint, baseline_json)) = baseline else {
         return Ok(None);
+    };
+    // Ticket 410: after the first full round at contract 15 the baseline lives in its rows.
+    let baseline_json = match baseline_json {
+        Some(json) => json,
+        None => crate::delta::baseline_json_from_rows(db, &profile, &hosted_user_id)?,
     };
     let outbox_high_water = db
         .query_row(
@@ -241,6 +246,7 @@ pub fn complete_account_sync(
     outbox_high_water: i64,
     completed_at: String,
     day_note_checkpoint_keys: &[String],
+    rows: Option<BaselineRows>,
 ) -> Result<(), String> {
     if baseline_json.len() > 64 * 1024 * 1024
         || outbox_high_water < 0
@@ -268,6 +274,16 @@ pub fn complete_account_sync(
     }
     tx.execute("UPDATE account_sync_baselines SET idempotency_key=?2,local_fingerprint=?3,hosted_fingerprint=?3,baseline_fingerprint=?3,baseline_json=?4,completed_at=?5 WHERE local_profile_id=?1",
         rusqlite::params![profile,idempotency_key,baseline_fingerprint,baseline_json,completed_at]).map_err(|_| "Account synchronization state could not be saved.")?;
+    // Ticket 410 (design §5.3): with baseline rows, they replace the baseline, `baseline_json`
+    // goes NULL, the cursor is set, then the log up to r and every settled key are compacted.
+    // Without (today's runtime), the delta state is cleared and the next round stays full.
+    match rows {
+        Some(rows) => {
+            crate::delta::replace_baseline(&tx, &profile, &baseline_json, &rows.row_hashes, rows.cursor.as_ref(), &completed_at)?;
+            crate::delta::compact_full(&tx, &profile, rows.log_mark)?;
+        }
+        None => crate::delta::clear_delta_state(&tx, &profile)?,
+    }
     tx.execute("UPDATE mutation_outbox SET synced_at=?2 WHERE user_id=?1 AND sequence<=?3 AND synced_at IS NULL", rusqlite::params![profile,completed_at,outbox_high_water])
         .map_err(|_| "Account synchronization state could not be saved.")?;
     tx.execute("DELETE FROM tombstones WHERE user_id=?1 AND mutation_id IN (SELECT mutation_id FROM mutation_outbox WHERE user_id=?1 AND sequence<=?2 AND synced_at IS NOT NULL)", rusqlite::params![profile,outbox_high_water])
@@ -289,6 +305,36 @@ pub fn complete_account_sync(
     .map_err(|_| "Account synchronization state could not be saved.")?;
     tx.commit()
         .map_err(|_| "Account synchronization state could not be saved.".to_string())
+}
+
+/// The baseline rows a full round's completion records (Ticket 410, design §5.3).
+pub struct BaselineRows {
+    /// `readImportSnapshot.logMark`, read with L.
+    pub log_mark: i64,
+    /// `accountSyncRowHashes` of the completion's `baselineJson`, one per entity in its order.
+    pub row_hashes: Vec<String>,
+    /// The hosted cursor of the snapshot, or None (a reply without one).
+    pub cursor: Option<crate::delta::SyncCursor>,
+}
+
+impl BaselineRows {
+    /// `logMark`, `rowHashes` and `cursor` of a completion's arguments: all absent (today's
+    /// runtime), or `logMark` and `rowHashes` with an optional `cursor`.
+    pub fn from_args(
+        log_mark: Option<i64>,
+        row_hashes: Option<Vec<String>>,
+        cursor: Option<serde_json::Value>,
+    ) -> Result<Option<Self>, String> {
+        let cursor = match cursor {
+            None | Some(serde_json::Value::Null) => None,
+            Some(value) => Some(serde_json::from_value(value).map_err(|_| "Account synchronization result is invalid.")?),
+        };
+        match (log_mark, row_hashes) {
+            (Some(log_mark), Some(row_hashes)) => Ok(Some(Self { log_mark, row_hashes, cursor })),
+            (None, None) if cursor.is_none() => Ok(None),
+            _ => Err("Account synchronization result is invalid.".into()),
+        }
+    }
 }
 
 pub fn clear_day_note_checkpoints(
@@ -358,6 +404,7 @@ pub fn record_account_metadata(
 /// tombstones in the real SQLite store. `auth_clear_account_metadata` and the Keychain
 /// commands are not reachable here, as before. Ticket 414 adds the sync journal
 /// (`auth_*_sync_journal`) and the Occurrence command ledger (`occurrence_command_*`).
+/// Ticket 410 adds the delta store commands of `delta::native_command`.
 pub fn native_command(
     db: &mut rusqlite::Connection,
     command: &str,
@@ -418,6 +465,15 @@ pub fn native_command(
                 value => serde_json::from_value(value.clone())
                     .map_err(|_| "The contract command has invalid day note keys.")?,
             };
+            let row_hashes: Option<Vec<String>> = match &args["rowHashes"] {
+                serde_json::Value::Null => None,
+                value => Some(serde_json::from_value(value.clone()).map_err(|_| "Account synchronization result is invalid.")?),
+            };
+            let log_mark = match &args["logMark"] {
+                serde_json::Value::Null => None,
+                value => Some(value.as_i64().ok_or("Account synchronization result is invalid.")?),
+            };
+            let rows = BaselineRows::from_args(log_mark, row_hashes, args.get("cursor").cloned())?;
             complete_account_sync(
                 db,
                 text("hostedUserId")?,
@@ -430,6 +486,7 @@ pub fn native_command(
                     .ok_or("The contract command lacks outboxHighWater.")?,
                 text("completedAt")?,
                 &keys,
+                rows,
             )?;
             Ok(serde_json::Value::Null)
         }
@@ -458,7 +515,9 @@ pub fn native_command(
             )?;
             Ok(serde_json::Value::Null)
         }
-        _ => Err(format!("Unexpected contract command: {command}")),
+        // Ticket 410: the delta store commands (`delta.rs`).
+        _ => crate::delta::native_command(db, command, args)
+            .unwrap_or_else(|| Err(format!("Unexpected contract command: {command}"))),
     }
 }
 
@@ -580,12 +639,15 @@ mod tests {
     fn account_sync_completion_advances_only_the_captured_outbox_atomically() {
         let mut db = rusqlite::Connection::open_in_memory().unwrap();
         db.execute_batch("CREATE TABLE profiles(id TEXT PRIMARY KEY); INSERT INTO profiles VALUES('local-profile');
-          CREATE TABLE account_sync_baselines(local_profile_id TEXT PRIMARY KEY,hosted_user_id TEXT,idempotency_key TEXT,local_fingerprint TEXT,hosted_fingerprint TEXT,baseline_fingerprint TEXT,baseline_json TEXT,completed_at TEXT);
+          CREATE TABLE account_sync_baselines(local_profile_id TEXT PRIMARY KEY,hosted_user_id TEXT,idempotency_key TEXT,local_fingerprint TEXT,hosted_fingerprint TEXT,baseline_fingerprint TEXT,baseline_json TEXT,completed_at TEXT,
+            hosted_epoch TEXT,hosted_cursor INTEGER,cursor_contract INTEGER,baseline_digest TEXT);
+          CREATE TABLE account_sync_baseline_rows(local_profile_id TEXT,kind TEXT,entity_id TEXT,value_json TEXT,row_hash TEXT);
+          CREATE TABLE sync_local_changes(seq INTEGER PRIMARY KEY AUTOINCREMENT,kind TEXT,entity_id TEXT);
           CREATE TABLE mutation_outbox(sequence INTEGER PRIMARY KEY,mutation_id TEXT UNIQUE,user_id TEXT, synced_at TEXT);
           CREATE TABLE tombstones(user_id TEXT,entity_type TEXT,entity_id TEXT,deleted_at TEXT,mutation_id TEXT);
           CREATE TABLE sync_cursors(user_id TEXT,name TEXT,value TEXT,updated_at TEXT,PRIMARY KEY(user_id,name));
           CREATE TABLE account_sync_journal(local_profile_id TEXT PRIMARY KEY);
-          INSERT INTO account_sync_baselines VALUES('local-profile','hosted-one','old','a','a','aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa','{}','2026-09-01T00:00:00Z');
+          INSERT INTO account_sync_baselines VALUES('local-profile','hosted-one','old','a','a','aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa','{}','2026-09-01T00:00:00Z',NULL,NULL,NULL,NULL);
           INSERT INTO mutation_outbox VALUES(1,'one','local-profile',NULL),(2,'two','local-profile',NULL);
           INSERT INTO tombstones VALUES('local-profile','behavior','gone','2026-09-01T00:01:00Z','one');").unwrap();
         let digest = "b".repeat(64);
@@ -599,6 +661,7 @@ mod tests {
             1,
             "2026-09-01T00:02:00Z".into(),
             &[],
+            None,
         )
         .unwrap();
         assert_eq!(
@@ -632,6 +695,7 @@ mod tests {
             2,
             "2026-09-01T00:03:00Z".into(),
             &[],
+            None,
         )
         .is_err());
         assert_eq!(

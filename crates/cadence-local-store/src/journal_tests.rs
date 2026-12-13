@@ -28,7 +28,7 @@ fn linked(path: &std::path::Path) -> (Connection, String) {
     let db = db::open(path).unwrap();
     let profile = db::profile(&db).unwrap().id;
     db.execute("INSERT INTO account_link_metadata VALUES(?1,'hosted-one','one@example.test','2026-12-01T00:00:00Z')", [&profile]).unwrap();
-    db.execute("INSERT INTO account_sync_baselines VALUES(?1,'hosted-one','import',?2,?2,?2,?2,'{}',NULL,'2026-12-01T00:00:00Z')", params![profile, BASELINE]).unwrap();
+    db.execute("INSERT INTO account_sync_baselines(local_profile_id,hosted_user_id,choice,idempotency_key,local_fingerprint,hosted_fingerprint,baseline_fingerprint,baseline_json,backup_path,completed_at) VALUES(?1,'hosted-one','import',?2,?2,?2,?2,'{}',NULL,'2026-12-01T00:00:00Z')", params![profile, BASELINE]).unwrap();
     (db, profile)
 }
 
@@ -58,6 +58,7 @@ fn complete(db: &mut Connection, expected: &str, result: char) -> Result<(), Str
         i64::MAX,
         "2026-12-01T15:01:00Z".into(),
         &[],
+        None,
     )
 }
 
@@ -374,7 +375,10 @@ fn a_schema_33_database_upgrades_to_34_in_place_and_keeps_every_row() {
         (rows(&old), old.query_row("SELECT count(*) FROM schema_migrations", [], |row| row.get::<_, i64>(0)).unwrap())
     };
     assert_eq!(before.1, 33);
-    let upgraded = db::open(&path).unwrap();
+    // Migration 0035 (Ticket 410) changes account_sync_baselines, so this upgrade stops at 34;
+    // delta_tests covers 34 to 35.
+    let mut upgraded = db::connect(&path).unwrap();
+    db::migrate(&mut upgraded, &db::MIGRATIONS[..34]).unwrap();
     assert_eq!(db::schema_version(&upgraded).unwrap(), 34);
     assert_eq!(rows(&upgraded), before.0);
     assert_eq!(count(&upgraded, "account_sync_journal"), 0);

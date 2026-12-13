@@ -982,13 +982,7 @@ fn validate_row_write<T>(
 where
     T: StoredRow + PartialEq + DeserializeOwned,
 {
-    let current = db::read::<T>(
-        db,
-        &format!("SELECT * FROM {} WHERE user_id=?1 AND id=?2", T::TABLE),
-        &[profile.to_string().into(), write.id.clone().into()],
-    )?
-    .into_iter()
-    .next();
+    let current = stored_row::<T>(db, profile, &write.id)?;
     let current_json = current.as_ref().map(normalized).transpose()?;
     if current_json.as_ref() != write.expected.as_ref() {
         return Err("A local record changed after sync planning.".into());
@@ -1111,6 +1105,79 @@ fn profile_write(db: &Connection, profile: &str, write: &AccountSyncWrite) -> db
             next["travel_habits_updated_at"].as_str()],
     ).map_err(db::error)?;
     Ok(())
+}
+
+/// The stored row of one synced key as the compare-and-set sees it (design §5.7): `normalized`
+/// of the stored row, or `profile_value` for the profile. None: no row. Settled-key compaction
+/// (`delta.rs`) compares it with the key's new baseline row; it is the value
+/// `validate_row_write` and `profile_write` compare with each write's `expected`.
+pub(super) fn local_entity_value(
+    db: &Connection,
+    profile: &str,
+    kind: AccountSyncEntityKind,
+    id: &str,
+) -> db::Result<Option<Value>> {
+    fn stored<T: StoredRow>(db: &Connection, profile: &str, id: &str) -> db::Result<Option<Value>> {
+        stored_row::<T>(db, profile, id)?.as_ref().map(normalized).transpose()
+    }
+    match kind {
+        AccountSyncEntityKind::Profile => {
+            if id == "profile" { profile_value(db, profile).map(Some) } else { Ok(None) }
+        }
+        AccountSyncEntityKind::Category => stored::<Category>(db, profile, id),
+        AccountSyncEntityKind::Behavior => stored::<Behavior>(db, profile, id),
+        AccountSyncEntityKind::Schedule => stored::<BehaviorSchedule>(db, profile, id),
+        AccountSyncEntityKind::ScheduleSlot => stored::<BehaviorScheduleSlot>(db, profile, id),
+        AccountSyncEntityKind::DefinitionEvent => stored::<BehaviorDefinitionEvent>(db, profile, id),
+        AccountSyncEntityKind::ConfigurationEvent => stored::<BehaviorConfigurationEvent>(db, profile, id),
+        AccountSyncEntityKind::Occurrence => stored::<Occurrence>(db, profile, id),
+        AccountSyncEntityKind::StatusEvent => stored::<OccurrenceStatusEvent>(db, profile, id),
+        AccountSyncEntityKind::TimeSession => stored::<OccurrenceTimeSession>(db, profile, id),
+        AccountSyncEntityKind::ImportRun => stored::<BehaviorLogImportRun>(db, profile, id),
+        AccountSyncEntityKind::Mapping => stored::<BehaviorLogImportRecordMapping>(db, profile, id),
+        AccountSyncEntityKind::ImportedNote => stored::<ImportedNote>(db, profile, id),
+        AccountSyncEntityKind::ImportedIntervention => stored::<ImportedIntervention>(db, profile, id),
+        AccountSyncEntityKind::ReminderDelivery => stored::<ReminderDelivery>(db, profile, id),
+        AccountSyncEntityKind::NoteShortcutState => stored::<NoteShortcutState>(db, profile, id),
+        AccountSyncEntityKind::PlaceLabelSettings => stored::<PlaceLabelSettings>(db, profile, id),
+        AccountSyncEntityKind::PlaceMarker => stored::<PlaceMarker>(db, profile, id),
+        AccountSyncEntityKind::CompletionPlaceLabel => stored::<CompletionPlaceLabel>(db, profile, id),
+        AccountSyncEntityKind::WhereSuggestionDismissal => stored::<WhereSuggestionDismissal>(db, profile, id),
+        AccountSyncEntityKind::DayNote => stored::<DayNote>(db, profile, id),
+        AccountSyncEntityKind::BehaviorSourceLink => stored::<BehaviorSourceLink>(db, profile, id),
+        AccountSyncEntityKind::OccurrenceSourceMatch => stored::<OccurrenceSourceMatch>(db, profile, id),
+        AccountSyncEntityKind::OccurrenceMove => stored::<OccurrenceMove>(db, profile, id),
+        AccountSyncEntityKind::Period => stored::<Period>(db, profile, id),
+    }
+}
+
+/// One stored row of this profile by id: the read `validate_row_write` and `row_write` make.
+fn stored_row<T: StoredRow>(db: &Connection, profile: &str, id: &str) -> db::Result<Option<T>> {
+    Ok(db::read::<T>(
+        db,
+        &format!("SELECT * FROM {} WHERE user_id=?1 AND id=?2", T::TABLE),
+        &[profile.to_string().into(), id.to_string().into()],
+    )?
+    .into_iter()
+    .next())
+}
+
+/// A baseline row's value in the shape `local_entity_value` returns: the same transforms
+/// `normalized` applies to a stored row (no `user_id` or `schedule_range_identity`, instants
+/// at UTC microseconds), applied to the JSON. Settled-key compaction compares the two.
+pub(super) fn normalized_value(value: &Value) -> Value {
+    let Some(object) = value.as_object() else { return value.clone() };
+    let mut output = object.clone();
+    output.remove("user_id");
+    output.remove("schedule_range_identity");
+    for (key, item) in output.iter_mut() {
+        if key.ends_with("_at") || key == "scheduled_for" {
+            if let Some(normalized) = item.as_str().and_then(normalize_utc_instant) {
+                *item = Value::String(normalized);
+            }
+        }
+    }
+    Value::Object(output)
 }
 
 fn profile_value(db: &Connection, profile: &str) -> db::Result<Value> {
@@ -1293,21 +1360,12 @@ fn owned_value(profile: &str, value: &Value) -> db::Result<Value> {
 }
 
 pub(super) fn normalized<T: Serialize>(row: &T) -> db::Result<Value> {
-    let mut value =
+    let value =
         serde_json::to_value(row).map_err(|_| "A local row could not be encoded.".to_string())?;
-    let object = value
-        .as_object_mut()
-        .ok_or("A local row must be an object.")?;
-    object.remove("user_id");
-    object.remove("schedule_range_identity");
-    for (key, item) in object.iter_mut() {
-        if key.ends_with("_at") || key == "scheduled_for" {
-            if let Some(normalized) = item.as_str().and_then(normalize_utc_instant) {
-                *item = Value::String(normalized);
-            }
-        }
+    if !value.is_object() {
+        return Err("A local row must be an object.".into());
     }
-    Ok(value)
+    Ok(normalized_value(&value))
 }
 
 fn normalize_utc_instant(value: &str) -> Option<String> {
@@ -2216,6 +2274,9 @@ mod tests {
             backup_path: Some("/tmp/backup".into()),
             completed_at: "2026-09-01T00:01:00Z".into(),
             writes: vec![deletion.clone()],
+            log_mark: None,
+            row_hashes: None,
+            cursor: None,
         };
         assert!(execute(&mut connection, request(revision + 1, "attempt")).is_err());
         assert!(db::by_id::<Category>(&connection, &profile, &category.id).is_ok());

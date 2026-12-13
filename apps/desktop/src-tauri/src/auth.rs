@@ -249,7 +249,12 @@ pub fn auth_complete_account_sync(
     outbox_high_water: i64,
     completed_at: String,
     day_note_checkpoint_keys: Option<Vec<String>>,
+    log_mark: Option<i64>,
+    row_hashes: Option<Vec<String>>,
+    cursor: Option<serde_json::Value>,
 ) -> Result<(), String> {
+    // Ticket 410: the baseline rows a full round at contract 15 records; absent today.
+    let rows = account::BaselineRows::from_args(log_mark, row_hashes, cursor)?;
     let mut db = store.0.lock().map_err(|_| "SQLite lock is unavailable.")?;
     account::complete_account_sync(
         &mut db,
@@ -261,6 +266,7 @@ pub fn auth_complete_account_sync(
         outbox_high_water,
         completed_at,
         &day_note_checkpoint_keys.unwrap_or_default(),
+        rows,
     )
 }
 

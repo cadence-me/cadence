@@ -183,6 +183,11 @@ pub(super) const MIGRATIONS: &[(i64, &str, &str)] = &[
         "sync_journal_and_command_ledger",
         include_str!("../../../apps/desktop/src-tauri/migrations/0034_sync_journal_and_command_ledger.sql"),
     ),
+    (
+        35,
+        "incremental_account_sync",
+        include_str!("../../../apps/desktop/src-tauri/migrations/0035_incremental_account_sync.sql"),
+    ),
 ];
 
 /// Migrations that rebuild a table other tables reference. SQLite ignores the foreign-key
@@ -211,6 +216,8 @@ pub fn open(path: &Path) -> Result<Connection> {
         recovery::run(&mut db, path)?;
         migrate(&mut db, MIGRATIONS)?;
     }
+    // Ticket 410: a local-only store keeps no change log (design §5.1).
+    super::delta::prune_local_only_log(&db)?;
     Ok(db)
 }
 
@@ -434,6 +441,8 @@ pub fn disconnect_keep_local_copy(db: &mut Connection) -> Result<String> {
         [&profile_id],
     )
     .map_err(error)?;
+    // Ticket 410: the baseline rows went with the baseline; the change log belongs to the link.
+    tx.execute("DELETE FROM sync_local_changes", []).map_err(error)?;
     tx.commit().map_err(error)?;
     Ok(profile_id)
 }
@@ -450,6 +459,8 @@ pub fn disconnect_remove_account_data(db: &mut Connection) -> Result<String> {
     if deleted != 1 {
         return Err("The linked local profile is unavailable.".into());
     }
+    // Ticket 410: the change log belongs to the link (the deletes above logged while it was).
+    tx.execute("DELETE FROM sync_local_changes", []).map_err(error)?;
     if let Some(profile_id) = tx
         .query_row("SELECT id FROM profiles LIMIT 1", [], |row| row.get(0))
         .optional()
@@ -1580,7 +1591,7 @@ mod database_control_tests {
         let digest = "a".repeat(64);
         db.execute("INSERT INTO account_link_metadata VALUES(?1,'hosted-one','one@example.test','2026-09-01T00:00:00Z')", [&profile_id]).unwrap();
         db.execute("INSERT INTO account_first_link_attempts(local_profile_id,hosted_user_id,choice,attempt_id,local_fingerprint,hosted_fingerprint,created_at,pre_attempt_baseline_json) VALUES(?1,'hosted-one','import','attempt',?2,?2,'2026-09-01T00:00:00Z','{\"entities\":[]}')", params![profile_id,digest]).unwrap();
-        db.execute("INSERT INTO account_sync_baselines VALUES(?1,'hosted-one','import',?2,?2,?2,?2,'{}',NULL,'2026-09-01T00:00:00Z')", params![profile_id,digest]).unwrap();
+        db.execute("INSERT INTO account_sync_baselines(local_profile_id,hosted_user_id,choice,idempotency_key,local_fingerprint,hosted_fingerprint,baseline_fingerprint,baseline_json,backup_path,completed_at) VALUES(?1,'hosted-one','import',?2,?2,?2,?2,'{}',NULL,'2026-09-01T00:00:00Z')", params![profile_id,digest]).unwrap();
         db.execute(
             "INSERT INTO sync_cursors VALUES(?1,'account-sync',?2,'2026-09-01T00:00:00Z')",
             params![profile_id, digest],

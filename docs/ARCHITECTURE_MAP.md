@@ -369,7 +369,12 @@ Gotchas:
   in `account::native_command` (`crates/cadence-local-store/src/account.rs`) and a
   Tauri command in `auth.rs`. The sync journal (`sync_journal.rs`, Tauri commands in
   `auth.rs`) and the Occurrence command ledger (`command_ledger.rs`, Tauri commands in
-  `src-tauri/src/command_ledger.rs`) are reached the same way (Ticket 414).
+  `src-tauri/src/command_ledger.rs`) are reached the same way (Ticket 414). The delta sync
+  store commands (Ticket 410: the baseline rows, the change log `sync_local_changes`, SQLite
+  schema 35) are in `crates/cadence-local-store/src/delta.rs` (`delta::native_command`,
+  which `account::native_command` falls through to), with Tauri commands in
+  `src-tauri/src/sync_delta.rs`; their TypeScript shapes are `AccountSyncDeltaStorePort` in
+  `packages/local-runtime/src/ports.ts`.
 - Each mutation runs in one `IMMEDIATE` transaction that also writes the
   `mutation_outbox` row. A repeated `mutationId` replays the stored result.
 - SQLite schema: `src-tauri/migrations/NNNN_*.sql` (the one chain; existing databases
@@ -424,6 +429,12 @@ Gotchas:
   and `rust-toolchain.toml`, not on `apps/desktop/src/**`.
 - A new migration needs its line in `crates/cadence-local-store/migrations.sha256`;
   `npm run desktop:native:test` fails otherwise, and on any second chain.
+- Since migration 0035 every synced table has three `<table>_sync_log_*` triggers. A
+  migration that rebuilds a synced table must recreate them and end with
+  `UPDATE account_sync_baselines SET force_full = 1` (`docs/DESKTOP_DATA_MODEL.md`,
+  "Incremental account sync"); `delta_tests` fails on a missing trigger. A new lookup in
+  `ACCOUNT_SYNC_LOOKUP_FIELDS` needs its indexes on both copies (`delta_tests` checks each
+  query plan) and its row in `delta::LOOKUP_FIELDS`.
 - `rust-toolchain.toml` pins Rust; the CI job and `scripts/desktop-cargo.Dockerfile`
   must name the same version (`tests/rust-toolchain.test.ts`).
 - Tauri npm packages and crates must move together

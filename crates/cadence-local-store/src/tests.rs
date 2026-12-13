@@ -2667,7 +2667,7 @@ fn migration_0030_keeps_dismissals_and_relaxes_only_guess_keys() {
     fixture.db.execute("INSERT INTO place_label_settings(user_id,enabled,retention,enabled_at,updated_at) VALUES(?1,1,'90_days',?2,?2)", params![profile, NOW]).unwrap();
     insert(&fixture.db, "home").unwrap();
     db::migrate(&mut fixture.db, db::MIGRATIONS).unwrap();
-    assert_eq!(db::schema_version(&fixture.db).unwrap(), 34);
+    assert_eq!(db::schema_version(&fixture.db).unwrap(), 35);
     assert_eq!(fixture.count("where_suggestion_dismissals"), 1);
     fixture.db.execute("UPDATE place_label_settings SET enabled=0,enabled_at=NULL", []).unwrap();
     fixture.db.execute("UPDATE where_suggestion_dismissals SET suggestion='anywhere'", []).unwrap();
@@ -2923,7 +2923,7 @@ fn opportunity_migration_rebuilds_tables_and_keeps_every_row_and_child() {
     let before = ["behaviors", "behavior_schedules", "behavior_schedule_slots", "occurrences", "occurrence_status_events", "mutation_outbox", "behavior_configuration_events"]
         .map(|table| (table, fixture.count(table)));
     db::migrate(&mut fixture.db, db::MIGRATIONS).unwrap();
-    assert_eq!(db::schema_version(&fixture.db).unwrap(), 34);
+    assert_eq!(db::schema_version(&fixture.db).unwrap(), 35);
     for (table, count) in before {
         assert_eq!(fixture.count(table), count, "{table}");
     }
@@ -3140,7 +3140,7 @@ fn migration_0029_leaves_every_schema_28_behavior_unanswered() {
     let profile = fixture.profile.clone();
     fixture.db.execute("INSERT INTO behaviors(id,user_id,category_id,title,description,recurrence_rule,scheduled_time,timezone,browser_reminder_enabled,email_reminder_enabled,reminder_offset_minutes,active,created_at,updated_at,archived_at,current_configuration_event_id) VALUES(?1,?2,NULL,'Helmet',NULL,'{\"type\":\"daily\",\"interval\":1}','09:00:00','America/New_York',1,0,0,1,?3,?3,NULL,NULL)", params![id(1), profile, NOW]).unwrap();
     db::migrate(&mut fixture.db, db::MIGRATIONS).unwrap();
-    assert_eq!(db::schema_version(&fixture.db).unwrap(), 34);
+    assert_eq!(db::schema_version(&fixture.db).unwrap(), 35);
     let rows = db::owned::<Behavior>(&fixture.db, &profile).unwrap();
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].alongside, None);
@@ -3481,7 +3481,7 @@ fn periods_create_edit_delete_with_cap_revision_and_tombstone() {
     use super::sync_apply::{AccountSyncEntityKind as Kind, AccountSyncOperation as Op};
     let mut fixture = Fixture::new();
     let profile = fixture.profile.clone();
-    assert_eq!(db::schema_version(&fixture.db).unwrap(), 34);
+    assert_eq!(db::schema_version(&fixture.db).unwrap(), 35);
     let create = |operation: &str, new_id: u32, label: &str, start: &str, end: Option<&str>| {
         json!({"operation":operation,"newId":id(new_id),"label":label,"startOn":start,"endOn":end,"note":null})
     };
@@ -3582,7 +3582,7 @@ fn periods_migration_keeps_existing_rows_and_starts_empty() {
     assert!(fixture.db.prepare("SELECT 1 FROM periods").is_err());
     let behaviors = fixture.count("behaviors");
     db::migrate(&mut fixture.db, db::MIGRATIONS).unwrap();
-    assert_eq!(db::schema_version(&fixture.db).unwrap(), 34);
+    assert_eq!(db::schema_version(&fixture.db).unwrap(), 35);
     assert_eq!(fixture.count("behaviors"), behaviors);
     assert_eq!(fixture.count("periods"), 0);
 }
