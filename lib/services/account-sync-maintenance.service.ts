@@ -8,6 +8,17 @@ export const ACCOUNT_SYNC_PURGE_BATCH_USERS = 100;
 export const ACCOUNT_SYNC_PURGE_MAX_BATCHES = 50;
 export const ACCOUNT_SYNC_MAINTENANCE_TIMEOUT_MS = 8000;
 
+/**
+ * The purge function is not on this database yet (PostgREST PGRST202): the web code ships
+ * before the owner pushes the Ticket 410 migrations. Not a failure: nothing to purge.
+ */
+export class AccountSyncPurgeNotInstalledError extends Error {
+  constructor() {
+    super("The account sync tombstone purge is not installed.");
+    this.name = "AccountSyncPurgeNotInstalledError";
+  }
+}
+
 
 /**
  * Ticket 410 (docs/plans/2026-12-10-incremental-delta-sync.md §2.3): deletes change-index
@@ -24,6 +35,7 @@ export async function purgeAccountSyncTombstones(client: AppSupabaseClient, sign
     const { data, error } = await client
       .rpc("purge_account_sync_tombstones", { p_max_users: ACCOUNT_SYNC_PURGE_BATCH_USERS })
       .abortSignal(signal);
+    if (error && batch === 0 && error.code === "PGRST202") throw new AccountSyncPurgeNotInstalledError();
     if (error) throw new Error("The account sync tombstone purge failed.");
     const purged = typeof data === "number" && Number.isSafeInteger(data) && data >= 0 ? data : 0;
     if (purged === 0) break;
@@ -41,8 +53,12 @@ export async function runAccountSyncMaintenance(
   try {
     const deleted = await purge(controller.signal);
     reportMonitoringEvent({ name: "account_sync_maintenance_completed", context: { tombstones_deleted: deleted } });
-  } catch {
+  } catch (error) {
     try {
+      if (error instanceof AccountSyncPurgeNotInstalledError) {
+        reportMonitoringEvent({ name: "account_sync_maintenance_skipped", context: { reason: "not_installed" } });
+        return;
+      }
       reportMonitoringEvent({
         name: controller.signal.aborted ? "account_sync_maintenance_timed_out" : "account_sync_maintenance_failed",
         severity: "error",

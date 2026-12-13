@@ -3176,6 +3176,12 @@ no exception payloads or success counts and do not advance freshness. Check
 successful-run age within 26 hours; stale or failing maintenance holds activation
 and requires operator attention. Automated alerts are not implemented.
 
+The same daily route purges account sync change-index tombstones older than 90 days
+(Ticket 410). `account_sync_maintenance_completed` records `tombstones_deleted`;
+`account_sync_maintenance_failed` and `account_sync_maintenance_timed_out` carry no detail.
+Until the owner pushes the Ticket 410 migrations, the purge function is missing on the hosted
+database and each run reports `account_sync_maintenance_skipped` (`reason: not_installed`).
+
 Healthy daily runs physically delete expired rows within roughly one extra day;
 failures extend retention. Expired credentials already fail validation. Backup
 retention is separate. Used DCR and CIMD registrations do not expire; retain

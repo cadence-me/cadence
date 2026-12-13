@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import * as monitoring from "@/lib/monitoring/privacy-safe-events";
 import {
   ACCOUNT_SYNC_PURGE_MAX_BATCHES,
+  AccountSyncPurgeNotInstalledError,
   purgeAccountSyncTombstones,
   runAccountSyncMaintenance,
 } from "@/lib/services/account-sync-maintenance.service";
@@ -10,12 +11,12 @@ import {
 vi.mock("@/lib/supabase/admin", () => ({ createServiceRoleClient: () => ({}) }));
 
 /** Ticket 410 (§2.3): the daily route purges change-index tombstones older than 90 days. */
-function rpcClient(results: Array<number | Error>) {
+function rpcClient(results: Array<number | Error | { code: string; message: string }>) {
   const signals: AbortSignal[] = [];
   const rpc = vi.fn((name: string, args: Record<string, unknown>) => {
     void name; void args;
     const next = results.shift() ?? 0;
-    const reply = next instanceof Error ? { data: null, error: next } : { data: next, error: null };
+    const reply = typeof next === "number" ? { data: next, error: null } : { data: null, error: next };
     // The Supabase RPC builder: abortSignal() returns the same awaitable request.
     const request = {
       abortSignal: (signal: AbortSignal) => { signals.push(signal); return request; },
@@ -57,6 +58,18 @@ describe("account sync tombstone purge", () => {
     expect(aborted.rpc).not.toHaveBeenCalled();
     const failing = rpcClient([new Error("private database detail")]);
     await expect(purgeAccountSyncTombstones(failing.client, new AbortController().signal)).rejects.toThrow();
+  });
+
+  it("a purge function missing from the database (PGRST202) is reported as not installed, not as a failure", async () => {
+    const missing = rpcClient([{ code: "PGRST202", message: "Could not find the function public.purge_account_sync_tombstones" }]);
+    await expect(purgeAccountSyncTombstones(missing.client, new AbortController().signal)).rejects.toBeInstanceOf(AccountSyncPurgeNotInstalledError);
+    // After a batch has run, the same code is a real failure.
+    const later = rpcClient([4, { code: "PGRST202", message: "gone" }]);
+    await expect(purgeAccountSyncTombstones(later.client, new AbortController().signal)).rejects.not.toBeInstanceOf(AccountSyncPurgeNotInstalledError);
+    const events = vi.spyOn(monitoring, "reportMonitoringEvent").mockImplementation(() => {});
+    await runAccountSyncMaintenance(async () => { throw new AccountSyncPurgeNotInstalledError(); });
+    expect(events).toHaveBeenCalledTimes(1);
+    expect(events).toHaveBeenCalledWith({ name: "account_sync_maintenance_skipped", context: { reason: "not_installed" } });
   });
 
   it("reports the purged count, or a failure without detail, and never throws", async () => {
