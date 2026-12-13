@@ -4,6 +4,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import {
   PUBLIC_AUTHENTICATED_FUNCTIONS,
   PUBLIC_DATA_API_RELATIONS,
+  PUBLIC_SERVICE_ROLE_FUNCTIONS,
 } from "./supabase-rls-smoke.mjs";
 
 const PROJECT_ROOT = fileURLToPath(new URL("..", import.meta.url));
@@ -46,6 +47,7 @@ export function auditPublicDatabase() {
         p.proname as name,
         has_function_privilege('anon', p.oid, 'execute') as anon_execute,
         has_function_privilege('authenticated', p.oid, 'execute') as authenticated_execute,
+        has_function_privilege('service_role', p.oid, 'execute') as service_role_execute,
         p.prosecdef as security_definer,
         coalesce(p.proconfig, '{}')::text like '%search_path%' as search_path_pinned
       from pg_proc p
@@ -73,10 +75,16 @@ export function auditPublicDatabase() {
     ({ relkind, rls }) => (relkind === "r" || relkind === "p") && !rls,
   );
   const unauthenticatedFunctions = functions.filter(({ anon_execute }) => anon_execute);
-  const authenticatedFunctions = functions
+  // One entry per name: overloads share their registry entry.
+  const authenticatedFunctions = [...new Set(functions
     .filter(({ authenticated_execute }) => authenticated_execute)
-    .map(({ name }) => name)
+    .map(({ name }) => name))]
     .sort();
+  const misgrantedServiceFunctions = PUBLIC_SERVICE_ROLE_FUNCTIONS.filter((name) => {
+    const overloads = functions.filter((candidate) => candidate.name === name);
+    return overloads.length === 0 || overloads.some(({ service_role_execute, authenticated_execute, anon_execute }) =>
+      !service_role_execute || authenticated_execute || anon_execute);
+  });
   const unpinnedDefiners = functions.filter(
     ({ security_definer, search_path_pinned }) =>
       security_definer && !search_path_pinned,
@@ -102,6 +110,9 @@ export function auditPublicDatabase() {
     JSON.stringify([...PUBLIC_AUTHENTICATED_FUNCTIONS].sort())
   ) {
     throw new Error("The authenticated public function inventory differs from the registry.");
+  }
+  if (misgrantedServiceFunctions.length > 0) {
+    throw new Error(`A service-role-only function is missing or executable by another role: ${misgrantedServiceFunctions.join(", ")}.`);
   }
   if (unpinnedDefiners.length > 0) {
     throw new Error("A SECURITY DEFINER function lacks a pinned search path.");

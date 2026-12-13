@@ -39,26 +39,183 @@ export const PUBLIC_DATA_API_RELATIONS = [
   },
   { table: "occurrence_time_sessions", ownerColumn: "user_id" },
   { table: "periods", ownerColumn: "user_id" },
+  // Registered by Ticket 410 (the registry had fallen behind the public schema).
+  // `denied`: the authenticated role has no grant on the relation; the smoke expects a refusal.
+  { table: "account_sync_apply_receipts", ownerColumn: "user_id", selectColumn: "user_id" },
+  { table: "behavior_advisor_estimates", ownerColumn: "user_id", selectColumn: "user_id" },
+  { table: "behavior_move_preferences", ownerColumn: "user_id", selectColumn: "user_id" },
+  { table: "behavior_source_links", ownerColumn: "user_id" },
+  { table: "brief_alongside_asks", ownerColumn: "user_id", selectColumn: "user_id" },
+  { table: "chat_actions", ownerColumn: "user_id" },
+  { table: "chat_confirms", ownerColumn: "user_id" },
+  { table: "chat_conversations", ownerColumn: "user_id" },
+  { table: "chat_messages", ownerColumn: "user_id" },
+  { table: "completion_place_labels", ownerColumn: "user_id" },
+  { table: "connector_completion_state", ownerColumn: "user_id", selectColumn: "user_id" },
+  { table: "connector_connections", ownerColumn: "user_id", selectColumn: "user_id" },
+  { table: "connector_preferences", ownerColumn: "user_id", selectColumn: "user_id" },
+  { table: "daily_calendar_load", ownerColumn: "user_id", selectColumn: "user_id" },
+  { table: "day_notes", ownerColumn: "user_id" },
+  { table: "google_calendar_agent_connections", ownerColumn: "user_id", selectColumn: "user_id" },
+  { table: "google_calendar_agent_preferences", ownerColumn: "user_id", selectColumn: "user_id" },
+  { table: "google_calendar_connections", ownerColumn: "user_id", selectColumn: "user_id" },
+  { table: "google_calendar_preferences", ownerColumn: "user_id", selectColumn: "user_id" },
+  { table: "longitudinal_calendar_reviews", ownerColumn: "user_id" },
+  { table: "move_conflicts", ownerColumn: "user_id" },
+  { table: "move_proposal_answers", ownerColumn: "user_id" },
+  { table: "move_proposals", ownerColumn: "user_id" },
+  { table: "note_shortcut_states", ownerColumn: "user_id" },
+  { table: "occurrence_move_reasons", ownerColumn: "user_id", selectColumn: "user_id" },
+  { table: "occurrence_moves", ownerColumn: "user_id" },
+  { table: "occurrence_source_matches", ownerColumn: "user_id" },
+  { table: "opportunity_proposal_answers", ownerColumn: "user_id" },
+  { table: "opportunity_proposals", ownerColumn: "user_id" },
+  { table: "place_label_settings", ownerColumn: "user_id" },
+  { table: "place_markers", ownerColumn: "user_id" },
+  { table: "recorded_activities", ownerColumn: "user_id" },
+  { table: "travel_leave_reminder_settings", ownerColumn: "user_id", selectColumn: "user_id" },
+  { table: "travel_leave_reminders", ownerColumn: "user_id" },
+  { table: "travel_place_cache", ownerColumn: "user_id", selectColumn: "user_id" },
+  { table: "travel_route_global_quota", ownerColumn: null, denied: true },
+  { table: "travel_route_owner_quota", ownerColumn: "user_id", selectColumn: "user_id" },
+  { table: "travel_settings", ownerColumn: "user_id", selectColumn: "user_id" },
+  { table: "travel_spend_global_day", ownerColumn: null, denied: true },
+  { table: "travel_spend_owner_month", ownerColumn: "user_id", selectColumn: "user_id" },
+  { table: "where_suggestion_dismissals", ownerColumn: "user_id" },
 ];
 
+// Every public function the authenticated role may execute (one entry per name; overloads
+// share it). Ticket 410 brought the list up to date with the public schema.
 export const PUBLIC_AUTHENTICATED_FUNCTIONS = [
+  "acquire_advisor_day_context_read",
+  "add_opportunity_occurrence",
+  "advisor_next_tip",
+  "advisor_react_tip",
+  "advisor_read_pairing_evidence",
+  "advisor_recent_tips",
+  "agent_brief_refresh_funded",
+  "agent_ensure_grant",
+  "agent_run_finish",
+  "agent_run_start",
+  "agent_run_store_content",
+  "answer_behavior_change_proposal",
+  "answer_move_proposal",
+  "answer_opportunity_proposal",
+  "apply_account_sync_plan",
+  "apply_behaviorlog_import",
   "apply_behaviorlog_restore_with_configuration_events",
+  "apply_connector_completion",
   "apply_occurrence_generation_plan",
+  "apply_occurrence_mark_detail",
   "apply_occurrence_status_transition",
+  "apply_parent_slot_status_transition",
+  "attach_source_activity",
+  "attach_unlinked_source_activity",
+  "begin_daily_brief",
   "bind_behaviorlog_restore_apply_payload",
+  "coach_behavior_change_state",
+  "coach_day_loads",
+  "coach_propose_behavior_change",
+  "coach_read_signals",
+  "coach_record_day_load",
+  "coach_record_signals",
+  "coach_tip_history",
+  "coach_write_tips",
+  "commit_note_shortcut_state",
   "consume_launch_rate_limit",
+  "consume_travel_route_quota",
+  "count_google_calendar_ai_chats",
+  "create_behavior_group_with_schedule_graphs",
   "create_behavior_with_schedule_graph",
   "create_period",
   "create_period_if_absent",
   "delete_period",
+  "finish_daily_brief",
   "get_export_page_read_bundle",
+  "get_export_page_summary",
+  "integration_apply_day_note_write",
   "integration_apply_period_write",
+  "integration_apply_write",
+  "integration_find_external_reference",
+  "integration_idempotency_begin",
+  "integration_idempotency_complete",
+  "integration_idempotency_release",
+  "integration_link_external_reference",
+  "integration_list_external_references",
+  "integration_lock_write",
+  "integration_record_activity",
+  "keep_moved_occurrence",
+  "leave_reminder_google_subject",
   "list_my_occurrence_time_session_history",
   "list_my_occurrence_time_sessions",
+  "manage_categories",
   "mark_occurrence_sync_fresh_if_configuration_current",
+  "move_occurrence_for_day",
+  "move_occurrence_to_date",
+  "oauth_approve_consent",
+  "oauth_finish_pending",
+  "oauth_list_activity",
+  "oauth_list_grants",
+  "oauth_read_pending",
+  "oauth_revoke_grant",
+  "read_account_sync_changes",
+  "read_account_sync_digest",
+  "read_account_sync_snapshot",
+  "read_advisor_analysis_snapshot",
+  "read_advisor_cadence_revision",
+  "read_advisor_cadence_snapshot",
+  "read_ai_settings",
+  "read_behavior_change_proposal",
+  "read_daily_brief_preferences",
+  "read_daily_brief_tip_history",
+  "read_day_note_shortcut_context",
+  "read_note_shortcut_context",
+  "record_brief_move_proposals",
+  "record_brief_opportunity_proposals",
+  "record_daily_brief_tip",
+  "record_occurrence_move_reason",
+  "release_advisor_day_context_read",
+  "release_daily_brief",
+  "remove_opportunity_occurrence",
+  "remove_source_match",
+  "reorder_sub_behaviors",
+  "reserve_agent_spend",
+  "reserve_travel_provider_spend",
+  "revert_occurrence_move",
+  "save_ai_settings",
+  "save_daily_brief",
+  "save_daily_brief_preferences",
+  "save_daily_brief_preferences_v2",
+  "save_daily_brief_preferences_v3",
+  "save_daily_brief_preferences_v4",
+  "save_day_note",
+  "save_day_note_with_shortcut",
+  "save_place_label_settings",
+  "set_behavior_default_length",
+  "set_behavior_move_preference",
+  "set_behavior_opportunity_preference",
+  "settle_agent_spend",
+  "sync_move_conflicts",
+  "update_behavior_group_with_schedule_graphs",
   "update_behavior_with_schedule_graph",
+  "update_occurrence_note_with_shortcut",
   "update_period",
   "update_profile_and_behavior_timezones_with_config_events",
+  "upsert_behavior_advisor_estimates",
+  "withdraw_brief_move_proposal",
+  "withdraw_brief_opportunity_proposal",
+];
+
+// Maintenance functions that must stay service-role only: the audit checks that each exists,
+// that the service role may execute it and that anon and authenticated may not.
+export const PUBLIC_SERVICE_ROLE_FUNCTIONS = [
+  "oauth_purge_expired",
+  "purge_account_sync_tombstones",
+  "purge_ended_brief_move_text",
+  "purge_ended_daily_brief_days",
+  "purge_expired_agent_run_contents",
+  "purge_expired_completion_place_labels",
+  "purge_expired_google_calendar_ai_data",
 ];
 
 export function readSmokeConfig(env = process.env, envFilePath = ENV_FILE) {
@@ -346,6 +503,9 @@ async function main() {
     assertions.push(
       ...(await assertAnonymousTimeSessionRpcDenial(config)),
     );
+    assertions.push(
+      ...(await assertAccountSyncDeltaRpcIsolation({ config, clientA, userA, userB })),
+    );
 
     summary = summarizeSmokeResult({
       runId,
@@ -364,7 +524,16 @@ async function assertEveryExposedRelationRejectsCrossAccountAccess(
 ) {
   const assertions = [];
 
-  for (const { table, ownerColumn, selectColumn = "id" } of PUBLIC_DATA_API_RELATIONS) {
+  for (const { table, ownerColumn, selectColumn = "id", denied = false } of PUBLIC_DATA_API_RELATIONS) {
+    if (denied) {
+      const refused = await client.from(table).select("*").limit(1);
+      // PostgREST leaves a relation the role cannot read out of its schema cache (PGRST205).
+      if (refused.error?.code !== "PGRST205") {
+        assertPermissionDenied(refused.error, `reading ${table} without a grant`);
+      }
+      assertions.push(`${table}_select_denied`);
+      continue;
+    }
     const read = await client
       .from(table)
       .select(selectColumn)
@@ -1374,6 +1543,30 @@ async function assertTimeSessionRpcIsolation(input) {
   assertions.push("time_session_history_invalid_inputs");
 
   return assertions;
+}
+
+// Ticket 410: the delta read and digest are the caller's own; the tombstone purge is the
+// maintenance job's alone.
+async function assertAccountSyncDeltaRpcIsolation({ config, clientA, userA, userB }) {
+  const anonymous = createSupabase(config.url, config.publishableKey);
+  const epoch = "00000000-0000-4000-8000-000000000000";
+  assertRpcRejected(await anonymous.rpc("read_account_sync_changes", { p_contract: 15, p_epoch: epoch, p_after: 0 }), "anonymous delta read");
+  assertRpcRejected(await anonymous.rpc("read_account_sync_digest", { p_contract: 15 }), "anonymous digest read");
+  assertRpcRejected(await anonymous.rpc("purge_account_sync_tombstones", { p_max_users: 1 }), "anonymous tombstone purge");
+  assertRpcRejected(await clientA.rpc("purge_account_sync_tombstones", { p_max_users: 1 }), "authenticated tombstone purge");
+  const snapshot = await clientA.rpc("read_account_sync_snapshot", { contract: 15 });
+  assertNoError(snapshot.error, "reading the contract-15 snapshot");
+  const changes = await clientA.rpc("read_account_sync_changes", { p_contract: 15, p_epoch: snapshot.data.cursor.epoch, p_after: 0, p_max_rows: 5000 });
+  assertNoError(changes.error, "reading the delta");
+  if (changes.data.userId !== userA.id || JSON.stringify(changes.data.changes).includes(userB.id)) {
+    throw new Error("The delta read returned another account's rows.");
+  }
+  const digest = await clientA.rpc("read_account_sync_digest", { p_contract: 15 });
+  assertNoError(digest.error, "reading the digest");
+  if (digest.data.epoch !== snapshot.data.cursor.epoch) {
+    throw new Error("The digest read another account's head.");
+  }
+  return ["account_sync_delta_anon_denied", "account_sync_digest_anon_denied", "account_sync_purge_denied", "account_sync_delta_owner_rows"];
 }
 
 async function assertAnonymousTimeSessionRpcDenial(config) {
