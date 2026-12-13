@@ -50,8 +50,8 @@ const LOOKUP_ROUNDS_LIMIT = 100;
 const HOSTED_CHANGED = "The hosted account changed during synchronization.";
 const FORCE_FULL_HINT = "account_sync_force_full";
 const DEADLINE_MESSAGE = "The account synchronization attempt exceeded 30 seconds.";
-const INVALID_CHANGES = "The hosted account changes are invalid.";
-const INVALID_RESULT = "Hosted account synchronization returned an invalid result.";
+/** A malformed feed or digest reply reuses the snapshot read's text: no new person-visible string. */
+const INVALID_CHANGES = "The hosted account snapshot is invalid.";
 
 /** Why a round ran full (design §5.5). Logged with every full round the delta path hands over. */
 export type AccountSyncFullReason =
@@ -245,7 +245,7 @@ async function auditHostedDigest(ports: AccountSyncPorts, context: AccountSyncDe
   let reply: unknown;
   try { reply = await ports.http.readDigest!({ contract: ACCOUNT_SYNC_CONTRACT, cancellation }); }
   catch (error) { if (isRecord(error) && error.code === "PGRST202") return "skipped"; throw error; }
-  if (!isRecord(reply) || typeof reply.digest !== "string") throw new Error("The hosted account digest is invalid.");
+  if (!isRecord(reply) || typeof reply.digest !== "string") throw new Error(INVALID_CHANGES);
   // The head moved since the delta read: the two digests describe different cursors.
   if (reply.epoch !== cursor.epoch || reply.cursor !== cursor.seq) return "skipped";
   const checkedAt = ports.clock.now();

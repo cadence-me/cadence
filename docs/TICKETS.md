@@ -21917,7 +21917,7 @@ Status: complete (part C of four). December 13, 2026. Implements design §8.3 st
 | Marketing | None. |
 | Future mobile | The round is in the shared runtime behind ports, so the iPhone host gets it by giving the same store and hosted ports. |
 
-Messaging impact: none. No new person-visible string. Refusals reuse "The hosted account changed during synchronization.", "The hosted account changes are invalid." and "Hosted account synchronization returned an invalid result.".
+Messaging impact: none. No new person-visible string. Refusals reuse "The hosted account changed during synchronization."; a malformed change feed or digest reply reuses "The hosted account snapshot is invalid." (a malformed apply reply is a lost reply and runs full, PC4).
 
 Rules: the runtime holds SYNC-02, SYNC-03, SYNC-07, SYNC-08, SYNC-09 and SYNC-10 as named constants in `account-sync-delta.ts`. The register's "where" column names them.
 

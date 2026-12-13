@@ -28,6 +28,7 @@ import { createLocalBehaviorStore } from "../apps/desktop/src/local-behavior.ser
 import { createLocalCategoryAction } from "../apps/desktop/src/local-category.service";
 import { ensureLocalOccurrencesFresh } from "../apps/desktop/src/local-generation.service";
 import { markLocalOccurrence, saveLocalOccurrenceNote, trackLocalOccurrence } from "../apps/desktop/src/local-occurrence.service";
+import { saveLocalDayNote } from "../apps/desktop/src/local-day-note.service";
 import { localCommand } from "../apps/desktop/src/local-store";
 import { reconcileLocalFromHosted } from "@cadence/local-runtime/first-link";
 
@@ -486,6 +487,74 @@ describe("the delta round over an in-memory store", () => {
     expect(journal.entry).toBeNull();
   });
 
+  it("a key in W whose copies differ only where sameShape bridges writes nothing and is compacted; the audit appends nothing for it (§5.6, I2)", async () => {
+    const { feed, journal, delta, ports } = memoryWorld();
+    const key = keyOf("configuration_event", "cfg-b1");
+    const preTravel = delta.local.get(key)!;
+    // The September 22 hosted travel migration canonicalized the account's row, and a full round
+    // recorded it as the baseline; this Mac still holds the pre-travel shape.
+    const canonical: AccountSyncEntity = { ...preTravel, value: { ...(preTravel.value as Record<string, Json>), changed_fields: ["location_text"], next_configuration: { location_text: null } } };
+    for (const graph of [feed.rows, delta.baseline]) graph.set(key, canonical);
+    expect(valueText(preTravel.value)).not.toBe(valueText(canonical.value));
+    expect(accountSyncSame(preTravel, canonical)).toBe(true);
+    // A log entry for the key: L differs from B and H only where sameShape bridges.
+    delta.edit("configuration_event", "cfg-b1", preTravel.value);
+    const round = await planned(ports);
+    expect(round.workingKeys).toContainEqual(["configuration_event", "cfg-b1"]);
+    expect(round.plan.hostedWrites).toEqual([]);
+    expect(round.plan.localWrites).toEqual([]);
+    await expect(synchronizeAccountDelta(ports, PROFILE, async () => undefined)).resolves.toMatchObject({ status: { state: "current" } });
+    expect(feed.deltaApplies).toBe(0);
+    expect(journal.entry).toBeNull();
+    expect(delta.local.get(key)).toEqual(preTravel);
+    expect((await delta.readSyncDeltaContext()).logKeyCount).toBe(0);
+
+    // The audit's hashes differ (row hashes keep raw values), but the two copies are same.
+    const snapshot = { ...emptyPortabilitySnapshot(), configurationEvents: [preTravel.value] } as unknown as ReturnType<typeof emptyPortabilitySnapshot>;
+    const localProfile = portabilityEntities(snapshot).find((row) => row.kind === "profile")!;
+    Object.assign(ports.store, { readImportSnapshot: async () => snapshot });
+    delta.readSyncBaselineHashes = async () => ({ rows: [["configuration_event", "cfg-b1", accountSyncRowHash(canonical)], ["profile", "profile", accountSyncRowHash(localProfile)]] });
+    const read = vi.spyOn(delta, "readSyncRows");
+    await expect(auditAccountSyncLog(ports, PROFILE)).resolves.toEqual([]);
+    expect(read).toHaveBeenCalledWith(expect.objectContaining({ keys: [["configuration_event", "cfg-b1"]] }));
+    expect(delta.appended).toEqual([[]]);
+    expect((await delta.readSyncDeltaContext()).logKeyCount).toBe(0);
+  });
+
+  it("adds the keys the plan minted to workingKeys, so every hosted write is a working key and the apply succeeds (I6)", async () => {
+    const { feed, delta, ports } = memoryWorld();
+    // A title edit without its history event: the merge writes the definition event itself.
+    delta.edit("behavior", "b1", { ...(delta.local.get(keyOf("behavior", "b1"))!.value as Record<string, Json>), title: "Stretch (Mac)" });
+    const round = await planned(ports);
+    const minted = round.plan.hostedWrites.filter((write) => write.kind === "definition_event");
+    expect(minted).toHaveLength(1);
+    expect(feed.rows.has(keyOf("definition_event", minted[0]!.id))).toBe(false);
+    expect(round.workingKeys).toContainEqual(["definition_event", minted[0]!.id]);
+    await expect(synchronizeAccountDelta(ports, PROFILE, async () => undefined)).resolves.toMatchObject({ status: { state: "current" } });
+    expect(feed.deltaApplies).toBe(1);
+    expect(feed.rows.get(keyOf("definition_event", minted[0]!.id))?.value).toMatchObject({ next_title: "Stretch (Mac)", reason: "account_sync_merge" });
+    expect(delta.baseline.has(keyOf("definition_event", minted[0]!.id))).toBe(true);
+  });
+
+  it.each([
+    // The rows across pages exceed SYNC-02 although the first page's own count did not.
+    ["rows", (index: number) => Array.from({ length: index === 0 ? 15_000 : 6_000 }, (_, row) => ({ kind: "category", id: `c-${index}-${row}`, value: null }))],
+    // The bytes read across pages exceed 16 MiB although each page is under it.
+    ["bytes", (index: number) => [{ kind: "category", id: `c-${index}`, value: { id: `c-${index}`, name: "x".repeat(9 * 1024 * 1024) } }]],
+  ] as const)("counts the hosted change %s page by page and runs full once they pass SYNC-02", async (_measure, changes) => {
+    const world = memoryWorld();
+    const base = world.feed.seq;
+    const pages: number[] = [];
+    Object.assign(world.ports.http, { readChanges: async ({ after }: { after: number }) => {
+      const index = after - base;
+      pages.push(index);
+      return { schemaVersion: 1, userId: USER, contract: ACCOUNT_SYNC_CONTRACT, epoch: world.feed.epoch, head: base + 2, floor: 0, status: "ok",
+        nextCursor: after + 1, complete: index === 1, remaining: 0, changes: changes(index) };
+    } });
+    await expect(planAccountSyncDeltaRound(world.ports, PROFILE, never, false)).resolves.toEqual({ full: "hosted_delta_large" });
+    expect(pages).toEqual([0, 1]);
+  });
+
   it("the local audit drops a candidate whose copies are same and appends one that is not (§5.6)", async () => {
     const snapshot = { ...emptyPortabilitySnapshot(), categories: [
       { id: "cat-a", user_id: PROFILE, name: "Renamed", description: null, sort_order: 0, created_at: "2026-12-01T00:00:00.000000Z", updated_at: "2026-12-02T00:00:00.000000Z" },
@@ -530,7 +599,7 @@ async function editCategories(fields: Record<string, string>) {
 }
 const categoryId = async (name: string) => (await localCommand("readCategories", { profileId: (await localCommand("readProfile", {})).id })).find((row) => row.name === name)?.id;
 
-async function realWorldSetup(options: { link?: "store" | "runtime" } = {}) {
+async function realWorldSetup(options: { link?: "store" | "runtime"; duringLink?: (profileId: string) => Promise<void> } = {}) {
   store = new MacStore("delta");
   await store.create();
   const mac = store;
@@ -561,7 +630,8 @@ async function realWorldSetup(options: { link?: "store" | "runtime" } = {}) {
     // The runtime's first link (B4): its baseline rows carry the local read's log mark and the hosted cursor.
     const firstLinkPorts = { ...ports(), firstLinkStore: {
       beginFirstLink: async () => { throw new Error("Not used."); },
-      applyFirstLinkAccountSync: async (input: Record<string, unknown>) => { await localCommand("applyFirstLinkAccountSync", input as never); },
+      // `duringLink`: an edit after the link's local read and before its local commit.
+      applyFirstLinkAccountSync: async (input: Record<string, unknown>) => { await options.duringLink?.(profile.id); await localCommand("applyFirstLinkAccountSync", input as never); },
       createProtectedBackup: async () => { throw new Error("Not used."); }, readBehaviorLogFiles: async () => [],
     }, firstLinkHttp: { hasAppliedImport: async () => false, insertImportRun: async () => undefined, applyBehaviorLogImport: async () => ({}) } };
     const linked = await reconcileLocalFromHosted(firstLinkPorts, profile.id, USER, feed.snapshot(), snapshot, "ignore", "delta-attempt", fingerprint, fingerprint, null,
@@ -818,6 +888,28 @@ describe.skipIf(!process.env.CADENCE_SQLITE_CONTRACT)("delta rounds against the 
       expect(hostedNames(world)).toEqual(expect.arrayContaining(["Office", "Travel"]));
       await expectConverged(world);
     });
+
+    it("a version-1 entry (Ticket 408) recovers as a full entry; the next round is full (no_cursor) and converges", async () => {
+      const world = await realWorldSetup();
+      await editCategories({ intent: "create", name: "Travel" });
+      // A full round whose reply was lost, its entry rewritten as a build before Ticket 410 wrote it.
+      world.faults.next = "reply_lost";
+      await expect(synchronizeAccount(world.ports(), world.profileId, { deltaRounds: false })).resolves.toEqual({ state: "offline" });
+      const fields = { ...(await journalEntry()) } as Record<string, unknown>;
+      expect(fields).toMatchObject({ schemaVersion: 2, mode: "full" });
+      delete fields.mode;
+      await tauriBridge.invoke("auth_write_sync_journal", { entry: { ...fields, schemaVersion: 1 } });
+      expect(await journalEntry()).toMatchObject({ schemaVersion: 1 });
+      expect(world.feed.commits).toBe(1);
+      world.events.length = 0;
+      await expect(sync(world)).resolves.toMatchObject({ state: "current" });
+      await expect(journalEntry()).resolves.toBeNull();
+      expect(world.feed.commits).toBe(1);
+      expect(world.feed.deltaApplies).toBe(0);
+      expect(rounds(world.events)).toEqual([{ mode: "full", reason: "no_cursor" }]);
+      expect(hostedNames(world)).toContain("Travel");
+      await expectConverged(world);
+    });
   });
 
   describe("audits (design §5.6, SYNC-07)", () => {
@@ -908,6 +1000,23 @@ describe.skipIf(!process.env.CADENCE_SQLITE_CONTRACT)("delta rounds against the 
     await expect(sync(world)).resolves.toMatchObject({ state: "current" });
     expect(rounds(world.events)).toEqual([{ mode: "delta", state: "current" }]);
     expect(hostedNames(world)).toContain("Travel");
+    await expectConverged(world);
+  });
+
+  it("the first round after a first link is a delta round over an edit made during the link (a day note has no revision guard)", async () => {
+    const note = "Saved during the link";
+    const world = await realWorldSetup({ link: "runtime", duringLink: async (profileId) => {
+      await saveLocalDayNote(profileId, { localDate: "2026-12-10", expectedNote: "", note }, Temporal.Now.instant());
+    } });
+    // The link compacted the log at the mark it read before the local rows: the day note's entry stays.
+    const ctx = await deltaContext(world);
+    expect(ctx).toMatchObject({ forceFull: false, cursor: { epoch: world.feed.epoch, seq: world.feed.seq, contract: ACCOUNT_SYNC_CONTRACT } });
+    expect(ctx.logKeys.map(([kind]) => kind)).toContain("day_note");
+    expect(world.feed.list().some((row) => row.kind === "day_note")).toBe(false);
+    await expect(sync(world)).resolves.toMatchObject({ state: "current" });
+    expect(rounds(world.events)).toEqual([{ mode: "delta", state: "current" }]);
+    expect(world.feed.list().find((row) => row.kind === "day_note")?.value).toMatchObject({ local_date: "2026-12-10", note });
+    expect((await deltaContext(world)).logKeyCount).toBe(0);
     await expectConverged(world);
   });
 });
