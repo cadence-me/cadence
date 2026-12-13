@@ -213,8 +213,11 @@ export async function auditAccountSyncLog(ports: AccountSyncPorts, profileId: st
   const { rows } = await delta.readSyncBaselineHashes({ profileId });
   const baselineHashes = new Map(rows.map(([kind, id, hash]) => [keyText(kind, id), hash]));
   const candidates = new Map<string, AccountSyncKey>();
+  // A key the log already holds needs no second entry.
+  const logged = new Set((context?.logKeys ?? []).map(([kind, id]) => keyText(kind, id)));
   for (const entity of local) if (baselineHashes.get(keyText(entity.kind, entity.id)) !== localHashes.get(keyText(entity.kind, entity.id))) candidates.set(keyText(entity.kind, entity.id), [entity.kind, entity.id]);
   for (const [kind, id] of rows) if (!localHashes.has(keyText(kind, id))) candidates.set(keyText(kind, id), [kind, id]);
+  for (const key of logged) candidates.delete(key);
   // 3. Drop a candidate whose two copies, read together, are same: I2 is stated under same.
   const keys: AccountSyncKey[] = [];
   if (candidates.size) {
@@ -272,7 +275,7 @@ export type PlannedDeltaRound = Readonly<{
   idempotencyKey: string;
   fingerprints: Readonly<{ baseline: string; local: string; hosted: string; merged: string }>;
 }>;
-type PlanResult = Readonly<{ round: PlannedDeltaRound }> | DeltaRoundOutcome;
+export type PlanResult = Readonly<{ round: PlannedDeltaRound }> | DeltaRoundOutcome;
 
 type Closure = Readonly<{ keys: readonly AccountSyncKey[]; copies: readonly AccountSyncCopies[]; logMark: number }> | Readonly<{ full: AccountSyncFullReason }>;
 
@@ -335,7 +338,12 @@ async function spineReferences(ports: AccountSyncPorts, profileId: string, chang
   return accountSyncSortedKeys(found);
 }
 
-async function planDeltaRound(ports: AccountSyncPorts, profileId: string, cancellation: Cancellation, firstAttempt: boolean): Promise<PlanResult> {
+/**
+ * Plans one delta round without writing to hosted: the round, or its status (nothing to plan,
+ * conflicts), or the reason to run full. `firstAttempt` runs the due audits (§5.6); a replan
+ * after a refusal skips them. Exported for tests.
+ */
+export async function planAccountSyncDeltaRound(ports: AccountSyncPorts, profileId: string, cancellation: Cancellation, firstAttempt = true): Promise<PlanResult> {
   const delta = ports.store.delta!;
   let context = await delta.readSyncDeltaContext({ profileId });
   let precondition = deltaPrecondition(context);
@@ -615,7 +623,7 @@ export async function synchronizeAccountDelta(ports: AccountSyncPorts, profileId
   for (let attempt = 0; ; attempt++) {
     const planned = await deadline(ports, async (cancellation) => {
       if (attempt === 0) await recover();
-      return planDeltaRound(ports, profileId, cancellation, attempt === 0);
+      return planAccountSyncDeltaRound(ports, profileId, cancellation, attempt === 0);
     });
     if (!("round" in planned)) return planned;
     const committed = await commitDeltaRound(ports, profileId, planned.round);

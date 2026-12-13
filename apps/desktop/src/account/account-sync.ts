@@ -139,7 +139,8 @@ export const macAccountSyncLog: LogPort = {
       const key = detail?.mode === "delta" ? `delta:${String(detail.state)}` : `full:${String(detail?.reason)}`;
       roundTally.set(key, (roundTally.get(key) ?? 0) + 1);
     }
-    if (import.meta.env?.DEV && import.meta.env?.CADENCE_SYNC_ROUND_LOG === "1") console.info(`[account-sync] ${event} ${JSON.stringify(detail ?? {})}`);
+    const env = import.meta.env as unknown as Record<string, unknown> | undefined;
+    if (env?.DEV && env.CADENCE_SYNC_ROUND_LOG === "1") console.info(`[account-sync] ${event} ${JSON.stringify(detail ?? {})}`);
   },
 };
 
