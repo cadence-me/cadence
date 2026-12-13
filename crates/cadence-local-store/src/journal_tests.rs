@@ -133,11 +133,22 @@ fn the_journal_refuses_another_account_another_profile_an_unlinked_store_and_an_
 }
 
 #[test]
-fn the_journal_refuses_an_entry_over_64_mib() {
+fn the_journal_keeps_a_first_link_of_a_40_mib_account_and_refuses_an_entry_over_256_mib() {
     let path = database("cap");
     let (mut db, profile) = linked(&path);
-    let mut large = entry(&profile, 'a');
-    large["padding"] = json!("x".repeat(64 * 1024 * 1024));
+    // A first-link hydrate carries the merged snapshot and a write for each hosted row: about
+    // twice the account, which a 64 MiB bound on the whole entry refused.
+    let row = json!({"timezone": "UTC", "note": "x".repeat(40 * 1024 * 1024)});
+    let mut hydrate = entry(&profile, 'a');
+    hydrate["mergedEntities"] = json!([{"kind": "profile", "id": "profile", "value": row}]);
+    hydrate["localWrites"] = json!([{"kind": "profile", "id": "profile", "operation": "upsert", "expected": null, "value": row}]);
+    hydrate["firstLink"] = json!(true);
+    sync_journal::write_sync_journal(&mut db, &hydrate).unwrap();
+    assert_eq!(count(&db, "account_sync_journal"), 1);
+    drop(hydrate);
+    db.execute("DELETE FROM account_sync_journal", []).unwrap();
+    let mut large = entry(&profile, 'b');
+    large["padding"] = json!("x".repeat(256 * 1024 * 1024));
     assert_eq!(sync_journal::write_sync_journal(&mut db, &large).unwrap_err(), SAVE);
     assert_eq!(count(&db, "account_sync_journal"), 0);
     drop(db);

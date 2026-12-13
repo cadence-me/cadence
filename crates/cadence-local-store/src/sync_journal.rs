@@ -13,8 +13,14 @@ use serde_json::Value;
 
 const SAVE: &str = "Account synchronization state could not be saved.";
 const READ: &str = "Account synchronization state could not be read.";
-/// The same bound the store puts on a saved baseline and an import plan.
-const MAX_ENTRY_BYTES: usize = 64 * 1024 * 1024;
+/// The account synchronization contract's snapshot bound, which the store also puts on a
+/// saved baseline and an import plan.
+const SNAPSHOT_BYTES: usize = 64 * 1024 * 1024;
+/// An entry carries four row sets drawn from snapshots within that bound: the merged snapshot,
+/// the local rows, and the local and hosted writes (each write an expected row and a value). A
+/// first link is about twice its account, and a sync that rewrites every row on one side about
+/// four times, so the entry is bounded at four snapshots, not one.
+const MAX_ENTRY_BYTES: usize = 4 * SNAPSHOT_BYTES;
 
 /// Writes (replaces) the profile's entry. Refuses an entry for an account or a profile other
 /// than the linked one.

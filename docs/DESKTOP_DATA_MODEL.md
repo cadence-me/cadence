@@ -1215,10 +1215,17 @@ store differs from the plan below:
 - `auth_read_sync_journal` returns the entry only for the current link (the row's profile and
   account are the linked ones), so an entry never outlives its link.
 - Every journal refusal (another account or profile, no link, an entry that lacks a field the
-  table needs, a key that is not 64 characters, more than 64 MiB) is "Account synchronization
+  table needs, a key that is not 64 characters, more than 256 MiB) is "Account synchronization
   state could not be saved."; a read failure is "Account synchronization state could not be
-  read.". The 64 MiB bound is the one the store already puts on a saved baseline and an
-  import plan.
+  read.".
+- The entry is bounded at 256 MiB, four times the 64 MiB account snapshot bound (the bound
+  the store also puts on a saved baseline and an import plan), not at 64 MiB as planned
+  below. The entry holds the merged snapshot and the writes as well as the local rows: a
+  first-link hydrate or import is about twice its account, and a sync that rewrites every row
+  on one side about four times, since each write carries an expected row and a value. A 64 MiB
+  bound on the whole entry refused the first link of an account between about 32 and 64 MiB,
+  which the in-memory journal accepted. The contract line protocol and the C interface still
+  refuse any request over 64 MiB.
 - `occurrence_command_record` uses `INSERT ... ON CONFLICT (local_profile_id, command_id) DO
   NOTHING`, not `INSERT OR IGNORE`: the first record still wins, but SQLite's `OR IGNORE` also
   skips a row that fails a CHECK, so an unknown operation or a short fingerprint would be
@@ -1242,7 +1249,7 @@ store differs from the plan below:
    `hosted_user_id TEXT NOT NULL`, `idempotency_key TEXT NOT NULL CHECK (length(idempotency_key) = 64)`,
    `merged_fingerprint TEXT NOT NULL`, `baseline_fingerprint TEXT NOT NULL`,
    `entry_json TEXT NOT NULL CHECK (json_valid(entry_json))` (the whole `SyncJournalEntry`,
-   at most 64 MiB like an import plan), `created_at TEXT NOT NULL`; `STRICT`. Commands:
+   at most 64 MiB like an import plan; built as 256 MiB, see above), `created_at TEXT NOT NULL`; `STRICT`. Commands:
    - `auth_write_sync_journal { entry: SyncJournalEntry }` → `null`. One `IMMEDIATE`
      transaction: `INSERT OR REPLACE` for the profile. Refuses an entry whose
      `accountLinkId` is not the linked account ("Account synchronization state could not be
