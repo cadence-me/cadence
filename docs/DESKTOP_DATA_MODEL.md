@@ -1516,7 +1516,10 @@ rows, which clears the cursor, so the next round is full.
 | `local_finish_refused`, `invalid_reply` | The local commit was refused or the reply was invalid (lost-reply baseline above) |
 
 A plain refusal clears the journal entry and replans once from the new head. A delta round
-that fails (offline, a store error) fails as today and retries; it does not fall back.
+that goes offline fails as today and retries; it does not fall back. A store error while the
+working set closes, or a local row the log audit cannot compose, is a planner fault: it sets
+`force_full` and runs full (`planner_error`). A hinted refusal of a journal replay also sets
+`force_full`.
 
 **Audits (design §5.6, SYNC-07).** Both run when the last run is absent, older than 24 hours,
 or in the future (a clock that went back), only in delta-eligible rounds.

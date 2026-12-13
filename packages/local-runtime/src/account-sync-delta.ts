@@ -352,7 +352,9 @@ export async function planAccountSyncDeltaRound(ports: AccountSyncPorts, profile
   // keys it appends are merged by this round.
   if (firstAttempt && accountSyncAuditDue(context!.auditCheckedAt, ports.clock.now())) {
     if (cancellation.cancelled) throw new Error(DEADLINE_MESSAGE);
-    await auditAccountSyncLog(ports, profileId, context!);
+    // A local row the audit cannot compose is a planner fault: a full round, never a new message.
+    try { await auditAccountSyncLog(ports, profileId, context!); }
+    catch (error) { return plannerFault(ports, error); }
     context = await delta.readSyncDeltaContext({ profileId });
     precondition = deltaPrecondition(context);
     if (precondition) return { full: precondition };
@@ -601,8 +603,11 @@ export async function recoverDeltaSyncJournal(ports: AccountSyncPorts, entry: De
   let raw: unknown;
   try { raw = await ports.http.applyAccountSyncPlan(entry.hostedRequest); }
   catch (error) {
-    if (!definiteHostedRefusal(error) && !hostedChangedRefusal(error)) throw error;
+    const refusal = hostedChangedRefusal(error);
+    if (!definiteHostedRefusal(error) && !refusal) throw error;
     ports.log?.info("sync_journal_delta_refused", { message: error instanceof Error ? error.message : isRecord(error) ? String(error.message) : String(error) });
+    // The hinted refusal means this device's view is wrong: the next round is full (§5.5), as in commitDeltaRound.
+    if (refusal === "force_full") await ports.store.delta.recordSyncCheck({ forceFull: true });
     await journal.clear(entry.idempotencyKey);
     return false;
   }

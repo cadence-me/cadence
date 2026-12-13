@@ -18,7 +18,7 @@ import type {
   AccountHttpPort, AccountSyncBaselineRowWrite, AccountSyncCursor, AccountSyncDeltaContext, AccountSyncDeltaStorePort, AccountSyncPorts, Cancellation,
 } from "@cadence/local-runtime/ports";
 import { createMemorySyncJournal, type DeltaSyncJournalEntry } from "@cadence/local-runtime/sync-journal";
-import { answerLookup, baseAccount, graphOf, keyOf, occurrenceRow, stamp, type Graph } from "./helpers/account-sync-delta";
+import { answerLookup, baseAccount, keyOf, occurrenceRow, stamp, type Graph } from "./helpers/account-sync-delta";
 import { emptyPortabilitySnapshot } from "./helpers/portability-fixture";
 import { createPrng } from "./helpers/sync-chaos/prng";
 import { MacStore } from "./helpers/sync-chaos/mac-store";
@@ -761,7 +761,7 @@ describe.skipIf(!process.env.CADENCE_SQLITE_CONTRACT)("delta rounds against the 
   });
 
   it.each([
-    ["force_full", (world: RealWorld) => macSyncDeltaStore.recordSyncCheck({ forceFull: true })],
+    ["force_full", () => macSyncDeltaStore.recordSyncCheck({ forceFull: true })],
     ["resync_required", (world: RealWorld) => { world.feed.resync(); }],
     ["delta_unavailable", (world: RealWorld) => { world.faults.unavailable = true; }],
     // A kind of a later contract in the feed (the snapshot at this contract leaves it out).
@@ -849,6 +849,27 @@ describe.skipIf(!process.env.CADENCE_SQLITE_CONTRACT)("delta rounds against the 
       await expect(sync(world)).resolves.toMatchObject({ state: "current" });
       expect(world.events.some(([event]) => event === "sync_journal_delta_refused")).toBe(true);
       expect(rounds(world.events)).toEqual([{ mode: "delta", state: "current" }]);
+      await expectConverged(world);
+    });
+
+    it("a refusal of the replay hinted account_sync_force_full discards the entry and sets force_full", async () => {
+      const world = await realWorldSetup();
+      await editCategories({ intent: "create", name: "Travel" });
+      world.faults.next = "not_committed";
+      await expect(sync(world)).resolves.toEqual({ state: "offline" });
+      expect(await journalEntry()).toMatchObject({ schemaVersion: 2, mode: "delta" });
+      // A row of W changed without a feed entry: the replay's W fingerprint no longer matches.
+      const admin = world.feed.list().find((row) => row.kind === "category" && (row.value as { name: string }).name === "Admin")!;
+      world.feed.rows.set(keyOf("category", admin.id), { ...admin, value: { ...admin.value as object, name: "Silent" } });
+      const check = vi.spyOn(macSyncDeltaStore, "recordSyncCheck");
+      world.events.length = 0;
+      await expect(sync(world)).resolves.toMatchObject({ state: "current" });
+      expect(check).toHaveBeenCalledWith({ forceFull: true });
+      check.mockRestore();
+      await expect(journalEntry()).resolves.toBeNull();
+      expect(world.events.some(([event]) => event === "sync_journal_delta_refused")).toBe(true);
+      expect(rounds(world.events)).toEqual([{ mode: "full", reason: "force_full" }]);
+      expect(await localNames(world)).toContain("Silent");
       await expectConverged(world);
     });
 
