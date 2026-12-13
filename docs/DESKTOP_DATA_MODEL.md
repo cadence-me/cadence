@@ -1307,3 +1307,127 @@ store differs from the plan below:
    contract binary; Rust tests for read, record (first wins), the operation check and the
    cascade.
 
+
+## Incremental account sync: store side (Ticket 410 part B, SQLite schema 35)
+
+The design is `docs/plans/2026-12-10-incremental-delta-sync.md` (§5); its §12 lists where the
+built store differs. Part B is the store only: today's runtime still runs a full round every
+time and calls none of the new commands, so nothing a person sees changes. Migration
+`0035_incremental_account_sync.sql` is local only; the account sync contract stays 14 until
+contract 15 ships.
+
+**Migration 0035.**
+
+- `account_sync_baselines` is rebuilt (create, copy, drop, rename) as a `STRICT` table that
+  keeps every column and row. `baseline_json` becomes nullable: it keeps today's value until a
+  full round at contract 15 writes the baseline rows, then it is `NULL` and
+  `auth_account_sync_context` builds `baselineJson` from the rows (`{schemaVersion, userId,
+  entities}`, sorted by kind then id, without `fingerprint`). New columns: `hosted_epoch`,
+  `hosted_cursor`, `cursor_contract` (all three set or all `NULL`), `baseline_digest` (the
+  XOR of the row hashes, 64 lowercase hex characters), `delta_rounds`, `full_round_at`,
+  `digest_checked_at`, `audit_checked_at` and `force_full` (0 or 1). No table referenced it
+  before, so 0035 is not a `TABLE_REBUILD_VERSIONS` migration; a later rebuild of it must
+  join that list, because `account_sync_baseline_rows` references it now.
+- `account_sync_baseline_rows (local_profile_id, kind, entity_id, value_json, row_hash)`,
+  `STRICT, WITHOUT ROWID`, removed with its baseline (`ON DELETE CASCADE`). `row_hash` is the
+  TypeScript `accountSyncRowHash` (64 lowercase hex characters); Rust stores it and never
+  computes one. One partial expression index per field of `ACCOUNT_SYNC_LOOKUP_FIELDS`
+  (`account_sync_baseline_rows_<field>`), and a `(user_id, <field>)` index on the local
+  tables for each lookup the planner would otherwise answer by scanning the person's rows
+  (`<table>_sync_lookup_<field>`). Without table statistics SQLite prefers the covering
+  primary key to an expression index, so the baseline query names its index (`INDEXED BY`).
+- `sync_local_changes (seq INTEGER PRIMARY KEY AUTOINCREMENT, kind, entity_id)`, `STRICT`,
+  indexed on `(kind, entity_id)`: the entity-level change log.
+- No backfill. SQLite cannot compute the row hash, so the first round after the update is a
+  full round (no cursor) that reads `baseline_json` as today.
+
+**The change log.** Each of the 26 tables below has `<table>_sync_log_insert`, `_update` and
+`_delete` triggers that append the key while the store is linked: an
+`account_link_metadata`, `account_sync_baselines` or `account_first_link_attempts` row exists.
+So writes made during a first link are logged, and a local-only store logs nothing. Every
+update logs (no column comparison: over-logging only adds a seed); an update that changes an
+`id` logs the old and the new key. Writes by a sync apply and by other triggers (0032, 0033)
+log like any other write. At store start a store with no baseline and no first-link attempt
+deletes the whole log; both Disconnect paths delete it too.
+
+| Kind | Local table | Logged key |
+|---|---|---|
+| `profile` | `profiles`, `travel_settings` | `('profile', 'profile')` |
+| `category` | `categories` | `('category', id)` |
+| `behavior` | `behaviors` | `('behavior', id)` |
+| `schedule` | `behavior_schedules` | `('schedule', id)` |
+| `schedule_slot` | `behavior_schedule_slots` | `('schedule_slot', id)` |
+| `definition_event` | `behavior_definition_events` | `('definition_event', id)` |
+| `configuration_event` | `behavior_configuration_events` | `('configuration_event', id)` |
+| `occurrence` | `occurrences` | `('occurrence', id)` |
+| `status_event` | `occurrence_status_events` | `('status_event', id)` |
+| `time_session` | `occurrence_time_sessions` | `('time_session', id)` |
+| `import_run` | `behaviorlog_import_runs` | `('import_run', id)` |
+| `mapping` | `behaviorlog_import_record_mappings` | `('mapping', id)` |
+| `imported_note` | `imported_notes` | `('imported_note', id)` |
+| `imported_intervention` | `imported_interventions` | `('imported_intervention', id)` |
+| `reminder_delivery` | `reminder_deliveries` | `('reminder_delivery', id)` |
+| `note_shortcut_state` | `note_shortcut_states` | `('note_shortcut_state', id)` |
+| `place_label_settings` | `place_label_settings` | `('place_label_settings', 'place_labels')` |
+| `place_marker` | `place_markers` | `('place_marker', id)` |
+| `completion_place_label` | `completion_place_labels` | `('completion_place_label', id)` |
+| `where_suggestion_dismissal` | `where_suggestion_dismissals` | `('where_suggestion_dismissal', id)` |
+| `day_note` | `day_notes` | `('day_note', id)` |
+| `period` | `periods` | `('period', id)` |
+| `behavior_source_link` | `behavior_source_links` | `('behavior_source_link', id)` |
+| `occurrence_source_match` | `occurrence_source_matches` | `('occurrence_source_match', id)` |
+| `occurrence_move` | `occurrence_moves` | `('occurrence_move', id)` |
+
+**Rule for later store migrations.** A migration that touches a synced table (a rebuild or a
+data change) ends with `UPDATE account_sync_baselines SET force_full = 1` and recreates the
+three log triggers of every table it rebuilds. `delta_tests` fails when a table above lacks
+one of its triggers after all migrations.
+
+**The log mark and compaction.** The log's mark is the largest `seq` it ever assigned
+(`sqlite_sequence`), so it never moves back when compaction deletes the newest entries.
+`readImportSnapshot` returns it as `logMark`, read with the rows. Every transaction that sets a
+new baseline compacts:
+
+- a full round (`auth_complete_account_sync` with rows) and the first-link commit delete the
+  entries with `seq <= logMark`;
+- a delta round deletes the entries with `seq <= logMark` only for keys in `workingKeys`;
+  every other entry stays (keys outside the working set, local trigger side effects);
+- then settled-key compaction deletes every entry of a key whose stored local value equals its
+  new baseline row, both without `updated_at` (Rust's `local_entity_value`, the value the
+  compare-and-set uses; a missing row on both sides is equal). Any doubt keeps the entry. This
+  removes a round's own writes, so a first-link hydration leaves only the edits made during it.
+
+A completion without rows (today's runtime) keeps `baseline_json`, and deletes the baseline
+rows, the digest, the cursor and the whole log: the next round is full anyway, and the log
+does not grow while no runtime reads it.
+
+**Store commands** (Tauri commands in `apps/desktop/src-tauri/src/sync_delta.rs`, and
+`nativeCommand`s of the contract harness and the C interface, all over
+`crates/cadence-local-store/src/delta.rs`; the TypeScript shapes are the type declarations in
+`packages/local-runtime/src/ports.ts`). A read is one read transaction, a write one
+`IMMEDIATE` transaction. Keys are `[kind, id]`. A row copy is `{kind, id, baseline, local}`:
+`baseline` is the stored row value, `local` the raw local row (§5.7: the element
+`readImportSnapshot` returns for that key; for the profile `{profile, travelSettings}`), each
+`null` when absent.
+
+| Command | Arguments | Result |
+|---|---|---|
+| `auth_read_sync_delta_context` | `profileId` | `null` without a baseline; otherwise `{accountLinkId, cursor, forceFull, token, digest, baselineRowCount, logMark, logKeyCount, logKeys, outboxHighWater, digestCheckedAt, auditCheckedAt}`; `logKeys` is empty above 20,000 distinct keys |
+| `auth_sync_lookups` | `profileId, lookups` (`keys`, `kinds`, `match`) | `{answers: [{lookup, rows}]}`; `keys` gives one copy per requested key in order, `kinds` and `match` every id found in either copy; a `match` must be a row of `ACCOUNT_SYNC_LOOKUP_FIELDS` and compares text exactly |
+| `auth_read_sync_rows` | `profileId, keys, sinceMark` | `{logMark, rows, newLogKeys}`: the mark r, one copy per key at r, the keys logged in `(sinceMark, r]` |
+| `auth_apply_account_sync_delta` | `profileId, hostedUserId, expectedToken, expectedCursor, localWrites, logMark, workingKeys, baselineRows, cursor, token, outboxHighWater, completedAt` | `null`. Compare-and-set on the token and cursor (and `force_full = 0`), the local writes with their expected rows, the baseline rows (each in `workingKeys`; `value: null` deletes), the cursor, token, `delta_rounds`, `completed_at` and the `account-sync` cursor, key-scoped compaction, the outbox, the journal |
+| `auth_advance_sync_cursor` | `expectedToken, expectedCursor, cursor` | `null`; the same compare-and-set, then the cursor only |
+| `auth_record_sync_lost_reply` | `expectedToken, baselineRows, outboxHighWater, completedAt?` | `null`; writes the rows, sets `force_full`, marks the outbox, clears the journal; no compaction |
+| `auth_read_sync_baseline_hashes` | `profileId` | `{rows: [kind, id, rowHash][]}` |
+| `auth_append_sync_log` | `keys, auditedAt` | `null`; one entry per key, and `audit_checked_at` |
+| `auth_record_sync_check` | `forceFull?, digestCheckedAt?` | `null`; sets `force_full` (never clears it) and `digest_checked_at` |
+
+`auth_complete_account_sync` and `applyFirstLinkAccountSync` take `logMark`, `rowHashes` (one
+per entity of `baselineJson`, in its order) and an optional `cursor`, all or none: with them
+they replace the baseline rows, set `baseline_json = NULL`, the digest, the cursor,
+`full_round_at`, `delta_rounds = 0` and `force_full = 0`, then compact. A local BehaviorLog
+restore sets `force_full`. Refusals reuse the existing texts: "Account synchronization started
+from a stale baseline." (a compare-and-set), "Account synchronization result is invalid." (a
+shape the store cannot store: a hash that is not 64 lowercase hex characters, a row outside
+the working set, a lookup outside the list), "Account synchronization state could not be read."
+or "could not be saved.".
