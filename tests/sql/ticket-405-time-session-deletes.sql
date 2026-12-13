@@ -157,7 +157,7 @@ begin
   end loop;
   refused := false;
   begin
-    perform public.read_account_sync_snapshot(15);
+    perform public.read_account_sync_snapshot(cadence_private.account_sync_current_contract() + 1);
   exception when others then
     refused := sqlerrm = 'The account synchronization contract is not supported.';
   end;
