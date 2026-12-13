@@ -1,6 +1,7 @@
 mod auth;
 mod calendar_cache;
 mod chatgpt;
+mod command_ledger;
 mod files;
 mod local_store;
 mod location;
@@ -76,6 +77,11 @@ pub fn run() {
             auth::auth_stage_day_note_checkpoint,
             auth::auth_complete_account_sync,
             auth::auth_begin_first_link,
+            auth::auth_write_sync_journal,
+            auth::auth_read_sync_journal,
+            auth::auth_clear_sync_journal,
+            command_ledger::occurrence_command_read,
+            command_ledger::occurrence_command_record,
             chatgpt::chatgpt_status,
             chatgpt::chatgpt_connect,
             chatgpt::chatgpt_cancel_connect,
