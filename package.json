@@ -32,7 +32,7 @@
     "desktop:build": "npm --workspace apps/desktop run build",
     "desktop:dependencies:check": "node scripts/check-desktop-dependencies.mjs",
     "desktop:typecheck": "npm --workspace apps/desktop run typecheck",
-    "desktop:native:test": "node scripts/desktop-cargo.mjs test --manifest-path apps/desktop/src-tauri/Cargo.toml",
+    "desktop:native:test": "node scripts/desktop-cargo.mjs test --manifest-path apps/desktop/src-tauri/Cargo.toml --workspace",
     "desktop:cargo": "node scripts/desktop-cargo.mjs",
     "desktop:native:build": "npm --workspace apps/desktop run tauri -- build --debug --bundles app --config src-tauri/tauri.local.conf.json",
     "desktop:parity:check": "node scripts/check-interactions.mjs --desktop-release",

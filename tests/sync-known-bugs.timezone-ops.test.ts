@@ -9,7 +9,7 @@ import { planOccurrenceGeneration } from "@cadence/core/resolvers/occurrence.res
 
 /**
  * The Mac's guard for an elapsed exact-time delete, as `run_stops_window` in
- * apps/desktop/src-tauri/src/local_store/occurrence.rs writes it since Ticket 403 (pause half):
+ * crates/cadence-local-store/src/occurrence.rs writes it since Ticket 403 (pause half):
  * the row's instant against the pause instants in the Behavior's current zone. The Rust test
  * `b38_the_guard_judges_a_passed_row_by_its_instant_in_the_behaviors_new_zone` checks the store.
  */

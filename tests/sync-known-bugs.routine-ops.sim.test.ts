@@ -80,7 +80,7 @@ describe.skipIf(!config)("sync bugs: routine operations", () => {
   // Seed 383, B37, fixed on the Mac by Ticket 403. A routine step keeps its parent link when
   // archived, and a timezone change moves only active Behaviors (docs/DATA_MODEL.md: "Archived
   // behavior rows ... remain historical records"), so the archived step keeps New York while its
-  // parent moves to Madrid. `validate_routine_members` (apps/desktop/src-tauri/src/local_store/
+  // parent moves to Madrid. `validate_routine_members` (crates/cadence-local-store/src/
   // behavior.rs) now skips archived steps, so both Macs take the new timezone. (The account's
   // own check, `cadence_private.selected_schedule_matches`, is the hosted half.)
   it("changing the timezone on the web with an archived routine step syncs to every Mac", async () => {

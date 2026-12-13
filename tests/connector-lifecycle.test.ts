@@ -386,7 +386,7 @@ describe("connector request boundary", () => {
 });
 
 describe("connector data stays out of tracking surfaces", () => {
-  const roots = ["lib", "app", "components", "apps/desktop/src", "apps/desktop/src-tauri/src", "packages", "supabase/migrations"];
+  const roots = ["lib", "app", "components", "apps/desktop/src", "apps/desktop/src-tauri/src", "crates", "packages", "supabase/migrations"];
   // Ticket 239's Daily Brief fence reads only connection status, generation, and selection revision.
   const disclosureFence = "supabase/migrations/20261019041000_daily_brief_connector_disclosure.sql";
   // Ticket 187 redefines the Daily Brief preference save and fence on the agent Calendar grant, keeping this connector fence.

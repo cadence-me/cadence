@@ -24,8 +24,8 @@ type Allowlist = Readonly<{ files: Readonly<Record<string, number>> }>;
 const root = path.resolve(__dirname, "..");
 const allowlist = allowlistJson as Allowlist;
 
-/** Source roots that ship to a person: web, core, desktop, marketing and plugins. */
-const SCAN_ROOTS = ["app", "components", "lib", "packages", "apps", "integrations", "proxy.ts"];
+/** Source roots that ship to a person: web, core, desktop (with its Rust store crates), marketing and plugins. */
+const SCAN_ROOTS = ["app", "components", "lib", "packages", "apps", "crates", "integrations", "proxy.ts"];
 const SOURCE_FILE = /\.(ts|tsx|mts|cts|js|mjs|cjs|rs)$/;
 const SKIPPED_DIRECTORIES = new Set(["node_modules", ".next", ".astro", "dist", "build", "target", "tests", "__tests__", "gen"]);
 const TEST_FILE = /(\.test\.[cm]?[jt]sx?$|(^|\/)tests\.rs$)/;

@@ -20,9 +20,9 @@ export const FILES = {
   contractSmoke: "tests/sql/account-sync-contract-smoke.sql",
   writeSmoke: "tests/sql/account-sync-contract-write-smoke.sql",
   rpcSmoke: "scripts/account-sync-rpc-smoke.mjs",
-  desktopDb: "apps/desktop/src-tauri/src/local_store/db.rs",
+  desktopDb: "crates/cadence-local-store/src/db.rs",
   desktopMigrations: "apps/desktop/src-tauri/migrations",
-  desktopTests: "apps/desktop/src-tauri/src/local_store/tests.rs",
+  desktopTests: "crates/cadence-local-store/src/tests.rs",
 };
 
 const RESOLVER_SOURCE = `ACCOUNT_SYNC_CONTRACT in ${FILES.contract}`;

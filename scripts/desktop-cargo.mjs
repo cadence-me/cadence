@@ -1,5 +1,7 @@
 #!/usr/bin/env node
-// Runs cargo for apps/desktop/src-tauri (Ticket 400). On macOS, or on Linux with cargo and
+// Runs cargo for apps/desktop/src-tauri (Ticket 400), the root of the Cargo workspace that also
+// holds crates/cadence-local-store and crates/cadence-local-store-ffi (Ticket 407; add
+// --workspace to reach them, as npm run desktop:native:test does). On macOS, or on Linux with cargo and
 // the Tauri system libraries, it runs the host's cargo unchanged. Otherwise it runs the same
 // cargo command in the Rust image described by scripts/desktop-cargo.Dockerfile, as the
 // calling user, with no sudo:

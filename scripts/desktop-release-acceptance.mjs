@@ -32,7 +32,7 @@ const reminderReceiptOperations = ["commitNativeReminderPlan", "recordNativeRemi
 // A launch sync may rewrite these rows only. A before row that no longer matches exactly is accepted
 // when it is `changeable`, and an unused after row that is `syncShaped` matches it with `columns` ignored.
 const launchSyncRules = {
-  // complete_account_sync (auth.rs) replaces the baseline; identity, choice, and backup path stay.
+  // complete_account_sync (crates/cadence-local-store/src/account.rs) replaces the baseline; identity, choice, and backup path stay.
   account_sync_baselines: {
     columns: ["idempotency_key", "local_fingerprint", "hosted_fingerprint", "baseline_fingerprint", "baseline_json", "completed_at"],
     changeable: "1",
