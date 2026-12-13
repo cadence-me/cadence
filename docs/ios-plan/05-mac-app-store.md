@@ -37,7 +37,7 @@ Read from the repository on November 25, 2026. Recheck at activation.
 | Fact | Value | Source |
 |---|---|---|
 | Bundle identifier | `app.cadence.desktop` | `apps/desktop/src-tauri/tauri.conf.json` |
-| Version in source | `0.1.20`, published December 1, 2026 (schema 32, contract 13) | `tauri.conf.json`; `STATUS.md` |
+| Version in source | `0.1.20`, published December 1, 2026 (schema 32, contract 13). Source on `main` is at schema 33 and contract 14 (Tickets 403, 405) for the next release, which must ship before the contract 14 migration reaches the account | `tauri.conf.json`; `STATUS.md`; `docs/TICKETS.md` |
 | Minimum macOS | 14.0 declared and compiled; macOS 14 runtime untested (owner-deferred) | `tauri.conf.json`; `docs/DESKTOP_RELEASE.md` |
 | Architecture | Apple silicon only (`aarch64`) | `docs/DESKTOP_RELEASE.md` |
 | Team ID | `HK26VT477G` | `apps/desktop/src-tauri/Entitlements.plist` |
@@ -166,11 +166,15 @@ Decided November 25, 2026 (`docs/DECISIONS.md`):
 - The store build must let a person delete the account in the app. The Mac
   needs deletion parity with web Settings: re-authentication, a typed
   confirmation, hosted deletion, Apple token revocation (L-025), Sequenzy
-  subscriber deletion, and a retention notice.
-- The Mac needs a terminal "account deleted" state. Today it retries a generic
-  failure when the hosted account is gone (B 5.6). The same work serves iPhone
-  deletion while a Mac is linked (`IOS-190f`, scenario 17 in
-  `07-build-phases.md`).
+  subscriber deletion, and a retention notice. The hosted half exists:
+  `POST /api/account/delete` does the revocation and Sequenzy deletion and needs
+  a sign-in within 15 minutes (Ticket 404). The Mac's deletion screen does not
+  exist yet.
+- The Mac has a terminal "account deleted" state since Ticket 406 (next Mac
+  release): sync stops, the Mac keeps its data, and the account panel says "Your
+  Cadence account was deleted. This Mac stopped syncing and keeps all its data."
+  (P-107, wording awaits owner confirmation). It serves iPhone deletion while a
+  Mac is linked (scenario 17 in `07-build-phases.md`).
 - After deletion the person chooses to keep the local working copy or remove
   it. Removal clears the SQLite files, Keychain items and pending
   notifications.
