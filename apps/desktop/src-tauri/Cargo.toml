@@ -6,8 +6,15 @@ edition = "2021"
 publish = false
 default-run = "cadence-desktop-spike"
 
+# One Cargo workspace for the desktop app and the shared store crates (Ticket 407). Its
+# root stays here so Cargo.lock, the target folder, the CI cache key, the contract harness
+# binary path and Tauri's bundle paths are unchanged. `cargo test --workspace` (what
+# `npm run desktop:native:test` runs) tests all three crates.
+[workspace]
+members = [".", "../../../crates/cadence-local-store", "../../../crates/cadence-local-store-ffi"]
+
 [features]
-contract-harness = []
+contract-harness = ["cadence-local-store/contract-harness"]
 
 [[bin]]
 name = "local-store-contract"
@@ -23,15 +30,14 @@ tauri-build = { version = "=2.8.0", features = [] }
 cc = "=1.12.0"
 
 [dependencies]
+# The local SQLite store: crates/cadence-local-store. The desktop keeps only Tauri adapters.
+cadence-local-store = { path = "../../../crates/cadence-local-store" }
 tauri = { version = "=2.13.0", features = [] }
 tauri-plugin-updater = "=2.14.1"
 tauri-plugin-deep-link = "=2.6.3"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 rusqlite = { version = "=0.40.2", features = ["bundled", "backup", "functions"] }
-chrono = "=0.4.45"
-jiff = { version = "=1.0.3", default-features = false, features = ["std", "tzdb-zoneinfo"] }
-icu_normalizer = { version = "=2.4.0", default-features = false, features = ["compiled_data", "utf8_iter"] }
 sha2 = "=0.10.9"
 # Ticket 297 originally reused the updater’s reqwest and rustls stack and its
 # transitive ring and base64 versions for the ChatGPT connection.

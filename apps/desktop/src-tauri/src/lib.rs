@@ -10,7 +10,7 @@ mod updates;
 
 #[cfg(feature = "contract-harness")]
 pub fn run_local_store_contract(path: &std::path::Path) -> Result<(), String> {
-    local_store::run_contract(path)
+    cadence_local_store::run_contract(path)
 }
 
 use rusqlite::Connection;

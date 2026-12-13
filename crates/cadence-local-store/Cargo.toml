@@ -1,0 +1,27 @@
+[package]
+name = "cadence-local-store"
+version = "0.1.0"
+description = "Cadence's local SQLite store, shared by Cadence for Mac and the future iPhone app"
+edition = "2021"
+publish = false
+# One Cargo.lock and one target folder for every Cadence crate: the workspace root is the
+# desktop app's crate (Ticket 407). See the [workspace] table there.
+workspace = "../../apps/desktop/src-tauri"
+
+[features]
+# Builds `run_contract`, the stdin transport the `local-store-contract` binary uses.
+contract-harness = []
+
+[dependencies]
+# No tauri, directly or transitively: `npm run desktop:native:test` runs a test that fails
+# if one appears. Versions match the desktop app's exactly.
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+rusqlite = { version = "=0.40.2", features = ["bundled", "backup", "functions"] }
+chrono = "=0.4.45"
+jiff = { version = "=1.0.3", default-features = false, features = ["std", "tzdb-zoneinfo"] }
+icu_normalizer = { version = "=2.4.0", default-features = false, features = ["compiled_data", "utf8_iter"] }
+sha2 = "=0.10.9"
+# Free space for storage recovery through statfs/statvfs, without a subprocess. Already in
+# Cargo.lock through Tauri's dependencies, at this exact version.
+libc = "=0.2.191"

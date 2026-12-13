@@ -486,7 +486,7 @@ fn migration_backfills_end_on_as_the_day_before_end_date() {
         )
         .unwrap();
     connection
-        .execute_batch(include_str!("../../migrations/0026_behavior_end_and_pause.sql"))
+        .execute_batch(include_str!("../../../apps/desktop/src-tauri/migrations/0026_behavior_end_and_pause.sql"))
         .unwrap();
     type BackfillRow = (String, Option<String>, Option<String>, Option<String>);
     let rows: Vec<BackfillRow> = connection
