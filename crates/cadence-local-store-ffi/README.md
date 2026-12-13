@@ -20,7 +20,10 @@ harness's and the desktop app's:
   command receives (`Request` in `crates/cadence-local-store/src/lib.rs`), for example
   `{"operation":"readProfile"}`;
 - `{"nativeCommand":"auth_…","args":{…}}` for the account commands, named and shaped as
-  the desktop's `auth_*` Tauri commands (`account::native_command`).
+  the desktop's `auth_*` Tauri commands (`account::native_command`). The same shape
+  reaches the sync journal (`auth_write_sync_journal`, `auth_read_sync_journal`,
+  `auth_clear_sync_journal`) and the Occurrence command ledger
+  (`occurrence_command_read`, `occurrence_command_record`), Ticket 414.
 
 The answer is `{"result":…}` or `{"error":"…"}`. Requests over 64 MiB are refused, as in
 the harness.

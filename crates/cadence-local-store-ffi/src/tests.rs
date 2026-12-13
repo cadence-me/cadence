@@ -106,6 +106,45 @@ fn the_ffi_answers_exactly_as_the_contract_harness_does() {
 }
 
 #[test]
+fn the_sync_journal_is_written_read_and_cleared_through_the_c_abi() {
+    // Ticket 414: the journal commands use the harness's nativeCommand shape too.
+    let path = database("sync-journal");
+    let handle = open(&path);
+    let profile = invoke(handle, r#"{"operation":"readProfile"}"#)["result"]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert_eq!(
+        invoke(handle, r#"{"nativeCommand":"auth_record_account_metadata","args":{"hostedUserId":"hosted-one","email":null,"authenticatedAt":"2026-12-01T00:00:00Z"}}"#),
+        json!({ "result": null })
+    );
+    let entry = json!({
+        "schemaVersion": 1, "accountLinkId": "hosted-one", "profileId": profile,
+        "idempotencyKey": "a".repeat(64), "mergedFingerprint": "b".repeat(64), "baselineFingerprint": "c".repeat(64),
+        "outboxHighWater": 0, "localWrites": [], "hostedWrites": [], "mergedEntities": [], "localRows": [],
+        "dayNoteCheckpointKeys": [], "firstLink": false, "createdAt": "2026-12-01T15:00:00.000Z",
+    });
+    let read = r#"{"nativeCommand":"auth_read_sync_journal","args":{}}"#;
+    assert_eq!(invoke(handle, read), json!({ "result": null }));
+    assert_eq!(
+        invoke(handle, &format!(r#"{{"nativeCommand":"auth_write_sync_journal","args":{{"entry":{entry}}}}}"#)),
+        json!({ "result": null })
+    );
+    assert_eq!(invoke(handle, read), json!({ "result": entry }));
+    // The entry is on disk: a reopened store reads it.
+    assert!(cadence_local_store_close(handle));
+    let handle = open(&path);
+    assert_eq!(invoke(handle, read), json!({ "result": entry }));
+    let clear = |key: &str| format!(r#"{{"nativeCommand":"auth_clear_sync_journal","args":{{"idempotencyKey":"{key}"}}}}"#);
+    assert_eq!(invoke(handle, &clear(&"d".repeat(64))), json!({ "result": null }));
+    assert_eq!(invoke(handle, read), json!({ "result": entry }));
+    assert_eq!(invoke(handle, &clear(&"a".repeat(64))), json!({ "result": null }));
+    assert_eq!(invoke(handle, read), json!({ "result": null }));
+    assert!(cadence_local_store_close(handle));
+    std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
+}
+
+#[test]
 fn invalid_json_and_unknown_commands_are_errors() {
     let handle = open(&database("unknown"));
     assert!(error(&invoke(handle, "{not json")).starts_with("Invalid typed local request:"));

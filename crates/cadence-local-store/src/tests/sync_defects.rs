@@ -206,7 +206,8 @@ fn b3_migration_33_upgrades_a_populated_store_without_rewriting_lineage() {
     fixture.create();
     let row = fixture.occurrence();
     fixture.db.execute("UPDATE occurrences SET behavior_schedule_slot_id=NULL WHERE id=?1", [&row.id]).unwrap();
-    db::migrate(&mut fixture.db, db::MIGRATIONS).unwrap();
+    // Up to migration 33 exactly; later migrations have their own upgrade tests.
+    db::migrate(&mut fixture.db, &db::MIGRATIONS[..33]).unwrap();
     assert_eq!(db::schema_version(&fixture.db).unwrap(), 33);
     // A null time entry alone does not show a retirement, so existing lineage stays.
     let kept: Occurrence = db::by_id(&fixture.db, &fixture.profile, &row.id).unwrap();

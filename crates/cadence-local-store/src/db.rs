@@ -178,6 +178,11 @@ pub(super) const MIGRATIONS: &[(i64, &str, &str)] = &[
         "slot_retirement_clears_lineage",
         include_str!("../../../apps/desktop/src-tauri/migrations/0033_slot_retirement_clears_lineage.sql"),
     ),
+    (
+        34,
+        "sync_journal_and_command_ledger",
+        include_str!("../../../apps/desktop/src-tauri/migrations/0034_sync_journal_and_command_ledger.sql"),
+    ),
 ];
 
 /// Migrations that rebuild a table other tables reference. SQLite ignores the foreign-key
@@ -422,6 +427,13 @@ pub fn disconnect_keep_local_copy(db: &mut Connection) -> Result<String> {
     .map_err(error)?;
     tx.execute("DELETE FROM sync_cursors WHERE user_id=?1", [&profile_id])
         .map_err(error)?;
+    // Ticket 414: a journal entry belongs to the link. The Occurrence command ledger stays
+    // with the kept local data, as the outbox does.
+    tx.execute(
+        "DELETE FROM account_sync_journal WHERE local_profile_id=?1",
+        [&profile_id],
+    )
+    .map_err(error)?;
     tx.commit().map_err(error)?;
     Ok(profile_id)
 }
@@ -431,6 +443,7 @@ pub fn disconnect_remove_account_data(db: &mut Connection) -> Result<String> {
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(error)?;
     let linked_profile = linked_profile_id(&tx)?;
+    // The profile's rows cascade, its sync journal entry and command ledger included (Ticket 414).
     let deleted = tx
         .execute("DELETE FROM profiles WHERE id=?1", [&linked_profile])
         .map_err(error)?;
