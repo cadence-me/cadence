@@ -159,7 +159,7 @@ export class SyncCoordinator<Inputs, FirstLink = never> {
    */
   answer(request: SyncAnswerRequest<Inputs>): Promise<void> {
     const answering = this.state.review;
-    if (!answering || answering.firstLink) return Promise.resolve();
+    if (!answering || answering.firstLink) { if (this.active()) request.settled?.(); return Promise.resolve(); }
     this.setReview((value) => value ? { ...value, error: undefined } : value);
     let answered: SyncStatus = NOT_COMPLETED;
     this.reviewAnswering = true;
