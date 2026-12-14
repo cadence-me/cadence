@@ -16,6 +16,7 @@ describe("desktop Vite public auth configuration", () => {
     const url = "https://synthetic-release.supabase.co";
     const key = "sb_publishable_synthetic_release";
     // The two builds write separate directories, so they run at the same time.
+    // Vite 8.4.2+ refuses a second build of the same project unless it passes --bypass-lock.
     const [configured, unconfigured] = await Promise.all([
       build(path.join(directory, "configured"), { VITE_SUPABASE_URL: url, VITE_SUPABASE_PUBLISHABLE_KEY: key }),
       build(path.join(directory, "unconfigured"), {}),
@@ -33,7 +34,7 @@ function build(outDir: string, publicEnv: Record<string, string>): Promise<strin
   const env: NodeJS.ProcessEnv = { ...process.env };
   for (const name of Object.keys(env)) if (name.startsWith("VITE_SUPABASE_")) delete env[name];
   return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [vite, "build", "--outDir", outDir, "--emptyOutDir"], {
+    const child = spawn(process.execPath, [vite, "build", "--outDir", outDir, "--emptyOutDir", "--bypass-lock"], {
       cwd: "apps/desktop", env: { ...env, ...publicEnv }, timeout: 60_000,
     });
     let output = "";
