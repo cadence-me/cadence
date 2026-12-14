@@ -45,6 +45,17 @@ pnpm-debug.log*
 .idea/
 .vscode/
 
+# Xcode and Apple signing (Ticket 409). Signing keys, certificates and provisioning
+# profiles never enter the repository; Local.xcconfig holds per-machine settings.
+xcuserdata/
+DerivedData/
+*.xcarchive
+*.p8
+*.p12
+*.mobileprovision
+*.provisionprofile
+Local.xcconfig
+
 # Supabase local
 .supabase/
 # Local JWT signing keys (Ticket 223). Never commit private keys.

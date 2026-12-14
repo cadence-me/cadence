@@ -15,6 +15,10 @@ import { resolveAnalytics } from "@cadence/core/resolvers/analytics.resolver";
 import { resolveTimeline } from "@cadence/core/resolvers/timeline.resolver";
 import { resolvePersistedTimelineOccurrence } from "@cadence/core/services/timeline.service";
 import type { BehaviorActionState } from "../lib/types/behavior";
+import type { SourceLinkFormState } from "@/lib/services/source-links.service";
+import type { SourceLinkCoordinator } from "@/lib/ui/source-links";
+import { DesktopConnectorBroker } from "../apps/desktop/src/calendar/connector-broker";
+import { desktopSourceLinkCoordinator } from "../apps/desktop/src/calendar/source-links";
 
 const now = Temporal.Instant.from("2026-08-30T12:00:00Z");
 const timezone = "America/New_York";
@@ -57,7 +61,7 @@ async function change(name: string, value: string) {
   });
 }
 function draft() { return new FormData(container.querySelector("form")!); }
-function behaviorScreen() {
+function behaviorScreen(sourceLinkCoordinator?: SourceLinkCoordinator | null) {
   const action = vi.fn(async (): Promise<BehaviorActionState> => ({ status: "idle", message: "" }));
   const review = vi.fn();
   const unchanged = async <T,>(state: T) => state;
@@ -65,7 +69,7 @@ function behaviorScreen() {
     analytics={resolveAnalytics({ occurrences: [], now, timezone })} createAction={action} updateAction={action} archiveAction={action} restoreAction={action}
     archiveNoteAction={action}
     statusAction={unchanged} noteAction={unchanged} stopTimeTrackingAction={unchanged} resetTimeTrackingAction={unchanged}
-    defaultTimezone={timezone} onRefresh={vi.fn()} onNavigateReview={review} /> };
+    defaultTimezone={timezone} onRefresh={vi.fn()} onNavigateReview={review} sourceLinkCoordinator={sourceLinkCoordinator} /> };
 }
 
 describe("desktop form controls execute local draft changes", () => {
@@ -374,5 +378,59 @@ describe("desktop preference and dialog side effects", () => {
     vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("Storage denied"); });
     await click(button("Skip setup"));
     expect(container.querySelector('[role="dialog"]')).toBeNull();
+  });
+});
+
+// Ticket 330: Complete from Hevy on a linked Mac.
+const BEHAVIOR = "11111111-1111-4111-8111-111111111111";
+const LEGS = "a".repeat(64);
+const hevyState: SourceLinkFormState = {
+  source: "hevy", available: true, connected: true, mode: "off", selectorKeys: [], fenced: false,
+  routines: [{ key: LEGS, title: "Legs", holder: null }], routinesComplete: true, staleLinkedCount: null, anyHolder: null,
+};
+
+describe("desktop source link coordinator", () => {
+  it("reads and saves through the hosted broker routes", async () => {
+    const request = vi.fn(async (path: string, init?: RequestInit) => path.startsWith("/api/connectors/links?") ? hevyState
+      : { saved: true, mode: JSON.parse(String(init?.body)).mode });
+    const broker = new DesktopConnectorBroker({ request } as never);
+    await broker.sourceLinkState("");
+    expect(request).toHaveBeenLastCalledWith("/api/connectors/links?behaviorId=&source=hevy");
+    await broker.sourceLinkSave({ behaviorId: BEHAVIOR, mode: "routines", selectorKeys: [LEGS] });
+    expect(request).toHaveBeenLastCalledWith("/api/connectors/links", { method: "PUT",
+      body: JSON.stringify({ behaviorId: BEHAVIOR, source: "hevy", mode: "routines", selectorKeys: [LEGS] }) });
+  });
+
+  it("syncs before saving, so a Behavior made on this Mac exists, and again after a save", async () => {
+    const order: string[] = [];
+    const sync = vi.fn(async () => { order.push("sync"); });
+    const coordinator = desktopSourceLinkCoordinator({
+      sourceLinkState: async () => hevyState,
+      sourceLinkSave: async () => { order.push("save"); return { saved: true, mode: "any" }; },
+    }, sync);
+    await expect(coordinator.save({ behaviorId: BEHAVIOR, mode: "any", selectorKeys: [] })).resolves.toEqual({ saved: true, mode: "any" });
+    await vi.waitFor(() => expect(order).toEqual(["sync", "save", "sync"]));
+  });
+
+  it("saves even when the first sync fails, and does not sync after a refusal", async () => {
+    const sync = vi.fn(async () => { throw new Error("offline"); });
+    const coordinator = desktopSourceLinkCoordinator({
+      sourceLinkState: async () => hevyState,
+      sourceLinkSave: async () => ({ saved: false, reason: "any_link_exists", holder: null }),
+    }, sync);
+    await expect(coordinator.save({ behaviorId: BEHAVIOR, mode: "any", selectorKeys: [] })).resolves.toMatchObject({ saved: false });
+    expect(sync).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("desktop Behaviors screen source links", () => {
+  it("offers Complete from Hevy in Create behavior only while linked", async () => {
+    const coordinator = { getState: vi.fn(async () => hevyState), save: vi.fn() } as unknown as SourceLinkCoordinator;
+    await render(behaviorScreen(coordinator).node);
+    await vi.waitFor(() => expect(container.querySelector("[data-source-link-create]")).not.toBeNull());
+    expect(coordinator.getState).toHaveBeenCalledWith("");
+    await render(behaviorScreen(null).node);
+    await act(async () => undefined);
+    expect(container.querySelector("[data-source-link-create]")).toBeNull();
   });
 });

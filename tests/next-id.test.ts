@@ -98,6 +98,9 @@ describe("ids:next across refs", () => {
     commitAs(root, "origin/feature-b", {
       "docs/TICKETS.md": "## Ticket 355: main\n## Ticket 356: b\n",
       "apps/desktop/src-tauri/migrations/0029_other.sql": "",
+      // A branch cut after the number moved to the sync contract module; the resolver only re-exports it.
+      "packages/core/src/sync-contract/account-sync.contract.ts": "export const ACCOUNT_SYNC_CONTRACT = 10;\n",
+      "packages/core/src/resolvers/account-sync.resolver.ts": "export { ACCOUNT_SYNC_CONTRACT };\n",
     });
     git(root, "checkout", "--quiet", "--detach", "refs/remotes/origin/main");
     write(root, "docs/LEGAL.md", "## L-030: only in the working tree\n");
@@ -110,7 +113,7 @@ describe("ids:next across refs", () => {
     expect(line("decision")).toBe("decision: next D33 (origin/main D32)");
     expect(line("legal entry")).toBe("legal entry: next L-031 (origin/main has none; ahead of main: L-030 on working tree)");
     expect(line("messaging entry")).toBe("messaging entry: not found in any ref");
-    expect(line("account sync contract")).toBe("account sync contract: next contract 10 (origin/main contract 9)");
+    expect(line("account sync contract")).toBe("account sync contract: next contract 11 (origin/main contract 9; ahead of main: contract 10 on origin/feature-b)");
     expect(line("desktop SQLite migration")).toBe("desktop SQLite migration: next 0030 (origin/main 0028; ahead of main: 0029 on origin/feature-b)");
   });
 });

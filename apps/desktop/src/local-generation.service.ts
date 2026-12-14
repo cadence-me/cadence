@@ -72,7 +72,11 @@ async function syncLocalOccurrences(profile: Profile, now: Temporal.Instant) {
       delete: plan.deleteUnresolved.map((row) => expected(row.id)),
     });
   }
-  const summary = summarizeOccurrenceSyncPlans({ plans, fallbackWindow: window, timezone: profile.timezone });
+  // Ticket 403 (B1): archived Behaviors keep their old timezone, so only active ones set
+  // coverage, as on the web (lib/services/occurrence.service.ts). Archived plans still count.
+  const summary = summarizeOccurrenceSyncPlans({
+    plans, coverageWindows: localGenerationCoverageWindows(graphs, plans), fallbackWindow: window, timezone: profile.timezone,
+  });
   await localCommand("commitSyncState", {
     ...localMutation(profileId, now.toString()), expectedVersion: state.state_version,
     state: { ...state, timezone: summary.timezone, stale: false, stale_reason: null,
@@ -81,6 +85,11 @@ async function syncLocalOccurrences(profile: Profile, now: Temporal.Instant) {
       last_sync_created_count: summary.createdCount, last_sync_updated_count: summary.updatedCount,
       last_sync_deleted_count: summary.deletedCount, updated_at: now.toString() },
   });
+}
+
+/** Coverage windows of active Behaviors only; `plans` is parallel to `graphs`. */
+export function localGenerationCoverageWindows(graphs: Pick<LocalBehaviorGraph, "behavior">[], plans: OccurrenceGenerationPlan[]) {
+  return plans.flatMap((plan, index) => graphs[index]?.behavior.active ? [plan.generationWindow] : []);
 }
 
 export function toLocalBehaviorGraphRecord(graph: LocalBehaviorGraph, categories: Category[]): BehaviorGraphRecord {

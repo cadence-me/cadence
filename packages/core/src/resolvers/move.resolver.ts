@@ -4,6 +4,7 @@ import { localDayBounds } from "./time.resolver";
 import { trackedDurationWins } from "./time-tracking.resolver";
 import { noticeText } from "../notices";
 import type { CalendarEventPlace } from "./alongside.resolver";
+import { compareCodePoints } from "../text-order";
 
 /**
  * Per-day moves (advisor plan, Phase 2A): durations, the tap-time free-slot check,
@@ -132,10 +133,10 @@ export function findMoveConflicts(occurrences: readonly Readonly<{
     .flatMap((moved) => {
       const collision = open
         .filter((other) => other.id !== moved.id && overlaps(moved.interval, other.interval))
-        .sort((left, right) => Temporal.Instant.compare(left.interval.start, right.interval.start) || left.id.localeCompare(right.id))[0];
+        .sort((left, right) => Temporal.Instant.compare(left.interval.start, right.interval.start) || compareCodePoints(left.id, right.id))[0];
       return collision ? [{ occurrence_id: moved.id, conflicting_occurrence_id: collision.id }] : [];
     })
-    .sort((left, right) => left.occurrence_id.localeCompare(right.occurrence_id));
+    .sort((left, right) => compareCodePoints(left.occurrence_id, right.occurrence_id));
 }
 
 /**

@@ -5,27 +5,22 @@ import { describe, expect, it, vi } from "vitest";
 import { Timeline } from "../components/timeline/Timeline";
 import { TimelineScreen } from "../apps/desktop/src/timeline-screen";
 import { insertNoteShortcutDraft, reconcileSavedNoteDraft } from "../components/timeline/OccurrenceNoteForm";
+import { getFocusableElements, NeedsDecisionDialog } from "../components/timeline/NeedsDecisionDialog";
+import { TimelineGroup } from "../components/timeline/TimelineGroup";
 import type {
   OccurrenceActionState,
   OccurrenceFormAction,
   TimeTrackingActionState,
   TimeTrackingFormAction,
+  TimelineDaySection,
   TimelineOccurrenceView,
   TimelineView,
 } from "../lib/types/timeline";
 
-vi.mock("next/navigation", () => ({
-  useRouter: () => ({
-    refresh: vi.fn(),
-  }),
-}));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 
-const occurrenceAction: OccurrenceFormAction = async (
-  state: OccurrenceActionState,
-) => state;
-const timeTrackingAction: TimeTrackingFormAction = async (
-  state: TimeTrackingActionState,
-) => state;
+const occurrenceAction: OccurrenceFormAction = async (state: OccurrenceActionState) => state;
+const timeTrackingAction: TimeTrackingFormAction = async (state: TimeTrackingActionState) => state;
 
 describe("Timeline interaction controls", () => {
   it("uses shared row controls inside the desktop callback wrapper", () => {
@@ -41,43 +36,30 @@ describe("Timeline interaction controls", () => {
         onShowMore={vi.fn()}
       />,
     );
-    expect(html).toContain('name="expected_status" value="unresolved"');
-    expect(html).toContain('name="expected_note" value=""');
-    expect(html).toContain('aria-label="Open Needs decision');
-    expect(html).toContain("<span>Show more days</span></button>");
+    for (const text of [
+      'name="expected_status" value="unresolved"', 'name="expected_note" value=""', 'aria-label="Open Needs decision',
+      "<span>Show more days</span></button>",
+    ]) expect(html).toContain(text);
     expect(html).not.toContain('href="/timeline');
     expect(html).not.toContain("data-timeline-pull-to-refresh");
-    expect(html).toContain('/brand/cadence-timeline-horse-lines-dots-clear-background.png');
+    expect(html).toContain("/brand/cadence-timeline-horse-lines-dots-clear-background.png");
   });
 
   it("preserves note typing that happens after save starts", () => {
-    expect(
-      reconcileSavedNoteDraft({
-        submittedDraft: "Saved draft",
-        submittedRevision: 1,
-        currentDraft: "Newer typing",
-        currentRevision: 2,
-      }),
-    ).toBe("Newer typing");
-    expect(
-      reconcileSavedNoteDraft({
-        submittedDraft: "Saved draft",
-        submittedRevision: 1,
-        currentDraft: "Saved draft",
-        currentRevision: 1,
-      }),
-    ).toBe("Saved draft");
+    expect(reconcileSavedNoteDraft({ submittedDraft: "Saved draft", submittedRevision: 1, currentDraft: "Newer typing", currentRevision: 2 })).toBe(
+      "Newer typing",
+    );
+    expect(reconcileSavedNoteDraft({ submittedDraft: "Saved draft", submittedRevision: 1, currentDraft: "Saved draft", currentRevision: 1 })).toBe(
+      "Saved draft",
+    );
   });
 
   it("fills or appends accepted shortcut text without replacing the draft", () => {
     expect(insertNoteShortcutDraft("", "Took a shorter walk.")).toBe("Took a shorter walk.");
     expect(insertNoteShortcutDraft("Warm-up", "Took a shorter walk.")).toBe("Warm-up\nTook a shorter walk.");
-    expect(reconcileSavedNoteDraft({
-      submittedDraft: "Warm-up",
-      submittedRevision: 1,
-      currentDraft: "Warm-up\nTook a shorter walk.",
-      currentRevision: 2,
-    })).toBe("Warm-up\nTook a shorter walk.");
+    expect(
+      reconcileSavedNoteDraft({ submittedDraft: "Warm-up", submittedRevision: 1, currentDraft: "Warm-up\nTook a shorter walk.", currentRevision: 2 }),
+    ).toBe("Warm-up\nTook a shorter walk.");
   });
 
   it("renders the future-day, review, status, disclosure, and note interactions", () => {
@@ -104,61 +86,38 @@ describe("Timeline interaction controls", () => {
       />,
     );
 
-    expect(html).toContain('href="/timeline?days=14"');
-    expect(html).toContain(">Show more days</span>");
-    expect(html).toContain('aria-label="Open Needs decision');
-    expect(html).toContain('data-timeline-pull-to-refresh="true"');
-    expect(html).toContain('data-pull-state="idle"');
-    expect(html).toContain("<details");
-    expect(html).toContain("<summary");
-    expect(html).toContain('name="status" value="completed"');
-    expect(html).toContain("<span>Completed</span>");
-    expect(html).toContain('name="status" value="not_completed"');
-    expect(html).toContain("<span>Not Completed</span>");
-    expect(html).toContain('name="status" value="unresolved"');
-    expect(html).toContain("<span>Unmark</span>");
-    expect(html).toContain('name="note"');
-    expect(html).toContain('name="expected_note" value=""');
-    expect(html).toContain(">Done</button>");
+    for (const text of [
+      'href="/timeline?days=14"', ">Show more days</span>", 'aria-label="Open Needs decision', 'data-timeline-pull-to-refresh="true"',
+      'data-pull-state="idle"', "<details", "<summary", 'name="status" value="completed"', "<span>Completed</span>",
+      'name="status" value="not_completed"', "<span>Not Completed</span>", 'name="status" value="unresolved"', "<span>Unmark</span>", 'name="note"',
+      'name="expected_note" value=""', ">Done</button>",
+    ]) expect(html).toContain(text);
 
-    const statusForms = (html.match(/<form\b.*?<\/form>/g) ?? []).filter(
-      (form) => form.includes('name="status"'),
-    );
+    const statusForms = (html.match(/<form\b.*?<\/form>/g) ?? []).filter((form) => form.includes('name="status"'));
 
     expect(statusForms).not.toHaveLength(0);
     for (const form of statusForms) {
       expect(form.match(/name="expected_status"/g)).toHaveLength(1);
 
       if (form.includes(`value="${unresolved.id}"`)) {
-        expect(form).toContain(
-          'name="expected_status" value="unresolved"',
-        );
+        expect(form).toContain('name="expected_status" value="unresolved"');
       }
 
       if (form.includes(`value="${completed.id}"`)) {
-        expect(form).toContain(
-          'name="expected_status" value="completed"',
-        );
+        expect(form).toContain('name="expected_status" value="completed"');
       }
     }
   });
 });
 
-function timelineView(
-  occurrences: TimelineOccurrenceView[],
-): TimelineView {
+function timelineView(occurrences: TimelineOccurrenceView[]): TimelineView {
   return {
     timezone: "America/New_York",
     todayLocalDate: "2026-07-26",
     visibleFutureDays: 7,
     maxFutureDays: 30,
     nextFutureDays: 14,
-    needsDecision: {
-      title: "Needs decision",
-      emptyMessage: "No prior unresolved occurrences.",
-      occurrenceCount: 0,
-      daySections: [],
-    },
+    needsDecision: { title: "Needs decision", emptyMessage: "No prior unresolved occurrences.", occurrenceCount: 0, daySections: [] },
     daySections: [
       {
         key: "today-2026-07-26",
@@ -183,9 +142,7 @@ function timelineView(
   };
 }
 
-function occurrence(
-  overrides: Partial<TimelineOccurrenceView> = {},
-): TimelineOccurrenceView {
+function occurrence(overrides: Partial<TimelineOccurrenceView> = {}): TimelineOccurrenceView {
   return {
     id: "occurrence-1",
     behaviorId: "behavior-1",
@@ -215,11 +172,72 @@ function occurrence(
 
 it("shows no automatic archive notice in either Timeline shell, because Behaviors never auto-archive", () => {
   const timeline = timelineView([]);
-  const props = { timeline, statusAction: occurrenceAction, noteAction: occurrenceAction,
-    startTimeTrackingAction: timeTrackingAction, stopTimeTrackingAction: timeTrackingAction, resetTimeTrackingAction: timeTrackingAction };
+  const props = {
+    timeline,
+    statusAction: occurrenceAction,
+    noteAction: occurrenceAction,
+    startTimeTrackingAction: timeTrackingAction,
+    stopTimeTrackingAction: timeTrackingAction,
+    resetTimeTrackingAction: timeTrackingAction,
+  };
   for (const element of [<Timeline key="web" {...props} />, <TimelineScreen key="desktop" {...props} onRefresh={vi.fn()} onShowMore={vi.fn()} />]) {
     const html = renderToStaticMarkup(element);
     expect(html).not.toContain("was automatically archived");
     expect(html).not.toContain("Review archived behaviors");
   }
+});
+
+describe("Needs Decision dialog", () => {
+  it("clarifies retained rows when there is nothing left to decide", () => {
+    const html = renderToStaticMarkup(
+      <NeedsDecisionDialog title="Needs decision" occurrenceCount={0} hasRetainedRows>
+        <span>Retained row</span>
+      </NeedsDecisionDialog>,
+    );
+    expect(html).toContain("Review decisions from today");
+    expect(html).toContain("Open Needs decision, no prior unresolved occurrences, review decisions from today");
+  });
+
+  it("labels resolved date groups without calling past dates today", () => {
+    const section = {
+      key: "needs-2026-07-05",
+      kind: "needs_decision_day",
+      localDate: "2026-07-05",
+      label: "Sunday, July 5",
+      relativeLabel: "Yesterday",
+      emptyMessage: "No behaviors on this day",
+      occurrences: [],
+      unresolvedOccurrenceCount: 0,
+      parentGroups: [],
+      rows: [],
+      occurrenceGroups: [],
+    } satisfies TimelineDaySection;
+    const html = renderToStaticMarkup(
+      <TimelineGroup
+        section={section}
+        statusAction={occurrenceAction}
+        noteAction={occurrenceAction}
+        startTimeTrackingAction={timeTrackingAction}
+        stopTimeTrackingAction={timeTrackingAction}
+        resetTimeTrackingAction={timeTrackingAction}
+        variant="needsDecisionDialog"
+      />,
+    );
+    expect(html).toContain("None left to decide");
+    expect(html).not.toContain("All decided today");
+    expect(html).not.toContain("0 left to decide");
+  });
+
+  it("includes visible summaries and excludes hidden detail controls from the focus set", () => {
+    const element = (visible: boolean) =>
+      ({ checkVisibility: () => visible, getAttribute: () => null, hasAttribute: () => false }) as unknown as HTMLElement;
+    const [summary, hidden, close] = [element(true), element(false), element(true)];
+    let queriedSelector = "";
+    const querySelectorAll = vi.fn((selector: string) => {
+      queriedSelector = selector;
+      return [summary, hidden, close] as unknown as NodeListOf<HTMLElement>;
+    });
+    expect(getFocusableElements({ querySelectorAll } as unknown as HTMLElement)).toEqual([summary, close]);
+    expect(queriedSelector).toContain("summary");
+  });
 });

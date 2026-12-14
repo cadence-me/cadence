@@ -36,6 +36,7 @@ const WEB_CLIENT_RUNNER = [
  * check itself, so that has no step of its own.
  */
 export const VERIFY_STEPS = [
+  { name: "codegen:check", command: ["npm", "run", "--silent", "codegen:check"] },
   { name: "agents:check", command: ["npm", "run", "--silent", "agents:check"] },
   { name: "map:check", command: ["npm", "run", "--silent", "map:check"] },
   { name: "resolvers:check", command: ["npm", "run", "--silent", "resolvers:check"] },

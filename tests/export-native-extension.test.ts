@@ -1,13 +1,10 @@
 import { Temporal } from "@js-temporal/polyfill";
-import { spawnSync } from "node:child_process";
-import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { assembleExportBundle, type ExportAssemblyInput } from "@cadence/core/services/export-assembly";
 import { sha256 } from "@cadence/core/hash";
 import { USER_ID, storedBehavior, storedConfigurationEvent, storedExportOccurrence } from "./helpers/export-row-fixture";
 import { behaviorLog03Files } from "./helpers/behaviorlog-03-fixture";
+import { runReferenceValidator } from "./helpers/behaviorlog-reference-validator";
 
 const input: ExportAssemblyInput = {
   userId: USER_ID, timezone: "America/New_York", now: Temporal.Instant.from("2026-06-08T16:00:00Z"), range: "all",
@@ -56,16 +53,8 @@ describe("native reminder export extension", () => {
   });
 
   it("passes the pinned upstream BehaviorLog validator without changing the core schema", async () => {
-    const directory = await mkdtemp(path.join(tmpdir(), "cadence-native-export-"));
-    try {
-      // This shared SQL/SQLite fixture includes delivered history and unknown future lineage.
-      for (const file of behaviorLog03Files()) {
-        const target = path.join(directory, file.path);
-        await mkdir(path.dirname(target), { recursive: true });
-        await writeFile(target, file.content);
-      }
-      const result = spawnSync(process.execPath, ["scripts/behaviorlog-conformance.mjs", directory], { encoding: "utf8" });
-      expect(result.status, result.stdout + result.stderr).toBe(0);
-    } finally { await rm(directory, { recursive: true, force: true }); }
+    // This shared SQL/SQLite fixture includes delivered history and unknown future lineage.
+    const result = await runReferenceValidator(behaviorLog03Files());
+    expect(result.status, result.stdout + result.stderr).toBe(0);
   });
 });

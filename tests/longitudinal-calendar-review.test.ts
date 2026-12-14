@@ -1,10 +1,7 @@
 import { Temporal } from "@js-temporal/polyfill";
 import { describe, expect, it, vi } from "vitest";
 import type { CalendarCaller } from "@/lib/services/google-calendar.service";
-import {
-  isEligibleForLongitudinalReview,
-  runLongitudinalCalendarReviewForUser,
-} from "@/lib/services/longitudinal-calendar-review.service";
+import { isEligibleForLongitudinalReview, runLongitudinalCalendarReviewForUser } from "@/lib/services/longitudinal-calendar-review.service";
 
 describe("Opted-in, activity-gated longitudinal calendar-load review (Q2)", () => {
   const now = Temporal.Instant.from("2026-11-25T12:00:00Z");
@@ -97,35 +94,33 @@ describe("Opted-in, activity-gated longitudinal calendar-load review (Q2)", () =
           return {
             insert: (row: Record<string, unknown>) => {
               insertedRows.push(row);
-              return {
-                select: () => ({
-                  single: async () => ({ data: { id: "rev-1" }, error: null }),
-                }),
-              };
+              return { select: () => ({ single: async () => ({ data: { id: "rev-1" }, error: null }) }) };
             },
           };
         },
       },
     } as unknown as CalendarCaller;
 
-    const readChunk = vi.fn().mockResolvedValue({
-      grantGeneration: 7,
-      events: [
-        {
-          kind: "timed",
-          state: "confirmed",
-          availability: "busy",
-          currentUserResponse: "accepted",
-          title: "Confidential Board Meeting",
-          calendarName: "Work",
-          startAt: "2026-10-20T14:00:00Z",
-          endAt: "2026-10-20T18:30:00Z",
-          endUnspecified: false,
-          duration: { kind: "known", seconds: 270 * 60 },
-          location: "123 Secret St",
-        },
-      ],
-    });
+    const readChunk = vi
+      .fn()
+      .mockResolvedValue({
+        grantGeneration: 7,
+        events: [
+          {
+            kind: "timed",
+            state: "confirmed",
+            availability: "busy",
+            currentUserResponse: "accepted",
+            title: "Confidential Board Meeting",
+            calendarName: "Work",
+            startAt: "2026-10-20T14:00:00Z",
+            endAt: "2026-10-20T18:30:00Z",
+            endUnspecified: false,
+            duration: { kind: "known", seconds: 270 * 60 },
+            location: "123 Secret St",
+          },
+        ],
+      });
 
     const result = await runLongitudinalCalendarReviewForUser(caller, {
       longitudinalCalendarReviewEnabled: true,

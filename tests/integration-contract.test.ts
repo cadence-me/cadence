@@ -6,8 +6,6 @@ import Ajv2020 from "ajv/dist/2020";
 import { describe, expect, expectTypeOf, it } from "vitest";
 
 import {
-  CONTRACT_DOC_BEGIN_MARKER,
-  CONTRACT_DOC_END_MARKER,
   INTEGRATION_CONTRACT_VERSION,
   INTEGRATION_ERRORS,
   INTEGRATION_ERROR_CODES,
@@ -24,7 +22,6 @@ import {
   createIntegrationError,
   integrationErrorSchema,
   listIntegrationToolDescriptors,
-  renderIntegrationContractReference,
   resolveOperationName,
   validateAgainstSchema,
   validateOperationInput,
@@ -36,6 +33,7 @@ import {
   type JsonSchemaObject,
 } from "@cadence/core/integration";
 import { PERIOD_LIMITS } from "@cadence/core/resolvers/period.resolver";
+import { parseFixture } from "../scripts/codegen/mcp-contract.generator.mjs";
 
 const root = path.resolve(__dirname, "..");
 const fixtureDir = path.join(root, "tests/fixtures/integration");
@@ -54,7 +52,7 @@ const fixtures: OperationFixture[] = fs
   .readdirSync(path.join(fixtureDir, "operations"))
   .filter((file) => file.endsWith(".json"))
   .sort()
-  .map((file) => JSON.parse(fs.readFileSync(path.join(fixtureDir, "operations", file), "utf8")) as OperationFixture);
+  .map((file) => parseFixture(fs.readFileSync(path.join(fixtureDir, "operations", file), "utf8"), INTEGRATION_CONTRACT_VERSION) as OperationFixture);
 
 const operations = INTEGRATION_OPERATION_NAMES.map(
   (name) => [name, INTEGRATION_OPERATIONS[name] as IntegrationOperation] as const,
@@ -106,51 +104,16 @@ function walkSchemas(schema: JsonSchemaObject, visit: (schema: JsonSchemaObject,
 }
 
 describe("integration operation registry", () => {
-  it("covers exactly the Spec tool catalog in a stable order", () => {
-    expect(INTEGRATION_OPERATION_NAMES).toEqual([
-      "get_account_context",
-      "list_behaviors",
-      "get_behavior",
-      "list_categories",
-      "get_timeline",
-      "list_occurrences",
-      "get_occurrence",
-      "list_day_notes",
-      "list_periods",
-      "get_adherence_summary",
-      "search",
-      "fetch",
-      "set_occurrence_status",
-      "set_parent_occurrence_status",
-      "update_occurrence_note",
-      "move_occurrence_for_day",
-      "revert_occurrence_move",
-      "update_day_note",
-      "create_period",
-      "update_period",
-      "end_period",
-      "add_opportunity_occurrence",
-      "remove_opportunity_occurrence",
-      "create_behavior",
-      "update_behavior",
-      "archive_behavior",
-      "restore_behavior",
-      "end_behavior",
-      "pause_behavior",
-      "resume_behavior",
-    ]);
-  });
-
-  it("uses contract version 1.8.0 and records when each tool arrived", () => {
-    expect(INTEGRATION_CONTRACT_VERSION).toBe("1.8.0");
+  // The ordered tool names, each tool's `since` and the contract version are pinned by
+  // packages/core/src/integration/contract-lock.json: `npm run codegen:check` fails when the
+  // registry changes without a version bump (rules in scripts/codegen/mcp-contract-lock.mjs).
+  it("records when each tool arrived, never after the current version", () => {
+    const parse = (version: string) => version.split(".").map(Number);
+    const [major, minor, patch] = parse(INTEGRATION_CONTRACT_VERSION);
     for (const [name, operation] of operations) {
-      const since = name === "list_day_notes" || name === "update_day_note" ? "1.1.0"
-        : name === "move_occurrence_for_day" || name === "revert_occurrence_move" ? "1.3.0"
-          : name === "end_behavior" || name === "pause_behavior" || name === "resume_behavior" ? "1.4.0"
-            : name === "add_opportunity_occurrence" || name === "remove_opportunity_occurrence" ? "1.6.0"
-              : name === "set_parent_occurrence_status" ? "1.7.0"
-                : name === "list_periods" || name === "create_period" || name === "update_period" || name === "end_period" ? "1.8.0" : "1.0.0";
-      expect(operation.since, name).toBe(since);
+      expect(operation.since, name).toMatch(/^\d+\.\d+\.\d+$/);
+      const [a, b, c] = parse(operation.since);
+      expect(a * 1e6 + b * 1e3 + c, name).toBeLessThanOrEqual(major * 1e6 + minor * 1e3 + patch);
     }
   });
 
@@ -454,7 +417,7 @@ describe("integration fixtures", () => {
 });
 
 describe("integration errors", () => {
-  const errorFixtures = JSON.parse(fs.readFileSync(path.join(fixtureDir, "errors.json"), "utf8")) as {
+  const errorFixtures = parseFixture(fs.readFileSync(path.join(fixtureDir, "errors.json"), "utf8"), INTEGRATION_CONTRACT_VERSION) as {
     valid: FixtureCase[];
     invalid: FixtureCase[];
   };
@@ -484,7 +447,7 @@ describe("integration errors", () => {
     for (const code of INTEGRATION_ERROR_CODES) {
       const error = createIntegrationError(code, `Example ${code}.`, { retryAfterSeconds: code === "rate_limited" ? 30 : undefined });
       expect(validateAgainstSchema(integrationErrorSchema.schema, error).ok, code).toBe(true);
-      expect(error.contract_version).toBe("1.8.0");
+      expect(error.contract_version).toBe(INTEGRATION_CONTRACT_VERSION);
     }
   });
 
@@ -532,21 +495,8 @@ describe("integration types", () => {
 });
 
 describe("docs/MCP_CONTRACT.md", () => {
-  it("matches the generated contract reference (set UPDATE_MCP_CONTRACT_DOC=1 to regenerate)", () => {
-    const generated = renderIntegrationContractReference();
-    const doc = fs.readFileSync(docPath, "utf8");
-    const start = doc.indexOf(CONTRACT_DOC_BEGIN_MARKER);
-    const end = doc.indexOf(CONTRACT_DOC_END_MARKER);
-    expect(start, "begin marker").toBeGreaterThanOrEqual(0);
-    expect(end, "end marker").toBeGreaterThan(start);
-    const current = doc.slice(start, end + CONTRACT_DOC_END_MARKER.length);
-    if (process.env.UPDATE_MCP_CONTRACT_DOC === "1" && current !== generated) {
-      fs.writeFileSync(docPath, doc.replace(current, generated));
-      return;
-    }
-    expect(current).toBe(generated);
-  });
-
+  // `npm run codegen` writes the generated block and `npm run codegen:check` compares it
+  // (scripts/codegen/mcp-contract.generator.mjs).
   it("names every tool, scope, and error code", () => {
     const doc = fs.readFileSync(docPath, "utf8");
     for (const name of INTEGRATION_OPERATION_NAMES) expect(doc).toContain(`\`${name}\``);

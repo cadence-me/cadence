@@ -88,11 +88,34 @@ the transport (Ticket 228), and OAuth (Ticket 226) consume this contract.
    through the deprecation path: a new tool is a minor version; a renamed or
    removed tool is marked deprecated for at least one minor release (a rename
    adds the new name beside the old one), then removed in the next major version.
-3. Add or update fixtures in `tests/fixtures/integration/`.
-4. Regenerate this document:
-   `UPDATE_MCP_CONTRACT_DOC=1 npx vitest run tests/integration-contract.test.ts`.
-5. Run `npm run core:check` and `npm run test`. The drift test fails when the
-   generated section below differs from the registry.
+3. Add or update fixtures in `tests/fixtures/integration/`. A fixture writes the
+   contract version as `"$INTEGRATION_CONTRACT_VERSION"`, so a bump edits none.
+4. Run `npm run codegen`. It rewrites the generated section below,
+   `apps/marketing/src/data/developer-reference.json`,
+   `scripts/acceptance/registry.generated.json`, and appends the new version to
+   `packages/core/src/integration/contract-lock.json`.
+5. Run `npm run verify -- --fast`. `npm run codegen:check` fails when a generated
+   file is stale, when the contract changed under a published version, when the
+   bump is smaller than the change needs (a new tool needs a minor bump and
+   `since` equal to the new version; a removed or renamed tool a major bump), when
+   the version moved with no contract change, and when existing tools change their
+   order in tools/list (a new tool may go anywhere; a deliberate reorder is listed
+   in `DELIBERATE_REORDERS` in `scripts/codegen/mcp-contract.generator.mjs`). Each
+   failure names the rule and the fix. The bump rules set a floor only: a removed
+   field or a lowered limit is a major change under the table below, but the lock
+   asks for a minor.
+
+"Published" means merged to `main`: a contract version is published exactly when
+its entry is in `contract-lock.json` at the merge base of your branch and
+`origin/main`. A published version and its lock entry never change, and there is no
+amend path. A fix to a published version, even one not yet deployed, takes a new
+version. Until the version merges, `npm run codegen` rewrites its entry freely.
+Where Git cannot name a merge base (Dagger, the CI sites job), the check treats
+every committed entry as published.
+
+The lock covers only the published contract (`INTEGRATION_CONTRACT_VERSION`). The
+alongside edition below has no entry, and a published bump never needs
+`INTEGRATION_ALONGSIDE_CONTRACT_VERSION` in `editions.ts` to move.
 
 <!-- BEGIN GENERATED: integration contract reference. Do not edit by hand. -->
 
@@ -1169,6 +1192,11 @@ off, `tools/list`, every output and every error are byte-identical to 1.8.0
   for good (Ticket 365), fold the edition into the registry, bump
   `INTEGRATION_CONTRACT_VERSION` to 1.9.0 and regenerate this reference and the
   developer reference.
+- **Not in the contract lock.** `contract-lock.json` pins only the published
+  contract (Ticket 397). Nothing checks this edition's version against it, so a
+  published bump can reach 1.9.0 while this edition is also 1.9.0. A client then sees
+  two different contracts under one number, and `scripts/acceptance/protocol.mjs`
+  runs the alongside checks against any server that reports this edition's version.
 - **Renumbered.** Until Ticket 370 this edition called itself 1.8.0. Periods took
   1.8.0 in the published registry (D35), so the edition is 1.9.0. The flag was off in
   Production throughout, so only preview and local test clients saw the edition as

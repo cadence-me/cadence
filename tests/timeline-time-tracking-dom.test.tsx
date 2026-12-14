@@ -12,6 +12,7 @@ describe("TimeTracker visibility", () => {
   let container: HTMLDivElement;
   let root: Root;
   let hidden = false;
+  const originalHidden = Object.getOwnPropertyDescriptor(document, "hidden");
 
   beforeEach(() => {
     vi.useFakeTimers();
@@ -29,6 +30,8 @@ describe("TimeTracker visibility", () => {
   afterEach(async () => {
     await act(() => root.unmount());
     container.remove();
+    if (originalHidden) Object.defineProperty(document, "hidden", originalHidden);
+    else Reflect.deleteProperty(document, "hidden");
     vi.useRealTimers();
     vi.restoreAllMocks();
   });

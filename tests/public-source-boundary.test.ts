@@ -9,20 +9,13 @@ import { describe, expect, it } from "vitest";
 type BoundaryModule = {
   SERVER_ONLY_ENV_NAMES: string[];
   scanAllRefPatchHistory: (projectRoot?: string) => Record<string, number>;
-  scanClientSourceEnvironmentBoundary: () => Array<{
-    surface: string;
-    variable: string;
-  }>;
+  scanClientSourceEnvironmentBoundary: () => Array<{ surface: string; variable: string }>;
   scanTextForProjectSecrets: (text: string) => Record<string, number>;
   scanBrowserArtifacts: (input: {
     roots: Record<string, string>;
     serverCanaries: string[];
     publicCanaries: Array<{ value: string; allowedRoot: string }>;
-  }) => {
-    serverViolations: string[];
-    publicViolations: Array<{ allowedRoot: string; foundRoot: string }>;
-    missingPublicCanaries: string[];
-  };
+  }) => { serverViolations: string[]; publicViolations: Array<{ allowedRoot: string; foundRoot: string }>; missingPublicCanaries: string[] };
 };
 
 async function loadBoundary(): Promise<BoundaryModule> {
@@ -39,20 +32,9 @@ describe("public source boundary", () => {
     const googleValue = `GOCSPX-${"abcdefghijklmnopqrstuvwx"}`;
     const supabaseName = ["SUPABASE", "SERVICE", "ROLE", "KEY"].join("_");
     const processName = ["REMINDER", "PROCESS", "SECRET"].join("_");
-    const oauthName = [
-      "SUPABASE",
-      "AUTH",
-      "EXTERNAL",
-      "GOOGLE",
-      "SECRET",
-    ].join("_");
+    const oauthName = ["SUPABASE", "AUTH", "EXTERNAL", "GOOGLE", "SECRET"].join("_");
     const findings = boundary.scanTextForProjectSecrets(
-      [
-        `${supabaseName}=${supabaseValue}`,
-        `${processName}=${processValue}`,
-        `${oauthName}=${oauthValue}`,
-        googleValue,
-      ].join("\n"),
+      [`${supabaseName}=${supabaseValue}`, `${processName}=${processValue}`, `${oauthName}=${oauthValue}`, googleValue].join("\n"),
     );
 
     expect(findings).toEqual({ google: 2, process: 1, supabase: 1 });
@@ -64,11 +46,7 @@ describe("public source boundary", () => {
     const supabaseName = ["SUPABASE", "SERVICE", "ROLE", "KEY"].join("_");
     const cronName = ["CRON", "SECRET"].join("_");
 
-    expect(
-      boundary.scanTextForProjectSecrets(
-        `${supabaseName}=\n${cronName}=test-process-secret\nprocess.env.VAPID_PRIVATE_KEY`,
-      ),
-    ).toEqual({});
+    expect(boundary.scanTextForProjectSecrets(`${supabaseName}=\n${cronName}=test-process-secret\nprocess.env.VAPID_PRIVATE_KEY`)).toEqual({});
   });
 
   it("requires full history and detects a credential removed from the final worktree", async () => {
@@ -77,39 +55,24 @@ describe("public source boundary", () => {
     const completeRepository = join(root, "complete");
     const shallowRepository = join(root, "shallow");
     const processName = ["REMINDER", "PROCESS", "SECRET"].join("_");
-    const removedValue = ["Intermediate", "History", "Private", "Value", "A1!"].join(
-      "-",
-    );
+    const removedValue = ["Intermediate", "History", "Private", "Value", "A1!"].join("-");
 
     try {
       mkdirSync(completeRepository);
       git(completeRepository, "init", "--initial-branch=main");
       git(completeRepository, "config", "user.name", "Cadence test");
       git(completeRepository, "config", "user.email", "cadence@example.invalid");
-      writeFileSync(
-        join(completeRepository, "fixture.txt"),
-        `${processName}=${removedValue}\n`,
-      );
+      writeFileSync(join(completeRepository, "fixture.txt"), `${processName}=${removedValue}\n`);
       git(completeRepository, "add", "fixture.txt");
       git(completeRepository, "commit", "-m", "add intermediate fixture");
       writeFileSync(join(completeRepository, "fixture.txt"), "safe final worktree\n");
       git(completeRepository, "add", "fixture.txt");
       git(completeRepository, "commit", "-m", "remove intermediate fixture");
 
-      expect(
-        boundary.scanAllRefPatchHistory(completeRepository).process,
-      ).toBeGreaterThan(0);
+      expect(boundary.scanAllRefPatchHistory(completeRepository).process).toBeGreaterThan(0);
 
-      git(
-        root,
-        "clone",
-        "--depth=1",
-        pathToFileURL(completeRepository).href,
-        shallowRepository,
-      );
-      expect(() => boundary.scanAllRefPatchHistory(shallowRepository)).toThrow(
-        "complete Git history",
-      );
+      git(root, "clone", "--depth=1", pathToFileURL(completeRepository).href, shallowRepository);
+      expect(() => boundary.scanAllRefPatchHistory(shallowRepository)).toThrow("complete Git history");
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
@@ -120,9 +83,7 @@ describe("public source boundary", () => {
     const variable = "CADENCE_ACCOUNT_DELETION_FAILURE_CANARY_USER_ID";
 
     expect(boundary.SERVER_ONLY_ENV_NAMES).toContain(variable);
-    expect(boundary.scanClientSourceEnvironmentBoundary()).not.toContainEqual(
-      expect.objectContaining({ variable }),
-    );
+    expect(boundary.scanClientSourceEnvironmentBoundary()).not.toContainEqual(expect.objectContaining({ variable }));
   });
 
   it("rejects server canaries and cross-surface public canaries in browser artifacts", async () => {
@@ -132,24 +93,17 @@ describe("public source boundary", () => {
     const marketingRoot = join(root, "marketing");
     mkdirSync(nextRoot);
     mkdirSync(marketingRoot);
-    writeFileSync(
-      join(nextRoot, "app.js"),
-      "next-public-canary server-private-canary",
-    );
+    writeFileSync(join(nextRoot, "app.js"), "next-public-canary server-private-canary");
     writeFileSync(join(marketingRoot, "index.html"), "next-public-canary");
 
     const result = boundary.scanBrowserArtifacts({
       roots: { next: nextRoot, marketing: marketingRoot },
       serverCanaries: ["server-private-canary"],
-      publicCanaries: [
-        { value: "next-public-canary", allowedRoot: "next" },
-      ],
+      publicCanaries: [{ value: "next-public-canary", allowedRoot: "next" }],
     });
 
     expect(result.serverViolations).toEqual(["next"]);
-    expect(result.publicViolations).toEqual([
-      { allowedRoot: "next", foundRoot: "marketing" },
-    ]);
+    expect(result.publicViolations).toEqual([{ allowedRoot: "next", foundRoot: "marketing" }]);
     expect(result.missingPublicCanaries).toEqual([]);
   });
 
@@ -166,9 +120,7 @@ describe("public source boundary", () => {
     const result = boundary.scanBrowserArtifacts({
       roots: { next: nextRoot, marketing: marketingRoot },
       serverCanaries: [],
-      publicCanaries: [
-        { value: "missing-next-public-canary", allowedRoot: "next" },
-      ],
+      publicCanaries: [{ value: "missing-next-public-canary", allowedRoot: "next" }],
     });
 
     expect(result.missingPublicCanaries).toEqual(["next"]);

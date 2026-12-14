@@ -1,160 +1,191 @@
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { runInNewContext } from "node:vm";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it } from "vitest";
+
+// The synthetic SSH peer. It logs each call as \x1e-terminated arguments ending in \x1d, and keeps state in marker files.
+const sshStub = `#!/bin/sh
+mode=$TEST_DEVICE_MODE
+state=$TEST_DEVICE_STATE
+for command; do :; done
+{ for argument; do printf '%s\\036' "$argument"; done; printf '\\035'; } >> "$TEST_DEVICE_LOG"
+[ "$mode" = ssh-failure ] && exit 255
+case $command in *swiftc*|"umask 077;"*) exit 0 ;; esac
+case $command in
+  *"Print :CFBundleExecutable"*) echo cadence-desktop-spike ;;
+  "ps -axww -o pid=,comm=")
+    echo "777 /bin/sh"
+    echo "778 pgrep -f /Applications/Cadence.app/Contents/MacOS/"
+    if [ "$mode" != no-app ]; then
+      if [ -e "$state.restarted" ] || { [ -e "$state.installed" ] && [ "$mode" = changed-process ]; }; then pid=222; else pid=111; fi
+      echo "$pid /Applications/Cadence.app/Contents/MacOS/cadence-desktop-spike"
+    fi
+    if [ "$mode" = two-apps ]; then echo "333 /Applications/Cadence.app/Contents/MacOS/cadence-desktop-spike"; fi ;;
+  *"Print :CFBundleShortVersionString"*)
+    if [ "$mode" = transient-bundle ] && [ -e "$state.installed" ] && [ ! -e "$state.missing-once" ]; then : > "$state.missing-once"
+    elif [ ! -e "$state.installed" ]; then echo 0.1.5
+    elif [ "$mode" = wrong-version ]; then echo 0.2.0
+    else echo 0.1.6; fi ;;
+  */axelement*)
+    case $command in *"ready to install"*) case $command in *"Cadence 0.1.6 is ready to install."*) ;; *) exit 1 ;; esac ;; esac
+    case $command in *"'Install update'"*) : > "$state.installed" ;; esac
+    case $command in *"'Restart Cadence'"*)
+      if [ "$mode" = ax-denied ]; then echo '{"error":"windows","axError":-25211}'; exit 1; fi
+      : > "$state.restarted" ;;
+    esac
+    echo '{"width":100,"axError":0}' ;;
+  */click*) if [ "$mode" = click-refused ]; then echo "Cadence is not frontmost." >&2; exit 1; fi ;;
+  *screencapture*)
+    if [ "$mode" = screen-denied ]; then echo "could not create image from display" >&2; exit 1; fi
+    echo iVBORw0KGgoAAA== ;;
+  osascript*) echo "synthetic AX result" ;;
+esac
+exit 0
+`;
+
+type Result = { status: number | null; stdout: string; stderr: string };
+const directories: string[] = [];
+afterAll(() => { for (const directory of directories) rmSync(directory, { recursive: true, force: true }); });
 
 // Exercise the CLI with a synthetic SSH peer. These tests never connect to a
 // device, run Swift, or establish installed release acceptance.
+// Every test has its own directory, so they run concurrently.
 describe("test-device CLI", () => {
-  let directory: string;
-  let inventory: string;
-  let log: string;
-  let env: NodeJS.ProcessEnv;
   const target = { name: "test-mac", host: "test-host", user: "qa", process: "Custom Cadence" };
-  beforeEach(() => {
-    directory = mkdtempSync(path.join(tmpdir(), "cadence-test-device-"));
-    inventory = path.join(directory, "devices.json");
-    log = path.join(directory, "commands.jsonl");
+  function setup() {
+    const directory = mkdtempSync(path.join(tmpdir(), "cadence-test-device-"));
+    directories.push(directory);
+    const inventory = path.join(directory, "devices.json");
+    const log = path.join(directory, "commands.log");
     mkdirSync(path.join(directory, "bin"));
     writeFileSync(inventory, JSON.stringify({ devices: [target] }));
     const ssh = path.join(directory, "bin", "ssh");
-    writeFileSync(ssh, `#!${process.execPath}
-const fs = require("node:fs");
-const args = process.argv.slice(2), command = args.at(-1), mode = process.env.TEST_DEVICE_MODE;
-fs.appendFileSync(process.env.TEST_DEVICE_LOG, JSON.stringify({ args, command }) + "\\n");
-const file = process.env.TEST_DEVICE_STATE;
-let state = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : {};
-function save() { fs.writeFileSync(file, JSON.stringify(state)); }
-if (mode === "ssh-failure") process.exit(255);
-if (command.includes("swiftc") || command.startsWith("umask 077;")) process.exit(0);
-if (command.includes("Print :CFBundleExecutable")) console.log("cadence-desktop-spike");
-else if (command === "ps -axww -o pid=,comm=") {
-  console.log("777 /bin/sh");
-  console.log("778 pgrep -f /Applications/Cadence.app/Contents/MacOS/");
-  if (mode !== "no-app") console.log((state.restarted || (state.installed && mode === "changed-process") ? "222" : "111") + " /Applications/Cadence.app/Contents/MacOS/cadence-desktop-spike");
-  if (mode === "two-apps") console.log("333 /Applications/Cadence.app/Contents/MacOS/cadence-desktop-spike");
-} else if (command.includes("Print :CFBundleShortVersionString")) {
-  if (mode === "transient-bundle" && state.installed && !state.missingOnce) { state.missingOnce = true; save(); }
-  else console.log(state.installed ? (mode === "wrong-version" ? "0.2.0" : "0.1.6") : "0.1.5");
-}
-else if (command.includes("/axelement")) {
-  if (command.includes("ready to install") && !command.includes("Cadence 0.1.6 is ready to install.")) process.exit(1);
-  if (command.includes("'Install update'")) { state.installed = true; save(); }
-  if (command.includes("'Restart Cadence'")) {
-    if (mode === "ax-denied") { console.log('{"error":"windows","axError":-25211}'); process.exit(1); }
-    state.restarted = true; save();
-  }
-  console.log('{"width":100,"axError":0}');
-} else if (command.includes("/click") && mode === "click-refused") {
-  console.error("Cadence is not frontmost."); process.exit(1);
-} else if (command.includes("screencapture")) {
-  if (mode === "screen-denied") { console.error("could not create image from display"); process.exit(1); }
-  console.log(Buffer.from("89504e470d0a1a0a0000", "hex").toString("base64"));
-} else if (command.startsWith("osascript")) console.log("synthetic AX result");
-`);
+    writeFileSync(ssh, sshStub);
     chmodSync(ssh, 0o700);
-    env = { ...process.env, PATH: `${path.join(directory, "bin")}:${process.env.PATH}`,
-      CADENCE_TEST_DEVICES: inventory, TEST_DEVICE_LOG: log, TEST_DEVICE_STATE: path.join(directory, "state.json") };
-  });
-  afterEach(() => rmSync(directory, { recursive: true, force: true }));
-  const calls = (): { args: string[]; command: string }[] => existsSync(log)
-    ? readFileSync(log, "utf8").trim().split("\n").map((line) => JSON.parse(line)) : [];
-  const run = (args: string[], mode = "") => spawnSync(process.execPath, ["scripts/test-device.mjs", ...args], {
-    encoding: "utf8", timeout: 10_000, env: { ...env, TEST_DEVICE_MODE: mode },
-  });
+    const env = { ...process.env, PATH: `${path.join(directory, "bin")}:${process.env.PATH}`,
+      CADENCE_TEST_DEVICES: inventory, TEST_DEVICE_LOG: log, TEST_DEVICE_STATE: path.join(directory, "state") };
+    const calls = (): { args: string[]; command: string }[] => existsSync(log)
+      ? readFileSync(log, "utf8").split("\u001d").slice(0, -1).map((record) => {
+        const args = record.split("\u001e").slice(0, -1);
+        return { args, command: args.at(-1)! };
+      }) : [];
+    const run = (args: string[], mode = "") => new Promise<Result>((resolve, reject) => {
+      const child = spawn(process.execPath, ["scripts/test-device.mjs", "--poll-ms=10", ...args], { env: { ...env, TEST_DEVICE_MODE: mode } });
+      let stdout = "", stderr = "";
+      const timer = setTimeout(() => child.kill(), 10_000);
+      child.stdout.setEncoding("utf8").on("data", (chunk) => { stdout += chunk; });
+      child.stderr.setEncoding("utf8").on("data", (chunk) => { stderr += chunk; });
+      child.on("error", reject);
+      child.on("close", (status) => { clearTimeout(timer); resolve({ status, stdout, stderr }); });
+    });
+    return { directory, inventory, calls, run };
+  }
 
-  it("uses the configured process and retains strict host checking", () => {
-    const result = run(["ax", "test-mac", "find", "Sync now"]);
+  it.concurrent("uses the configured process and retains strict host checking", async () => {
+    const { calls, run } = setup();
+    const result = await run(["ax", "test-mac", "find", "Sync now"]);
     expect(result.status, result.stderr).toBe(0);
     expect(calls().at(-1)?.command).toContain("'Custom Cadence' 'Sync now'");
     expect(calls().at(-1)?.args).toEqual(expect.arrayContaining(["BatchMode=yes", "StrictHostKeyChecking=yes", "--", "qa@test-host"]));
   });
 
-  it("passes a VM copy's own key and pinned host key while keeping strict checking", () => {
+  it.concurrent("passes a VM copy's own key and pinned host key while keeping strict checking", async () => {
+    const { inventory, calls, run } = setup();
     writeFileSync(inventory, JSON.stringify({ devices: [{ ...target, host: "192.168.64.7", identity: "/keys/id", knownHosts: "/keys/Cadence Release/known_hosts", hostKeyAlias: "cadence-loc-vm" }] }));
-    const result = run(["ax", "test-mac", "find", "Device location"]);
+    const result = await run(["ax", "test-mac", "find", "Device location"]);
     expect(result.status, result.stderr).toBe(0);
     expect(calls().at(-1)?.args).toEqual(expect.arrayContaining(["StrictHostKeyChecking=yes", "IdentitiesOnly=yes", "-i", "/keys/id",
       'UserKnownHostsFile="/keys/Cadence Release/known_hosts"', "HostKeyAlias=cadence-loc-vm", "qa@192.168.64.7"]));
   });
 
-  it.each([{ identity: "relative/id" }, { knownHosts: "" }, { knownHosts: '/keys/a"b' }, { hostKeyAlias: "-oProxyCommand=x" }])("rejects unsafe SSH fields before SSH: %j", (extra) => {
+  it.concurrent.each([{ identity: "relative/id" }, { knownHosts: "" }, { knownHosts: '/keys/a"b' }, { hostKeyAlias: "-oProxyCommand=x" }])("rejects unsafe SSH fields before SSH: %j", async (extra) => {
+    const { inventory, calls, run } = setup();
     writeFileSync(inventory, JSON.stringify({ devices: [{ ...target, ...extra }] }));
-    expect(run(["check", "test-mac"]).status).toBe(1);
+    expect((await run(["check", "test-mac"])).status).toBe(1);
     expect(calls()).toEqual([]);
   });
 
-  it("passes documented find patterns unchanged and bounds them before SSH", () => {
-    const result = run(["ax", "test-mac", "find", "Sync now|Synced (just now)?"]);
+  it.concurrent("passes documented find patterns unchanged and bounds them before SSH", async () => {
+    const { calls, run } = setup();
+    const result = await run(["ax", "test-mac", "find", "Sync now|Synced (just now)?"]);
     expect(result.status, result.stderr).toBe(0);
     expect(calls().at(-1)?.command).toContain("'Sync now|Synced (just now)?'");
     const before = calls().length;
     for (const pattern of ["", "x".repeat(201), "Sync\nnow"]) {
-      const rejected = run(["ax", "test-mac", "find", pattern]);
+      const rejected = await run(["ax", "test-mac", "find", pattern]);
       expect(rejected.status).not.toBe(0);
       expect(rejected.stderr).toContain("Invalid find pattern");
     }
     expect(calls()).toHaveLength(before);
   });
 
-  it("preserves quotes and shell metacharacters as one remote AX argument", () => {
+  it.concurrent("preserves quotes and shell metacharacters as one remote AX argument", async () => {
+    const { calls, run } = setup();
     const value = "Bob's $(touch /tmp/do-not-run)";
-    const result = run(["ax", "test-mac", "press", "AXButton", value]);
+    const result = await run(["ax", "test-mac", "press", "AXButton", value]);
     expect(result.status, result.stderr).toBe(0);
     expect(calls().at(-1)?.command).toContain("'Bob'\\''s $(touch /tmp/do-not-run)'");
   });
 
-  it.each([null, { ...target, user: "-o" }, { ...target, host: "host;echo" }, { ...target, app: "relative.app" }])("rejects malformed inventory entries before SSH: %j", (entry) => {
+  it.concurrent.each([null, { ...target, user: "-o" }, { ...target, host: "host;echo" }, { ...target, app: "relative.app" }])("rejects malformed inventory entries before SSH: %j", async (entry) => {
+    const { inventory, calls, run } = setup();
     writeFileSync(inventory, JSON.stringify({ devices: [entry] }));
-    expect(run(["check", "test-mac"]).status).toBe(1);
+    expect((await run(["check", "test-mac"])).status).toBe(1);
     expect(calls()).toEqual([]);
   });
 
-  it("rejects duplicate device names instead of choosing the first", () => {
+  it.concurrent("rejects duplicate device names instead of choosing the first", async () => {
+    const { inventory, calls, run } = setup();
     writeFileSync(inventory, JSON.stringify({ devices: [target, { ...target, host: "other-host" }] }));
-    expect(run(["check", "test-mac"]).stderr).toContain("Duplicate device name");
+    expect((await run(["check", "test-mac"])).stderr).toContain("Duplicate device name");
     expect(calls()).toEqual([]);
   });
 
-  it("does not confuse a shell mentioning the app with a running Cadence process", () => {
-    const result = run(["ax", "test-mac", "locate", "AXButton", "Sync now"], "no-app");
+  it.concurrent("does not confuse a shell mentioning the app with a running Cadence process", async () => {
+    const { calls, run } = setup();
+    const result = await run(["ax", "test-mac", "locate", "AXButton", "Sync now"], "no-app");
     expect(result.status).toBe(1);
     expect(result.stderr).toContain("Cadence is not running");
     expect(calls().some(({ command }) => command.includes("/axelement\""))).toBe(false);
   });
 
-  it("refuses ambiguous running copies", () => {
-    const result = run(["click", "test-mac", "12", "34"], "two-apps");
+  it.concurrent("refuses ambiguous running copies", async () => {
+    const { calls, run } = setup();
+    const result = await run(["click", "test-mac", "12", "34"], "two-apps");
     expect(result.status).toBe(1);
     expect(result.stderr).toContain("Multiple copies");
     expect(calls().some(({ command }) => command.includes("/click\""))).toBe(false);
   });
 
-  it("requires the exact expected downloaded update", () => {
-    const result = run(["update-install", "test-mac", "0.1.7"]);
+  it.concurrent("requires the exact expected downloaded update", async () => {
+    const { calls, run } = setup();
+    const result = await run(["update-install", "test-mac", "0.1.7"]);
     expect(result.status).toBe(1);
     expect(result.stderr).toContain("0.1.7 is not ready");
     expect(calls().some(({ command }) => command.includes("'Install update'"))).toBe(false);
   });
 
-  it("stops on an unexpected installed version without restarting", () => {
-    const result = run(["update-install", "test-mac", "0.1.6"], "wrong-version");
+  it.concurrent("stops on an unexpected installed version without restarting", async () => {
+    const { calls, run } = setup();
+    const result = await run(["update-install", "test-mac", "0.1.6"], "wrong-version");
     expect(result.status).toBe(1);
     expect(result.stderr).toContain("Unexpected installed version 0.2.0");
     expect(calls().some(({ command }) => command.includes("'Restart Cadence'"))).toBe(false);
   });
 
-  it("does not report an unrelated process change during installation as a restart", () => {
-    const result = run(["update-install", "test-mac", "0.1.6"], "changed-process");
+  it.concurrent("does not report an unrelated process change during installation as a restart", async () => {
+    const { run } = setup();
+    const result = await run(["update-install", "test-mac", "0.1.6"], "changed-process");
     expect(result.status).toBe(1);
     expect(result.stderr).toContain("process changed during installation");
     expect(result.stdout).not.toContain("restarted:");
   });
 
-  it("never clicks pre-install coordinates when macOS denies fresh accessibility", () => {
-    const result = run(["update-install", "test-mac", "0.1.6"], "ax-denied");
+  it.concurrent("never clicks pre-install coordinates when macOS denies fresh accessibility", async () => {
+    const { calls, run } = setup();
+    const result = await run(["update-install", "test-mac", "0.1.6"], "ax-denied");
     expect(result.status).toBe(1);
     expect(result.stdout).toContain("installed 0.1.6 on disk");
     expect(result.stderr).toContain("installed but was not restarted");
@@ -162,42 +193,47 @@ else if (command.includes("/axelement")) {
     expect(calls().some(({ command }) => command.includes("'Check for updates'") || command.includes("/click\""))).toBe(false);
   });
 
-  it("confirms a named restart using the configured executable and expected version", () => {
-    const result = run(["update-install", "test-mac", "0.1.6"]);
+  it.concurrent("confirms a named restart using the configured executable and expected version", async () => {
+    const { calls, run } = setup();
+    const result = await run(["update-install", "test-mac", "0.1.6"]);
     expect(result.status, result.stderr).toBe(0);
     expect(result.stdout).toContain("restarted: pid 222, version 0.1.6");
     expect(calls().some(({ command }) => command.includes("/click\""))).toBe(false);
   });
 
-  it("tolerates the brief missing bundle during updater replacement", () => {
-    const result = run(["update-install", "test-mac", "0.1.6"], "transient-bundle");
+  it.concurrent("tolerates the brief missing bundle during updater replacement", async () => {
+    const { run } = setup();
+    const result = await run(["update-install", "test-mac", "0.1.6"], "transient-bundle");
     expect(result.status, result.stderr).toBe(0);
     expect(result.stdout).toContain("restarted: pid 222, version 0.1.6");
   });
 
-  it("passes the exact Cadence PID to the guarded click and surfaces refusal", () => {
-    const result = run(["click", "test-mac", "12", "34"], "click-refused");
+  it.concurrent("passes the exact Cadence PID to the guarded click and surfaces refusal", async () => {
+    const { calls, run } = setup();
+    const result = await run(["click", "test-mac", "12", "34"], "click-refused");
     expect(result.status).toBe(1);
     expect(calls().at(-1)?.command).toContain("/click\" '111' '12' '34'");
     expect(result.stderr).toContain("Cadence is not frontmost");
   });
 
-  it("writes a device screenshot as a private PNG and names the missing grant on failure", () => {
+  it.concurrent("writes a device screenshot as a private PNG and names the missing grant on failure", async () => {
+    const { directory, calls, run } = setup();
     const file = path.join(directory, "shot.png");
-    const result = run(["screenshot", "test-mac", file]);
+    const result = await run(["screenshot", "test-mac", file]);
     expect(result.status).toBe(0);
     expect(readFileSync(file).subarray(0, 8).toString("hex")).toBe("89504e470d0a1a0a");
     expect(statSync(file).mode & 0o777).toBe(0o600);
     expect(calls().at(-1)?.command).toContain("screencapture -x -t png");
-    const denied = run(["screenshot", "test-mac", path.join(directory, "denied.png")], "screen-denied");
+    const denied = await run(["screenshot", "test-mac", path.join(directory, "denied.png")], "screen-denied");
     expect(denied.status).toBe(1);
     expect(denied.stderr).toContain("Screen Recording grant");
     expect(existsSync(path.join(directory, "denied.png"))).toBe(false);
-    expect(run(["screenshot", "test-mac", path.join(directory, "shot.jpg")]).status).toBe(1);
+    expect((await run(["screenshot", "test-mac", path.join(directory, "shot.jpg")])).status).toBe(1);
   });
 
-  it("fails a device read when SSH fails instead of interpreting empty output", () => {
-    const result = run(["ax", "test-mac", "locate", "AXButton", "Sync now"], "ssh-failure");
+  it.concurrent("fails a device read when SSH fails instead of interpreting empty output", async () => {
+    const { run } = setup();
+    const result = await run(["ax", "test-mac", "locate", "AXButton", "Sync now"], "ssh-failure");
     expect(result.status).toBe(1);
     expect(result.stdout).not.toContain("restarted:");
   });

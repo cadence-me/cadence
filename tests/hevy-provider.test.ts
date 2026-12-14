@@ -1,19 +1,11 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Temporal } from "@js-temporal/polyfill";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { recordedActivitySelectorKey, validateRecordedActivitySnapshot } from "@cadence/core/services/recorded-activity-validation";
 import {
-  HEVY_API_ORIGIN,
-  HevyProviderError,
-  hevyRequestUrl,
-  isAllowedHevyRequest,
-  listHevyRoutines,
-  readHevyMatchChanges,
-  readHevyMatchEvidence,
-  readHevyWorkouts,
-  verifyHevyApiKey,
-  type HevyFetch,
+  HEVY_API_ORIGIN, HevyProviderError, hevyRequestUrl, isAllowedHevyRequest, listHevyRoutines, readHevyLedgerBackfill, readHevyMatchChanges,
+  readHevyMatchEvidence, readHevyWorkouts, verifyHevyApiKey, type HevyFetch,
 } from "@/lib/services/hevy-provider";
 
 // Synthetic Hevy responses only. No live Hevy account or key is used.
@@ -34,12 +26,10 @@ function workout(index: number, overrides: Record<string, unknown> = {}) {
 }
 function pages(workouts: unknown[]): Record<number, unknown> {
   const pageCount = Math.ceil(workouts.length / 10);
-  const result: Record<number, unknown> = {};
-  for (let page = 1; page <= Math.max(1, pageCount); page += 1) {
-    result[page] = { page, page_count: pageCount, workouts: workouts.slice((page - 1) * 10, page * 10) };
-  }
-  return result;
+  return Object.fromEntries(Array.from({ length: Math.max(1, pageCount) }, (_, index) =>
+    [index + 1, { page: index + 1, page_count: pageCount, workouts: workouts.slice(index * 10, (index + 1) * 10) }]));
 }
+const workouts = (length: number) => Array.from({ length }, (_, index) => workout(index));
 
 /** A fake Hevy API with a fake clock. `counts` are served in order; the last repeats. */
 function fakeHevy(options: { counts?: number[]; pages?: Record<number, unknown>; overrides?: Record<string, Reply[]>; latencyMs?: number } = {}) {
@@ -58,13 +48,7 @@ function fakeHevy(options: { counts?: number[]; pages?: Record<number, unknown>;
     const body = options.pages?.[page];
     return body ? Response.json(body) : new Response("not found", { status: 404 });
   };
-  return {
-    calls,
-    fetch,
-    clock: () => clock,
-    sleep: async (milliseconds: number) => { clock += milliseconds; },
-    random: () => 0,
-  };
+  return { calls, fetch, clock: () => clock, sleep: async (milliseconds: number) => { clock += milliseconds; }, random: () => 0 };
 }
 function read(fake: ReturnType<typeof fakeHevy>, extra: Record<string, unknown> = {}) {
   return readHevyWorkouts({ apiKey: KEY, accountId: ACCOUNT, connectionGeneration: 3, range: RANGE, fetch: fake.fetch, clock: fake.clock,
@@ -179,7 +163,7 @@ describe("Hevy workout reads", () => {
   });
 
   it("reads every page of a multi-page account and confirms counts afterwards", async () => {
-    const all = Array.from({ length: 25 }, (_, index) => workout(index));
+    const all = workouts(25);
     const fake = fakeHevy({ counts: [25], pages: pages(all) });
     const snapshot = await read(fake);
     expect(workoutPaths(fake.calls)).toEqual(["/v1/workouts/count", "/v1/workouts?page=1&pageSize=10", "/v1/workouts?page=2&pageSize=10",
@@ -212,7 +196,7 @@ describe("Hevy workout reads", () => {
   });
 
   it("removes duplicates across pages and keeps the latest update", async () => {
-    const first = Array.from({ length: 10 }, (_, index) => workout(index));
+    const first = workouts(10);
     const edited = workout(3, { end_time: "2026-10-01T19:00:00Z", updated_at: "2026-10-02T00:00:00Z" });
     const fake = fakeHevy({ counts: [11], pages: pages([...first, edited, workout(10)]) });
     const snapshot = await read(fake);
@@ -221,7 +205,7 @@ describe("Hevy workout reads", () => {
   });
 
   it("marks a repeated page incomplete because a workout may have been skipped", async () => {
-    const all = Array.from({ length: 20 }, (_, index) => workout(index));
+    const all = workouts(20);
     const repeated = pages(all);
     repeated[2] = { ...(repeated[1] as Record<string, unknown>), page: 2 };
     const fake = fakeHevy({ counts: [20], pages: repeated });
@@ -237,7 +221,7 @@ describe("Hevy workout reads", () => {
   });
 
   it("stops when page_count changes between pages", async () => {
-    const all = Array.from({ length: 20 }, (_, index) => workout(index));
+    const all = workouts(20);
     const shifted = pages(all);
     shifted[2] = { ...(shifted[2] as Record<string, unknown>), page_count: 3 };
     const fake = fakeHevy({ counts: [20], pages: shifted });
@@ -247,13 +231,8 @@ describe("Hevy workout reads", () => {
   });
 
   it("quarantines malformed and reversed times and keeps usable workouts", async () => {
-    const fake = fakeHevy({ counts: [5], pages: pages([
-      workout(1, { start_time: "yesterday" }),
-      workout(2, { end_time: "2026-10-01T15:00:00" }),
-      workout(3, { end_time: "2026-10-01T17:00:00Z" }),
-      workout(4, { end_time: { title: "SECRET-NESTED" } }),
-      workout(5),
-    ]) });
+    const fake = fakeHevy({ counts: [5], pages: pages([workout(1, { start_time: "yesterday" }), workout(2, { end_time: "2026-10-01T15:00:00" }),
+      workout(3, { end_time: "2026-10-01T17:00:00Z" }), workout(4, { end_time: { title: "SECRET-NESTED" } }), workout(5)]) });
     const snapshot = await read(fake);
     expect(snapshot).toMatchObject({ completeness: "incomplete", failures: [{ code: "malformed_provider_response" }], coverage: { itemCount: 5 } });
     expect(snapshot.activities).toHaveLength(1);
@@ -314,7 +293,7 @@ describe("Hevy retries and the absolute deadline", () => {
   });
 
   it("returns timeout when slow pages exhaust the 25-second deadline", async () => {
-    const all = Array.from({ length: 50 }, (_, index) => workout(index));
+    const all = workouts(50);
     const fake = fakeHevy({ counts: [50], pages: pages(all), latencyMs: 6_000 });
     const snapshot = await read(fake);
     expect(snapshot).toMatchObject({ completeness: "incomplete", failures: [{ code: "timeout" }] });
@@ -324,7 +303,7 @@ describe("Hevy retries and the absolute deadline", () => {
 
   it("spends retries and pages from one shared deadline", async () => {
     const slowDown = () => new Response("", { status: 503 });
-    const fake = fakeHevy({ counts: [20], pages: pages(Array.from({ length: 20 }, (_, i) => workout(i))), latencyMs: 5_000,
+    const fake = fakeHevy({ counts: [20], pages: pages(workouts(20)), latencyMs: 5_000,
       overrides: { "/v1/workouts?page=2&pageSize=10": [slowDown, slowDown] } });
     const snapshot = await read(fake);
     // 5 s count + 5 s page 1 + three 5 s attempts at page 2 with backoff passes 25 s.
@@ -338,11 +317,18 @@ describe("Hevy retries and the absolute deadline", () => {
       setTimeout(() => { lateResolved = true; resolve(Response.json({ workout_count: 0 })); }, 120);
       init.signal?.addEventListener("abort", () => undefined);
     });
-    const snapshot = await readHevyWorkouts({ apiKey: KEY, accountId: ACCOUNT, connectionGeneration: 1, range: { ...RANGE, startLocalDate: todayInNewYork(-30), endLocalDate: todayInNewYork(0) },
-      fetch, deadlineMs: 30, sleep: async () => undefined });
-    expect(snapshot).toMatchObject({ completeness: "incomplete", failures: [{ code: "timeout" }], coverage: { countBefore: null } });
-    await new Promise((resolve) => setTimeout(resolve, 150));
-    expect(lateResolved).toBe(true);
+    vi.useFakeTimers();
+    try {
+      const pending = readHevyWorkouts({ apiKey: KEY, accountId: ACCOUNT, connectionGeneration: 1, range: { ...RANGE, startLocalDate: todayInNewYork(-30), endLocalDate: todayInNewYork(0) },
+        fetch, deadlineMs: 30, sleep: async () => undefined });
+      await vi.advanceTimersByTimeAsync(30);
+      expect(await pending).toMatchObject({ completeness: "incomplete", failures: [{ code: "timeout" }], coverage: { countBefore: null } });
+      expect(lateResolved).toBe(false);
+      await vi.advanceTimersByTimeAsync(120);
+      expect(lateResolved).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("honors caller cancellation", async () => {
@@ -382,11 +368,11 @@ describe("Hevy reads for connector completion (Ticket 315)", () => {
   });
 
   it("keeps the routine as a digest on match reads and discards it on display reads", async () => {
-    const workouts = [workout(1, { routine_id: "routine-legs" }), workout(2, { routine_id: null }), workout(3)];
-    const display = await read(fakeHevy({ counts: [3], pages: pages(workouts) }));
+    const routined = [workout(1, { routine_id: "routine-legs" }), workout(2, { routine_id: null }), workout(3)];
+    const display = await read(fakeHevy({ counts: [3], pages: pages(routined) }));
     expect(JSON.stringify(display)).not.toContain("selectorKeys");
     expect(JSON.stringify(display)).not.toContain("SECRET-ROUTINE");
-    const fake = fakeHevy({ counts: [3], pages: pages(workouts) });
+    const fake = fakeHevy({ counts: [3], pages: pages(routined) });
     const match = await readHevyMatchEvidence({ apiKey: KEY, accountId: ACCOUNT, connectionGeneration: 3, range: RANGE, accountDigest: DIGEST_A,
       fetch: fake.fetch, clock: fake.clock, sleep: fake.sleep, random: fake.random });
     expect(match).toMatchObject({ schemaVersion: "1.1.0", adapterVersion: "hevy-workouts-v2", selectorKeysRequested: true, completeness: "complete" });
@@ -424,9 +410,7 @@ describe("Hevy reads for connector completion (Ticket 315)", () => {
     const list = await listHevyRoutines({ apiKey: KEY, accountDigest: DIGEST_A, fetch: fake.fetch, clock: fake.clock });
     expect(list.complete).toBe(true);
     expect(list.routines).toHaveLength(12);
-    expect(list.routines[0]).toEqual({
-      selectorKey: recordedActivitySelectorKey({ source: "hevy", accountDigest: DIGEST_A, providerKey: "routine-0" }), title: "Routine 0",
-    });
+    expect(list.routines[0]).toEqual({ selectorKey: recordedActivitySelectorKey({ source: "hevy", accountDigest: DIGEST_A, providerKey: "routine-0" }), title: "Routine 0" });
     expect(JSON.stringify(list)).not.toContain("routine-0");
     expect(JSON.stringify(list)).not.toContain("SECRET-EXERCISE");
     expect(fake.calls.map((call) => call.init.method)).toEqual(["GET", "GET"]);
@@ -475,11 +459,8 @@ describe("Hevy change read (Ticket 311 strategy A)", () => {
     const outside = { ...workout(3), start_time: "2026-08-01T12:00:00Z", end_time: "2026-08-01T13:00:00Z" };
     const calls: string[] = [];
     const result = await changes(eventsFetch({
-      1: { page: 1, page_count: 2, events: [
-        { type: "updated", workout: edited },
-        { type: "deleted", id: "synthetic-workout-9", deleted_at: "2026-10-18T14:00:00Z" },
-        { type: "updated", workout: older },
-      ] },
+      1: { page: 1, page_count: 2, events: [{ type: "updated", workout: edited },
+        { type: "deleted", id: "synthetic-workout-9", deleted_at: "2026-10-18T14:00:00Z" }, { type: "updated", workout: older }] },
       2: { page: 2, page_count: 2, events: [{ type: "updated", workout: outside }] },
     }, calls));
     expect(calls).toHaveLength(2);
@@ -504,5 +485,24 @@ describe("Hevy change read (Ticket 311 strategy A)", () => {
   it("treats an unknown event shape as malformed", async () => {
     await expect(changes(eventsFetch({ 1: { page: 1, page_count: 1, events: [{ type: "created", workout: workout(1) }] } })))
       .rejects.toMatchObject({ failure: { code: "malformed_provider_response" } });
+  });
+});
+
+describe("Hevy backfill and moved workouts (correctness audit)", () => {
+  const options = { accountId: "test-account", accountDigest: "c".repeat(64), apiKey: "test-key", connectionGeneration: 1,
+    clock: () => Date.parse("2026-11-29T15:00:00Z") };
+  const workout = { id: "workout-1", start_time: "2026-11-28T12:00:00Z", end_time: "2026-11-28T12:30:00Z", updated_at: "2026-11-28T13:00:00Z" };
+
+  it("backfills a connected account with one finished Hevy workout", async () => {
+    await expect(readHevyLedgerBackfill({ ...options, timezone: "UTC", fetch: async () => Response.json({ page: 1, page_count: 1, workouts: [workout] }) }))
+      .resolves.toMatchObject({ complete: true, activities: [{ startAt: workout.start_time, endAt: workout.end_time }] });
+  });
+
+  it("omits an older Hevy change after the newest revision moved the workout outside the reconciliation window", async () => {
+    const moved = { ...workout, start_time: "2026-10-28T12:00:00Z", end_time: "2026-10-28T12:30:00Z", updated_at: "2026-11-29T09:00:00Z" };
+    const result = await readHevyMatchChanges({ ...options, since: "2026-11-28T00:00:00Z",
+      range: { startLocalDate: "2026-10-30", endLocalDate: "2026-11-29", timezone: "UTC" },
+      fetch: async () => Response.json({ page: 1, page_count: 1, events: [{ type: "updated", workout: moved }, { type: "updated", workout }] }) });
+    expect(result.activities).toEqual([]);
   });
 });

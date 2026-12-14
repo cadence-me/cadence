@@ -2,7 +2,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { Temporal } from "@js-temporal/polyfill";
-import { beforeEach, afterEach, expect, it, vi } from "vitest";
+import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 import { BRIEFING_PRESETS, DEFAULT_BRIEFING_CONFIG } from "@cadence/core/services/briefing-config";
 import type { BriefingConfig } from "@cadence/core/types/briefing-config";
 import { createBriefingBenchStore, type BriefingBenchStore, type BenchCase } from "@/lib/services/briefing-bench-store";
@@ -11,6 +11,7 @@ import { briefingAnalysisFixture, BRIEFING_ANALYSIS_FIXTURE_VERSION } from "@/li
 import { BRIEFING_FIXTURE_VERSION } from "@/lib/services/briefing-fixtures";
 import { DURATION_ESTIMATE_INSTRUCTIONS, type DailyBriefGenerator } from "@/lib/services/daily-brief-consumer";
 import type { BriefingSequenceStatus } from "@/lib/services/briefing-sequence.service";
+import { createBriefingBenchBudget } from "@/lib/services/briefing-bench-budget";
 
 const mocks = vi.hoisted(() => ({ auth: vi.fn(), preferences: vi.fn(), behaviors: vi.fn() }));
 vi.mock("@/lib/services/google-calendar-request", () => ({ authenticateCalendarRequest: mocks.auth,
@@ -20,6 +21,7 @@ vi.mock("@/lib/db/daily-brief.repo", () => ({ readDailyBriefPreferences: mocks.p
 vi.mock("@/lib/services/briefing-account-context.service", () => ({ briefingAccountRef: () => "account_reference_owner",
   workbenchBehaviorRef: () => "behavior_fixture", prepareAccountBriefingContexts: vi.fn() }));
 const origin = "http://127.0.0.1:4321";
+const waitFor = <T,>(check: () => T) => vi.waitFor(check, { interval: 5 });
 const candidate = (side: number) => ({ id: `candidate-000${side}`, role: side ? "candidate" : "baseline", label: side ? "B" : "A", parentCandidateId: null, proposalId: null, rationale: "" });
 function config(): BriefingConfig { return structuredClone({ ...DEFAULT_BRIEFING_CONFIG, analysis: { ...DEFAULT_BRIEFING_CONFIG.analysis, lanes: ["realistic-timing", "decision-debt", "cross-source-context"], maxTips: 1 } }); }
 const output = { text: "Review the day.", occurrenceRefs: [], suggestions: [], tip: null };
@@ -55,7 +57,7 @@ const input = (caseIds = ["case-sequence-0001", "case-sequence-0002"], extra = {
 async function waitJob(id: string) {
   const { readBriefingSequence } = await import("@/lib/services/briefing-sequence.service");
   let body!: BriefingSequenceStatus;
-  await vi.waitFor(async () => { body = await (await readBriefingSequence(get(id))).json(); expect(["queued", "running"]).not.toContain(body.state); });
+  await waitFor(async () => { body = await (await readBriefingSequence(get(id))).json(); expect(["queued", "running"]).not.toContain(body.state); });
   return body;
 }
 
@@ -134,7 +136,7 @@ it("cancels dispatched work, saves queued cancellations, releases unused calls a
   }));
   const response = await startBriefingSequence(request(input(undefined, { action: "start" })), generate, store);
   const id = (await response.json()).id;
-  await vi.waitFor(() => expect(generate).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(generate).toHaveBeenCalledTimes(2));
   expect((await cancelBriefingSequence(request({ id, accountRef: null }, "DELETE"))).status).toBe(200);
   const job = await waitJob(id);
   expect(job.state).toBe("cancelled"); expect(job.dispatchedCalls).toBe(2); expect(job.budget.reserved).toBe(0);
@@ -163,7 +165,7 @@ it("rechecks current account consent between queued calls and refuses private GE
   const generate = vi.fn<DailyBriefGenerator>().mockImplementation(async () => { mocks.preferences.mockResolvedValue({ enabled: false, revision: 2 }); return output; });
   const response = await startBriefingSequence(request(input(["case-sequence-0001"], { action: "start", accountRef: "account_reference_owner" })), generate, store);
   expect(response.status).toBe(202); const id = (await response.json()).id;
-  await vi.waitFor(async () => expect((await store.readCase("account-account_reference_owner", "case-sequence-0001")).runs.length).toBeGreaterThanOrEqual(2));
+  await waitFor(async () => expect((await store.readCase("account-account_reference_owner", "case-sequence-0001")).runs.length).toBeGreaterThanOrEqual(2));
   expect(generate).toHaveBeenCalledOnce();
   expect((await readBriefingSequence(get(id, "account_reference_owner"))).status).toBe(403);
   expect((await readBriefingSequence(get(id))).status).toBe(404);
@@ -180,12 +182,12 @@ it("saturated permits recheck queued account consent before dispatch or accounti
   const signal = new AbortController().signal;
   const a = occupied.dispatch(signal, () => new Promise<void>(resolve => { releaseA = resolve; }));
   const b = occupied.dispatch(signal, () => new Promise<void>(resolve => { releaseB = resolve; }));
-  await vi.waitFor(() => expect(budget.snapshot().used).toBe(2));
+  await waitFor(() => expect(budget.snapshot().used).toBe(2));
   const generate = vi.fn<DailyBriefGenerator>().mockResolvedValue(output);
   const comparison = runBriefingComparison(request({ mode: "saved", accountRef: "account_reference_owner", configs: [config()],
     review: { caseId: "case-sequence-0001", candidates: [candidate(0)] } }), generate, store);
-  await vi.waitFor(() => expect(budget.snapshot().reserved).toBe(1));
-  await vi.waitFor(() => expect(mocks.preferences).toHaveBeenCalledTimes(3));
+  await waitFor(() => expect(budget.snapshot().reserved).toBe(1));
+  await waitFor(() => expect(mocks.preferences).toHaveBeenCalledTimes(3));
   mocks.preferences.mockResolvedValue({ enabled: false, revision: 2 });
   releaseA(); releaseB(); await Promise.all([a, b]); occupied.close();
   expect((await comparison).status).toBe(403);
@@ -222,7 +224,7 @@ it("counts timed-out dispatched calls and retains the next completed result", as
   })).mockResolvedValue(output);
   const response = await startBriefingSequence(request(input(["case-sequence-0001"], { action: "start" })), generate, store);
   const id = (await response.json()).id;
-  await vi.waitFor(() => expect(generate).toHaveBeenCalledOnce()); timeout.abort();
+  await waitFor(() => expect(generate).toHaveBeenCalledOnce()); timeout.abort();
   const job = await waitJob(id);
   expect(job.state).toBe("partial"); expect(job.dispatchedCalls).toBe(2);
   expect(job.results[0]).toMatchObject({ state: "error", error: "timeout", saved: true });
@@ -250,7 +252,7 @@ it("keeps retrospective schedule coverage partial in both inspector and model in
   const response = await startBriefingSequence(request(input(["case-sequence-0001"], { action: "start", accountRef: "account_reference_owner" })), generate, store);
   const id = (await response.json()).id;
   let job!: BriefingSequenceStatus;
-  await vi.waitFor(async () => { job = await (await readBriefingSequence(get(id, "account_reference_owner"))).json(); expect(job.state).toBe("ready"); });
+  await waitFor(async () => { job = await (await readBriefingSequence(get(id, "account_reference_owner"))).json(); expect(job.state).toBe("ready"); });
   for (const [call] of generate.mock.calls) expect(JSON.parse(call.facts).plan.dayEvidence.coverage.cadence).toBe("partial");
   for (const result of job.results) {
     expect(result.inspector.plan.dayEvidence.coverage.cadence).toBe("partial");
@@ -275,4 +277,46 @@ it("forwards each side's generation choices to its runs and records them (Ticket
   const detail = await store.readCase("synthetic", "case-sequence-0001");
   expect(detail.candidates.map(item => item.generation)).toEqual([{ model: DAILY_BRIEF_MODEL, effort: "low", promptVariant: "layered" }, { model: "openai/bench-model-a", effort: "medium", promptVariant: "layered" }]);
   expect(detail.runs.map(run => run.model)).toEqual([DAILY_BRIEF_MODEL, "openai/bench-model-a"]);
+});
+
+describe("bench provider-call budget", () => {
+  it("reserves exact calls across callers, permits two providers, and releases undispatched cancellation", async () => {
+    const budget = createBriefingBenchBudget(4);
+    const first = budget.reserve(2), second = budget.reserve(2);
+    expect(() => budget.reserve(1)).toThrow("comparison_limit");
+    const controller = new AbortController();
+    let releaseA!: () => void, releaseB!: () => void;
+    const a = first.dispatch(controller.signal, () => new Promise<void>(resolve => { releaseA = resolve; }));
+    const b = second.dispatch(controller.signal, () => new Promise<void>(resolve => { releaseB = resolve; }));
+    await Promise.resolve();
+    const queued = second.dispatch(controller.signal, async () => { throw new Error("must_not_dispatch"); });
+    expect(budget.snapshot()).toMatchObject({ used: 2, reserved: 2, inFlight: 2, available: 0 });
+    controller.abort();
+    await expect(queued).rejects.toThrow("cancelled");
+    first.close(); second.close();
+    expect(budget.snapshot()).toMatchObject({ used: 2, reserved: 0, inFlight: 2, available: 2 });
+    releaseA(); releaseB(); await Promise.all([a, b]);
+    expect(budget.snapshot().inFlight).toBe(0);
+  });
+
+  it("counts failed calls and new retries without refunding provider failures", async () => {
+    let clock = 0;
+    const budget = createBriefingBenchBudget(2, () => clock);
+    const first = budget.reserve(1);
+    await expect(first.dispatch(new AbortController().signal, async () => { throw new Error("failure"); })).rejects.toThrow("failure"); first.close();
+    const retry = budget.reserve(1);
+    await retry.dispatch(new AbortController().signal, async () => "ready"); retry.close();
+    expect(budget.snapshot()).toMatchObject({ used: 2, reserved: 0 });
+    expect(() => budget.reserve(1)).toThrow("comparison_limit");
+    clock = 3_600_000;
+    expect(budget.snapshot().available).toBe(2);
+  });
+
+  it("never counts a signal aborted before provider dispatch", async () => {
+    const budget = createBriefingBenchBudget(1), reservation = budget.reserve(1), controller = new AbortController();
+    controller.abort();
+    await expect(reservation.dispatch(controller.signal, async () => "unexpected")).rejects.toThrow("cancelled");
+    reservation.close();
+    expect(budget.snapshot()).toMatchObject({ used: 0, reserved: 0, inFlight: 0 });
+  });
 });

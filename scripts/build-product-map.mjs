@@ -14,7 +14,7 @@
 // position). "asserted" links are written in a registry by a person; "derived" links
 // come from scanning source code.
 
-import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, posix, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
@@ -1144,31 +1144,31 @@ function noticesMarkdown(map) {
   return `${lines.join("\n")}`;
 }
 
-function show(map, query) {
+function show(map, query, log = console.log) {
   const graph = index(map);
   const node = graph.node.get(query);
   if (!node) {
     const matches = map.nodes.filter(candidate => candidate.id.toLowerCase().includes(query.toLowerCase())
       || candidate.name?.toLowerCase().includes(query.toLowerCase()));
     if (!matches.length) {
-      console.log(`No item matches "${query}".`);
+      log(`No item matches "${query}".`);
       return 1;
     }
-    console.log(`${matches.length} items match "${query}":`);
-    for (const match of matches.slice(0, 50)) console.log(`  ${match.id}  ${match.name ?? ""}`);
+    log(`${matches.length} items match "${query}":`);
+    for (const match of matches.slice(0, 50)) log(`  ${match.id}  ${match.name ?? ""}`);
     return 0;
   }
-  console.log(JSON.stringify(node, null, 2));
+  log(JSON.stringify(node, null, 2));
   const print = (title, list, end) => {
     if (!list?.length) return;
-    console.log(`\n${title}`);
-    for (const link of list) console.log(`  ${link.type} ${link[end]}  (${link.grade}; ${link.source})`);
+    log(`\n${title}`);
+    for (const link of list) log(`  ${link.type} ${link[end]}  (${link.grade}; ${link.source})`);
   };
   print("Links out", graph.out.get(query), "to");
   print("Links in", graph.into.get(query), "from");
   if (node.kind === "feature") {
-    console.log("\nArchitecture");
-    for (const [key, values] of Object.entries(featureArchitecture(map, graph, node.id))) console.log(`  ${key}: ${values.length ? values.join(", ") : "none"}`);
+    log("\nArchitecture");
+    for (const [key, values] of Object.entries(featureArchitecture(map, graph, node.id))) log(`  ${key}: ${values.length ? values.join(", ") : "none"}`);
   }
   return 0;
 }
@@ -1247,65 +1247,86 @@ function lowerWarningBaseline(currentWarnings, baseline) {
   return { ...baseline, ratcheted };
 }
 
-const [mode = "check", ...rest] = process.argv.slice(2);
-const verbose = rest.includes("--verbose");
-const lowerBaseline = rest.includes("--lower-baseline");
-const baselineArgument = rest.indexOf("--baseline");
-const warningBaselinePath = baselineArgument === -1 ? DEFAULT_WARNING_BASELINE : rest[baselineArgument + 1];
-const { map, scanned } = build();
+// build() fills module-level graph state, so one process builds the map once and reuses it.
+let built;
+function buildOnce() {
+  built ??= build();
+  return built;
+}
 
-if (mode === "show") {
-  process.exitCode = show(map, rest.filter(arg => arg !== "--verbose").join(" "));
-} else if (mode === "check" || mode === "build") {
-  const summary = Object.entries(map.counts.nodes).map(([kind, count]) => `${count} ${kind}`).join(", ");
-  if (errors.length) {
-    console.error(`map:${mode} failed with ${errors.length} error(s):`);
-    for (const error of errors.sort()) console.error(`- ${error}`);
-    process.exitCode = 1;
-  } else {
-    console.log(`map:${mode} passed: ${summary}; ${map.links.length} links; ${scanned} source files scanned.`);
-  }
-  for (const [category, messages] of Object.entries(map.warnings)) {
-    console.log(`warning: ${category}: ${messages.length}`);
-    for (const message of verbose ? messages : messages.slice(0, 3)) console.log(`  - ${message}`);
-    if (!verbose && messages.length > 3) console.log(`  … ${messages.length - 3} more (run with --verbose)`);
-  }
-  const { baseline, error: baselineError } = warningBaselinePath
-    ? readWarningBaseline(warningBaselinePath)
-    : { error: "--baseline needs a path." };
-  if (baselineError) {
-    console.error(baselineError);
-    process.exitCode = 1;
-  } else {
-    const ratchet = ratchetWarnings(map.warnings, baseline, warningBaselinePath);
-    if (ratchet.failures.length) {
-      console.error(`map:${mode} warning ratchet failed:`);
-      for (const failure of ratchet.failures) console.error(`- ${failure}`);
-      console.error(`Raising a baseline is a deliberate edit of ${warningBaselinePath}; explain it in the pull request.`);
-      process.exitCode = 1;
+/**
+ * Runs one map command (`check`, `build` or `show <id|text>`) with `argv` as the CLI receives it.
+ * Writes through `log` and `error`, and returns the exit code. Every call in a process shares one build.
+ */
+export function runProductMapCommand(argv, { log = console.log, error = console.error, buildResult } = {}) {
+  const [mode = "check", ...rest] = argv;
+  const verbose = rest.includes("--verbose");
+  const lowerBaseline = rest.includes("--lower-baseline");
+  const baselineArgument = rest.indexOf("--baseline");
+  const warningBaselinePath = baselineArgument === -1 ? DEFAULT_WARNING_BASELINE : rest[baselineArgument + 1];
+  const { map, scanned, errors: buildErrors = errors } = buildResult ?? buildOnce();
+  let exitCode = 0;
+
+  if (mode === "show") {
+    exitCode = show(map, rest.filter(arg => arg !== "--verbose").join(" "), log);
+  } else if (mode === "check" || mode === "build") {
+    const summary = Object.entries(map.counts.nodes).map(([kind, count]) => `${count} ${kind}`).join(", ");
+    if (buildErrors.length) {
+      error(`map:${mode} failed with ${buildErrors.length} error(s):`);
+      for (const message of [...buildErrors].sort()) error(`- ${message}`);
+      exitCode = 1;
+    } else {
+      log(`map:${mode} passed: ${summary}; ${map.links.length} links; ${scanned} source files scanned.`);
     }
-    if (mode === "build" || lowerBaseline) {
-      const lowered = `${JSON.stringify(lowerWarningBaseline(map.warnings, baseline), null, 2)}\n`;
-      if (lowered !== readFileSync(resolve(root, warningBaselinePath), "utf8")) {
-        writeFileSync(resolve(root, warningBaselinePath), lowered);
-        console.log(`Updated the warning baseline in ${warningBaselinePath}${ratchet.lowerable.length ? ` (${ratchet.lowerable.join("; ")})` : ""}. Commit it.`);
+    for (const [category, messages] of Object.entries(map.warnings)) {
+      log(`warning: ${category}: ${messages.length}`);
+      for (const message of verbose ? messages : messages.slice(0, 3)) log(`  - ${message}`);
+      if (!verbose && messages.length > 3) log(`  … ${messages.length - 3} more (run with --verbose)`);
+    }
+    const { baseline, error: baselineError } = warningBaselinePath
+      ? readWarningBaseline(warningBaselinePath)
+      : { error: "--baseline needs a path." };
+    if (baselineError) {
+      error(baselineError);
+      exitCode = 1;
+    } else {
+      const ratchet = ratchetWarnings(map.warnings, baseline, warningBaselinePath);
+      if (ratchet.failures.length) {
+        error(`map:${mode} warning ratchet failed:`);
+        for (const failure of ratchet.failures) error(`- ${failure}`);
+        error(`Raising a baseline is a deliberate edit of ${warningBaselinePath}; explain it in the pull request.`);
+        exitCode = 1;
       }
-    } else if (ratchet.lowerable.length) {
-      console.log(`Warning baseline can be lowered: ${ratchet.lowerable.join("; ")}. Run npm run map:build (or node scripts/build-product-map.mjs check --lower-baseline) and commit ${warningBaselinePath}.`);
+      if (mode === "build" || lowerBaseline) {
+        const lowered = `${JSON.stringify(lowerWarningBaseline(map.warnings, baseline), null, 2)}\n`;
+        if (lowered !== readFileSync(resolve(root, warningBaselinePath), "utf8")) {
+          writeFileSync(resolve(root, warningBaselinePath), lowered);
+          log(`Updated the warning baseline in ${warningBaselinePath}${ratchet.lowerable.length ? ` (${ratchet.lowerable.join("; ")})` : ""}. Commit it.`);
+        }
+      } else if (ratchet.lowerable.length) {
+        log(`Warning baseline can be lowered: ${ratchet.lowerable.join("; ")}. Run npm run map:build (or node scripts/build-product-map.mjs check --lower-baseline) and commit ${warningBaselinePath}.`);
+      }
     }
+    const noticesDoc = noticesMarkdown(map);
+    const noticesCurrent = exists(NOTICES_DOC) && read(NOTICES_DOC) === noticesDoc;
+    if (mode === "build" && !errors.length) {
+      writeFileSync(join(root, "product-map.json"), `${JSON.stringify(map, null, 2)}\n`);
+      writeFileSync(join(root, "docs/PRODUCT_MAP.md"), markdown(map));
+      writeFileSync(join(root, NOTICES_DOC), noticesDoc);
+      log(`Wrote ${relative(root, join(root, "product-map.json"))}, docs/PRODUCT_MAP.md and ${NOTICES_DOC}.`);
+    } else if (mode === "check" && !noticesCurrent) {
+      error(`${NOTICES_DOC} is out of date with the notices catalog. Run npm run map:build and commit it.`);
+      exitCode = 1;
+    }
+  } else {
+    error(`Unknown mode ${mode}. Use check, build or show <id>.`);
+    exitCode = 2;
   }
-  const noticesDoc = noticesMarkdown(map);
-  const noticesCurrent = exists(NOTICES_DOC) && read(NOTICES_DOC) === noticesDoc;
-  if (mode === "build" && !errors.length) {
-    writeFileSync(join(root, "product-map.json"), `${JSON.stringify(map, null, 2)}\n`);
-    writeFileSync(join(root, "docs/PRODUCT_MAP.md"), markdown(map));
-    writeFileSync(join(root, NOTICES_DOC), noticesDoc);
-    console.log(`Wrote ${relative(root, join(root, "product-map.json"))}, docs/PRODUCT_MAP.md and ${NOTICES_DOC}.`);
-  } else if (mode === "check" && !noticesCurrent) {
-    console.error(`${NOTICES_DOC} is out of date with the notices catalog. Run npm run map:build and commit it.`);
-    process.exitCode = 1;
-  }
-} else {
-  console.error(`Unknown mode ${mode}. Use check, build or show <id>.`);
-  process.exitCode = 2;
+  return exitCode;
+}
+
+export { lowerWarningBaseline, ratchetWarnings, readWarningBaseline };
+
+if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  process.exitCode = runProductMapCommand(process.argv.slice(2));
 }

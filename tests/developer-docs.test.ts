@@ -23,6 +23,11 @@ function row(container: HTMLElement, path: string) {
 // @ts-expect-error Operational JavaScript module intentionally has no declarations.
 import { MAX_ROUTES, collectRoutes, marketingContracts } from "../scripts/compare-public-routes.mjs";
 
+/** The hand-written guides in apps/marketing/src/data/developers.ts; every other developer page is one generated tool page. */
+const HAND_WRITTEN_GUIDES = 13;
+/** Public routes besides the tool pages: marketing pages, the guides and the route candidates. */
+const ROUTES_WITHOUT_TOOL_PAGES = 43;
+
 describe("developer documentation", () => {
   it("renders schema regex, enum and const values literally", async () => {
     const value = "^(?=.*\\S)[a|`b`\\\\]*$";
@@ -92,7 +97,7 @@ describe("developer documentation", () => {
   });
 
   it("exposes every guide as canonical HTML and a Markdown mirror without claiming launch", () => {
-    expect(developerPages).toHaveLength(43);
+    expect(developerPages).toHaveLength(HAND_WRITTEN_GUIDES + INTEGRATION_OPERATION_NAMES.length);
     for (const page of developerPages) {
       const route = marketingRoutes.find((entry) => entry.path === `/developers${page.slug ? `/${page.slug}` : ""}`)!;
       expect(route.includeInSitemap && route.includeInLlms && route.includeInMarkdownMirror).toBe(true);
@@ -115,7 +120,9 @@ describe("developer documentation", () => {
       ...marketingContracts({ schema_version: 1, routes: marketingRoutes.map((route) => ({ url: `https://cadence.example${route.path}`, title: route.title, canonical_url: `https://cadence.example${route.path}`, markdown_url: `https://cadence.example${route.markdownPath}`, include_in_markdown_mirror: true })) }),
       ...marketingCandidates.routes,
     ];
-    expect(routes).toHaveLength(103);
+    // Each tool page adds an HTML route and its Markdown mirror.
+    expect(routes).toHaveLength(ROUTES_WITHOUT_TOOL_PAGES + 2 * INTEGRATION_OPERATION_NAMES.length);
+    expect(routes.length).toBeLessThanOrEqual(MAX_ROUTES);
     const result = await collectRoutes({ origin: "https://cadence.example", routes, fetcher: async (url: URL) => {
       const route = routes.find((entry: { path: string }) => entry.path === url.pathname);
       return new Response(`${route.marker}${route.canonical ? `<link rel="canonical" href="${route.canonical}">` : ""}`, { headers: { "content-type": route.content_type } });

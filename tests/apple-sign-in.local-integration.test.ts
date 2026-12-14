@@ -1,18 +1,10 @@
-import { execFileSync } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import {
-  appleSubjectDigest,
-  prepareAppleRevocation,
-  prepareAppleTokenForget,
-} from "@/lib/services/apple-sign-in.service";
-import {
-  openServerSecret,
-  readConnectorCredentialConfig,
-} from "@/lib/services/connector-credentials";
+import { appleSubjectDigest, prepareAppleRevocation, prepareAppleTokenForget } from "@/lib/services/apple-sign-in.service";
+import { openServerSecret, readConnectorCredentialConfig } from "@/lib/services/connector-credentials";
+import { applySetCookies, localSql, writeEvidence } from "./helpers/local-integration-harness";
 
 // Ticket 333 (D31.2, D31.3, L-025): Apple sign-in end to end on the web, against a
 // running Cadence server with CADENCE_SIGN_IN_APPLE=on whose Supabase URL is
@@ -39,13 +31,9 @@ const stubUrl = process.env.CADENCE_APPLE_STUB_URL;
 const supabaseUrl = process.env.CADENCE_LOCAL_SUPABASE_URL;
 const serviceKey = process.env.CADENCE_LOCAL_SUPABASE_SERVICE_KEY;
 const publishableKey = process.env.CADENCE_LOCAL_SUPABASE_PUBLISHABLE_KEY;
-const dbContainer =
-  process.env.CADENCE_LOCAL_SUPABASE_DB_CONTAINER ?? "supabase_db_habit-tracking-app";
+const dbContainer = process.env.CADENCE_LOCAL_SUPABASE_DB_CONTAINER ?? "supabase_db_habit-tracking-app";
 const evidencePath = process.env.CADENCE_APPLE_SIGN_IN_EVIDENCE;
-const run =
-  appUrl && stubUrl && supabaseUrl && serviceKey && publishableKey && readConnectorCredentialConfig()
-    ? describe
-    : describe.skip;
+const run = appUrl && stubUrl && supabaseUrl && serviceKey && publishableKey && readConnectorCredentialConfig() ? describe : describe.skip;
 
 const evidence: Array<{ case: string; result: string }> = [];
 const record = (name: string, result: string) => evidence.push({ case: name, result });
@@ -72,14 +60,7 @@ class Browser {
       redirect: "manual",
     });
     if (sameApp) {
-      for (const line of response.headers.getSetCookie()) {
-        const [pair, ...attributes] = line.split(";");
-        const [name, ...rest] = pair.split("=");
-        const value = rest.join("=");
-        const expired = attributes.some((a) => /max-age=0\b/i.test(a.trim())) || value === "";
-        if (expired) this.jar.delete(name.trim());
-        else this.jar.set(name.trim(), value);
-      }
+      applySetCookies(this.jar, response);
     }
     return response;
   }
@@ -105,20 +86,12 @@ class Browser {
       .map(([, value]) => decodeURIComponent(value));
     if (!parts.length) return null;
     const raw = parts.join("");
-    const json = raw.startsWith("base64-")
-      ? Buffer.from(raw.slice("base64-".length), "base64url").toString("utf8")
-      : raw;
+    const json = raw.startsWith("base64-") ? Buffer.from(raw.slice("base64-".length), "base64url").toString("utf8") : raw;
     return (JSON.parse(json) as { user?: { id?: string } }).user?.id ?? null;
   }
 }
 
-function sql(statement: string): string {
-  return execFileSync(
-    "docker",
-    ["exec", dbContainer, "psql", "-U", "postgres", "-tAc", statement],
-    { encoding: "utf8" },
-  ).trim();
-}
+const sql = (statement: string) => localSql(statement, dbContainer);
 const literal = (value: string) => `'${value.replaceAll("'", "''")}'`;
 const path = (url: string) => {
   const parsed = new URL(url);
@@ -154,10 +127,12 @@ function keptTokens(userId: string) {
   const rows = sql(
     `select subject_digest || '|' || sealed_refresh_token from cadence_calendar_private.apple_sign_in_tokens where user_id = ${literal(userId)}`,
   );
-  return rows ? rows.split("\n").map((line) => {
-    const [subjectDigest, sealed] = line.split("|");
-    return { subjectDigest, sealed };
-  }) : [];
+  return rows
+    ? rows.split("\n").map((line) => {
+        const [subjectDigest, sealed] = line.split("|");
+        return { subjectDigest, sealed };
+      })
+    : [];
 }
 
 function openKept(userId: string, subjectDigest: string, sealed: string) {
@@ -174,8 +149,7 @@ run("Apple sign-in end to end with a stubbed provider (Ticket 333)", () => {
   const address = (label: string) => `e2e-apple-${label}-${randomUUID().slice(0, 8)}@cadence-e2e.dev`;
   const relay = () => `${randomUUID().slice(0, 10)}@privaterelay.appleid.com`;
   const subject = () => `000${Math.floor(Math.random() * 1e6)}.${randomUUID().replaceAll("-", "")}.0${Math.floor(Math.random() * 1e3)}`;
-  const userIdFor = (email: string) =>
-    sql(`select id from auth.users where lower(email) = lower(${literal(email)})`);
+  const userIdFor = (email: string) => sql(`select id from auth.users where lower(email) = lower(${literal(email)})`);
 
   beforeAll(() => {
     for (const url of [supabaseUrl!, stubUrl!]) {
@@ -185,9 +159,7 @@ run("Apple sign-in end to end with a stubbed provider (Ticket 333)", () => {
     }
     process.env.NEXT_PUBLIC_SUPABASE_URL = supabaseUrl;
     process.env.SUPABASE_SERVICE_ROLE_KEY = serviceKey;
-    admin = createClient(supabaseUrl!, serviceKey!, {
-      auth: { persistSession: false, autoRefreshToken: false },
-    });
+    admin = createClient(supabaseUrl!, serviceKey!, { auth: { persistSession: false, autoRefreshToken: false } });
   });
 
   afterAll(async () => {
@@ -195,10 +167,7 @@ run("Apple sign-in end to end with a stubbed provider (Ticket 333)", () => {
       const id = userIdFor(email);
       if (id) await admin.auth.admin.deleteUser(id);
     }
-    if (evidencePath) {
-      mkdirSync(evidencePath.replace(/\/[^/]+$/, ""), { recursive: true });
-      writeFileSync(evidencePath, `${JSON.stringify({ ranAt: new Date().toISOString(), evidence }, null, 2)}\n`);
-    }
+    writeEvidence(evidencePath, { ranAt: new Date().toISOString(), evidence });
   });
 
   it("Login shows Continue with Apple, and its start goes to the provider with via=apple and next", async () => {
@@ -223,9 +192,7 @@ run("Apple sign-in end to end with a stubbed provider (Ticket 333)", () => {
     createdEmails.push(email);
     const appleSub = subject();
     const browser = new Browser();
-    const { response, hops } = await signInWithApple(browser, {
-      email, name: "Ada Apple", subject: appleSub, refreshToken: "stub-refresh-first",
-    });
+    const { response, hops } = await signInWithApple(browser, { email, name: "Ada Apple", subject: appleSub, refreshToken: "stub-refresh-first" });
 
     expect(hops.map(path)).toContain("/behaviors");
     expect(response.status).toBe(200);
@@ -261,9 +228,7 @@ run("Apple sign-in end to end with a stubbed provider (Ticket 333)", () => {
     const relayEmail = relay();
     createdEmails.push(relayEmail);
     const browser = new Browser();
-    const { hops } = await signInWithApple(browser, {
-      email: relayEmail, subject: subject(), refreshToken: "stub-refresh-relay",
-    }, "/timeline");
+    const { hops } = await signInWithApple(browser, { email: relayEmail, subject: subject(), refreshToken: "stub-refresh-relay" }, "/timeline");
 
     expect(hops.map(path)).toContain("/timeline");
     const relayUserId = userIdFor(relayEmail);
@@ -278,10 +243,7 @@ run("Apple sign-in end to end with a stubbed provider (Ticket 333)", () => {
 
   it("a missing email returns to Login with the Apple message and keeps next", async () => {
     const browser = new Browser();
-    await stub("/__stub/next", {
-      kind: "error",
-      errorDescription: "Error getting user email from external provider",
-    });
+    await stub("/__stub/next", { kind: "error", errorDescription: "Error getting user email from external provider" });
     const { response, hops } = await browser.follow("/auth/sign-in/apple?next=%2Fsettings");
     expect(path(hops.at(-1)!)).toBe("/login?next=%2Fsettings&error=apple_email_missing");
     const html = await response.text();
@@ -323,11 +285,7 @@ run("Apple sign-in end to end with a stubbed provider (Ticket 333)", () => {
     createdEmails.push(email);
     await signInWithApple(new Browser(), { email, subject: subject(), refreshToken: "stub-refresh-delete" });
     const userId = userIdFor(email);
-    const env = {
-      ...process.env,
-      APPLE_SIGN_IN_SERVICES_ID: "app.cadence.web.test",
-      APPLE_SIGN_IN_CLIENT_SECRET: "stub-client-secret",
-    };
+    const env = { ...process.env, APPLE_SIGN_IN_SERVICES_ID: "app.cadence.web.test", APPLE_SIGN_IN_CLIENT_SECRET: "stub-client-secret" };
     const deps = { env, revokeUrl: `${stubUrl}/auth/revoke` };
 
     const revoke = await prepareAppleRevocation(userId, deps);
@@ -337,12 +295,9 @@ run("Apple sign-in end to end with a stubbed provider (Ticket 333)", () => {
     expect(keptTokens(userId)).toHaveLength(0);
     await revoke!();
     const after = (await stub("/__stub/revocations")) as Array<Record<string, string>>;
-    expect(after.slice(before.length)).toEqual([{
-      client_id: "app.cadence.web.test",
-      client_secret: "stub-client-secret",
-      token: "stub-refresh-delete",
-      token_type_hint: "refresh_token",
-    }]);
+    expect(after.slice(before.length)).toEqual([
+      { client_id: "app.cadence.web.test", client_secret: "stub-client-secret", token: "stub-refresh-delete", token_type_hint: "refresh_token" },
+    ]);
     record("deletion: token read before, row cascades, Apple revoke called with the right form", "passed");
 
     const refusedEmail = address("refused");
@@ -356,10 +311,7 @@ run("Apple sign-in end to end with a stubbed provider (Ticket 333)", () => {
     } finally {
       await stub("/__stub/revoke-status", { status: 200 });
     }
-    const unconfigured = await prepareAppleRevocation(refusedId, {
-      ...deps,
-      env: { ...env, APPLE_SIGN_IN_CLIENT_SECRET: "" },
-    });
+    const unconfigured = await prepareAppleRevocation(refusedId, { ...deps, env: { ...env, APPLE_SIGN_IN_CLIENT_SECRET: "" } });
     await expect(unconfigured!()).rejects.toThrow("not_configured");
     record("Apple refuses, or the secret is unset: the error reaches the caller", "passed");
   });
@@ -388,11 +340,7 @@ run("Apple sign-in end to end with a stubbed provider (Ticket 333)", () => {
   });
 
   it("forgetting a removed Apple identity's token revokes it at Apple first; a refusal still forgets it", async () => {
-    const env = {
-      ...process.env,
-      APPLE_SIGN_IN_SERVICES_ID: "app.cadence.web.test",
-      APPLE_SIGN_IN_CLIENT_SECRET: "stub-client-secret",
-    };
+    const env = { ...process.env, APPLE_SIGN_IN_SERVICES_ID: "app.cadence.web.test", APPLE_SIGN_IN_CLIENT_SECRET: "stub-client-secret" };
     const deps = { env, revokeUrl: `${stubUrl}/auth/revoke` };
 
     const email = address("forget");
@@ -405,12 +353,9 @@ run("Apple sign-in end to end with a stubbed provider (Ticket 333)", () => {
     const before = (await stub("/__stub/revocations")) as unknown[];
     await forget!();
     const after = (await stub("/__stub/revocations")) as Array<Record<string, string>>;
-    expect(after.slice(before.length)).toEqual([{
-      client_id: "app.cadence.web.test",
-      client_secret: "stub-client-secret",
-      token: "stub-refresh-forget",
-      token_type_hint: "refresh_token",
-    }]);
+    expect(after.slice(before.length)).toEqual([
+      { client_id: "app.cadence.web.test", client_secret: "stub-client-secret", token: "stub-refresh-forget", token_type_hint: "refresh_token" },
+    ]);
     expect(keptTokens(userId)).toHaveLength(0);
 
     const refusedEmail = address("forget-refused");
@@ -428,9 +373,7 @@ run("Apple sign-in end to end with a stubbed provider (Ticket 333)", () => {
     expect(keptTokens(refusedId)).toHaveLength(0);
 
     const anon = createClient(supabaseUrl!, publishableKey!, { auth: { persistSession: false } });
-    const forgetAnon = await anon.rpc("apple_sign_in_forget_token" as never, {
-      owner_id: refusedId, apple_subject_digest: "0".repeat(64),
-    } as never);
+    const forgetAnon = await anon.rpc("apple_sign_in_forget_token" as never, { owner_id: refusedId, apple_subject_digest: "0".repeat(64) } as never);
     expect(forgetAnon.error).not.toBeNull();
     record("forget: revoke sent first with the right form; a refusal still forgets; anon refused", "passed");
   });
@@ -439,9 +382,10 @@ run("Apple sign-in end to end with a stubbed provider (Ticket 333)", () => {
     const anon = createClient(supabaseUrl!, publishableKey!, { auth: { persistSession: false } });
     const read = await anon.rpc("apple_sign_in_read_tokens" as never, { owner_id: randomUUID() } as never);
     expect(read.error).not.toBeNull();
-    const keep = await anon.rpc("apple_sign_in_keep_token" as never, {
-      owner_id: randomUUID(), apple_subject_digest: "0".repeat(64), token_ciphertext: "x",
-    } as never);
+    const keep = await anon.rpc(
+      "apple_sign_in_keep_token" as never,
+      { owner_id: randomUUID(), apple_subject_digest: "0".repeat(64), token_ciphertext: "x" } as never,
+    );
     expect(keep.error).not.toBeNull();
 
     const email = address("rls");
@@ -452,12 +396,16 @@ run("Apple sign-in end to end with a stubbed provider (Ticket 333)", () => {
     await person.auth.verifyOtp({ type: "magiclink", token_hash: link.data.properties!.hashed_token });
     const own = await person.rpc("apple_sign_in_read_tokens" as never, { owner_id: created.data.user!.id } as never);
     expect(own.error).not.toBeNull();
-    const table = await person.schema("cadence_calendar_private" as never).from("apple_sign_in_tokens").select("*");
+    const table = await person
+      .schema("cadence_calendar_private" as never)
+      .from("apple_sign_in_tokens")
+      .select("*");
     expect(table.error).not.toBeNull();
 
-    const service = await admin.rpc("apple_sign_in_keep_token" as never, {
-      owner_id: created.data.user!.id, apple_subject_digest: "0".repeat(64), token_ciphertext: "x",
-    } as never);
+    const service = await admin.rpc(
+      "apple_sign_in_keep_token" as never,
+      { owner_id: created.data.user!.id, apple_subject_digest: "0".repeat(64), token_ciphertext: "x" } as never,
+    );
     expect(service.error?.message).toContain("apple_identity_required");
     record("token functions: anon and signed-in refused; service role needs an Apple identity", "passed");
   });

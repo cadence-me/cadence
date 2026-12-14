@@ -1,17 +1,38 @@
-import { describe, expect, it } from "vitest";
+import { Temporal } from "@js-temporal/polyfill";
+import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
+import type { BriefMoveDayItem } from "@cadence/core/resolvers/brief-move.resolver";
+import type { EffectiveWhere } from "@cadence/core/resolvers/effective-where.resolver";
 import { MockLanguageModelV4 } from "ai/test";
 import { simulateReadableStream } from "ai";
 import type { ChatEvent, ChatMessage, ChatPart } from "@cadence/core/types/chat";
 import { agentModelSetting } from "@/lib/services/agent-model";
 import { modelPrice, usageMicrodollars } from "@/lib/services/agent-model-pricing";
-import { buildChatSystemPrompt } from "@/lib/services/chat/chat-prompt";
-import { buildChatToolDefinitions, trimToolResult } from "@/lib/services/chat/chat-tools";
+import { buildChatSystemPrompt, CHAT_ALONGSIDE_PAIRING_RULE } from "@/lib/services/chat/chat-prompt";
+import { buildChatToolDefinitions, CHAT_PAIRING_TOOL, CHAT_TOOL_SUBJECT, isChatWrite, trimToolResult } from "@/lib/services/chat/chat-tools";
+import { createLiveChatExecutor, liveChatConnectorReads } from "@/lib/services/chat/chat-executor";
+import { planChatPairings } from "@/lib/services/alongside-pairing.service";
+import type { IntegrationContext } from "@/lib/integrations/request-context";
 import { buildHistoryMessages, messageText, runChatTurn, summarizeOlderMessages } from "@/lib/services/chat/chat-turn";
 import { runChatConfirm, runChatUndo } from "@/lib/services/chat/chat-confirm";
 import { recordSentPart } from "@/lib/services/chat/chat.service";
 import { chatEnabled, chatSources } from "@/lib/services/chat/chat-settings";
 import { aiSettingsFromStored } from "@/lib/services/ai-settings.service";
 import type { ChatToolExecutor, ChatToolResult } from "@/lib/services/chat/chat-writes";
+
+const mocks = vi.hoisted(() => ({
+  google: vi.fn(), outlook: vi.fn(), outlookConnection: vi.fn(), icloud: vi.fn(), icloudConnection: vi.fn(), hevy: vi.fn(), readDay: vi.fn(),
+}));
+vi.mock("@/lib/services/google-calendar.service", () => ({ getCalendarEventsForAdvisor: mocks.google }));
+vi.mock("@/lib/services/outlook-calendar.service", () => ({ getOutlookCalendarEventsForCaller: mocks.outlook, getOutlookCalendarConnection: mocks.outlookConnection }));
+vi.mock("@/lib/services/icloud-calendar.service", () => ({ getIcloudCalendarEventsForCaller: mocks.icloud, getIcloudCalendarConnection: mocks.icloudConnection }));
+vi.mock("@/lib/services/recorded-activity-sync.service", () => ({ getPersistedHevyActivities: mocks.hevy }));
+vi.mock("@/lib/services/brief-move-day.service", async (original) => ({
+  ...(await original<typeof import("@/lib/services/brief-move-day.service")>()),
+  readBriefMoveDay: mocks.readDay,
+}));
+vi.mock("@/lib/services/model-armor.service", () => ({
+  screenExternalCalendarTextWithModelArmor: async ({ text }: { text: string }) => ({ text, blocked: false }),
+}));
 
 const ALL_ON = { notes: true, googleCalendar: true, outlookCalendar: true, icloudCalendar: true, hevy: true };
 const usage = { inputTokens: { total: 1000, noCache: 1000, cacheRead: 0, cacheWrite: 0 }, outputTokens: { total: 50, text: 50, reasoning: 0 } };
@@ -116,23 +137,35 @@ function fakeExecutor() {
   return { executor, calls, state, dayNote };
 }
 
-function turn(steps: Step[], fake = fakeExecutor(), extra: Partial<Parameters<typeof runChatTurn>[0]> = {}) {
+/** Runs a turn to its end; returns its result, the events it streamed and the fake account. */
+async function ran(steps: Step[], fake = fakeExecutor(), extra: Partial<Parameters<typeof runChatTurn>[0]> = {}) {
   const events: ChatEvent[] = [];
   let id = 0;
-  const promise = runChatTurn({
+  const result = await runChatTurn({
     setting: agentModelSetting("chat"), model: scriptedModel(steps),
     instructions: buildChatSystemPrompt({ timezone: "America/New_York", today: "2026-11-19", localTime: "09:00", weekday: "Thursday", sourcesOff: [] }),
     tools: buildChatToolDefinitions(ALL_ON), history: [], userMessage: "hi", executor: fake.executor, replyId: "reply-1",
     signal: AbortSignal.timeout(5_000), onEvent: (event) => events.push(event), newId: () => `00000000-0000-4000-8000-${String(++id).padStart(12, "0")}`,
     ...extra,
   });
-  return { promise, events, fake };
+  return { result, events, fake };
 }
+const tool = (name: string, input: Record<string, unknown> = {}) => ({ name, input });
+const READ_TIMELINE: Step = { calls: [tool("get_timeline")] };
+const MARK_MEDS: Step = { calls: [tool("set_occurrence_status", { occurrence_id: "o1", status: "completed" })] };
+const MOVE_WALK: Step = { calls: [tool("move_occurrence_for_day", { occurrence_id: "o2", start_time: "18:00" })] };
+const noLimit = { spend: async () => ({ ok: true as const, settle: async () => undefined }) };
+/** Runs the Undo of a turn's first write. */
+const undoFirst = (result: Awaited<ReturnType<typeof runChatTurn>>, fake: ReturnType<typeof fakeExecutor>, idempotencyKey: string) =>
+  runChatUndo({ outcome: result.writes[0]!.outcome, plan: result.writes[0]!.undo!, executor: fake.executor, idempotencyKey });
+type PendingWrite = Parameters<typeof runChatConfirm>[0]["writes"][number];
+/** A waiting status write on `id` read at revision r1. */
+const pendingStatus = (id: string, title: string): PendingWrite => ({ call: { name: "set_occurrence_status", args: { occurrence_id: id, status: "completed" } },
+  item: { text: `Mark ${title} done`, kind: "status" }, guard: { kind: "occurrence", id, revision: "r1" } });
 
 describe("chat turn (5A)", () => {
   it("answers a read with a muted tool line and streamed text", async () => {
-    const { promise, events } = turn([{ calls: [{ name: "get_timeline", input: {} }] }, { text: "You have Meds and Walk today." }]);
-    const result = await promise;
+    const { result, events } = await ran([READ_TIMELINE, { text: "You have Meds and Walk today." }]);
     expect(events.map((event) => event.type)).toEqual(["tool", "text"]);
     expect(result.parts).toEqual([
       { type: "tool", tool: expect.objectContaining({ subject: "timeline", text: "Looked at your Timeline", state: "done" }) },
@@ -146,15 +179,13 @@ describe("chat turn (5A)", () => {
     const order: string[] = [];
     const fake = fakeExecutor();
     const executor: ChatToolExecutor = async (...args) => { order.push(`run:${args[0]}`); return fake.executor(...args); };
-    const { promise } = turn([{ calls: [{ name: "get_timeline", input: {} }] }, { text: "ok" }], { ...fake, executor },
+    await ran([READ_TIMELINE, { text: "ok" }], { ...fake, executor },
       { onEvent: (event) => { if (event.type === "tool") order.push("line"); } });
-    await promise;
     expect(order).toEqual(["line", "run:get_timeline"]);
   });
 
   it("runs the first single-record write at once with an Undo", async () => {
-    const { promise, fake } = turn([{ calls: [{ name: "set_occurrence_status", input: { occurrence_id: "o1", status: "completed" } }] }, { text: "Done." }]);
-    const result = await promise;
+    const { result, fake } = await ran([MARK_MEDS, { text: "Done." }]);
     expect(result.writes).toHaveLength(1);
     expect(result.writes[0]!.outcome).toMatchObject({ kind: "status", text: "Marked Meds done.", undo: "available", confirmed: false, occurrenceId: "o1" });
     expect(fake.state.o1!.status).toBe("completed");
@@ -163,11 +194,10 @@ describe("chat turn (5A)", () => {
   });
 
   it("pauses a second write in the same question, even when both arrive in one step (T12)", async () => {
-    const { promise, fake } = turn([{ calls: [
-      { name: "set_occurrence_status", input: { occurrence_id: "o1", status: "completed" } },
-      { name: "set_occurrence_status", input: { occurrence_id: "o2", status: "completed" } },
+    const { result, fake } = await ran([{ calls: [
+      tool("set_occurrence_status", { occurrence_id: "o1", status: "completed" }),
+      tool("set_occurrence_status", { occurrence_id: "o2", status: "completed" }),
     ] }, { text: "Meds is marked; Walk is waiting for your Yes." }]);
-    const result = await promise;
     expect(result.writes.map((write) => write.outcome.text)).toEqual(["Marked Meds done."]);
     expect(fake.state.o2!.status).toBe("unresolved");
     expect(result.pending?.confirm).toMatchObject({ question: "Make this change?", state: "pending", items: [{ text: "Mark Walk done", kind: "status" }] });
@@ -175,20 +205,18 @@ describe("chat turn (5A)", () => {
   });
 
   it("always asks before a Behavior change", async () => {
-    const { promise, fake } = turn([{ calls: [{ name: "create_behavior", input: { title: "Stretch", schedules: [] } }] }, { text: "Waiting for your Yes." }]);
-    const result = await promise;
+    const { result, fake } = await ran([{ calls: [tool("create_behavior", { title: "Stretch", schedules: [] })] }, { text: "Waiting for your Yes." }]);
     expect(result.writes).toHaveLength(0);
     expect(result.pending?.confirm.items).toEqual([{ text: "Create a new Behavior, Stretch", kind: "create_behavior" }]);
     expect(fake.calls.some((call) => call.name === "create_behavior")).toBe(false);
   });
 
   it("shows a calendar refusal with other times and runs no second write", async () => {
-    const { promise, events, fake } = turn([
-      { calls: [{ name: "move_occurrence_for_day", input: { occurrence_id: "o2", start_time: "19:00" } }] },
-      { calls: [{ name: "move_occurrence_for_day", input: { occurrence_id: "o2", start_time: "20:30" } }] },
+    const { result, events, fake } = await ran([
+      { calls: [tool("move_occurrence_for_day", { occurrence_id: "o2", start_time: "19:00" })] },
+      { calls: [tool("move_occurrence_for_day", { occurrence_id: "o2", start_time: "20:30" })] },
       { text: "7 pm clashes with Team dinner. 8:30 pm is free." },
     ]);
-    const result = await promise;
     const refusal = events.find((event) => event.type === "refusal");
     expect(refusal).toMatchObject({ refusal: { reason: "calendar_busy", alternatives: [{ startTime: "20:30" }] } });
     // The model tried the other time on its own: it waits for a Yes instead.
@@ -197,12 +225,11 @@ describe("chat turn (5A)", () => {
   });
 
   it("shows the medical disclaimer once and lets the model still help with timing", async () => {
-    const { promise } = turn([
-      { text: "Cadence does not advise on dosing.", calls: [{ name: "medical_notice", input: {} }] },
-      { calls: [{ name: "get_timeline", input: {} }, { name: "medical_notice", input: {} }] },
+    const { result } = await ran([
+      { text: "Cadence does not advise on dosing.", calls: [tool("medical_notice")] },
+      { calls: [tool("get_timeline"), tool("medical_notice")] },
       { text: "Your Magnesium is at 9 pm tonight." },
     ]);
-    const result = await promise;
     expect(result.modelCalls).toBe(3);
     expect(result.parts.filter((part) => part.type === "text").map((part) => part.type === "text" && part.text))
       .toEqual(["Cadence does not advise on dosing.", "Your Magnesium is at 9 pm tonight."]);
@@ -211,40 +238,36 @@ describe("chat turn (5A)", () => {
   });
 
   it("lets the model answer when it calls the medical notice before writing anything", async () => {
-    const { promise } = turn([{ calls: [{ name: "medical_notice", input: {} }] }, { text: "Cadence does not advise on medical matters; a pharmacist can help." }]);
-    const result = await promise;
+    const { result } = await ran([{ calls: [tool("medical_notice")] }, { text: "Cadence does not advise on medical matters; a pharmacist can help." }]);
     expect(result.modelCalls).toBe(2);
     expect(result.parts.map((part) => part.type)).toEqual(["notice", "text"]);
   });
 
   it("stops at 8 tool calls and answers", async () => {
-    const reads = Array.from({ length: 12 }, () => ({ calls: [{ name: "get_timeline", input: {} }] } as Step));
-    const { promise, fake } = turn([...reads, { text: "Here is what I found." }]);
-    const result = await promise;
+    const reads = Array.from({ length: 12 }, () => (READ_TIMELINE as Step));
+    const { result, fake } = await ran([...reads, { text: "Here is what I found." }]);
     expect(fake.calls.filter((call) => call.name === "get_timeline")).toHaveLength(8);
     expect(result.parts.at(-1)).toEqual({ type: "text", text: "Here is what I found." });
   });
 
   it("shows outcomes first, then the budget line, when the budget runs out mid-question (T20)", async () => {
     let reservations = 0;
-    const { promise, events } = turn(
-      [{ calls: [{ name: "set_occurrence_status", input: { occurrence_id: "o1", status: "completed" } }] }, { text: "Done." }],
+    const { result, events } = await ran(
+      [MARK_MEDS, { text: "Done." }],
       fakeExecutor(),
       { spend: async () => (++reservations === 1 ? { ok: true, settle: async () => undefined } : { ok: false, retryAt: "2026-12-01T00:00:00Z" }) },
     );
-    const result = await promise;
     expect(events.map((event) => event.type)).toEqual(["outcome", "alert"]);
     expect(result.stop).toBe("budget_reached");
     expect(result.parts.at(-1)).toMatchObject({ type: "alert", alert: { code: "budget_reached", retryAt: "2026-12-01T00:00:00Z" } });
   });
 
   it("stops at the question's spending ceiling", async () => {
-    const reads = Array.from({ length: 6 }, () => ({ calls: [{ name: "get_timeline", input: {} }] } as Step));
-    const { promise } = turn([...reads, { text: "ok" }], fakeExecutor(), {
+    const reads = Array.from({ length: 6 }, () => (READ_TIMELINE as Step));
+    const { result } = await ran([...reads, { text: "ok" }], fakeExecutor(), {
       setting: agentModelSetting("chat"), limits: { questionCeilingMicrodollars: 1 },
-      spend: async () => ({ ok: true, settle: async () => undefined }),
+      ...noLimit,
     });
-    const result = await promise;
     expect(result.stop).toBe("ceiling");
     expect(result.modelCalls).toBe(1);
   });
@@ -252,11 +275,10 @@ describe("chat turn (5A)", () => {
   it("judges the ceiling on measured spend, not the reservation estimate", async () => {
     const setting = agentModelSetting("chat");
     const perCall = usageMicrodollars(modelPrice(setting.model)!, { inputTokens: 1000, cachedInputTokens: 0, outputTokens: 50 })!;
-    const { promise } = turn([{ calls: [{ name: "get_timeline", input: {} }] }, { calls: [{ name: "get_timeline", input: {} }] }, { text: "ok" }], fakeExecutor(), {
+    const { result } = await ran([READ_TIMELINE, READ_TIMELINE, { text: "ok" }], fakeExecutor(), {
       setting, limits: { questionCeilingMicrodollars: perCall * 4 },
-      spend: async () => ({ ok: true, settle: async () => undefined }),
+      ...noLimit,
     });
-    const result = await promise;
     expect(result.stop).toBe("answered");
     expect(result.modelCalls).toBe(3);
   });
@@ -269,13 +291,12 @@ describe("chat turn (5A)", () => {
       if (name === "set_occurrence_status") stop.abort();
       return result;
     };
-    const { promise } = turn([
-      { calls: [{ name: "set_occurrence_status", input: { occurrence_id: "o1", status: "completed" } },
-        { name: "update_occurrence_note", input: { occurrence_id: "o2", note: "later" } }] },
-      { calls: [{ name: "set_occurrence_status", input: { occurrence_id: "o2", status: "completed" } }] },
+    const { result } = await ran([
+      { calls: [tool("set_occurrence_status", { occurrence_id: "o1", status: "completed" }),
+        tool("update_occurrence_note", { occurrence_id: "o2", note: "later" })] },
+      { calls: [tool("set_occurrence_status", { occurrence_id: "o2", status: "completed" })] },
       { text: "Done." },
     ], { ...fake, executor }, { stop: stop.signal });
-    const result = await promise;
     expect(result.stop).toBe("stopped");
     expect(result.modelCalls).toBe(1);
     // The write that ran stays with its Undo; the waiting one is dropped, not offered.
@@ -287,8 +308,7 @@ describe("chat turn (5A)", () => {
   });
 
   it("never lets the model choose an idempotency key", async () => {
-    const { promise, fake } = turn([{ calls: [{ name: "set_occurrence_status", input: { occurrence_id: "o1", status: "completed", idempotency_key: "model-chosen-key" } }] }, { text: "ok" }]);
-    await promise;
+    const { fake } = await ran([{ calls: [tool("set_occurrence_status", { occurrence_id: "o1", status: "completed", idempotency_key: "model-chosen-key" })] }, { text: "ok" }]);
     const write = fake.calls.find((call) => call.name === "set_occurrence_status")!;
     expect(write.args.idempotency_key).toBeUndefined();
     expect(write.key).not.toBe("model-chosen-key");
@@ -298,11 +318,7 @@ describe("chat turn (5A)", () => {
 describe("chat confirm and Undo (5A)", () => {
   it("runs every pending write after Yes, with keys from the confirm", async () => {
     const fake = fakeExecutor();
-    const pending = [
-      { call: { name: "set_occurrence_status" as const, args: { occurrence_id: "o1", status: "completed" } }, item: { text: "Mark Meds done", kind: "status" as const }, guard: { kind: "occurrence" as const, id: "o1", revision: "r1" } },
-      { call: { name: "set_occurrence_status" as const, args: { occurrence_id: "o2", status: "completed" } }, item: { text: "Mark Walk done", kind: "status" as const }, guard: { kind: "occurrence" as const, id: "o2", revision: "r1" } },
-    ];
-    const run = await runChatConfirm({ confirmId: "c1", writes: pending, executor: fake.executor });
+    const run = await runChatConfirm({ confirmId: "c1", writes: [pendingStatus("o1", "Meds"), pendingStatus("o2", "Walk")], executor: fake.executor });
     expect(run.state).toBe("accepted");
     expect(run.writes.map((write) => write.outcome.text)).toEqual(["Marked Meds done.", "Marked Walk done."]);
     expect(run.writes.every((write) => write.outcome.confirmed)).toBe(true);
@@ -312,16 +328,13 @@ describe("chat confirm and Undo (5A)", () => {
   it("does nothing on Yes when a listed record changed (T13)", async () => {
     const fake = fakeExecutor();
     fake.state.o2 = { ...fake.state.o2!, revision: "r9" };
-    const run = await runChatConfirm({ confirmId: "c1", executor: fake.executor, writes: [
-      { call: { name: "set_occurrence_status", args: { occurrence_id: "o2", status: "completed" } }, item: { text: "Mark Walk done", kind: "status" }, guard: { kind: "occurrence", id: "o2", revision: "r1" } },
-    ] });
+    const run = await runChatConfirm({ confirmId: "c1", executor: fake.executor, writes: [pendingStatus("o2", "Walk")] });
     expect(run.state).toBe("expired");
     expect(fake.calls.some((call) => call.name === "set_occurrence_status")).toBe(false);
   });
 
   it("adds an opportunity at once, and Undo takes it back off today", async () => {
-    const { promise, fake } = turn([{ calls: [{ name: "add_opportunity_occurrence", input: { behavior_id: "b-stretch", start_time: "15:00" } }] }, { text: "Added." }]);
-    const result = await promise;
+    const { result, fake } = await ran([{ calls: [tool("add_opportunity_occurrence", { behavior_id: "b-stretch", start_time: "15:00" })] }, { text: "Added." }]);
     const write = result.writes[0]!;
     expect(write.outcome).toMatchObject({ kind: "opportunity", text: "Added Stretch to today at 3 pm.", undo: "available" });
     expect(write.undo?.call).toEqual({ name: "remove_opportunity_occurrence", args: { occurrence_id: "o3", expected_revision: fake.state.o3!.revision } });
@@ -330,58 +343,52 @@ describe("chat confirm and Undo (5A)", () => {
   });
 
   it("offers no Undo for Done now, and shows a taken time as a refusal with other times", async () => {
-    const logged = await turn([{ calls: [{ name: "add_opportunity_occurrence", input: { behavior_id: "b-stretch", mark_completed: true } }] }, { text: "ok" }]).promise;
+    const { result: logged } = await ran([{ calls: [tool("add_opportunity_occurrence", { behavior_id: "b-stretch", mark_completed: true })] }, { text: "ok" }]);
     expect(logged.writes[0]!.outcome).toMatchObject({ kind: "opportunity", undo: "unavailable" });
     expect(logged.writes[0]!.undo).toBeNull();
-    const busy = turn([{ calls: [{ name: "add_opportunity_occurrence", input: { behavior_id: "b-stretch", start_time: "19:00" } }] }, { text: "ok" }]);
-    const refused = await busy.promise;
-    expect(refused.writes).toHaveLength(0);
+    const busy = await ran([{ calls: [tool("add_opportunity_occurrence", { behavior_id: "b-stretch", start_time: "19:00" })] }, { text: "ok" }]);
+    expect(busy.result.writes).toHaveLength(0);
     expect(busy.events.find((event) => event.type === "refusal")).toMatchObject({
       refusal: { kind: "opportunity", reason: "calendar_busy", alternatives: [{ startTime: "20:30" }] },
     });
   });
 
   it("waits for a Yes before a second opportunity in the same question", async () => {
-    const result = await turn([{ calls: [
-      { name: "add_opportunity_occurrence", input: { behavior_id: "b-stretch", start_time: "15:00" } },
-      { name: "add_opportunity_occurrence", input: { behavior_id: "b-read", preset: "evening" } },
-    ] }, { text: "ok" }]).promise;
+    const { result } = await ran([{ calls: [
+      tool("add_opportunity_occurrence", { behavior_id: "b-stretch", start_time: "15:00" }),
+      tool("add_opportunity_occurrence", { behavior_id: "b-read", preset: "evening" }),
+    ] }, { text: "ok" }]);
     expect(result.writes).toHaveLength(1);
     expect(result.pending?.writes.map((write) => write.item)).toEqual([{ text: "Add Stretch to today this evening", kind: "opportunity" }]);
   });
 
   it("Undo after a note edit restores the old text (T11)", async () => {
-    const { promise, fake } = turn([{ calls: [{ name: "update_occurrence_note", input: { occurrence_id: "o1", note: "new note" } }] }, { text: "Saved." }]);
-    const result = await promise;
+    const { result, fake } = await ran([{ calls: [tool("update_occurrence_note", { occurrence_id: "o1", note: "new note" })] }, { text: "Saved." }]);
     expect(fake.state.o1!.note).toBe("new note");
-    const write = result.writes[0]!;
-    const undo = await runChatUndo({ outcome: write.outcome, plan: write.undo!, executor: fake.executor, idempotencyKey: "chat:undo:x1" });
+    const undo = await undoFirst(result, fake, "chat:undo:x1");
     expect(undo).toEqual({ ok: true, text: "Undid: Saved a note on Meds." });
     expect(fake.state.o1!.note).toBe("old note");
   });
 
   it("Undo refuses when the person changed the item since", async () => {
-    const { promise, fake } = turn([{ calls: [{ name: "set_occurrence_status", input: { occurrence_id: "o1", status: "completed" } }] }, { text: "ok" }]);
-    const result = await promise;
+    const { result, fake } = await ran([MARK_MEDS, { text: "ok" }]);
     fake.state.o1 = { ...fake.state.o1!, status: "not_completed" };
-    const undo = await runChatUndo({ outcome: result.writes[0]!.outcome, plan: result.writes[0]!.undo!, executor: fake.executor, idempotencyKey: "chat:undo:x2" });
+    const undo = await undoFirst(result, fake, "chat:undo:x2");
     expect(undo).toEqual({ ok: false, reason: "changed" });
   });
 
   it("Undo of a move reverts it", async () => {
-    const { promise, fake } = turn([{ calls: [{ name: "move_occurrence_for_day", input: { occurrence_id: "o2", start_time: "18:00" } }] }, { text: "ok" }]);
-    const result = await promise;
-    const undo = await runChatUndo({ outcome: result.writes[0]!.outcome, plan: result.writes[0]!.undo!, executor: fake.executor, idempotencyKey: "chat:undo:x3" });
+    const { result, fake } = await ran([MOVE_WALK, { text: "ok" }]);
+    const undo = await undoFirst(result, fake, "chat:undo:x3");
     expect(undo.ok).toBe(true);
     expect(fake.calls.at(-1)).toMatchObject({ name: "revert_occurrence_move", args: { occurrence_id: "o2", expected_revision: expect.any(String) } });
   });
 
   it("Undo of a move refuses after the person moved the item again", async () => {
-    const { promise, fake } = turn([{ calls: [{ name: "move_occurrence_for_day", input: { occurrence_id: "o2", start_time: "18:00" } }] }, { text: "ok" }]);
-    const result = await promise;
+    const { result, fake } = await ran([MOVE_WALK, { text: "ok" }]);
     // The person moves Walk again from the Timeline.
     fake.state.o2 = { ...fake.state.o2!, effective_start_at: "2026-11-20T00:00:00Z", revision: "r-timeline" };
-    const undo = await runChatUndo({ outcome: result.writes[0]!.outcome, plan: result.writes[0]!.undo!, executor: fake.executor, idempotencyKey: "chat:undo:x4" });
+    const undo = await undoFirst(result, fake, "chat:undo:x4");
     expect(undo).toEqual({ ok: false, reason: "changed" });
     expect(fake.state.o2!.effective_start_at).toBe("2026-11-20T00:00:00Z");
   });
@@ -399,9 +406,7 @@ describe("chat confirm and Undo (5A)", () => {
   it("a resumed Yes finishes without re-checking guards its own writes changed", async () => {
     const fake = fakeExecutor();
     fake.state.o1 = { ...fake.state.o1!, status: "completed", revision: "r5" }; // the first Yes already ran this write
-    const run = await runChatConfirm({ confirmId: "c3", executor: fake.executor, resumed: true, writes: [
-      { call: { name: "set_occurrence_status", args: { occurrence_id: "o1", status: "completed" } }, item: { text: "Mark Meds done", kind: "status" }, guard: { kind: "occurrence", id: "o1", revision: "r1" } },
-    ] });
+    const run = await runChatConfirm({ confirmId: "c3", executor: fake.executor, resumed: true, writes: [pendingStatus("o1", "Meds")] });
     expect(run.state).toBe("accepted");
   });
 });
@@ -409,9 +414,7 @@ describe("chat confirm and Undo (5A)", () => {
 describe("chat writes survive a failed turn (5A)", () => {
   it("stores each write before the turn goes on", async () => {
     const stored: string[] = [];
-    const { promise } = turn([{ calls: [{ name: "set_occurrence_status", input: { occurrence_id: "o1", status: "completed" } }] }, { text: "Done." }],
-      fakeExecutor(), { onWrite: async (write) => { stored.push(write.outcome.text); } });
-    await promise;
+    await ran([MARK_MEDS, { text: "Done." }], fakeExecutor(), { onWrite: async (write) => { stored.push(write.outcome.text); } });
     expect(stored).toEqual(["Marked Meds done."]);
   });
 
@@ -431,8 +434,7 @@ describe("chat history and tools (5A)", () => {
     const history = Array.from({ length: 40 }, (_, index) => message(index % 2 ? "assistant" : "user", `message ${index}`, index));
     const messages = buildHistoryMessages({ history, summary: summarizeOlderMessages(history, 20), userMessage: "now?" }, 20);
     expect(messages).toHaveLength(21);
-    expect(String(messages.at(-1)!.content)).toContain("Summary of earlier messages");
-    expect(String(messages.at(-1)!.content)).toContain("Person: message 0");
+    for (const words of ["Summary of earlier messages", "Person: message 0"]) expect(String(messages.at(-1)!.content)).toContain(words);
   });
 
   it("tells the model after any history that earlier replies are not a source", () => {
@@ -460,11 +462,8 @@ describe("chat history and tools (5A)", () => {
 
   it("hides note tools when Notes is off and calendar tools when every calendar is off", () => {
     const names = buildChatToolDefinitions({ notes: false, googleCalendar: false, outlookCalendar: false, icloudCalendar: false, hevy: true }).map((tool) => tool.name);
-    expect(names).not.toContain("list_day_notes");
-    expect(names).not.toContain("update_occurrence_note");
-    expect(names).not.toContain("list_calendar_events");
-    expect(names).toContain("list_workouts");
-    expect(names).toContain("search_advice");
+    for (const hidden of ["list_day_notes", "update_occurrence_note", "list_calendar_events"]) expect(names).not.toContain(hidden);
+    for (const shown of ["list_workouts", "search_advice"]) expect(names).toContain(shown);
   });
 
   it("gives the model no top-level anyOf and no idempotency key", () => {
@@ -491,5 +490,117 @@ describe("chat follows the AI features setting (4F)", () => {
     expect(chatSources(aiSettingsFromStored({ ...allOn, includeNotes: false, excludedSources: { ...none, hevy: true } })))
       .toEqual({ notes: false, googleCalendar: true, outlookCalendar: true, icloudCalendar: true, hevy: false });
     expect(Object.values(chatSources(aiSettingsFromStored({ ...allOn, chatEnabled: false })))).toEqual([false, false, false, false, false]);
+  });
+});
+
+// Chat engine: a calendar or Hevy read that fails is logged with its source and code only.
+describe("chat connector read logs", () => {
+  const caller = { client: {}, user: { id: "owner" } } as never;
+  const on = { notes: true, googleCalendar: false, outlookCalendar: true, icloudCalendar: false, hevy: true };
+  let warn: MockInstance<typeof console.warn>;
+  beforeEach(() => { warn = vi.spyOn(console, "warn").mockImplementation(() => undefined); });
+  afterEach(() => { vi.restoreAllMocks(); vi.resetAllMocks(); });
+  const readsFor = () => liveChatConnectorReads(caller, on, new AbortController().signal);
+
+  it("logs a failed Outlook read with its source and code, and no message text", async () => {
+    mocks.outlook.mockRejectedValue(Object.assign(new Error("secret provider text"), { code: "provider_unavailable" }));
+    const read = await readsFor().calendarEvents("2026-11-21", "2026-11-21");
+    expect(read.sources).toEqual([{ source: "googleCalendar", state: "off" }, { source: "outlookCalendar", state: "failed" }, { source: "icloudCalendar", state: "off" }]);
+    expect(warn).toHaveBeenCalledTimes(1);
+    const logged = JSON.parse(String(warn.mock.calls[0]![0]));
+    expect(logged).toMatchObject({ name: "chat_source_read_failed", context: { source: "outlookCalendar", code: "provider_unavailable", error_name: "Error" } });
+    expect(JSON.stringify(logged)).not.toContain("secret");
+  });
+
+  it("logs a failed Hevy read the same way", async () => {
+    mocks.hevy.mockRejectedValue(Object.assign(new Error("x"), { code: "timeout" }));
+    await readsFor().workouts("2026-11-15", "2026-11-21");
+    expect(JSON.parse(String(warn.mock.calls[0]![0]))).toMatchObject({ context: { source: "hevy", code: "timeout" } });
+  });
+
+  it("reports Outlook connected with no calendars chosen, points to Settings, and logs nothing", async () => {
+    mocks.outlook.mockRejectedValue(Object.assign(new Error("invalid_request"), { code: "invalid_request" }));
+    mocks.outlookConnection.mockResolvedValue({ status: "connected", preferences: { selectedSourceIds: [] } });
+    const reads = readsFor();
+    const read = await reads.calendarEvents("2026-11-21", "2026-11-21");
+    expect(read.sources).toContainEqual({ source: "outlookCalendar", state: "no_calendars" });
+    expect(warn).not.toHaveBeenCalled();
+    const run = createLiveChatExecutor({ context: {} as never, sources: on, reads, today: () => "2026-11-21" });
+    const result = await run("list_calendar_events", { start_date: "2026-11-21", end_date: "2026-11-21" }, {} as never);
+    for (const words of ["Outlook Calendar is connected, but no calendars are chosen", "Connected sources"]) expect(JSON.stringify(result)).toContain(words);
+  });
+
+  it("still reports a failure when Outlook has calendars chosen", async () => {
+    mocks.outlook.mockRejectedValue(Object.assign(new Error("invalid_request"), { code: "invalid_request" }));
+    mocks.outlookConnection.mockResolvedValue({ status: "connected", preferences: { selectedSourceIds: ["cal-1"] } });
+    const read = await readsFor().calendarEvents("2026-11-21", "2026-11-21");
+    expect(read.sources).toContainEqual({ source: "outlookCalendar", state: "failed" });
+  });
+});
+
+// Ticket 361 (D33): Chat can propose a pairing and, on the person's Yes, apply the same
+// ordinary move. With CADENCE_ALONGSIDE off the tool is neither offered nor run.
+describe("Chat's pairing tool", () => {
+  const TZ = "America/New_York";
+  const DAY = "2026-11-25";
+  const local = (time: string) => Temporal.PlainDateTime.from(`${DAY}T${time}`).toZonedDateTime(TZ).toInstant();
+  const HOME: EffectiveWhere = { kind: "home", source: "person" };
+
+  function item(id: string, start: string, minutes: number, extra: Partial<BriefMoveDayItem> = {}): BriefMoveDayItem {
+    const begin = local(start);
+    return {
+      occurrenceId: id, behaviorId: `b-${id}`, title: id, status: "unresolved", localDate: DAY, scheduleKind: "exact",
+      start: begin, end: begin.add({ minutes }), length: { minutes, source: "behavior_duration", assumed: false },
+      alongside: false, alongsideSource: "default", where: HOME, revision: `rev-${id}`, behaviorRevision: `brev-${id}`, ...extra,
+    };
+  }
+  const DAY_ITEMS = [item("helmet", "14:00", 10, { alongside: true, alongsideSource: "guess", title: "Red light helmet" }), item("reading", "20:00", 45, { title: "Reading" })];
+  const day = (items: readonly BriefMoveDayItem[], neverMove: readonly string[] = []) => ({ items, behaviors: new Map(), occurrences: new Map(),
+    neverMoveBehaviorIds: new Set(neverMove), staleEstimateBehaviorIds: new Set() });
+  const noEvidence = async () => ({ doneTogether: [], crowdedHours: [] });
+
+  beforeEach(() => { vi.resetAllMocks(); mocks.readDay.mockResolvedValue(day(DAY_ITEMS)); });
+  afterEach(() => { vi.unstubAllEnvs(); });
+
+  it("is offered only with CADENCE_ALONGSIDE on, last, as a read", () => {
+    const off = buildChatToolDefinitions(ALL_ON).map((tool) => tool.name);
+    expect(off).not.toContain(CHAT_PAIRING_TOOL);
+    expect(buildChatToolDefinitions(ALL_ON, { alongside: false }).map((tool) => tool.name)).toEqual(off);
+    const on = buildChatToolDefinitions(ALL_ON, { alongside: true }).map((tool) => tool.name);
+    expect(on).toEqual([...off, CHAT_PAIRING_TOOL]);
+    expect(isChatWrite(CHAT_PAIRING_TOOL)).toBe(false);
+    expect(CHAT_TOOL_SUBJECT[CHAT_PAIRING_TOOL]).toBe("timeline");
+    expect(CHAT_ALONGSIDE_PAIRING_RULE).toMatch(/move_occurrence_for_day/);
+  });
+
+  it("plans only pairings that help, unless the person asked about one item", async () => {
+    const base = { supabase: {} as never, userId: "u", localDate: DAY, timezone: TZ, now: local("08:00"), calendarBusy: [], readEvidence: noEvidence };
+    expect(await planChatPairings(base)).toEqual({ pairings: [] });
+    const asked = await planChatPairings({ ...base, occurrenceId: "helmet" });
+    expect(asked.pairings).toEqual([{
+      occurrence_id: "helmet", title: "Red light helmet", expected_revision: "rev-helmet", current_start_at: local("14:00").toString(),
+      start_at: local("20:00").toString(), start_time: "20:00",
+      host: { occurrence_id: "reading", title: "Reading", start_at: local("20:00").toString() }, helps: [],
+    }]);
+    // "Don't suggest moving this" stops Chat's own suggestions, not one the person asked for.
+    mocks.readDay.mockResolvedValue(day(DAY_ITEMS, ["b-helmet"]));
+    const evidence = async () => ({ doneTogether: [{ behaviorId: "b-helmet", otherBehaviorId: "b-reading" }], crowdedHours: [] });
+    expect(await planChatPairings({ ...base, readEvidence: evidence })).toEqual({ pairings: [] });
+    expect((await planChatPairings({ ...base, readEvidence: evidence, occurrenceId: "helmet" })).pairings).toHaveLength(1);
+  });
+
+  it("runs from the executor only with the flag on, checking today's calendar", async () => {
+    const calendarEvents = vi.fn(async () => ({ events: [], sources: [] }));
+    const executor = createLiveChatExecutor({
+      context: { userId: "u", supabase: {}, now: new Date(local("08:00").epochMilliseconds) } as unknown as IntegrationContext,
+      sources: ALL_ON, reads: { calendarEvents, workouts: async () => ({ workouts: [], sources: [] }) } as never,
+      today: () => DAY, timezone: TZ,
+    });
+    expect(await executor(CHAT_PAIRING_TOOL, { occurrence_id: "helmet" }, { idempotencyKey: null })).toMatchObject({ ok: false, error: { code: "not_found" } });
+    expect(calendarEvents).not.toHaveBeenCalled();
+    vi.stubEnv("CADENCE_ALONGSIDE", "on");
+    const result = await executor(CHAT_PAIRING_TOOL, { occurrence_id: "helmet" }, { idempotencyKey: null });
+    expect(result).toMatchObject({ ok: true, result: { pairings: [{ occurrence_id: "helmet", start_time: "20:00", host: { title: "Reading" } }] } });
+    expect(calendarEvents).toHaveBeenCalledWith(DAY, DAY);
   });
 });

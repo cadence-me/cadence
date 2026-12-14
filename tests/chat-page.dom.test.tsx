@@ -25,6 +25,8 @@ let root: Root;
 beforeEach(() => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   Element.prototype.scrollIntoView = vi.fn();
+  // The fixture client streams on setTimeout; virtual time keeps its pacing without real waits.
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -32,6 +34,7 @@ beforeEach(() => {
 afterEach(async () => {
   await act(() => root.unmount());
   container.remove();
+  vi.useRealTimers();
   vi.restoreAllMocks();
 });
 
@@ -45,7 +48,8 @@ async function type(text: string) {
 }
 const pressEnter = () =>
   act(async () => container.querySelector("textarea")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
-const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 30)));
+const wait = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+const settle = () => wait(30);
 const button = (name: string) =>
   Array.from(container.querySelectorAll("button")).find((element) => element.textContent?.trim() === name) as HTMLButtonElement | undefined;
 
@@ -162,7 +166,7 @@ describe("Chat page", () => {
     await act(async () => root.render(<ChatPage client={client} />));
     await type("What did I skip this week?");
     await pressEnter();
-    await act(() => new Promise((resolve) => setTimeout(resolve, 150)));
+    await wait(150);
     const action = container.querySelector("[data-chat-action]") as HTMLButtonElement;
     expect(action.textContent).toBe("Stop");
     await act(async () => action.click());
@@ -180,12 +184,12 @@ describe("Chat page", () => {
     await act(async () => root.render(<ChatPage client={client} initialThread={CHAT_FIXTURE_TODAY} />));
     await type("What did I skip this week?");
     await pressEnter();
-    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    await wait(50);
     // The person scrolls up: the end of the page is now far below the screen.
     Object.defineProperty(document.documentElement, "scrollHeight", { configurable: true, value: 5000 });
     await act(async () => window.dispatchEvent(new Event("scroll")));
     const scrolls = (Element.prototype.scrollIntoView as ReturnType<typeof vi.fn>).mock.calls.length;
-    await act(() => new Promise((resolve) => setTimeout(resolve, 200)));
+    await wait(200);
     expect((Element.prototype.scrollIntoView as ReturnType<typeof vi.fn>).mock.calls.length).toBe(scrolls);
     await act(async () => button("Jump to latest")!.click());
     expect((Element.prototype.scrollIntoView as ReturnType<typeof vi.fn>).mock.calls.length).toBe(scrolls + 1);

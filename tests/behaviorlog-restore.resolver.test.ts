@@ -1,44 +1,18 @@
-import { createHash } from "node:crypto";
-
-import { Temporal } from "@js-temporal/polyfill";
 import { describe, expect, it } from "vitest";
 
 import { resolveBehaviorLogImportPreview } from "../lib/resolvers/behaviorlog-import.resolver";
 import { resolveBehaviorLogRestorePreview } from "../lib/resolvers/behaviorlog-restore.resolver";
-import { resolveExportBundle } from "../lib/resolvers/export.resolver";
-import type {
-  BehaviorLogExistingRecords,
-  BehaviorLogImportFile,
-} from "../lib/types/behaviorlog-import";
-import type {
-  ExportBehaviorInput,
-  ExportCategoryInput,
-  ExportOccurrenceInput,
-  ExportReminderDeliveryInput,
-  ExportStatusEventInput,
-  ExportTimeSessionInput,
-} from "../lib/types/export";
+import type { BehaviorLogExistingRecords, BehaviorLogImportFile } from "../lib/types/behaviorlog-import";
 import { DEFAULT_TIMEZONE } from "../lib/types/recurrence";
-
-const NOW = Temporal.Instant.from("2026-06-08T16:00:00Z");
-
-const categories: ExportCategoryInput[] = [
-  {
-    id: "category-grooming",
-    name: "Grooming",
-    sortOrder: 1,
-  },
-];
+import { updateJsonlRecords } from "./helpers/behaviorlog-bundle-builder";
+import {
+  type BundleFilesInput, bundleFiles as exportedBundleFiles, occurrence, reminderDelivery,
+} from "./helpers/export-input-fixture";
 
 describe("resolveBehaviorLogRestorePreview", () => {
   it("classifies restore actions separately from merge preview decisions", () => {
-    const importPreview = resolveBehaviorLogImportPreview({
-      files: bundleFiles(),
-    });
-    const preview = resolveBehaviorLogRestorePreview({
-      importPreview,
-      existing: existingRecords(),
-    });
+    const importPreview = resolveBehaviorLogImportPreview({ files: bundleFiles() });
+    const preview = resolveBehaviorLogRestorePreview({ importPreview, existing: existingRecords() });
 
     expect(preview.valid).toBe(true);
     expect(preview.mode).toBe("restore_preview");
@@ -87,21 +61,13 @@ describe("resolveBehaviorLogRestorePreview", () => {
           externalId: "occurrence-1",
           action: "replace",
           destructive: true,
-          metadata: expect.objectContaining({
-            currentStatus: "not_completed",
-            currentStatusIsSnapshotOnly: true,
-          }),
+          metadata: expect.objectContaining({ currentStatus: "not_completed", currentStatusIsSnapshotOnly: true }),
         }),
       ]),
     );
     expect(preview.actions.statusEvents).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({
-          recordType: "status_event",
-          externalId: "event-2",
-          action: "create",
-          destructive: false,
-        }),
+        expect.objectContaining({ recordType: "status_event", externalId: "event-2", action: "create", destructive: false }),
         expect.objectContaining({
           recordType: "status_event",
           externalId: null,
@@ -124,12 +90,7 @@ describe("resolveBehaviorLogRestorePreview", () => {
     );
     expect(preview.actions.importedInterventions).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({
-          recordType: "intervention",
-          externalId: "delivery-1",
-          action: "create",
-          destructive: false,
-        }),
+        expect.objectContaining({ recordType: "intervention", externalId: "delivery-1", action: "create", destructive: false }),
         expect.objectContaining({
           recordType: "intervention",
           externalId: "intervention-local-extra",
@@ -151,27 +112,14 @@ describe("resolveBehaviorLogRestorePreview", () => {
   it("preserves unresolved as unresolved in restore snapshot planning", () => {
     const importPreview = resolveBehaviorLogImportPreview({
       files: bundleFiles({
-        occurrences: [
-          occurrence({
-            status: "unresolved",
-            completedAt: null,
-            statusMarkedAt: null,
-            note: null,
-          }),
-        ],
+        occurrences: [occurrence({ status: "unresolved", completedAt: null, statusMarkedAt: null, note: null })],
         statusEvents: [],
       }),
     });
     const preview = resolveBehaviorLogRestorePreview({
       importPreview,
       existing: existingRecords({
-        occurrences: [
-          {
-            ...existingOccurrence(),
-            status: "completed",
-            note: null,
-          },
-        ],
+        occurrences: [{ ...existingOccurrence(), status: "completed", note: null }],
         statusEvents: [],
       }),
     });
@@ -181,26 +129,16 @@ describe("resolveBehaviorLogRestorePreview", () => {
         expect.objectContaining({
           externalId: "occurrence-1",
           action: "replace",
-          metadata: expect.objectContaining({
-            currentStatus: "unresolved",
-            currentStatusIsSnapshotOnly: true,
-          }),
+          metadata: expect.objectContaining({ currentStatus: "unresolved", currentStatusIsSnapshotOnly: true }),
         }),
       ]),
     );
-    expect(JSON.stringify(preview.actions.occurrences)).not.toContain(
-      "not_completed",
-    );
+    expect(JSON.stringify(preview.actions.occurrences)).not.toContain("not_completed");
   });
 
   it("plans append-only status history preservation by default and previews replacement as future policy", () => {
-    const importPreview = resolveBehaviorLogImportPreview({
-      files: bundleFiles(),
-    });
-    const preservePreview = resolveBehaviorLogRestorePreview({
-      importPreview,
-      existing: existingRecords(),
-    });
+    const importPreview = resolveBehaviorLogImportPreview({ files: bundleFiles() });
+    const preservePreview = resolveBehaviorLogRestorePreview({ importPreview, existing: existingRecords() });
     const replacePreview = resolveBehaviorLogRestorePreview({
       importPreview,
       existing: existingRecords(),
@@ -213,90 +151,43 @@ describe("resolveBehaviorLogRestorePreview", () => {
       applySupportedInThisTicket: true,
     });
     expect(preservePreview.actions.statusEvents).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          localId: "event-local-extra",
-          action: "keep",
-          destructive: false,
-        }),
-      ]),
+      expect.arrayContaining([expect.objectContaining({ localId: "event-local-extra", action: "keep", destructive: false })]),
     );
-    expect(replacePreview.statusHistoryPolicy.selected).toBe(
-      "replace_status_history",
-    );
-    expect(replacePreview.statusHistoryPolicy.applySupportedInThisTicket).toBe(
-      false,
-    );
+    expect(replacePreview.statusHistoryPolicy.selected).toBe("replace_status_history");
+    expect(replacePreview.statusHistoryPolicy.applySupportedInThisTicket).toBe(false);
     expect(replacePreview.actions.statusEvents).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          localId: "event-local-extra",
-          action: "delete",
-          destructive: true,
-        }),
-      ]),
+      expect.arrayContaining([expect.objectContaining({ localId: "event-local-extra", action: "delete", destructive: true })]),
     );
     expect(replacePreview.warnings).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          code: "status_history_replacement_preview_only",
-        }),
-      ]),
+      expect.arrayContaining([expect.objectContaining({ code: "status_history_replacement_preview_only" })]),
     );
   });
 
   it("surfaces high sensitivity notes and redacted intervention fields", () => {
-    const files = updateInterventionSensitiveFields(
-      updateNoteSensitivity(bundleFiles(), "high"),
-    );
+    const files = updateInterventionSensitiveFields(updateNoteSensitivity(bundleFiles(), "high"));
     const importPreview = resolveBehaviorLogImportPreview({ files });
-    const preview = resolveBehaviorLogRestorePreview({
-      importPreview,
-      existing: existingRecords(),
-    });
+    const preview = resolveBehaviorLogRestorePreview({ importPreview, existing: existingRecords() });
 
     expect(preview.valid).toBe(true);
-    expect(preview.sensitivity).toMatchObject({
-      highOrRestrictedNotesPresent: true,
-      redactedInterventionFieldsPresent: true,
-    });
+    expect(preview.sensitivity).toMatchObject({ highOrRestrictedNotesPresent: true, redactedInterventionFieldsPresent: true });
     expect(preview.sensitivity.noteSensitivities).toContain("high");
     expect(preview.summary.highOrRestrictedNoteCount).toBeGreaterThan(0);
     expect(preview.summary.redactedInterventionFieldCount).toBeGreaterThan(0);
     expect(preview.warnings).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({
-          code: "high_sensitivity_note_present",
-        }),
-        expect.objectContaining({
-          code: "intervention_sensitive_payload_present",
-        }),
+        expect.objectContaining({ code: "high_sensitivity_note_present" }),
+        expect.objectContaining({ code: "intervention_sensitive_payload_present" }),
       ]),
     );
   });
 
   it("keeps preview fingerprints stable and changes them when local data changes", () => {
-    const importPreview = resolveBehaviorLogImportPreview({
-      files: bundleFiles(),
-    });
-    const first = resolveBehaviorLogRestorePreview({
-      importPreview,
-      existing: existingRecords(),
-    });
-    const second = resolveBehaviorLogRestorePreview({
-      importPreview,
-      existing: existingRecords(),
-    });
+    const importPreview = resolveBehaviorLogImportPreview({ files: bundleFiles() });
+    const first = resolveBehaviorLogRestorePreview({ importPreview, existing: existingRecords() });
+    const second = resolveBehaviorLogRestorePreview({ importPreview, existing: existingRecords() });
     const changed = resolveBehaviorLogRestorePreview({
       importPreview,
-      existing: existingRecords({
-        behaviors: [
-          {
-            ...existingBehavior(),
-            title: "Changed local title",
-          },
-        ],
-      }),
+      existing: existingRecords({ behaviors: [{ ...existingBehavior(), title: "Changed local title" }] }),
     });
 
     expect(first.previewFingerprint).toMatch(/^[a-f0-9]{64}$/);
@@ -335,175 +226,19 @@ describe("resolveBehaviorLogRestorePreview", () => {
       }),
     });
 
-    expect(preview.actions.timeSessions).toEqual([
-      expect.objectContaining({
-        externalId: "session-imported",
-        action: "skip",
-      }),
-    ]);
+    expect(preview.actions.timeSessions).toEqual([expect.objectContaining({ externalId: "session-imported", action: "skip" })]);
     expect(preview.warnings).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ code: "running_time_session_already_exists" }),
-      ]),
+      expect.arrayContaining([expect.objectContaining({ code: "running_time_session_already_exists" })]),
     );
   });
 });
 
-function behavior(
-  overrides: Partial<ExportBehaviorInput> = {},
-): ExportBehaviorInput {
-  return {
-    id: "behavior-brush",
-    categoryId: "category-grooming",
-    categoryName: "Grooming",
-    title: "Brush teeth",
-    description: "Night brushing",
-    recurrenceRule: {
-      frequency: "daily",
-      interval: 1,
-    },
-    scheduledTime: "22:00",
-    scheduleSlots: [
-      {
-        id: "slot-brush",
-        kind: "exact",
-        preset: null,
-        startTime: "22:00",
-        endTime: null,
-        sortOrder: 0,
-        label: "10:00 PM",
-      },
-    ],
-    timezone: DEFAULT_TIMEZONE,
-    browserReminderEnabled: true,
-    emailReminderEnabled: false,
-    reminderOffsetMinutes: 0,
-    active: true,
-    archivedAt: null,
-    createdAt: "2026-05-01T12:00:00Z",
-    updatedAt: "2026-05-01T12:00:00Z",
-    ...overrides,
-  };
+/** The shared Brush teeth export with one sent email reminder unless `reminderDeliveries` is given. */
+function bundleFiles(input: BundleFilesInput = {}): BehaviorLogImportFile[] {
+  return exportedBundleFiles({ reminderDeliveries: [reminderDelivery()], ...input });
 }
 
-function occurrence(
-  overrides: Partial<ExportOccurrenceInput> = {},
-): ExportOccurrenceInput {
-  return {
-    id: "occurrence-1",
-    behaviorId: "behavior-brush",
-    behaviorScheduleSlotId: "slot-brush",
-    scheduledFor: "2026-06-08T13:00:00Z",
-    scheduledTimeLabel: "9:00 AM",
-    scheduleKind: "exact",
-    schedulePreset: null,
-    scheduleStartTime: "09:00",
-    scheduleEndTime: null,
-    localDate: "2026-06-08",
-    status: "not_completed",
-    completedAt: null,
-    statusMarkedAt: "2026-06-08T14:10:00Z",
-    note: "Skipped before work.",
-    createdAt: "2026-06-08T12:00:00Z",
-    updatedAt: "2026-06-08T14:10:00Z",
-    ...overrides,
-  };
-}
-
-function statusEvents(
-  overrides: Partial<ExportStatusEventInput>[] = [],
-): ExportStatusEventInput[] {
-  const events: ExportStatusEventInput[] = [
-    {
-      id: "event-1",
-      occurrenceId: "occurrence-1",
-      behaviorId: "behavior-brush",
-      previousStatus: "unresolved",
-      status: "completed",
-      statusSemantics: "explicit_user_mark",
-      recordedAt: "2026-06-08T13:05:00Z",
-      effectiveAt: "2026-06-08T13:05:00Z",
-      localDate: "2026-06-08",
-      timezone: DEFAULT_TIMEZONE,
-      sourceCaptureMethod: "manual_tap",
-      sourceConfidence: "high",
-      revisesEventId: null,
-      reasonCode: null,
-    },
-    {
-      id: "event-2",
-      occurrenceId: "occurrence-1",
-      behaviorId: "behavior-brush",
-      previousStatus: "completed",
-      status: "not_completed",
-      statusSemantics: "explicit_user_correction",
-      recordedAt: "2026-06-08T14:10:00Z",
-      effectiveAt: "2026-06-08T14:10:00Z",
-      localDate: "2026-06-08",
-      timezone: DEFAULT_TIMEZONE,
-      sourceCaptureMethod: "manual_tap",
-      sourceConfidence: "medium",
-      revisesEventId: "event-1",
-      reasonCode: "user_correction",
-    },
-  ];
-
-  return events.map(
-    (event, index): ExportStatusEventInput => ({
-      ...event,
-      ...overrides[index],
-    }),
-  );
-}
-
-function reminderDelivery(
-  overrides: Partial<ExportReminderDeliveryInput> = {},
-): ExportReminderDeliveryInput {
-  return {
-    id: "delivery-1",
-    occurrenceId: "occurrence-1",
-    channel: "email",
-    scheduledSendAt: "2026-06-08T12:45:00Z",
-    sentAt: "2026-06-08T12:46:00Z",
-    status: "sent",
-    error: null,
-    processingStartedAt: "2026-06-08T12:45:01Z",
-    createdAt: "2026-06-08T12:00:00Z",
-    updatedAt: "2026-06-08T12:46:00Z",
-    ...overrides,
-  };
-}
-
-function bundleFiles(
-  input: {
-    occurrences?: ExportOccurrenceInput[];
-    statusEvents?: ExportStatusEventInput[];
-    reminderDeliveries?: ExportReminderDeliveryInput[];
-    timeSessions?: ExportTimeSessionInput[];
-  } = {},
-): BehaviorLogImportFile[] {
-  return resolveExportBundle({
-    profile: {
-      timezone: DEFAULT_TIMEZONE,
-      subjectId: "subject_test",
-    },
-    categories,
-    behaviors: [behavior()],
-    occurrences: input.occurrences ?? [occurrence()],
-    statusEvents: input.statusEvents ?? statusEvents(),
-    reminderDeliveries: input.reminderDeliveries ?? [reminderDelivery()],
-    timeSessions: input.timeSessions,
-    now: NOW,
-    timezone: DEFAULT_TIMEZONE,
-    range: "30",
-    includeNotes: true,
-    includeTimeTracking: Boolean(input.timeSessions),
-  }).behaviorLog.files;
-}
-
-function existingRecords(
-  overrides: Partial<BehaviorLogExistingRecords> = {},
-): BehaviorLogExistingRecords {
+function existingRecords(overrides: Partial<BehaviorLogExistingRecords> = {}): BehaviorLogExistingRecords {
   return {
     behaviors: [
       existingBehavior(),
@@ -612,78 +347,14 @@ function existingOccurrence() {
   };
 }
 
-function updateNoteSensitivity(
-  files: BehaviorLogImportFile[],
-  sensitivity: "high" | "restricted",
-): BehaviorLogImportFile[] {
-  return updateJsonlFile(files, "data/notes.jsonl", (record) => ({
-    ...record,
-    sensitivity,
-  }));
+function updateNoteSensitivity(files: BehaviorLogImportFile[], sensitivity: "high" | "restricted"): BehaviorLogImportFile[] {
+  return updateJsonlRecords(files, "data/notes.jsonl", (record) => ({ ...record, sensitivity }));
 }
 
-function updateInterventionSensitiveFields(
-  files: BehaviorLogImportFile[],
-): BehaviorLogImportFile[] {
-  return updateJsonlFile(files, "data/interventions.jsonl", (record) => ({
+function updateInterventionSensitiveFields(files: BehaviorLogImportFile[]): BehaviorLogImportFile[] {
+  return updateJsonlRecords(files, "data/interventions.jsonl", (record) => ({
     ...record,
     message_body: "Reminder body",
     endpoint: "https://push.example.test/subscription",
   }));
-}
-
-function updateJsonlFile(
-  files: BehaviorLogImportFile[],
-  path: string,
-  update: (record: Record<string, unknown>) => Record<string, unknown>,
-): BehaviorLogImportFile[] {
-  const next = files.map((file) =>
-    file.path === path
-      ? {
-          ...file,
-          content: file.content
-            .trim()
-            .split("\n")
-            .filter(Boolean)
-            .map((line) => JSON.stringify(update(JSON.parse(line))))
-            .join("\n"),
-        }
-      : file,
-  );
-
-  return updateManifestHash(next, path);
-}
-
-function updateManifestHash(
-  files: BehaviorLogImportFile[],
-  path: string,
-): BehaviorLogImportFile[] {
-  const changedFile = files.find((file) => file.path === path);
-
-  if (!changedFile) {
-    return files;
-  }
-
-  return files.map((file) => {
-    if (file.path !== "manifest.json") {
-      return file;
-    }
-
-    const manifest = JSON.parse(file.content);
-    manifest.files = manifest.files.map((entry: Record<string, unknown>) =>
-      entry.path === path
-        ? {
-            ...entry,
-            sha256: createHash("sha256")
-              .update(changedFile.content)
-              .digest("hex"),
-          }
-        : entry,
-    );
-
-    return {
-      ...file,
-      content: JSON.stringify(manifest, null, 2),
-    };
-  });
 }

@@ -13,7 +13,7 @@
             "message": "must not be empty"
           }
         ],
-        "contract_version": "1.8.0"
+        "contract_version": "$INTEGRATION_CONTRACT_VERSION"
       }
     },
     {
@@ -26,7 +26,7 @@
         "required_scopes": [
           "cadence.occurrences.write"
         ],
-        "contract_version": "1.8.0"
+        "contract_version": "$INTEGRATION_CONTRACT_VERSION"
       }
     },
     {
@@ -37,7 +37,7 @@
         "retryable": true,
         "retry": "after_delay",
         "retry_after_seconds": 30,
-        "contract_version": "1.8.0"
+        "contract_version": "$INTEGRATION_CONTRACT_VERSION"
       }
     },
     {
@@ -47,7 +47,7 @@
         "message": "No Behavior with that id.",
         "retryable": false,
         "retry": "never",
-        "contract_version": "1.8.0"
+        "contract_version": "$INTEGRATION_CONTRACT_VERSION"
       }
     }
   ],
@@ -59,7 +59,7 @@
         "message": "x",
         "retryable": false,
         "retry": "never",
-        "contract_version": "1.8.0"
+        "contract_version": "$INTEGRATION_CONTRACT_VERSION"
       }
     },
     {
@@ -69,7 +69,7 @@
         "message": "",
         "retryable": false,
         "retry": "never",
-        "contract_version": "1.8.0"
+        "contract_version": "$INTEGRATION_CONTRACT_VERSION"
       }
     },
     {
@@ -82,7 +82,7 @@
         "required_scopes": [
           "admin"
         ],
-        "contract_version": "1.8.0"
+        "contract_version": "$INTEGRATION_CONTRACT_VERSION"
       }
     },
     {
@@ -93,7 +93,7 @@
         "retryable": true,
         "retry": "after_delay",
         "stack": "at foo",
-        "contract_version": "1.8.0"
+        "contract_version": "$INTEGRATION_CONTRACT_VERSION"
       }
     }
   ]

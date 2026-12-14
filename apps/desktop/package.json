@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@cadence/core": "*",
+    "@cadence/local-runtime": "*",
     "@cadence/ui": "*",
     "@js-temporal/polyfill": "^0.5.1",
     "@supabase/supabase-js": "^2.120.0",

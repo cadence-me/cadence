@@ -268,6 +268,26 @@ describe("sub-behavior Behavior writes", () => {
     expect(calls.groupUpdated[0]!.map((commit) => commit.behaviorId)).toEqual([PARENT, CHILD_A]);
   });
 
+  it("restores an archived step into its parent's timezone, recorded in the restore's revision (Ticket 405)", async () => {
+    // The profile moved to Madrid while the step was archived; the parent moved, the step
+    // kept New York (B37). Its end, already past, is re-expressed in the new zone.
+    const { store, calls } = memoryStore([
+      record(PARENT, { timezone: "Europe/Madrid" }),
+      record(CHILD_A, { parent_behavior_id: PARENT, inherit_parent_schedule: true, active: false, archived_at: "2026-11-05T12:00:00.000Z",
+        end_on: "2026-11-10", end_time: "22:00:00" } as Partial<BehaviorGraphRecord>),
+    ]);
+    await setBehaviorActive(store, { behaviorId: CHILD_A, active: true, recordedAt: RECORDED_AT });
+    const commit = [...calls.updated, ...calls.groupUpdated.flat()].find(({ behaviorId }) => behaviorId === CHILD_A)!;
+    expect(commit.behavior).toMatchObject({ active: true, timezone: "Europe/Madrid", end_on: "2026-11-11", end_time: "04:00:00" });
+    expect(commit.configurationEventPlan).toMatchObject({ reasonCode: "behavior_restored", timezone: "Europe/Madrid" });
+    expect(commit.configurationEventPlan?.changedFields).toEqual(expect.arrayContaining(["active", "timezone"]));
+    // A step already in its parent's zone restores with no zone change.
+    const same = memoryStore([record(PARENT), record(CHILD_B, { parent_behavior_id: PARENT, active: false, archived_at: "2026-11-05T12:00:00.000Z" })]);
+    await setBehaviorActive(same.store, { behaviorId: CHILD_B, active: true, recordedAt: RECORDED_AT });
+    const plain = [...same.calls.updated, ...same.calls.groupUpdated.flat()].find(({ behaviorId }) => behaviorId === CHILD_B)!;
+    expect(plain.configurationEventPlan?.changedFields).not.toContain("timezone");
+  });
+
   it("refuses to restore a sub-behavior while its parent is archived", async () => {
     const { store } = memoryStore([
       record(PARENT, { active: false, archived_at: "2026-11-10T12:00:00.000Z" }),

@@ -2788,3 +2788,17 @@ cite has not changed.
 - Update needed: the user guide should describe named shared times, independent
   child schedules and reminders, empty parents, and direct controls for single steps.
 - Status: logged.
+
+## P-107 — A Mac linked to a deleted account, and reviews that stay current
+
+- Source: Ticket 406, December 10, 2026.
+- Surfaces: In-app copy (Cadence for Mac), User guide.
+- Change: two new texts on the Mac when the linked account was deleted elsewhere. The
+  account panel says "Your Cadence account was deleted. This Mac stopped syncing and keeps
+  all its data." and the closed account drawer reads "Account deleted". The wording was
+  chosen in development; no specification had a rule. An open conflict review on the Mac
+  is now planned again on every sync, so it shows the current conflicts.
+- Update needed: the owner confirms or replaces the two texts; `docs/user-guide/desktop-local.md`
+  should say what a Mac does when its account is deleted elsewhere, and that a review
+  follows later changes instead of going stale.
+- Status: logged.

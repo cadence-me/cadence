@@ -1,6 +1,7 @@
 import type { BehaviorGraphRecord } from "../behavior-store";
 import { planBehaviorConfigurationChangeEvent } from "../resolvers/behavior-configuration.resolver";
 import { toBehaviorConfigurationSnapshot, toStoredBehaviorScheduleGraph } from "./behavior.service";
+import { compareCodePoints } from "../text-order";
 
 export type ManagedCategory = { id: string; name: string; description?: string | null; sort_order: number; updated_at: string };
 export type CategoryActionState = { status: "idle" | "success" | "error"; message: string };
@@ -11,7 +12,7 @@ export const normalizeCategoryName = (name: string) => name.trim().replace(/[A-Z
 
 // ponytail: full category snapshots cap edits at 1,000 categories; use per-row plans if accounts outgrow this.
 export function categorySnapshot(categories: readonly ManagedCategory[]) {
-  return JSON.stringify([...categories].sort((a, b) => a.id.localeCompare(b.id)).map((category) => ({
+  return JSON.stringify([...categories].sort((a, b) => compareCodePoints(a.id, b.id)).map((category) => ({
     id: category.id, name: category.name, description: category.description ?? null,
     sort_order: category.sort_order, updated_at: category.updated_at,
   })));
@@ -65,7 +66,7 @@ export function planCategoryRemoval(behaviors: readonly BehaviorGraphRecord[], c
 export type CategoryAssignment = { id: string; categoryId: string | null; active: boolean; updatedAt: string };
 export function categoryAssignmentSnapshot(assignments: readonly CategoryAssignment[], categoryId: string) {
   return JSON.stringify(assignments.filter((row) => row.categoryId === categoryId)
-    .map(({ id, active, updatedAt }) => ({ id, active, updatedAt })).sort((a, b) => a.id.localeCompare(b.id)));
+    .map(({ id, active, updatedAt }) => ({ id, active, updatedAt })).sort((a, b) => compareCodePoints(a.id, b.id)));
 }
 export function verifyCategoryDeletionReview(form: { get(name: string): unknown }, assignments: readonly CategoryAssignment[], categoryId: string | null) {
   if (categoryId && form.get("expected_assignments") !== categoryAssignmentSnapshot(assignments, categoryId)) {

@@ -12,6 +12,7 @@ import {
 } from "../services/behavior-change-proposal";
 import { WEEKDAYS, type Weekday } from "../types/recurrence";
 import { alongsideMayOverlap, type OverlapPlace } from "./alongside.resolver";
+import { compareCodePoints } from "../text-order";
 
 /**
  * Ticket 362 (docs/DECISIONS.md, 2026-11-25, D33, "Pairing the schedule"): when the coach
@@ -226,7 +227,7 @@ export function planSchedulePairings(input: Readonly<{
   const days = (pair: SchedulePairingCandidate) => yesDays.get(pairKey(pair.guestId, pair.hostId)) ?? 0;
   const both = (pair: SchedulePairingCandidate) => Number(named(pair) && days(pair) >= SCHEDULE_PAIRING_RULES.minYesDays);
   const ordered = [...pairs.values()].sort((left, right) => both(right) - both(left) || days(right) - days(left)
-    || left.guestId.localeCompare(right.guestId) || left.hostId.localeCompare(right.hostId));
+    || compareCodePoints(left.guestId, right.guestId) || compareCodePoints(left.hostId, right.hostId));
 
   const planned = new Set<string>();
   const outcomes: SchedulePairingOutcome[] = [];

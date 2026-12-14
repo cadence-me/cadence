@@ -10,6 +10,7 @@ import {
   type BehaviorConfigurationSnapshot,
   type BehaviorConfigurationTimeEntry,
 } from "../types/behavior-configuration-event";
+import { compareCodePoints, comparePinnedEnglishOrder } from "../text-order";
 
 type BehaviorConfigurationEventContext = {
   recordedAt: string;
@@ -276,7 +277,7 @@ function normalizeJson(value: Json): Json {
   if (value !== null && typeof value === "object") {
     return Object.fromEntries(
       Object.entries(value)
-        .sort(([left], [right]) => left.localeCompare(right))
+        .sort(([left], [right]) => comparePinnedEnglishOrder(left, right))
         .flatMap(([key, nestedValue]) => {
           if (nestedValue === undefined) {
             return [];
@@ -334,7 +335,7 @@ function compareSchedules(
 ): number {
   return (
     left.sortOrder - right.sortOrder ||
-    stableStringify(left).localeCompare(stableStringify(right))
+    comparePinnedEnglishOrder(stableStringify(left), stableStringify(right))
   );
 }
 
@@ -344,8 +345,8 @@ function compareTimeEntries(
 ): number {
   return (
     left.sortOrder - right.sortOrder ||
-    left.startTime.localeCompare(right.startTime) ||
-    stableStringify(left).localeCompare(stableStringify(right))
+    compareCodePoints(left.startTime, right.startTime) ||
+    comparePinnedEnglishOrder(stableStringify(left), stableStringify(right))
   );
 }
 

@@ -56,6 +56,8 @@ export type StatusTransitionTimeTrackingStop = Readonly<{
 }>;
 
 export type StatusTransitionCommit = {
+  /** Ticket 408 (IOS-190c): the caller's command id; a store that journals writes uses it as their id. */
+  commandId?: string;
   occurrenceId: string;
   expectedStatus: OccurrenceStatus;
   expectedLatestEventId: string | null;
@@ -76,6 +78,7 @@ export type StatusTransitionResult = {
 
 /** Advisor plan 4G: a same-status detail event ("Done at" or "Why not done"). */
 export type MarkDetailCommit = {
+  commandId?: string;
   occurrenceId: string;
   expectedLatestEventId: string;
   /** The Occurrence's `completed_at` after the commit. */
@@ -103,6 +106,7 @@ export type OccurrenceDataStore = {
    * without it cannot mark a parent slot.
    */
   applyParentSlotStatusTransition?(input: {
+    commandId?: string;
     parentBehaviorId: string;
     expectedSlotStart?: string;
     commits: StatusTransitionCommit[];
@@ -110,12 +114,31 @@ export type OccurrenceDataStore = {
   /** Appends the detail event and sets `completed_at`, only while the latest event is still the expected one. */
   applyMarkDetail(input: MarkDetailCommit): Promise<MarkDetailResult>;
   updateOccurrenceNote(input: {
+    commandId?: string;
     occurrenceId: string;
     expectedNote: string | null;
     note: string | null;
     usedShortcut?: boolean;
   }): Promise<OccurrenceRecord | null>;
 };
+
+/**
+ * Ticket 408 (IOS-190c): the outcome of an Occurrence command, kept under its caller-supplied
+ * `commandId`. `requestFingerprint` identifies what the caller asked (never the time it asked),
+ * so the same id with another request is refused instead of replayed.
+ */
+export type OccurrenceCommandRecord = Readonly<{ operation: string; requestFingerprint: string; outcome: unknown }>;
+
+/**
+ * Replays Occurrence commands by `commandId`: replaying a recorded command returns its original
+ * outcome and writes nothing. `read` answers the record of a command that committed, or null;
+ * `record` keeps it once the write committed. Scoped like the data stores (one web user or the
+ * local profile). A ledger that lives in memory replays within its process only.
+ */
+export type OccurrenceCommandLedger = Readonly<{
+  read(commandId: string): Promise<OccurrenceCommandRecord | null>;
+  record(commandId: string, record: OccurrenceCommandRecord): Promise<void>;
+}>;
 
 export type DayNoteSaveCommit = {
   localDate: string;

@@ -275,6 +275,30 @@ describe("sub-behavior restore", () => {
     expect(graphs.get("Retinol")).toMatchObject({ parent_behavior_id: graphs.get("Skin routine")!.id, sub_behavior_sort_order: 1 });
   });
 
+  // Ticket 399 (B23): a replaced follower takes its parent's timezone, so a backup taken
+  // before a timezone change cannot split a routine across two zones.
+  it("gives a replaced sub-behavior its parent's timezone after a timezone change", () => {
+    const files = assembleExportBundle(exportInput()).behaviorLog.files;
+    const { snapshot: imported } = importedSnapshot(files);
+    const parentId = byTitle(imported).get("Skin routine")!.id;
+    // The person moved to Tokyo after the backup; only the parent moved (as a timezone change
+    // made before followers did) and Cerave was renamed, so the restore replaces Cerave.
+    const snapshot = { ...imported, graphs: imported.graphs.map((graph) => ({ ...graph, behavior: { ...graph.behavior,
+      ...(graph.behavior.id === parentId ? { timezone: "Asia/Tokyo" } : {}),
+      ...(graph.behavior.title === "Cerave" ? { timezone: "Asia/Tokyo", title: "Cerave lotion" } : {}) } })) };
+    const importPreview = resolveBehaviorLogImportPreview({ files });
+    const preview = resolveBehaviorLogRestorePreview({ importPreview, existing: existingRecords(snapshot) });
+    expect(preview.errors).toEqual([]);
+    const ceraveId = byTitle(snapshot).get("Cerave lotion")!.id;
+    expect(preview.actions.behaviors.find((entry) => entry.localId === ceraveId)?.action).toBe("replace");
+    const plan = planBehaviorLogRestoreWrite({ ...context(snapshot), preview, importPreview });
+    const timezones = new Map(plan.graphWrites.map(({ graph }) => [graph.behavior.id, graph.behavior.timezone]));
+    const parentTimezone = timezones.get(parentId) ?? "Asia/Tokyo";
+    expect(timezones.get(ceraveId)).toBe(parentTimezone);
+    expect(plan.graphWrites.filter(({ graph }) => graph.behavior.parent_behavior_id === parentId)
+      .every(({ graph }) => graph.behavior.timezone === parentTimezone)).toBe(true);
+  });
+
   it("replaces a Behavior whose link changed, and keeps the local link for a legacy bundle", () => {
     const { snapshot } = importedSnapshot(assembleExportBundle(exportInput()).behaviorLog.files);
     const local = byTitle(snapshot);

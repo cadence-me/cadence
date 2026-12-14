@@ -240,12 +240,26 @@ describe("Cadence day view: refused writes", () => {
 
   it("honors the rate limit's wait: says how long, holds the controls, then lets the same action through with the same key", async () => {
     const v = await mount({ day: FIXTURE_DAYS.normal(), writes: "rate-limit-once", retryAfterSeconds: 1 });
+    // The view holds its controls with one window timer for the server's 1-second wait. Hold every
+    // 1-second timer and fire it on demand instead of waiting a real second; other timers run as usual.
+    const waits: { ms: number; fire: () => void }[] = [];
+    const windowTimers = v.window as unknown as { setTimeout: (callback: () => void, ms?: number) => number };
+    const realSetTimeout = windowTimers.setTimeout.bind(v.window);
+    windowTimers.setTimeout = (callback, ms = 0) => {
+      if (ms !== 1000) return realSetTimeout(callback, ms);
+      waits.push({ ms, fire: () => realSetTimeout(callback, 0) });
+      return realSetTimeout(() => {}, 0);
+    };
     await v.click(action(v.row("Morning walk"), "completed"));
     expect(text(v.main().querySelector('[role="alert"]'))).toBe(`Not changed. ${noticeText("day-view.rate-limited", { seconds: 1 })}`);
     expect(text(v.main().querySelector('[role="alert"]'))).toContain("Try again in 1 second.");
     expect(action(v.row("Morning walk"), "completed")!.disabled).toBe(true);
     await v.click(action(v.row("Read"), "completed"));
     expect(v.toolCalls()).toHaveLength(1);
+    expect(waits.map((wait) => wait.ms)).toEqual([1000]);
+    await v.settle();
+    expect(action(v.row("Morning walk"), "completed")!.disabled).toBe(true);
+    waits[0]!.fire();
     await v.waitFor(() => !action(v.row("Morning walk"), "completed")!.disabled, "the wait to end");
     expect(v.main().querySelector('[role="alert"]')).toBeNull();
     await v.click(action(v.row("Morning walk"), "completed"));

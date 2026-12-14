@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   ARCHIVE_BRANCH,
   branchGuardMessage,
@@ -242,29 +242,46 @@ describe('branch guard', () => {
     expect(branchGuardMessage([], null)).toContain('no branch');
   });
 
-  it('refuses from the command line on another branch and leaves STATUS.md alone', () => {
+  // In-process through `run` (the command-line entry); one spawn below proves the CLI wiring.
+  function runQuietly(args, root) {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const logs = vi.spyOn(console, 'log').mockImplementation(() => {});
+    try {
+      const code = run(args, root);
+      return { code, stderr: errors.mock.calls.flat().join('\n'), stdout: logs.mock.calls.flat().join('\n') };
+    } finally {
+      errors.mockRestore();
+      logs.mockRestore();
+    }
+  }
+
+  it('refuses on another branch and leaves STATUS.md alone', () => {
     const root = repository('feature/x');
     const before = readFileSync(join(root, 'STATUS.md'), 'utf8');
     for (const args of [[], ['--index']]) {
-      const result = cli(root, ...args);
-      expect(result.status).toBe(1);
+      const result = runQuietly(args, root);
+      expect(result.code).toBe(1);
       expect(result.stderr).toContain('Refusing to archive STATUS.md');
       expect(result.stderr).toContain(ARCHIVE_BRANCH);
     }
     expect(readFileSync(join(root, 'STATUS.md'), 'utf8')).toBe(before);
-    expect(cli(root, '--check').status).toBe(1); // 12 long entries are over the limit; the guard did not block the check
-    expect(cli(root, '--check').stderr).toContain('the limit is');
+    const check = runQuietly(['--check'], root);
+    expect(check.code).toBe(1); // 12 long entries are over the limit; the guard did not block the check
+    expect(check.stderr).toContain('the limit is');
+    const command = cli(root);
+    expect(command.status).toBe(1);
+    expect(command.stderr).toContain('Refusing to archive STATUS.md');
   });
 
   it('runs on the archive branch and with --force', () => {
     const onBranch = repository(ARCHIVE_BRANCH);
-    const result = cli(onBranch);
-    expect(result.status).toBe(0);
+    const result = runQuietly([], onBranch);
+    expect(result.code).toBe(0);
     expect(result.stdout).toContain('Moved');
     expect(Buffer.byteLength(readFileSync(join(onBranch, 'STATUS.md'), 'utf8'))).toBeLessThanOrEqual(30_000);
 
     const forced = repository('feature/x');
-    expect(cli(forced, '--force').status).toBe(0);
+    expect(runQuietly(['--force'], forced).code).toBe(0);
     expect(Buffer.byteLength(readFileSync(join(forced, 'STATUS.md'), 'utf8'))).toBeLessThanOrEqual(30_000);
   });
 

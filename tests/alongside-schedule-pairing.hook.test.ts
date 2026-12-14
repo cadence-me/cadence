@@ -3,21 +3,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 // Ticket 362: the tip run's schedule proposal step. With CADENCE_ALONGSIDE off it is
 // exactly the repeated-move question, as before; with it on, one pairing step follows.
 
-const mocks = vi.hoisted(() => ({
-  moved: vi.fn(),
-  pairing: vi.fn(),
-  occurrences: vi.fn(),
-  moves: vi.fn(),
-}));
+const mocks = vi.hoisted(() => ({ moved: vi.fn(), pairing: vi.fn(), occurrences: vi.fn(), moves: vi.fn() }));
 
 vi.mock("@/lib/services/behavior-change-proposals.service", () => ({
   proposeBehaviorChangesForVisit: mocks.moved,
   proposeSchedulePairingsForVisit: mocks.pairing,
   proposeTipOffers: vi.fn(),
 }));
-vi.mock("@/lib/db/coach-signals.repo", () => ({
-  createCoachSignalReads: () => ({ occurrences: mocks.occurrences, moves: mocks.moves }),
-}));
+vi.mock("@/lib/db/coach-signals.repo", () => ({ createCoachSignalReads: () => ({ occurrences: mocks.occurrences, moves: mocks.moves }) }));
 vi.mock("@/lib/integrations/agent-caller", () => ({ createAgentClient: vi.fn() }));
 
 const { hostedScheduleProposalHook } = await import("@/lib/services/advisor-tips-job.service");

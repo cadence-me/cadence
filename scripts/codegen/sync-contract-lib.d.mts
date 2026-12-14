@@ -1,0 +1,38 @@
+// Types for the pure functions in sync-contract-lib.mjs (tests import them).
+/* eslint-disable @typescript-eslint/no-explicit-any -- the schema is checked at run time; tests pass mutated copies */
+type Schema = any;
+export const CONTRACT_MODULE: string;
+export const RUST_GENERATED: string;
+export const RUST_IMPORT: string;
+export const SUPABASE_MIGRATIONS: string;
+export const CONTRACT_SMOKE: string;
+export const DATABASE_TYPES: string;
+export function variantOf(kind: string): string;
+export function rustTypeOf(field: any): string;
+export function storageOf(field: any): "json" | "bool" | "plain";
+export function upsertRequired(kind: any): string[];
+export function syncKeys(kind: any): string[];
+export function checkSchema(schema: Schema): string[];
+export function parseRegistry(migrations: { name: string; text: string }[]): { registry: string; contract: number; kind: string; field: string | null; defaultText: string | null; file: string }[];
+export function registryInsert(contract: number, kind: string, field: string | null, value?: unknown): string;
+export function checkRegistry(schema: Schema, rows: ReturnType<typeof parseRegistry>): string[];
+export function parseFrozenSmoke(text: string): { frozen: Record<string, string[]>; kinds: Record<string, string> } | null;
+export function checkFrozenSmoke(schema: Schema, parsed: ReturnType<typeof parseFrozenSmoke>): string[];
+export function parseDatabaseTables(text: string): Record<string, Record<string, string>>;
+export function checkDatabaseTypes(schema: Schema, tables: Record<string, Record<string, string>>): string[];
+export const RUST_SYNC_APPLY: string;
+export const RUST_PROTECTED_ELSEWHERE: Map<string, string>;
+export function checkRustKindFlags(schema: Schema, syncApply: string): string[];
+export function checkSnapshotKeys(schema: Schema, importRs: string): string[];
+export function renderRust(schema: Schema): string;
+export const SHAPES_DIRECTORY: string;
+export const SHAPES_BASELINE: number;
+export function shapePath(contract: number): string;
+export function shapeOf(schema: Schema, contract?: number): unknown;
+export function renderShape(schema: Schema, contract?: number): string;
+export function checkPublishedShapes(schema: Schema, sources: { files: string[]; baseText: ((contract: number) => string | null) | null; workingText(contract: number): string | null }): { failures: string[]; skipped: string | null };
+export const SHAPE_SMOKE: string;
+export const PARTIAL_TABLES: string[];
+export const PROFILE_OWNER_COLUMNS: string[];
+export const SHAPE_SMOKE_ID: string;
+export function renderShapeSmoke(schema: Schema): string;

@@ -109,8 +109,11 @@ reaches the same account. No passwords.
 - Lists methods, links a method, and unlinks one. An account keeps at least one
   method (D31).
 - Connecting Google Calendar adds that Google account as a sign-in method (D31).
-  `same_account_required` is still in code; review whether D31 removes the gap
-  for Apple sign-in users before iOS Calendar ships.
+  Ticket 404's audit (`tests/calendar-identity-audit.test.ts`) settled the gap:
+  on the web, an Apple or email account with no Google identity connects, because
+  Connect adds Google as a sign-in method first (Ticket 335, D31.5); the Mac
+  answers `add_on_web` and refuses with `same_account_required`. The iPhone
+  follows mobile web 1:1 and adds Google itself.
 - A sign-in never reaches an existing account through an unconfirmed email
   address (D31).
 
@@ -129,16 +132,24 @@ Mandatory at the first submission, because v1.0 creates accounts.
 Flow:
 
 1. Settings → Account → Delete account.
-2. Re-authentication with a current method. Then the person types `DELETE`.
-   Email confirmation is not used: relay addresses make it unreliable.
+2. Re-authentication with a current method: the API needs a sign-in no older
+   than 15 minutes (`docs/RULES_REGISTER.md` AUTH-01). Then the person types
+   `DELETE`, the API's exact confirmation. The web asks for the email address
+   instead (Ticket 404 owner question 3; `docs/IOS_PLAN.md` Q4).
 3. Optional reminder to export first.
-4. Hosted deletion API with bearer authentication.
-5. Apple token revocation with a fresh authorization code. The hosted side
-   handles Sign in with Apple server notifications.
-   `lib/services/apple-sign-in.service.ts` and migration
-   `20261113200000_apple_sign_in_forget_token.sql` exist; review them against
-   this flow.
-6. Sequenzy subscriber deletion.
+4. `POST /api/account/delete` (Ticket 404, December 10, 2026): bearer only,
+   native-origin CORS, per-address and per-account limits, kill switch
+   `CADENCE_DISABLE_ACCOUNT_DELETION_API`. Results are codes the app maps to its
+   own text; `already_deleted` counts as done.
+5. Apple token revocation: the server revokes the kept token, or exchanges a
+   fresh authorization code the app sends with its bundle ID in
+   `appleClientId` when none is kept. Needs `APPLE_SIGN_IN_NATIVE_CLIENT_ID` and
+   `_SECRET`. Sign in with Apple server notifications arrive at
+   `POST /api/auth/apple-notifications` (off until
+   `APPLE_SIGN_IN_NOTIFICATION_AUDIENCES` lists the bundle ID); `consent-revoked`
+   and `account-delete` forget the kept token only (Q4).
+6. Sequenzy subscriber deletion runs inside the same server path; a Sequenzy
+   failure stops deletion with the account unchanged.
 7. Retention notice: 7-day backups, OpenAI retention, other linked devices.
 8. Complete local wipe:
    - SQLite database, WAL and SHM;
@@ -228,17 +239,21 @@ Hosted: Supabase, Next.js APIs
 - Scope: statuses, Notes, timing, generation and replanning, reminder planning
   and coverage, read models, analytics, Behavior and category writes, timezone
   changes, outbox writes.
-- Before device measurement: Temporal polyfill on native BigInt, native SHA-256
-  through a host function, and code-point comparisons in core.
-  `docs/IOS_PLAN.md` A.4 counted 83 `localeCompare`/`toLocaleLowerCase` uses in
-  `packages/core/src` on November 18 (66 in October).
+- Before device measurement: native SHA-256 through a host function. Ticket 401
+  (December 10, 2026) closed the rest on web and Mac: core compares by code point
+  or a named locale (`packages/core/src/text-order.ts`; `core:check` rejects
+  host-locale calls), and Temporal runs on native BigInt through a `jsbi` alias
+  to `packages/core/src/temporal-native-bigint.ts`. The iOS engine bundle must
+  apply the same alias.
 - Host ports: `StorePort`, `NotifierPort`, `HttpPort`, `SecretPort`,
   `ClockPort`, `CryptoPort`, `LogPort`, `FilePort`, and a display-format port.
 - Globals to provide (measured inventory): `crypto.randomUUID` (21 uses),
   `crypto.subtle.digest`, `atob`/`btoa`, `TextEncoder`/`TextDecoder`, `URL`,
   `AbortController`, `fetch`, timers.
-- Move `parseBehaviorFormData` validation (`lib/services/behavior-form.ts`) into
-  core as typed validation.
+- Behavior validation is typed in core: `validateBehaviorForm`
+  (`packages/core/src/services/behavior-form-validation.ts`, Ticket 398) takes
+  form values without a `FormData` and returns the web's messages and field
+  errors.
 - Memory: `JSGarbageCollect` after large operations; reject oversized inputs
   before parsing.
 
@@ -259,12 +274,27 @@ Hosted: Supabase, Next.js APIs
   iOS device, iOS simulator and macOS (host-side Swift tests). Release profile
   `debug = "line-tables-only"`, `strip = false`; upload symbols and keep every
   archive.
-- One schema and migration chain for desktop and iOS. On `a91f32dd` the desktop
-  SQLite chain ends at `0032_routine_schedules.sql` (schema 32), and
-  `ACCOUNT_SYNC_CONTRACT = 13` (`account-sync.resolver.ts:43`). Schemas 29–32 and
-  contracts 10–13 added alongside (Ticket 363), guess dismissals without labels
-  (Ticket 383), Periods (Ticket 374) and parent schedules (Ticket 391). CI compares
-  migration hashes.
+- One schema and migration chain for desktop and iOS. On `ade1bb87` the desktop
+  SQLite chain ends at `0033_slot_retirement_clears_lineage.sql` (schema 33,
+  Ticket 403), and `ACCOUNT_SYNC_CONTRACT = 14`
+  (`packages/core/src/sync-contract/account-sync.contract.ts`, Ticket 405). The
+  hosted read refuses contracts 1–13 ("Update Cadence before synchronizing
+  account data."). Schemas 29–33 and contracts 10–14 added alongside (Ticket
+  363), guess dismissals without labels (Ticket 383), Periods (Ticket 374),
+  parent schedules (Ticket 391), lineage cleared on time retirement and the
+  merge fixes. CI compares migration hashes.
+- The sync contract is one source since Ticket 397: `account-sync.contract.ts`
+  generates the TypeScript kinds, the Mac's Rust row types
+  (`sync_contract.generated.rs`) and add-only SQL shape files. A Swift generator
+  follows the Rust one.
+- Store rules the iPhone store must copy (Tickets 403, 405 and 412, from the
+  sync chaos simulator, Ticket 395): park moved times and Occurrences before
+  writing, so no transient duplicate hits a unique index; clear configuration
+  lineage when a time is retired; judge stops by instant; leave archived steps
+  out of the routine check; accept D39 deletes (an Unresolved, scheduled
+  Occurrence with no Note and no time session leaves with its tap-and-undo
+  history, with no clock check); accept time-session deletes; move a
+  data-holding duplicate's rows onto the kept Occurrence.
 - The shared merge drops a new, Unresolved, note-free Occurrence generated for a schedule
   slot the account has removed (fix of November 28, 2026; `docs/DESKTOP_BUILD.md`,
   "Generated Occurrences of a removed schedule slot"). The iPhone inherits it.
@@ -355,8 +385,10 @@ Current code (`64b78b80`):
 - Times are structured values. Swift formats them with `Date.FormatStyle` in the
   Behavior timezone, honoring the person's 12/24-hour and region settings. The
   engine formats notification text through a host-supplied formatter, so
-  coverage readback compares exact strings. Core's `formatClockTimeLabel`
-  (`packages/core/src/services/schedule.ts`) hard-codes 12-hour English output.
+  coverage readback compares exact strings. Core's
+  `formatClockTimeLabel(value, formatClockTime?)`
+  (`packages/core/src/services/schedule.ts`) takes that host `ClockTimeFormatter`
+  since Ticket 401; the default stays 12-hour English.
 - After each commit: write read models, then debounce `WidgetCenter` reloads,
   `ControlCenter.shared.reloadControls(ofKind:)`, Live Activity updates and the
   watch context. Reload once more when the app moves to the background.
@@ -372,7 +404,7 @@ activation, inside `IOS-189`.
 
 | Layer | Baseline | Apple candidate |
 |---|---|---|
-| Local store | Rust `crates/cadence-local-store` over SQLite (desktop schema 32, sync contract 13) | SwiftData |
+| Local store | Rust `crates/cadence-local-store` over SQLite (desktop schema 33, sync contract 14) | SwiftData |
 | Sync | Supabase sync with the shared planner | CloudKit |
 
 ### 10.2 Known constraints going in
@@ -441,15 +473,21 @@ Only if delta sync cannot land in time. Risks:
 
 - Sync journal for two-commit recovery: persist planned local writes, the
   merged result and the idempotency key before the hosted call. On recovery,
-  check the hosted receipt and finish the local side in one transaction.
-- `history_branch` as a reviewable conflict. Today
-  `packages/core/src/resolvers/account-sync.resolver.ts:1000` still throws
-  "branched status history" (rechecked on `64b78b80`), which halts all sync.
-  Divergent marks must open review while other entities still sync.
-- Uniqueness pre-pass in the planner: same-slot Occurrences and two running
-  sessions. Merged plans can violate hosted unique keys today.
-- `SyncCoordinator` extracted from React (`apps/desktop/src/account/`) into
-  `packages/local-runtime`, so the Mac and iOS share it.
+  check the hosted receipt and finish the local side in one transaction. The
+  Mac now remembers the plan and proves a lost reply by its receipt
+  (`account_sync_apply_receipts`, Ticket 406); iOS needs that memory to survive
+  termination.
+- `history_branch` is a reviewable conflict since Ticket 405: divergent marks
+  open the Occurrence review (B10), and the answer appends a
+  `system_generated` correction; other entities still sync.
+- Uniqueness rules are in the merge since Tickets 405 and 412: the same time
+  added on both sides is one time, one running session per Occurrence
+  survives, positions stay unique, and two data-holding copies of one scheduled
+  Occurrence merge onto the account's copy.
+- Loop rules (Ticket 406): every sync re-plans an open review; a stale answer
+  is re-planned; a deleted account is a terminal `deleted` state that never
+  retries. They live in `apps/desktop/src/sync-engine.ts` (`runAccountSyncRound`)
+  and move into `packages/local-runtime` so the Mac and iOS share them.
 - Sync runs only in the foreground, debounced, never inside a background entry.
   `BGAppRefreshTask` never syncs.
 - Version skew: a hosted synced-field change before the iOS update shows
@@ -559,17 +597,17 @@ iOS track tickets them at activation.
 | Change | Web | Desktop |
 |---|---|---|
 | Incremental cursor or delta sync, with a sync contract bump | Yes | Yes |
-| `history_branch` as a reviewable conflict | Yes | Yes |
-| Uniqueness pre-pass in the planner | Yes | Yes |
-| Sync journal; `SyncCoordinator` into `packages/local-runtime` | — | Yes |
+| `history_branch` as a reviewable conflict | Done (Ticket 405) | Done (Ticket 405) |
+| Uniqueness rules in the merge | Done (Tickets 405, 412) | Done (Tickets 405, 412) |
+| Sync journal; `SyncCoordinator` into `packages/local-runtime` | — | Partly (Ticket 406 loop and receipt recovery) |
 | `commandId` replay in the command contract | Yes | Yes |
-| Code-point or explicit-locale comparisons in core | Yes | Yes |
-| Temporal polyfill on native BigInt | Yes | Yes |
-| Locale-aware time display; host formatter for notification text | Yes | Yes |
-| Typed Behavior validation in core | Yes | Yes |
+| Code-point or explicit-locale comparisons in core | Done (Ticket 401) | Done (Ticket 401) |
+| Temporal polyfill on native BigInt | Done (Ticket 401) | Done (Ticket 401) |
+| Locale-aware time display; host formatter for notification text | Done in core (Ticket 401) | Done in core (Ticket 401) |
+| Typed Behavior validation in core | Done (Ticket 398) | Done (Ticket 398) |
 | Store crate, FFI, `auth.rs` operations | — | Yes |
-| Terminal "account deleted" state | — | Yes |
-| Deletion API with bearer auth, Apple revocation, server notifications, Sequenzy deletion | Yes | Follow-up |
+| Terminal "account deleted" state | — | Done (Ticket 406) |
+| Deletion API with bearer auth, Apple revocation, server notifications, Sequenzy deletion | Done (Ticket 404; owner steps left) | Done (Ticket 404 API) |
 | `apple-app-site-association` | Yes | — |
 | Private Email Relay sender registration | Hosted | — |
 
@@ -577,8 +615,8 @@ iOS track tickets them at activation.
 
 - Native Sign in with Apple needs a D31 scope change at activation.
 - How the hosted Turnstile check runs in the native email-code flow.
-- Whether D31's Calendar sign-in rule removes `same_account_required` for Apple
-  sign-in users.
+- Ticket 404's open owner questions on deletion and Apple notifications
+  (`docs/IOS_PLAN.md` Q4).
 - The delta sync design and its sync contract number. Allocate the number with
   `npm run ids:next` at activation, never in this plan.
 - Whether any Apple-only auxiliary state exists that CloudKit could hold.

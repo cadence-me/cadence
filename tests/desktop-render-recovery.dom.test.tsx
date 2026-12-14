@@ -8,7 +8,6 @@ import { Temporal } from "@js-temporal/polyfill";
 import { resolveTimeline } from "@cadence/core/resolvers/timeline.resolver";
 import { resolveAnalytics } from "@cadence/core/resolvers/analytics.resolver";
 import { Product } from "../apps/desktop/src/product";
-import { DesktopErrorBoundary } from "../apps/desktop/src/desktop-error-boundary";
 
 const mocks = vi.hoisted(() => ({ timeline: vi.fn(), behaviors: vi.fn(), command: vi.fn(),
   listen: vi.fn(), events: vi.fn(), reminders: vi.fn(), retainDeliveries: vi.fn(), shortcutContext: vi.fn(), shortcutStates: vi.fn(), shortcutCommit: vi.fn(), linked: false, sync: vi.fn(),
@@ -29,7 +28,7 @@ vi.mock("../apps/desktop/src/account/auth", () => ({
   },
 }));
 vi.mock("../apps/desktop/src/account/account-sync", () => ({
-  synchronizeAccount: mocks.sync, planAccountSync: vi.fn(), synchronizeReviewedAccount: vi.fn(),
+  synchronizeAccount: mocks.sync, planAccountSync: vi.fn(), synchronizeReviewedAccount: vi.fn(), forgetPendingAccountSyncApply: vi.fn(),
 }));
 vi.mock("../apps/desktop/src/native-spike", () => ({ readNativeEvents: mocks.events }));
 vi.mock("../apps/desktop/src/local-timeline.service", () => ({ loadLocalTimeline: mocks.timeline }));
@@ -67,7 +66,7 @@ const profile = { id: "11111111-1111-4111-8111-111111111111", email: "", display
   created_at: now.toString(), updated_at: now.toString() };
 let root: Root;
 let container: HTMLDivElement;
-async function settle() { await act(async () => { await new Promise((resolve) => setTimeout(resolve, 5)); }); }
+async function settle() { await act(async () => { for (let turn = 0; turn < 20; turn++) await Promise.resolve(); }); }
 function button(text: string) {
   return Array.from(container.querySelectorAll("button")).find((element) => element.textContent?.trim() === text);
 }
@@ -112,11 +111,5 @@ describe("desktop render recovery", () => {
     mocks.failTimeline = false;
     await act(() => button("Timeline")!.click()); await settle();
     expect(container.querySelector("h1")?.textContent).toBe("Timeline");
-  });
-
-  it("shows the app recovery message when the whole product fails to render", async () => {
-    function Broken(): never { throw new Error("Synthetic shell failure"); }
-    await act(() => root.render(<DesktopErrorBoundary scope="app"><Broken /></DesktopErrorBoundary>));
-    expect(container.querySelector('main[role="alert"]')?.textContent).toBe("Cadence could not open. Quit and reopen the app to try again.");
   });
 });

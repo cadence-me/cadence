@@ -8,6 +8,7 @@ import { toCadenceRecurrenceRule } from "./behaviorlog-restore-plan";
 import { addMapping, canonicalStoredTime, configureGraph, emptyWritePlan, plannedOccurrence, writeOccurrence, type PortabilityPlanContext } from "./behaviorlog-write-plan";
 import { withBehaviorLogPortability } from "./behaviorlog-preservation";
 import { serializeArchiveNotes } from "../resolvers/archive-note.resolver";
+import { compareCodePoints } from "../text-order";
 
 // Row projection of the production Aug27 atomic import and portability wrapper.
 // The existing resolver owns matching, conflicts, provenance and supported records.
@@ -47,7 +48,7 @@ export function planBehaviorLogImportWrite(context: PortabilityPlanContext & {
     const rules = (preview.plan.interventionRules ?? []).filter((rule) => rule.behaviorExternalId === row.externalId && rule.action === "create" && rule.enabled && rule.interventionType === "reminder");
     const primary = unscheduled ? null : scheduleShape(schedules[0])!;
     const categoryNames = [row.cadenceCategoryName, row.category].filter((name): name is string => name !== null).map(normalizedName);
-    const category = [...snapshot.categories].sort((left, right) => categoryNames.indexOf(normalizedName(left.name)) - categoryNames.indexOf(normalizedName(right.name)) || left.id.localeCompare(right.id)).find(({ name }) => categoryNames.includes(normalizedName(name)));
+    const category = [...snapshot.categories].sort((left, right) => categoryNames.indexOf(normalizedName(left.name)) - categoryNames.indexOf(normalizedName(right.name)) || compareCodePoints(left.id, right.id)).find(({ name }) => categoryNames.includes(normalizedName(name)));
     const graph: PortabilityGraph = { behavior: { id: behaviorId, user_id, category_id: category?.id ?? null, title: row.title, description: row.description,
       recurrence_rule: primary?.recurrence_rule ?? null, scheduled_time: primary?.start_time ?? null,
       timezone: schedules[0]?.timezone ?? row.cadenceTimezone ?? preview.plan.occurrences.find((occurrence) => occurrence.behaviorExternalId === row.externalId)?.timezone ?? snapshot.profile.timezone,
@@ -87,7 +88,7 @@ export function planBehaviorLogImportWrite(context: PortabilityPlanContext & {
       }
     } else plan.definitionEvents.push({ id: context.newId(), user_id, behavior_id: behaviorId, previous_title: null, next_title: row.title, previous_description: null, next_description: row.description, changed_fields: row.description === null ? ["title"] : ["title", "description"], recorded_at: row.createdAtUtc ?? now, source: "import", reason: "behaviorlog_import", created_at: now, updated_at: now });
   }
-  for (const row of [...preview.plan.schedules].sort((left, right) => left.behaviorExternalId.localeCompare(right.behaviorExternalId) || byExternal(left, right))) {
+  for (const row of [...preview.plan.schedules].sort((left, right) => compareCodePoints(left.behaviorExternalId, right.behaviorExternalId) || byExternal(left, right))) {
     if (ids.schedules.has(row.externalId)) continue;
     const merge = action("schedules", row.externalId);
     const shape = scheduleShape(row);
@@ -157,7 +158,7 @@ export function planBehaviorLogImportWrite(context: PortabilityPlanContext & {
     const merge = action("notes", row.externalId);
     if (row.action === "skip" || row.noteRole === "ai_generated" || (mode === "merge_by_user_approved_plan" && merge?.action === "skip_existing")) { result.skipped.notes++; continue; }
     const old = mode === "merge_by_user_approved_plan" && merge?.action === "map_to_existing" ? snapshot.importedNotes.find(({ id }) => id === merge.localId)
-      : [...snapshot.importedNotes].sort((a, b) => compareInstants(a.created_at, b.created_at) || a.id.localeCompare(b.id)).find((note) => note.external_id === row.externalId && note.target_type === row.attachedToType && note.target_external_id === row.attachedToId);
+      : [...snapshot.importedNotes].sort((a, b) => compareInstants(a.created_at, b.created_at) || compareCodePoints(a.id, b.id)).find((note) => note.external_id === row.externalId && note.target_type === row.attachedToType && note.target_external_id === row.attachedToId);
     if (old) { mapping("notes", "note", row.externalId, old.id, mode === "merge_by_user_approved_plan" ? "mapped" : "skipped"); continue; }
     const body = row.bodyMarkdown.replace(/\r\n/g, "\n").trim(); if (!body) { result.skipped.notes++; continue; }
     const targetId = row.attachedToType === "behavior" ? ids.behaviors.get(row.attachedToId) : row.attachedToType === "occurrence" ? ids.occurrences.get(row.attachedToId) : row.attachedToType === "status_event" ? ids.statusEvents.get(row.attachedToId) : null;
@@ -200,9 +201,9 @@ function scheduleShape(schedule: BehaviorLogImportSchedulePlan) {
   return schedule.localTime ? { recurrence_rule, kind: "exact", preset: null, start_time: canonicalStoredTime(schedule.localTime), end_time: null } : null;
 }
 function normalizedName(value: string) { return value.trim().replace(/\s+/g, " ").toLowerCase(); }
-function byExternal(left: { externalId: string }, right: { externalId: string }) { return left.externalId.localeCompare(right.externalId); }
+function byExternal(left: { externalId: string }, right: { externalId: string }) { return compareCodePoints(left.externalId, right.externalId); }
 function compareInstants(left: string, right: string) { return Temporal.Instant.compare(left, right); }
-function compareStatusEvents(left: OccurrenceStatusEventRecord, right: OccurrenceStatusEventRecord) { return compareInstants(left.effective_at ?? left.recorded_at, right.effective_at ?? right.recorded_at) || compareInstants(left.recorded_at, right.recorded_at) || left.id.localeCompare(right.id); }
+function compareStatusEvents(left: OccurrenceStatusEventRecord, right: OccurrenceStatusEventRecord) { return compareInstants(left.effective_at ?? left.recorded_at, right.effective_at ?? right.recorded_at) || compareInstants(left.recorded_at, right.recorded_at) || compareCodePoints(left.id, right.id); }
 
 function slotShape(shape: NonNullable<ReturnType<typeof scheduleShape>>) { return { kind: shape.kind, preset: shape.preset, start_time: shape.start_time, end_time: shape.end_time }; }
 

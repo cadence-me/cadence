@@ -10,6 +10,7 @@ import {
   type NoticeId,
 } from "@cadence/core/notices";
 import { MOVE_REFUSAL_MESSAGES, MOVE_REFUSAL_REASONS } from "@cadence/core/resolvers/move.resolver";
+import { AlertNotice } from "@/components/feedback/AlertNotice";
 import { Notice } from "@/components/feedback/Notice";
 import allowlist from "./fixtures/notice-role-allowlist.json";
 
@@ -56,6 +57,13 @@ describe("notices catalog", () => {
 });
 
 describe("Notice", () => {
+  it("announces an AlertNotice refused write at once and standing states politely", () => {
+    expect(renderToStaticMarkup(<AlertNotice kind="write_refused">x</AlertNotice>)).toContain('role="alert"');
+    for (const kind of ["model_failed", "data_stale", "budget_reached"] as const) {
+      expect(renderToStaticMarkup(<AlertNotice kind={kind}>x</AlertNotice>)).toContain('role="status"');
+    }
+  });
+
   it("draws an outcome in italic Ink with its action upright", () => {
     const html = renderToStaticMarkup(<Notice id="move.moved" params={{ title: "Run", time: "9:30 AM" }} action={<button type="button">Undo</button>} />);
     expect(html).toContain('data-notice="move.moved"');

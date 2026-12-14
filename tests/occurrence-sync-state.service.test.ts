@@ -1,14 +1,8 @@
 import { Temporal } from "@js-temporal/polyfill";
 import { describe, expect, it } from "vitest";
 
-import {
-  decideOccurrenceSyncCoverage,
-  markOccurrenceSyncFresh,
-  summarizeOccurrenceSyncPlans,
-} from "@/lib/services/occurrence-sync-state.service";
-import type {
-  OccurrenceGenerationWindow,
-} from "@/lib/resolvers/occurrence.resolver";
+import { decideOccurrenceSyncCoverage, markOccurrenceSyncFresh, summarizeOccurrenceSyncPlans } from "@/lib/services/occurrence-sync-state.service";
+import type { OccurrenceGenerationWindow } from "@/lib/resolvers/occurrence.resolver";
 import type { OccurrenceSyncState } from "@/lib/types/database";
 
 const WINDOW: OccurrenceGenerationWindow = {
@@ -21,60 +15,34 @@ const WINDOW: OccurrenceGenerationWindow = {
 
 describe("occurrence sync freshness decisions", () => {
   it("requires a non-stale state with matching timezone and full horizon coverage", () => {
-    const state = buildState({
-      last_synced_local_date: "2026-06-08",
-      synced_through_local_date: "2026-06-10",
-      timezone: "America/New_York",
-    });
+    const state = buildState({ last_synced_local_date: "2026-06-08", synced_through_local_date: "2026-06-10", timezone: "America/New_York" });
 
+    expect(decideOccurrenceSyncCoverage(state, { timezone: "America/New_York", startLocalDate: "2026-06-08", endLocalDate: "2026-06-10" })).toEqual({
+      covered: true,
+      reason: "covered",
+    });
+    expect(decideOccurrenceSyncCoverage(null, { timezone: "America/New_York", startLocalDate: "2026-06-08", endLocalDate: "2026-06-10" })).toEqual({
+      covered: false,
+      reason: "missing_state",
+    });
     expect(
-      decideOccurrenceSyncCoverage(state, {
+      decideOccurrenceSyncCoverage(buildState({ stale: true, stale_reason: "behavior_changed" }), {
         timezone: "America/New_York",
         startLocalDate: "2026-06-08",
         endLocalDate: "2026-06-10",
       }),
-    ).toEqual({ covered: true, reason: "covered" });
-    expect(
-      decideOccurrenceSyncCoverage(null, {
-        timezone: "America/New_York",
-        startLocalDate: "2026-06-08",
-        endLocalDate: "2026-06-10",
-      }),
-    ).toEqual({ covered: false, reason: "missing_state" });
-    expect(
-      decideOccurrenceSyncCoverage(
-        buildState({
-          stale: true,
-          stale_reason: "behavior_changed",
-        }),
-        {
-          timezone: "America/New_York",
-          startLocalDate: "2026-06-08",
-          endLocalDate: "2026-06-10",
-        },
-      ),
     ).toEqual({ covered: false, reason: "stale" });
     expect(
-      decideOccurrenceSyncCoverage(state, {
-        timezone: "America/Los_Angeles",
-        startLocalDate: "2026-06-08",
-        endLocalDate: "2026-06-10",
-      }),
+      decideOccurrenceSyncCoverage(state, { timezone: "America/Los_Angeles", startLocalDate: "2026-06-08", endLocalDate: "2026-06-10" }),
     ).toEqual({ covered: false, reason: "timezone_mismatch" });
-    expect(
-      decideOccurrenceSyncCoverage(state, {
-        timezone: "America/New_York",
-        startLocalDate: "2026-06-07",
-        endLocalDate: "2026-06-10",
-      }),
-    ).toEqual({ covered: false, reason: "starts_after_horizon" });
-    expect(
-      decideOccurrenceSyncCoverage(state, {
-        timezone: "America/New_York",
-        startLocalDate: "2026-06-08",
-        endLocalDate: "2026-06-11",
-      }),
-    ).toEqual({ covered: false, reason: "ends_before_horizon" });
+    expect(decideOccurrenceSyncCoverage(state, { timezone: "America/New_York", startLocalDate: "2026-06-07", endLocalDate: "2026-06-10" })).toEqual({
+      covered: false,
+      reason: "starts_after_horizon",
+    });
+    expect(decideOccurrenceSyncCoverage(state, { timezone: "America/New_York", startLocalDate: "2026-06-08", endLocalDate: "2026-06-11" })).toEqual({
+      covered: false,
+      reason: "ends_before_horizon",
+    });
   });
 
   it("summarizes sync plans into horizon and observability counts", () => {
@@ -141,33 +109,28 @@ describe("occurrence sync freshness decisions", () => {
   });
 
   it("records the expansion timezone even when the caller supplies another timezone", () => {
-    expect(summarizeOccurrenceSyncPlans({
-      plans: [{ generationWindow: WINDOW,
-        create: [], updateUnresolved: [], deleteUnresolved: [] }],
-      fallbackWindow: { ...WINDOW, timezone: "America/Los_Angeles" },
-      timezone: "America/Los_Angeles",
-    }).timezone).toBe("America/New_York");
+    expect(
+      summarizeOccurrenceSyncPlans({
+        plans: [{ generationWindow: WINDOW, create: [], updateUnresolved: [], deleteUnresolved: [] }],
+        fallbackWindow: { ...WINDOW, timezone: "America/Los_Angeles" },
+        timezone: "America/Los_Angeles",
+      }).timezone,
+    ).toBe("America/New_York");
   });
 
   it("uses active coverage windows while retaining archived plan counts", () => {
     const activeWindow = { ...WINDOW, timezone: "America/Los_Angeles" };
-    const plans = [WINDOW, activeWindow].map(generationWindow => ({
-      generationWindow, create: [], updateUnresolved: [], deleteUnresolved: [],
-    }));
+    const plans = [WINDOW, activeWindow].map((generationWindow) => ({ generationWindow, create: [], updateUnresolved: [], deleteUnresolved: [] }));
     const summary = summarizeOccurrenceSyncPlans({ plans, coverageWindows: [activeWindow], fallbackWindow: activeWindow });
     expect(summary).toMatchObject({ timezone: "America/Los_Angeles", behaviorCount: 2 });
-    expect(summarizeOccurrenceSyncPlans({ plans, coverageWindows: [], fallbackWindow: activeWindow }))
-      .toMatchObject({ timezone: "America/Los_Angeles", behaviorCount: 2 });
+    expect(summarizeOccurrenceSyncPlans({ plans, coverageWindows: [], fallbackWindow: activeWindow })).toMatchObject({
+      timezone: "America/Los_Angeles",
+      behaviorCount: 2,
+    });
   });
 
   it("uses the fallback window when a sync has no behaviors", () => {
-    expect(
-      summarizeOccurrenceSyncPlans({
-        plans: [],
-        fallbackWindow: WINDOW,
-        timezone: "America/New_York",
-      }),
-    ).toEqual({
+    expect(summarizeOccurrenceSyncPlans({ plans: [], fallbackWindow: WINDOW, timezone: "America/New_York" })).toEqual({
       timezone: "America/New_York",
       lastSyncedLocalDate: "2026-06-08",
       syncedThroughLocalDate: "2026-06-10",
@@ -195,9 +158,7 @@ describe("occurrence sync freshness decisions", () => {
   });
 });
 
-function buildState(
-  overrides: Partial<OccurrenceSyncState> = {},
-): OccurrenceSyncState {
+function buildState(overrides: Partial<OccurrenceSyncState> = {}): OccurrenceSyncState {
   return {
     user_id: "user-1",
     timezone: "America/New_York",

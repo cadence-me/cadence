@@ -6,43 +6,27 @@ import { createStoredZip, readZipEntries } from "../lib/services/zip";
 
 describe("bounded ZIP reading", () => {
   it("writes DEFLATE entries with matching compressed sizes and round-trips them", () => {
-    const zip = createStoredZip([
-      { path: "entry.txt", content: "BehaviorLog data ".repeat(12) },
-    ]);
+    const zip = createStoredZip([{ path: "entry.txt", content: "BehaviorLog data ".repeat(12) }]);
     const centralOffset = endOfCentralDirectory(zip).readUInt32LE(16);
 
     expect(zip.readUInt16LE(8)).toBe(8);
     expect(zip.readUInt16LE(centralOffset + 10)).toBe(8);
     expect(zip.readUInt32LE(18)).toBe(zip.readUInt32LE(centralOffset + 20));
-    expect(readZipEntries(zip)).toEqual([
-      { path: "entry.txt", content: "BehaviorLog data ".repeat(12) },
-    ]);
+    expect(readZipEntries(zip)).toEqual([{ path: "entry.txt", content: "BehaviorLog data ".repeat(12) }]);
   });
 
   it("rejects archives whose declared entry count exceeds the configured limit", () => {
-    const zip = createStoredZip(
-      Array.from({ length: 129 }, (_, index) => ({
-        path: `entry-${index}.txt`,
-        content: "",
-      })),
-    );
+    const zip = createStoredZip(Array.from({ length: 129 }, (_, index) => ({ path: `entry-${index}.txt`, content: "" })));
 
-    expect(() => readZipEntries(zip)).toThrow(
-      "ZIP contains more than 128 entries",
-    );
+    expect(() => readZipEntries(zip)).toThrow("ZIP contains more than 128 entries");
   });
 
   it("rejects a declared entry before reading more than its byte limit", () => {
     const zip = createStoredZip([{ path: "entry.txt", content: "1234" }]);
 
-    expect(() =>
-      readZipEntries(zip, {
-        maxEntries: 4,
-        maxEntryUncompressedBytes: 3,
-        maxTotalUncompressedBytes: 8,
-        maxCompressionRatio: 10,
-      }),
-    ).toThrow("ZIP entry entry.txt exceeds the 3 byte extracted-entry limit");
+    expect(() => readZipEntries(zip, { maxEntries: 4, maxEntryUncompressedBytes: 3, maxTotalUncompressedBytes: 8, maxCompressionRatio: 10 })).toThrow(
+      "ZIP entry entry.txt exceeds the 3 byte extracted-entry limit",
+    );
   });
 
   it("rejects cumulative declared extraction before reading entry contents", () => {
@@ -51,35 +35,23 @@ describe("bounded ZIP reading", () => {
       { path: "second.txt", content: "5678" },
     ]);
 
-    expect(() =>
-      readZipEntries(zip, {
-        maxEntries: 4,
-        maxEntryUncompressedBytes: 4,
-        maxTotalUncompressedBytes: 7,
-        maxCompressionRatio: 10,
-      }),
-    ).toThrow("ZIP exceeds the 7 byte cumulative extracted-size limit");
+    expect(() => readZipEntries(zip, { maxEntries: 4, maxEntryUncompressedBytes: 4, maxTotalUncompressedBytes: 7, maxCompressionRatio: 10 })).toThrow(
+      "ZIP exceeds the 7 byte cumulative extracted-size limit",
+    );
   });
 
   it("rejects a suspicious declared compression ratio before decompression", () => {
     const zip = createDeflatedZip("entry.txt", "x".repeat(1_000));
 
     expect(() =>
-      readZipEntries(zip, {
-        maxEntries: 4,
-        maxEntryUncompressedBytes: 2_000,
-        maxTotalUncompressedBytes: 2_000,
-        maxCompressionRatio: 50,
-      }),
+      readZipEntries(zip, { maxEntries: 4, maxEntryUncompressedBytes: 2_000, maxTotalUncompressedBytes: 2_000, maxCompressionRatio: 50 }),
     ).toThrow("ZIP entry entry.txt exceeds the 50:1 compression-ratio limit");
   });
 
   it("reads ordinary deflated entries within the configured bounds", () => {
     const zip = createDeflatedZip("entry.txt", "BehaviorLog data");
 
-    expect(readZipEntries(zip)).toEqual([
-      { path: "entry.txt", content: "BehaviorLog data" },
-    ]);
+    expect(readZipEntries(zip)).toEqual([{ path: "entry.txt", content: "BehaviorLog data" }]);
   });
 
   it("caps actual deflate output at the declared uncompressed size", () => {
@@ -88,9 +60,7 @@ describe("bounded ZIP reading", () => {
 
     zip.writeUInt32LE(4, centralOffset + 24);
 
-    expect(() => readZipEntries(zip)).toThrow(
-      "Unable to decompress ZIP entry entry.txt within its declared size limit",
-    );
+    expect(() => readZipEntries(zip)).toThrow("Unable to decompress ZIP entry entry.txt within its declared size limit");
   });
 
   it("turns out-of-bounds directory metadata into a controlled ZIP error", () => {
@@ -99,9 +69,7 @@ describe("bounded ZIP reading", () => {
 
     end.writeUInt32LE(zip.byteLength + 10, 16);
 
-    expect(() => readZipEntries(zip)).toThrow(
-      "ZIP central directory is outside the archive",
-    );
+    expect(() => readZipEntries(zip)).toThrow("ZIP central directory is outside the archive");
   });
 });
 
@@ -147,14 +115,7 @@ function createDeflatedZip(path: string, value: string): Buffer {
   end.writeUInt32LE(centralHeader.length + name.length, 12);
   end.writeUInt32LE(centralOffset, 16);
 
-  return Buffer.concat([
-    localHeader,
-    name,
-    compressed,
-    centralHeader,
-    name,
-    end,
-  ]);
+  return Buffer.concat([localHeader, name, compressed, centralHeader, name, end]);
 }
 
 function testCrc32(buffer: Buffer): number {

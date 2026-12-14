@@ -1,5 +1,6 @@
 import type { BriefingContextProjection } from "../types/briefing-config";
 import type { DailyBriefing } from "../types/daily-brief";
+import { compareCodePoints } from "../text-order";
 
 /** Lane label for the deterministic duration nudge; not an analysis lane. */
 export const BRIEFING_SETUP_DURATION_LANE = "setup-duration" as const;
@@ -17,7 +18,7 @@ export function briefingSetupTip({ facts, contextControls }: BriefingContextProj
     .map((selection) => selection.behaviorRef));
   const missing = facts.cadence.occurrences
     .filter((occurrence) => occurrence.localDate === facts.localDate && unavailable.has(occurrence.behaviorRef) && occurrence.duration?.kind !== "known")
-    .sort((left, right) => left.scheduledFor.localeCompare(right.scheduledFor) || left.ref.localeCompare(right.ref))[0];
+    .sort((left, right) => compareCodePoints(left.scheduledFor, right.scheduledFor) || compareCodePoints(left.ref, right.ref))[0];
   if (!missing) return null;
   return {
     text: `Add a typical length to ${missing.title} so Cadence can suggest times around it.`,

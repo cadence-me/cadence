@@ -11,6 +11,7 @@ import type {
   SubBehaviorLinkValidation,
   SubBehaviorRole,
 } from "../types/sub-behavior";
+import { compareCodePoints, compareDisplayText } from "../text-order";
 
 export { SUB_BEHAVIOR_MAX_DEPTH } from "../types/sub-behavior";
 
@@ -162,8 +163,8 @@ export function compareSubBehaviors(
   right: Pick<SubBehaviorLinkFacts, "id" | "title" | "subBehaviorSortOrder">,
 ): number {
   return (left.subBehaviorSortOrder ?? 0) - (right.subBehaviorSortOrder ?? 0)
-    || (left.title ?? "").localeCompare(right.title ?? "")
-    || left.id.localeCompare(right.id);
+    || compareDisplayText(left.title ?? "", right.title ?? "")
+    || compareCodePoints(left.id, right.id);
 }
 
 export function sortSubBehaviors<T extends Pick<SubBehaviorLinkFacts, "id" | "title" | "subBehaviorSortOrder">>(
@@ -290,6 +291,15 @@ export function selectedParentSchedule(parent: MirrorableBehavior, selected?: re
   };
 }
 
+/**
+ * B35 (Ticket 405): rows that share a position (stored before the merge kept positions
+ * unique) are numbered by their order, so a mirror never copies a duplicate position.
+ */
+function positioned<T extends { sort_order: number }>(rows: readonly T[]): T[] {
+  if (new Set(rows.map(({ sort_order }) => sort_order)).size === rows.length) return [...rows];
+  return rows.map((row, sort_order) => ({ ...row, sort_order }));
+}
+
 function ordered<T extends { sort_order: number }>(rows: readonly T[]): T[] {
   return [...rows].sort((left, right) => left.sort_order - right.sort_order);
 }
@@ -303,7 +313,7 @@ export function mirrorParentSchedule(input: {
 }): { fields: MirroredScheduleFields; schedules: BehaviorScheduleGraphMutation[] } {
   const children = ordered(input.childSchedules ?? []);
   const oldParent = ordered(input.previousParent?.schedules ?? []);
-  const schedules = ordered(input.parent.schedules).map((schedule, index) => {
+  const schedules = positioned(ordered(input.parent.schedules)).map((schedule, index) => {
     const previousIndex = schedule.id && input.previousParent
       ? oldParent.findIndex(item => item.id === schedule.id) : index;
     const existing = children[previousIndex];
@@ -313,7 +323,7 @@ export function mirrorParentSchedule(input: {
       id: existing?.id ?? null,
       recurrence_rule: schedule.recurrence_rule,
       sort_order: schedule.sort_order,
-      slots: ordered(schedule.slots).map((slot, slotIndex) => {
+      slots: positioned(ordered(schedule.slots)).map((slot, slotIndex) => {
         const oldIndex = slot.id && input.previousParent ? previousSlots.findIndex(item => item.id === slot.id) : slotIndex;
         return { ...slot, id: childSlots[oldIndex]?.id ?? null };
       }),
@@ -401,7 +411,7 @@ function stableJson(value: Json): Json {
   if (value !== null && typeof value === "object") {
     return Object.fromEntries(Object.entries(value)
       .filter(([, nested]) => nested !== undefined)
-      .sort(([left], [right]) => left.localeCompare(right))
+      .sort(([left], [right]) => compareCodePoints(left, right))
       .map(([key, nested]) => [key, stableJson(nested as Json)]));
   }
   return value;

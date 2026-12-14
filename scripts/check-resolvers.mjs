@@ -110,6 +110,12 @@ const resolverRegistry = [
     source: "docs/TICKETS.md",
   },
   {
+    domain: "account deletion API and Sign in with Apple notifications",
+    resolver: "packages/core/src/resolvers/account-deletion.resolver.ts",
+    test: "tests/account-deletion.resolver.test.ts",
+    source: "docs/TICKETS.md",
+  },
+  {
     domain: "day notes",
     resolver: "packages/core/src/resolvers/day-note.resolver.ts",
     test: "tests/day-note.resolver.test.ts",
@@ -282,6 +288,12 @@ const resolverRegistry = [
     resolver: "packages/core/src/resolvers/account-sync.resolver.ts",
     test: "tests/account-sync.resolver.test.ts",
     source: "docs/DESKTOP_BUILD.md",
+  },
+  {
+    domain: "account synchronization working set",
+    resolver: "packages/core/src/resolvers/account-sync-working-set.resolver.ts",
+    test: "tests/account-sync-working-set.resolver.test.ts",
+    source: "docs/plans/2026-12-10-incremental-delta-sync.md",
   },
   {
     domain: "analytics",

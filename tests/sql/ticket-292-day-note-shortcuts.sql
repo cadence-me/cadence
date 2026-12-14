@@ -6,6 +6,14 @@
 -- access, and no 'day_notes' state in sync contracts 1-3 (contract 4 carries it). Synthetic local fixtures only; all changes roll back.
 begin;
 
+-- Ticket 405 raised the minimum writer contract to 14 and refuses reads below it. This
+-- fixture checks what older contracts read and write, so it lowers the minimum writer to 8
+-- and lets every contract read, for its own transaction (rolled back).
+create or replace function cadence_private.account_sync_min_writer_contract()
+returns integer language sql immutable set search_path = '' as $$ select 8 $$;
+create or replace function cadence_private.account_sync_readable_contract(contract integer)
+returns integer language sql stable set search_path = '' as $$ select contract $$;
+
 insert into auth.users (id, aud, role, email, raw_app_meta_data, raw_user_meta_data) values
   ('29200000-0000-4000-8000-000000000001', 'authenticated', 'authenticated', 'day-note-shortcuts-a@example.invalid', '{}', '{}'),
   ('29200000-0000-4000-8000-000000000002', 'authenticated', 'authenticated', 'day-note-shortcuts-b@example.invalid', '{}', '{}');

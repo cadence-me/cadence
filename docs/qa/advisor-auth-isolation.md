@@ -15,7 +15,7 @@ valid Bearer value. Every supported non-GET method returns
 `405 write_not_supported`. Each response has `Cache-Control: no-store`,
 `Referrer-Policy: no-referrer`, and no CORS allow header. The route imports no
 Cadence read service, Supabase client, Google Calendar service, or provider
-adapter. `tests/advisor-day-context-route.test.ts` proves those responses and
+adapter. The `advisor day-context route` block in `tests/advisor-day-context.service.test.ts` proves those responses and
 the absence of a reachable read call.
 
 The route keeps the response version at `1.0`. It deliberately does not

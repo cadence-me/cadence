@@ -202,6 +202,8 @@ Ticket 120 stores one immutable hosted receipt per authenticated user and
 idempotency key. The receipt binds the request, baseline, local, hosted, and
 result fingerprints to the exact returned snapshot. Authenticated clients may
 select their own receipts. They cannot insert, update, or delete receipts.
+Ticket 410 adds `mode` (`full` or `delta`), `base_cursor` and `result_cursor`; a delta
+receipt stores its whole reply (see "Account sync change index and delta rounds").
 
 `read_account_sync_snapshot()` is a `SECURITY INVOKER` function. It returns one
 owner-scoped, canonical snapshot of the synchronized tables. It rejects any
@@ -276,7 +278,22 @@ and revokes after. A third, `apple_sign_in_forget_token(owner_id, apple_subject_
 only, owner's yes November 13, 18:18Z), deletes one row: removing Apple as a sign-in
 method reads that identity's token before the unlink, revokes it at Apple after, and
 forgets the row even when Apple refuses or is unreachable. Local check:
-`tests/apple-sign-in.local-integration.test.ts`.
+`tests/apple-sign-in.local-integration.test.ts`. The bearer deletion API (Ticket 404,
+`POST /api/account/delete`) reads and revokes these rows through the same path as Settings.
+Sign in with Apple notifications (Ticket 404, migration
+`20261210174800_apple_sign_in_notification_receipts.sql`, `service_role` only):
+`apple_sign_in_forget_subject_tokens(apple_subject_digest)` deletes the rows of one subject
+digest on every account and returns the count (a digest that is not 64 lowercase hex
+characters removes nothing). `apple_sign_in_receive_notification(notification_jti_digest,
+notification_type, apple_subject_digest)` returns `(replayed, forgotten_count)`: in one
+transaction it deletes receipts older than a day, records the receipt and, only when the
+`jti` digest is new, calls the forget function. A `jti` digest or subject digest that is
+not 64 lowercase hex characters, or another event type, is refused before a receipt is
+written. Table
+`cadence_calendar_private.apple_notification_receipts`: `jti_digest` (primary key, SHA-256
+of Apple's `jti` with a Cadence prefix), `event_type` (`consent-revoked` or
+`account-delete`), `received_at`. No Apple subject or email. RLS on, no grants to `anon` or
+`authenticated`. Local check: `tests/sql/ticket-404-apple-notification-receipts.sql`.
 
 **At least one Auth identity per user (Ticket 334, D31.3).** Trigger `keep_one_auth_identity`
 (`before delete on auth.identities`, function `cadence_private.keep_one_auth_identity()`,
@@ -543,7 +560,10 @@ backfilled with `source = 'system'`; normal Behavior form creates and edits use
 `source = 'manual'`. Create-only and approved-merge imports write an atomic
 `source = 'import'` baseline for each newly created behavior. Restore writes a
 `source = 'import'` baseline for a created behavior or a transition for a
-replaced normalized definition.
+replaced normalized definition. When the bundle carries the Behavior's
+definition history instead, restore replays it and otherwise keeps the stored
+title and description (a cleared description stays cleared), so no definition
+changes without its event.
 
 `changed_fields` is ordered as title, then description. A baseline always
 includes `title` and includes `description` only when the initial description
@@ -707,7 +727,12 @@ captured lineage, even when the value is unchanged. This prevents destructive
 restore conflict updates from retaining a now-false event reference. Status and
 note-only updates preserve lineage. The generation-plan boundary performs its
 guarded snapshot update first, then restores the verified current event in a
-separate lineage-only update within the same transaction.
+separate lineage-only update within the same transaction. Account sync apply does
+the same (Ticket 402, B2): after an Occurrence upsert that names a schedule column,
+a lineage-only update restores the event the plan wrote when that event is the
+Behavior's current configuration event once the plan's Behavior writes are applied.
+Any other captured lineage is still cleared, so a plan that moves a row and keeps an
+older event differs from its merge.
 
 ### Per-day moves (advisor Phase 2A)
 
@@ -1334,6 +1359,13 @@ When a behavior changes:
 - An unresolved occurrence with a non-empty note or any time session is
   preserved, even when it is scheduled in the future and the new schedule no
   longer produces it.
+- Status history alone does not preserve one (D39, the scheduler wins). A future
+  scheduled Occurrence that was marked and then set back to Unresolved, with no Note
+  and no time session, is removed with its status events when the new schedule no
+  longer produces it. Generation decides this with the clock, on the web and on the Mac,
+  and removes only rows still in the future. Account sync carries the decision and reads
+  no clock (see "Account sync apply" below and D39); status history still protects
+  resolved and opportunity Occurrences everywhere, and past Occurrences from generation.
 - Unresolved occurrences scheduled at or before the injected current instant
   are preserved. Same-day preserved occurrences remain Unresolved until the
   user decides them.
@@ -1367,6 +1399,50 @@ idempotent.
 
 The `(user_id, id, behavior_id)` uniqueness constraint exists so status events
 can enforce same-user ownership for their occurrence and behavior snapshot.
+
+## Occurrence command contract (Ticket 408, IOS-190c)
+
+Every Occurrence write command in `packages/core/src/services/occurrence.service.ts` (status,
+routine-slot status, "Done at", "Why not done", Note, and time-session start and stop) accepts,
+on the web (`lib/services/occurrence.service.ts`) and in the local runtime
+(`packages/local-runtime/src/occurrence-store.ts`) alike:
+
+- `commandId`, chosen by the caller (a UUID; the Mac's store requires one). With a command
+  ledger (`OccurrenceCommandLedger` in `packages/core/src/data-store.ts`), a command that
+  committed is recorded with a fingerprint of what the caller asked (never the time it asked).
+  Replaying the same `commandId` with the same request returns the original outcome and writes
+  nothing; the same `commandId` with another request is refused. Two concurrent calls with one
+  `commandId` make one write. The id also reaches the store's commit, so a store that keeps
+  writes by id never applies one command twice.
+- The state the caller last saw: `expectedStatus` and `expectedLatestEventId` (null: no status
+  event yet) for status and mark details, `expectedSessionId` (null: none running) for time
+  sessions, `expectedNote` for the Note (required, as before). A stored state that differs
+  refuses the command and writes nothing; so does the store's own compare-and-set when the row
+  changed between the read and the commit. For time sessions the write targets the session that
+  was checked: a session that replaced it before the write is a `session_changed` conflict, so
+  Stop never stops a session the caller did not see.
+
+A refusal is an `OccurrenceCommandConflict` (an `Error`) with `code` (`status_changed`,
+`latest_event_changed`, `session_changed`, `note_changed`, `command_reused`), `expected` and
+`actual`. Its message is an existing text: "Occurrence status changed. Review the latest status
+and try again." for status, latest-event and session conflicts, "This note changed elsewhere.
+Review the latest note before saving again." for the Note, and "The mutation ID was already used
+for a different plan." for a reused id. Today's callers pass no `commandId` and only the
+expectations they passed before, so they behave as before; no UI changed.
+
+Where replay is kept:
+
+- **Cadence for Mac**: the `commandId` is the write's `mutationId`, and `mutation_outbox` keeps
+  every write by id, so a command never writes twice, including after a restart (the store
+  refuses the second request with the text above, as a `command_reused` conflict). The store
+  keeps the ledger (`occurrence_command_ledger`, SQLite schema 34, Ticket 414;
+  `docs/DESKTOP_DATA_MODEL.md`), so the original outcome is returned after a restart too. The
+  record is written after the write commits: a quit between the two leaves the write without a
+  record, and its replay is refused by the outbox, never applied twice.
+- **Web**: no hosted ledger exists yet, so `commandId` replays only with a ledger passed by the
+  caller. Without one, a repeated command is refused by its expectations (a status replay with
+  `expectedLatestEventId` sees the event it wrote) instead of being applied twice. A durable web
+  ledger needs a hosted table and a migration (not part of Ticket 408).
 
 ## Database functions
 
@@ -1405,6 +1481,239 @@ anonymous, and service-role execution remain revoked; only `authenticated` may
 execute it. This narrow `SECURITY DEFINER` boundary avoids granting direct
 authenticated writes to protected history and graph tables.
 
+### Account sync apply order and routine checks (Ticket 402)
+
+Migration `20261210165213_hosted_account_sync_fixes.sql` fixes the hosted side of the
+sync chaos simulator bugs B2, B4, B7, B27, B29, B30 and B37
+(`docs/qa/2026-12-09-sync-chaos-simulator.md`). No contract, snapshot shape or
+signature changes; contracts 8 to 13 keep their plans.
+
+- **Final states only (B4).** `behavior_schedule_slots_schedule_start_time_key` and
+  `occurrences_schedule_identity_key` stay non-deferrable unique indexes, because
+  Occurrence generation names the second one in `on conflict`. The apply instead
+  deletes the planned reminders, Occurrences and schedule times before its first
+  upsert (every guard has already run), then parks each existing time or Occurrence
+  whose identity the plan moves at a distinct sub-second start time no whole-minute
+  schedule uses, then upserts the final values. Swapping two times, shifting every
+  time, or End now then Start again offline no longer passes through a duplicate.
+- **Dependency order inside a kind (B7).** Within one kind the upserts run by their
+  depth in the plan's own reference chain, then by id
+  (`cadence_private.account_sync_upsert_depths`): a status correction after the event
+  it revises (`revises_event_id`), an applied import run after the preview it accepted
+  (`accepted_preview_run_id`). Both foreign keys stay non-deferrable.
+- **Routine checks on schedule rows (B27).** The routine check is
+  `cadence_private.verify_behavior_routine(user, behavior)`. Besides the Behavior
+  trigger, deferred constraint triggers on `behavior_schedule_slots` (Behavior,
+  schedule, kind, preset, start and end) and `behavior_schedules` (Behavior,
+  recurrence) run it for the owning Behavior on the committed state, so a plan that
+  changes only times cannot leave a follower and its shared time apart. The Behavior
+  trigger also watches `active` and `timezone`.
+- **Permanent conflicts (B29).** "A selected shared time changed before this child was
+  saved." and "The shared time and its followers must be updated together." raise
+  `P0001`, never `40001`, which PostgREST retries until the gateway times out.
+- **Archived steps (B37).** `selected_schedule_matches` treats an archived step as
+  matching: a timezone change moves active Behaviors only, so an archived step keeps
+  its historical zone. Restoring it checks it again.
+
+Fixture: `tests/sql/ticket-402-hosted-sync-fixes.sql`. Hosted state (2026-12-10): not
+pushed to the hosted database; awaiting the owner.
+
+### Account sync merge rules (Ticket 405)
+
+`resolveAccountSync` (`packages/core/src/resolvers/account-sync.resolver.ts`) closes the
+merge half of the remaining sync chaos simulator bugs
+(`docs/qa/2026-12-09-sync-chaos-simulator.md`). The merge stays pure: no I/O, no clock,
+and results do not depend on input, key or locale order. No synced field or kind changes,
+but the meaning does: a reviewed answer may leave both branches of one Occurrence's
+status history on the account, and a time session deletion syncs. A contract 13 Mac
+refuses the first and writes a reset session back, so this is a breaking change
+(`docs/DESKTOP_DATA_MODEL.md`, "Sync contract"): `ACCOUNT_SYNC_CONTRACT` became 14 (15
+since Ticket 410, which raises no floor) and the
+migration raises `account_sync_min_writer_contract()` to 14 (row rule
+`status_event`/`branched_history`, which hides nothing). Once the owner pushes the
+migration, Mac builds below contract 14 show "Update Cadence", so the contract 14 Mac
+release must be available first. A build below the floor can never complete a sync round
+(every round ends in `apply_account_sync_plan`, and local writes apply only after it); a
+first link answered with "ignore" needed only the read and is now refused too, because
+every later sync of that build would fail. So
+`read_account_sync_snapshot` refuses contracts below `account_sync_min_writer_contract()`
+too, with the same message ("Update Cadence before synchronizing account data.",
+`22023`); that includes the pre-contract read with no argument. Without it, a contract 13
+Mac reading branched status history fails while planning with "The hosted account
+snapshot contains branched status history." The older projections stay in
+`project_account_sync_snapshot`, covered by the SQL fixtures.
+
+- **Delete semantics (B6).** The merge and a reviewed answer follow the databases: a
+  removed time entry leaves its Occurrences with a null time entry and no captured
+  lineage (`ON DELETE SET NULL`), a removed schedule takes its time entries, a removed
+  Occurrence takes its status events and time sessions, and an imported intervention
+  loses a removed Occurrence or Behavior. A missing parent no longer stops a sync. The
+  Mac's apply expects the null its own foreign key leaves on an imported intervention
+  whose Occurrence the same plan deletes. When both copies cleared an Occurrence's
+  removed time and only one also moved it, the moved copy holds both changes.
+- **Protected Occurrences (B25, B30).** An Occurrence with a Note, a mark, tracked time,
+  or (for an opportunity Occurrence) status history that one side removed stays, with
+  no review, because neither store deletes it. Status history alone does not protect
+  a scheduled Occurrence (D39): an Unresolved, scheduled Occurrence with no Note and no
+  time session that one side's generation removed stays removed. The account's plan
+  carries only the Occurrence delete (Postgres cascades its events); the Mac's plan
+  lists every status event too.
+- **Duplicate scheduled Occurrences (B8).** Copies of one schedule identity become one:
+  the copy that holds data stays, else a copy edited since the last sync, else the
+  account's, else the lowest id. A copy edited
+  on one side that the other side regenerated under a new id (End now, Start again)
+  stays. Two copies that both hold data are one Occurrence (Ticket 412, below).
+- **Duplicate scheduled Occurrences that both hold data (Ticket 412).** When this copy
+  holds a scheduled Occurrence the account holds under another id (one schedule identity:
+  Behavior, local date, start time, range end) and both copies hold data (a mark, a Note,
+  tracked time, status history, or a row pointing to it), the schedule identity index
+  admits one, so they are one Occurrence. The account's copy stays (the merge runs on a
+  Mac against the account, which holds one copy of each identity, so the account's copy
+  always exists). Before the merge this copy's twin is rewritten as the kept row: the
+  twin's status, completion time, mark time, Note and `updated_at` go onto the account's
+  row; the generated schedule and lineage are the account's. Every row that points to the
+  twin moves to the kept id with its own id unchanged: status events, time sessions,
+  reminders, imported interventions and Notes (`target_local_id`), read-only connector
+  matches and moves, the completion place label (whose id is the Occurrence's) and Note
+  shortcut exclusions. The account admits one reminder per Occurrence, channel and send
+  time. When the account's copy already holds one there, the twin's moves and the
+  account's leaves only if the twin's is further along (not pending, or claimed, sent or
+  imported) and the account's is a plain pending one (pending, unclaimed, unsent, not
+  imported: one the account regenerates, Ticket 405). The account deletes its pending row
+  before the moved one arrives. In every other collision the twin's leaves. Import mappings keep the twin's id (append-only provenance). With no baseline row
+  for either copy, the common ancestor is the account's row as generated (Unresolved, no
+  Note), so the ordinary rules decide: a group one side changed is kept, equal first marks
+  are one history with no review, divergent marks are the B10 review on the kept
+  Occurrence (its answer keeps every event and appends the correction), two different
+  Notes are the ordinary review, all tracked time stays and one running session survives
+  (B20). Nothing a person entered is deleted. The twin's events arrive on the kept
+  Occurrence unchanged, so it can hold two first marks (two roots), which is the branched
+  history contract 14 already admits; each predecessor link stays inside its own chain.
+  The account never deletes a twin, so Postgres needs no change; the Mac deletes its twin
+  only when nothing it holds is lost in that plan: every status event, time session and
+  imported intervention moves to the kept Occurrence of the same identity, a Note reaches
+  the kept row, and so does a resolved status unless the twin's status history moves with it
+  (`docs/DESKTOP_DATA_MODEL.md`). A Mac that already holds only the
+  account's copy just receives the moved rows.
+- **Status history (B9, B10).** A branch the account already holds and the Mac adds
+  nothing to is taken as it is, so a pair of equal marks one Mac merged never stops
+  another Mac. Divergent marks or corrections are a review on the Occurrence. The
+  answer decides the status only: every other group of the row one side alone changed
+  (a Note the other side added) stays, also when both sides added the Occurrence (each
+  group then starts empty). It keeps every event (history is append-only) and
+  appends a correction to the chosen status at each branch that ends elsewhere, with a
+  deterministic id: `explicit_user_correction` (the status is the person's answer),
+  `system_generated` capture, `reason_code` `account_sync_merge`. A connector match counts
+  only a manual Completed mark, so it does not attach to a Completed the review chose.
+- **Field groups (B16, B17, B26).** A Behavior merges by group: definition (title and
+  description), its place in a group (parent, inheritance and routine schedule), its
+  sub-behavior position, and every other configuration field together. An Occurrence
+  merges its status, its Note, its generated schedule with lineage, and each other
+  field. A group changed on one side takes that side's values; a group changed on both
+  sides to different values is a review, and its answer decides only that group. An
+  Occurrence's lineage alone follows the configuration the Behavior's merge keeps, and
+  an Unresolved Occurrence pointing at a configuration event one side made since the
+  baseline moves to the configuration the merged Behavior keeps, so no Occurrence
+  points at the losing configuration.
+- **History events the merge writes (B11, B14, B16, B17, B18).** The account accepts a
+  Behavior's definition or configuration change only with its history event. When the
+  merged Behavior differs from the account's copy (or, for a Behavior new to the
+  account, from the Mac's) and no copy brought an event that describes the merged row
+  (the latest definition event's next title and description; the current configuration
+  event, written by a copy whose configuration equals the merged one), the merge writes it: a
+  `system` definition event, or a `system` configuration revision built by the same
+  snapshot rules the web and the Mac use, with `reason_code` `account_sync_merge`. Its
+  id and recorded time derive from the rows (one microsecond after the latest time the
+  Behavior or its history records), so every device plans the same event.
+- **Profile timezone (B11).** When the merged profile timezone differs from any copy's
+  (baseline, Mac or account), every active merged Behavior ends in the merged profile
+  zone, with its configuration event, whatever the merge or an answer took for it (a row
+  the other side added or edited in the old zone, a step restored there). An active
+  Behavior's zone is the profile's (`docs/DATETIME_STRATEGY.md`), and the account refuses
+  a plan that leaves one behind. Archived Behaviors keep their zone. As in
+  `planProfileTimezoneChange` (rule T1), an end or pause start that already happened is
+  re-expressed in the new zone so its moment stays, and one still to come keeps its wall
+  clock; "already" is judged at the latest time the rows record (the profile's
+  `updated_at` or the Behavior's history), never a clock. A top-level Behavior the other
+  side restored in the old zone moves the same way. The merge does not regenerate
+  Occurrences, set the stale sync marker or supersede today's moves. The web's next
+  generation (Timeline load or the reminder job) regenerates the moved Behavior's future
+  Unresolved Occurrences in the new zone, and the next sync carries them to the Mac (the
+  Mac's own generation leaves existing rows as they are); until then both stores show the
+  old-zone times. Today's moves are not superseded by a merged timezone change.
+- **Groups (B18, B27, B28).** A Behavior the merge leaves both under a parent and leading
+  a group, and a routine whose followers no longer mirror the parent times they follow
+  (or whose parent names a time it lacks), is a review on that Behavior or parent. So is
+  an archived parent with an active sub-behavior the merge newly pairs with it (one side
+  archived the parent while the other linked the step). The answer takes the Behavior's
+  group (its sub-behaviors' places in it, the schedules and times of the Behavior and its
+  sub-behaviors, and their clean generated Occurrences: Unresolved, no Note, nothing but
+  reminders referring to them) from the chosen side, which its own store kept
+  consistent, with any row those reference. Every other group of a sub-behavior merges as
+  usual: a rename or reminder only the other side made stays, and a group both sides
+  changed is that sub-behavior's own review. An answer that would keep the other side's
+  link while taking the chosen side's times takes the chosen side's link. A sub-behavior the chosen side never held stays,
+  unlinked, with its own times. A later answer never carries back a time or schedule of
+  a group an answer took, or of a follower; the row that named it loses the reference.
+- **Times and positions (B19, B35, B36).** The same time added to one schedule on both
+  sides is one time: the copy the baseline held stays, else the account's, else the
+  lowest id, and Occurrences of a dropped copy, a parent's named time and a follower's
+  selection move to the kept one. Two copies at one start time that differ in kind, end
+  or preset are a review on the Behavior, whose answer takes the chosen side's times. The
+  group checks run on the graph after these rules. Times of one
+  schedule and schedules of one Behavior keep unique positions: where two merged rows
+  share one, a row both copies hold keeps it and the other moves to the next free
+  position. Following a parent whose stored times still share a position numbers the
+  copied times by their order.
+- **Time tracking (B20, B21).** One running session per Occurrence survives: the session
+  with the greatest id keeps running, and each other one stops where it starts (both
+  applies write same-kind upserts in id order). Reset tracked time deletes sessions, and
+  the deletion syncs: migration `20261210180833_account_sync_time_session_deletes.sql`
+  removes `time_session` from `apply_account_sync_plan`'s protected deletes, and a
+  session edited on the other side meanwhile is a review. An Occurrence with a time
+  session still refuses deletion.
+- **What the account does to a written row.** The plan predicts the rows the account
+  stores, since the account refuses a result that differs from the accepted merge. An
+  update that changes an Occurrence's schedule columns clears its captured lineage
+  (`clear_occurrence_configuration_lineage`) and the apply restores only the Behavior's
+  current configuration event, so a moved Occurrence keeps its lineage only when that is
+  the current event. A Behavior detached from the parent the account's copy has gets no
+  inheritance, position 0 and no selection of the parent's times
+  (`normalize_behavior_parent_link`). When a Behavior has schedules and the merge leaves
+  its configuration snapshot equal to the account's, the legacy mirror columns
+  (`recurrence_rule`, `scheduled_time`, derived from the schedules) keep the account's
+  values: a store derived them differently, and the account accepts a configuration column
+  change only with a configuration event. No other column is reverted.
+- **Behavior metadata outside configuration history.** The default duration, archive
+  notes and the automatic-archive marker are not in the configuration snapshot, and the
+  web saves them without a configuration event (Tickets 125, 142–143). They merge with the
+  rest of the Behavior's configuration group, and the account's history check in
+  `apply_account_sync_plan` no longer requires an event for them (migration
+  `20261210180833`). Before, a Mac edit of the default duration alone stopped every sync.
+- **Regenerated reminders.** A pending reminder nothing has claimed, sent or imported is
+  a plan, not history. When one side replaced it with a new pending row at the same
+  Occurrence, channel and send time (the Occurrence stays there) and the other side left
+  the old row as it was, the old row leaves too: the account admits one reminder per
+  Occurrence, channel and send time. Both stores accept that delete without the
+  Occurrence: the Mac's apply and, in migration
+  `20261210180833_account_sync_time_session_deletes.sql`, `apply_account_sync_plan`
+  (its guard "A reminder can be deleted only with its Occurrence." now exempts such a
+  row). Without a replacement, a reminder one side removed still comes back, and a
+  claimed, sent, failed or cancelled reminder still leaves only with its Occurrence. The
+  store guards are deliberately wider than the merge: they accept any pending, unclaimed,
+  unsent, non-imported reminder leaving alone, because such a row holds nothing a person
+  made and the merge decides when it leaves. The `error` column is not consulted: the
+  reminder job records a failure as `failed`, and re-arming a reminder clears its error,
+  so a pending row is a plan whatever its error says.
+- **Reviewed answers that move a step.** An answer that settles a step's place takes the
+  group of each parent it names from the chosen side, unless the parent has an answer of
+  its own; a parent only the other side has stays as that side made it. Where an answer
+  leaves an Unresolved Occurrence unchanged and only delete semantics cleared its removed
+  time on that side, it follows the other side's deletion.
+
+Fixture: `tests/sql/ticket-405-time-session-deletes.sql`. Hosted state (2026-12-10): not
+pushed to the hosted database; awaiting the owner.
+
 ### Account sync contracts (October 27, 2026)
 
 Migration `20261027120000_account_sync_contracts.sql` adds contract
@@ -1441,7 +1750,7 @@ Plan: `docs/plans/2026-10-27-sync-compatibility.md`. Applied to hosted on Octobe
 
 `tests/sql/account-sync-contract-smoke.sql` freezes the contract 2 columns of
 every synced table. It fails when a column is added without a registry entry and
-default. `tests/account-sync-contract.test.ts` keeps `ACCOUNT_SYNC_CONTRACT` equal
+default. `tests/desktop-account-sync-adapter.test.ts` keeps `ACCOUNT_SYNC_CONTRACT` equal
 to the newest registered contract.
 
 The client includes its contract in the idempotency key. Identical projected
@@ -1465,6 +1774,131 @@ identity before its ownership check. Immutable receipts retain fingerprints,
 not duplicated account snapshots. A replay reconstructs its response only
 while the receipt result still matches the current hosted snapshot; otherwise,
 the client must replan.
+
+### Account sync change index and delta rounds (Ticket 410, D40)
+
+Migrations `20261213120000_account_sync_change_index.sql` (A) and
+`20261213130000_account_sync_delta_contract_15.sql` (B) let a device read only what changed
+since its last sync. Design: `docs/plans/2026-12-10-incremental-delta-sync.md`. Part A of
+Ticket 410 adds the hosted side; until part C the Mac runs full rounds at contract 15 and
+ignores the cursor.
+
+**Change index (A).** All tables are in `cadence_private`; authenticated callers may select
+their own head and change rows, and nothing else.
+
+- `account_sync_heads(user_id, epoch, seq, last_xact, floor)`: one per profile (created by the
+  `account_sync_create_head` row trigger on `profiles`; Migration A creates one for every
+  existing profile and backfills nothing else). `seq` is the account's last committed change;
+  `epoch` changes on a forced resync; `floor` is the lowest cursor a delta read still serves.
+- `account_sync_changes(user_id, kind, entity_id, seq, deleted, changed_at)`: one row per
+  snapshot key with its latest change, keyed `(user_id, kind, entity_id)`, indexed on
+  `(user_id, seq)`. The profile is one key, `('profile', 'profile')`, written from `profiles`
+  and `travel_settings`.
+- `account_sync_pending` and `account_sync_staged_keys`: unlogged per-transaction staging.
+- `account_sync_rule_controls(rule, controlling_kind, dependent_kind)`: for each contract row
+  rule, the kind whose rows decide a dependent row's visibility (null: the rule reads only
+  the row itself). A staged change to a controlling kind marks every row of the dependent
+  kind, but only for rules that hide something from a delta reader (contract 16 and later);
+  none does today. `tests/sql/account-sync-delta-smoke.sql` fails when a row rule has no row
+  here.
+
+Each of the 26 synced tables (the 24 kind tables, `profiles` and `travel_settings`) has three
+statement triggers with transition tables (`account_sync_stage_insert`, `_update`, `_delete`):
+78, plus the profile head trigger and the deferred constraint trigger
+`account_sync_assign_seq` on `account_sync_pending`, 80 in all. A statement stages the keys
+whose row changed (an update that changes only a noise column stages nothing: on `profiles`
+`email`, `display_name`, `created_at`, `updated_at`; on `travel_settings` `created_at`,
+`preparation_changed_at`; on `occurrences` the generated `effective_start_at` and
+`effective_end_at`; on `behavior_source_links` `selector_keys` and `account_digest`; on
+`occurrence_source_matches` the unsynchronized match columns; on `occurrence_moves`
+`client_ref`, `idempotency_key`, `request_hash`, `proposal_id`). At the transaction's last
+deferred event, `account_sync_assign_seq` locks the heads of every staged account in
+`user_id` order, takes one `seq` per account per transaction (a later deferred write in the
+same transaction reuses it through `last_xact`), upserts the change rows and clears the
+staging. Heads are held only for the commit phase, so commit order is `seq` order and no new
+lock cycle exists. No writer changed: web, MCP, imports, restore, crons and
+`apply_account_sync_plan` write ordinary SQL. `account_sync_snapshot()` now projects through
+`account_sync_project_rows(kind, ids)` with byte-identical output, which the delta read reuses.
+
+`account_sync_force_resync(user_id)` and `account_sync_force_resync_all()` give an account a
+new epoch with `floor = seq`, so every device runs one full round (docs/SUPABASE_WORKFLOW.md
+says when). `public.purge_account_sync_tombstones(p_max_users)` (service role only) deletes
+change rows of deleted keys older than 90 days (SYNC-01) for at most `p_max_users` accounts
+(1 to 1,000) and raises their floors; the daily maintenance route
+(`app/api/occurrences/sync/route.ts`, `runAccountSyncMaintenance`) calls it in batches of
+100 accounts until it returns 0, at most 50 times a run. Account deletion removes the head
+and its change rows by cascade.
+
+**Delta read and apply (B), contract 15.** Contract 15 adds no field, kind or fixed row: it
+registers the row rule `(15, 'profile', 'delta_cursor')`, which hides nothing, and its
+control row. The writer floor stays 14, and contracts 8 to 14 read and write exactly as
+before.
+
+- `read_account_sync_snapshot(15)` adds `"cursor": {"epoch", "seq"}`, read from the head in
+  the same statement as the rows.
+- `public.read_account_sync_changes(p_contract, p_epoch, p_after, p_max_rows)` (authenticated,
+  contract 15 and later) returns the caller's change rows after `p_after` in `seq` order,
+  projected with the full snapshot's per-kind code. Pages hold 2,000 rows by default and
+  5,000 at most (SYNC-05) and never split one transaction's rows. Another epoch, or a cursor
+  below the floor or above the head, answers `resync_required`; a single transaction above
+  10,000 rows (SYNC-06) or a page over 16 MiB answers `too_large`. The runtime turns either
+  into a full round. Kinds and fixed rows the reader's contract does not know are omitted; a
+  deleted row, or one a data-dependent row rule hides, is a tombstone (`value` null).
+- `public.read_account_sync_digest(p_contract)` returns the head and the XOR of the projected
+  snapshot's row hashes (`cadence_private.account_sync_row_hash`, the same term as
+  TypeScript's `accountSyncRowHash`; vectors in `tests/fixtures/account-sync-row-hash-vectors.json`).
+- `apply_account_sync_plan` accepts `"mode": "delta"` with `epoch`, `baseCursor` and the sorted
+  `workingKeys`. It reads the head and the working set's rows in one statement: another
+  epoch, or rows that differ from `hostedFingerprint` at the device's cursor, refuse with
+  "The hosted account changed during synchronization." and the hint `account_sync_force_full`;
+  a head that moved past the cursor refuses with the same message and no hint (the device
+  reads the delta and replans). After the writes it runs the commit-time step at once
+  (`set constraints all immediate`): its own `seq` must be `baseCursor + 1` and every key it
+  touched must be a working key, else it refuses (a cascade or product trigger wrote outside
+  the working set: hint `account_sync_force_full`). Working rows that then differ from the
+  merge (a deferred product trigger wrote one) refuse with the same hint. The reply carries
+  the touched rows and the new cursor instead of the whole snapshot, and the receipt stores
+  it whole, so a replay returns it unchanged.
+- A full apply at 15 checks the merge, as contracts 8 to 14 do, against the snapshot it reads
+  with the head in one statement **before** the deferred triggers run, and replies with that
+  snapshot. Its cursor is its own `seq` when that is the head plus one and every row the
+  `seq` carries projects as in the reply; otherwise it is that head, and the device's next
+  delta read carries the rows a deferred trigger wrote (`verify_behavior_routine` filling a
+  parent's default shared times when a written child's parent has none) as hosted changes.
+  The receipt stores no cursor.
+- `account_sync_apply_receipts` gains `mode` (`full` or `delta`), `base_cursor` and
+  `result_cursor`.
+
+**Hosted product triggers that write synced rows.** A delta apply whose writes fire one of
+these may write outside the working set; it then refuses with `account_sync_force_full` and
+the device runs a full round, as designed (§4.4):
+
+| Trigger | On | Writes |
+|---|---|---|
+| `on_auth_user_created` (`handle_new_user`) | `auth.users` insert | `profiles`, `categories` |
+| `on_auth_user_email_updated` (`sync_profile_email_from_auth_user`) | `auth.users` update | `profiles.email` (a noise column: stages nothing) |
+| `profiles_create_default_travel_settings` | `profiles` insert | `travel_settings` |
+| `supersede_moves_on_timezone_change` | `behaviors` timezone update | `occurrence_moves`, `occurrences` |
+| `occurrences_delete_label_when_not_completed` | `occurrences` status update | `completion_place_labels` |
+| `place_label_settings_clear_on_disable` | `place_label_settings` disable | `completion_place_labels`, `place_markers`, `where_suggestion_dismissals` |
+
+Foreign-key cascades between synced tables (`on delete cascade` and `set null`) write outside
+the working set in the same way. The other product triggers on synced tables change only
+their own row or write unsynced tables (`withdraw_moves_on_resolve`,
+`bring_leave_reminder_visit_forward`, `travel_settings_clear_place_cache`).
+
+**Measured cost** (local stack, Postgres 17.6, December 13, 2026; median of five committed
+transactions, triggers disabled for the baseline):
+
+| Write | Without the index | With the index | Added |
+|---|---|---|---|
+| 7,613-row Occurrence insert, statement (staging) | 189.2 ms | 197.6 ms | 8.4 ms |
+| Same insert, commit-time step | 2.5 ms | 77.1 ms | 74.6 ms (about 10 µs per row) |
+| 20-row Occurrence update, statement (staging) | 0.97 ms | 1.33 ms | 0.36 ms |
+| Same update, commit-time step | 0.09 ms | 0.61 ms | 0.52 ms |
+
+The commit-time step dominates large writes (it upserts one change row per key); an
+ordinary web write pays under 1 ms.
 
 ### `public.consume_launch_rate_limit(p_action text)`
 
@@ -1758,7 +2192,8 @@ returns the stored row with `created: false`; a different row with that ID is re
 `remove_opportunity_occurrence` deletes the caller's opportunity row only when it is
 Unresolved, has no Note, no tracked time, no status history and no active source match.
 Status history makes it permanent because removing it would delete append-only events;
-the account sync delete guard applies the same rule. Pending reminders are cancelled,
+the account sync delete guard applies the same rule to opportunity rows. A scheduled
+Occurrence follows D39 instead (see "Behavior edits and occurrence preservation"). Pending reminders are cancelled,
 then the row is deleted with its reminders. Account sync has no hosted tombstone: the
 row leaves the next hosted snapshot and linked devices remove it on apply.
 
@@ -1870,6 +2305,11 @@ changes and refuses either case ("An opportunity Behavior can't be part of a rou
 migration `20261122020000`).
 
 Migration: `20261122010000_sub_behaviors.sql`. Smoke: `tests/sql/sub-behaviors-smoke.sql`.
+
+Shared times are checked on the committed state whenever a routine member's Behavior
+row, schedule or times change; an archived step is not compared, and the refusals are
+permanent conflicts (`P0001`). See "Account sync apply order and routine checks
+(Ticket 402)".
 
 ### Portability and connector completion on routines
 
@@ -2063,7 +2503,7 @@ or place key. Ticket 357 added the column and its read path.
   on and keeps only their keys. Nothing new is stored: the label lives for one request,
   the Daily Brief's location sidecar stays outside the day context, and no label, key or
   location reaches a model, a log, a repository or an MCP result
-  (`tests/calendar-event-place.boundary.test.ts`). The Timeline view's `planningPlaces`
+  (`tests/calendar-event-place.test.ts`). The Timeline view's `planningPlaces`
   (keys only) lets the web and Mac Timelines label events on the device. No migration.
 
 ## Note shortcut state (Tickets 126–128)
@@ -2129,7 +2569,13 @@ Migration `20260908174627_guard_dependency_safe_account_sync.sql` strengthens
 `cadence_private.apply_account_sync_plan(jsonb)` without adding tables. It permits
 reminder deletion only with the parent Occurrence deletion, requires every attached
 reminder deletion, and rejects retained reminders for a deleted parent. Notes,
-status history, tracked time, and resolved Occurrences prevent deletion. The
+tracked time, and resolved Occurrences prevent deletion. Status history prevents it
+too, except on an Unresolved, scheduled Occurrence (D39, Ticket 402). That row leaves
+with its earlier tap-and-undo status history (the events cascade). The guard does not
+compare the row's time with the clock: generation removed the row while it was still in
+the future, and the device's plan can arrive after that time has passed, so a time check
+would refuse the same delete on every later sync. The Mac's sync apply follows the same
+rule (`docs/DESKTOP_DATA_MODEL.md`). The
 existing JWT ownership, RLS, expected-row, transaction, and receipt checks remain.
 
 

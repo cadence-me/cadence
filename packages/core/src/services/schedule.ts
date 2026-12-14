@@ -7,6 +7,7 @@ import {
   type ScheduleSlotView,
   type TimeRangePreset,
 } from "../types/schedule";
+import { compareCodePoints, compareDisplayText } from "../text-order";
 
 const TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/;
 
@@ -18,18 +19,29 @@ export function isValidTime(value: string): boolean {
   return TIME_PATTERN.test(value);
 }
 
-export function formatClockTimeLabel(value: string): string {
-  const normalized = normalizeTime(value);
-  const [hourValue, minuteValue] = normalized.split(":");
-  const hour = Number(hourValue);
-  const period = hour >= 12 ? "PM" : "AM";
-  const hour12 = hour % 12 || 12;
+/**
+ * Formats a wall-clock time for labels and notification text (Ticket 401). `hour` is 0–23 and
+ * `minute` 0–59. A host may supply its own, such as a phone following the person's 12- or 24-hour
+ * setting; it must be pure. Web and the Mac use `formatEnglishClockTime`.
+ */
+export type ClockTimeFormatter = (time: Readonly<{ hour: number; minute: number }>) => string;
 
-  return `${hour12}:${minuteValue} ${period}`;
+/** The default: 12-hour English, "7:05 AM". It reads no locale, so every host gives the same text. */
+export const formatEnglishClockTime: ClockTimeFormatter = ({ hour, minute }) =>
+  `${hour % 12 || 12}:${String(minute).padStart(2, "0")} ${hour >= 12 ? "PM" : "AM"}`;
+
+/** Formats an "HH:MM" or "HH:MM:SS" wall time with `formatClockTime` (12-hour English by default). */
+export function formatClockTimeLabel(
+  value: string,
+  formatClockTime: ClockTimeFormatter = formatEnglishClockTime,
+): string {
+  const [hourValue, minuteValue] = normalizeTime(value).split(":");
+  return formatClockTime({ hour: Number(hourValue), minute: Number(minuteValue) });
 }
 
 export function formatScheduleSlotLabel(
   slot: Pick<ScheduleSlotInput, "kind" | "preset" | "startTime" | "endTime">,
+  formatClockTime: ClockTimeFormatter = formatEnglishClockTime,
 ): string {
   if (slot.kind === "range") {
     if (slot.preset) {
@@ -39,13 +51,14 @@ export function formatScheduleSlotLabel(
     }
 
     if (slot.endTime) {
-      return `${formatClockTimeLabel(slot.startTime)} - ${formatClockTimeLabel(
+      return `${formatClockTimeLabel(slot.startTime, formatClockTime)} - ${formatClockTimeLabel(
         slot.endTime,
+        formatClockTime,
       )}`;
     }
   }
 
-  return formatClockTimeLabel(slot.startTime);
+  return formatClockTimeLabel(slot.startTime, formatClockTime);
 }
 
 export function formatScheduleSlotsSummary(
@@ -104,13 +117,14 @@ export function formatOccurrenceScheduleLabel(
     OccurrenceScheduleSnapshot,
     "scheduleKind" | "schedulePreset" | "scheduleStartTime" | "scheduleEndTime"
   >,
+  formatClockTime: ClockTimeFormatter = formatEnglishClockTime,
 ): string {
   return formatScheduleSlotLabel({
     kind: snapshot.scheduleKind,
     preset: snapshot.schedulePreset,
     startTime: snapshot.scheduleStartTime,
     endTime: snapshot.scheduleEndTime,
-  });
+  }, formatClockTime);
 }
 
 /** A move changes the displayed wall time. Unmoved ranges retain their full slot label. */
@@ -119,17 +133,18 @@ export function formatEffectiveOccurrenceScheduleLabel(
     schedule_kind: string; schedule_preset: string | null; schedule_start_time: string; schedule_end_time: string | null;
   },
   timezone: string,
+  formatClockTime: ClockTimeFormatter = formatEnglishClockTime,
 ): string {
   if (isMoved(occurrence)) {
     const wall = effectiveStartInstant(occurrence).toZonedDateTimeISO(timezone).toPlainTime();
-    return formatClockTimeLabel(wall.toString({ smallestUnit: "minute" }));
+    return formatClockTimeLabel(wall.toString({ smallestUnit: "minute" }), formatClockTime);
   }
   return formatOccurrenceScheduleLabel({
     scheduleKind: normalizeScheduleKind(occurrence.schedule_kind),
     schedulePreset: normalizeSchedulePreset(occurrence.schedule_preset),
     scheduleStartTime: occurrence.schedule_start_time,
     scheduleEndTime: occurrence.schedule_end_time,
-  });
+  }, formatClockTime);
 }
 
 export function formatCompactOccurrenceScheduleLabel(
@@ -137,6 +152,7 @@ export function formatCompactOccurrenceScheduleLabel(
     OccurrenceScheduleSnapshot,
     "scheduleKind" | "schedulePreset" | "scheduleStartTime" | "scheduleEndTime"
   >,
+  formatClockTime: ClockTimeFormatter = formatEnglishClockTime,
 ): string {
   if (snapshot.scheduleKind === "range") {
     if (snapshot.schedulePreset) {
@@ -146,11 +162,12 @@ export function formatCompactOccurrenceScheduleLabel(
     if (snapshot.scheduleEndTime) {
       return `${formatClockTimeLabel(
         snapshot.scheduleStartTime,
-      )} - ${formatClockTimeLabel(snapshot.scheduleEndTime)}`;
+        formatClockTime,
+      )} - ${formatClockTimeLabel(snapshot.scheduleEndTime, formatClockTime)}`;
     }
   }
 
-  return formatClockTimeLabel(snapshot.scheduleStartTime);
+  return formatClockTimeLabel(snapshot.scheduleStartTime, formatClockTime);
 }
 
 export function compareScheduleSlots(
@@ -163,13 +180,13 @@ export function compareScheduleSlots(
     return sortComparison;
   }
 
-  const timeComparison = left.startTime.localeCompare(right.startTime);
+  const timeComparison = compareCodePoints(left.startTime, right.startTime);
 
   if (timeComparison !== 0) {
     return timeComparison;
   }
 
-  return left.label.localeCompare(right.label);
+  return compareDisplayText(left.label, right.label);
 }
 
 export function normalizeScheduleKind(value: string): ScheduleKind {

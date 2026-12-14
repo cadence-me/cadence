@@ -6,6 +6,7 @@ import { validateAgainstSchema, type ValidationIssue } from "../integration/vali
 import { EARLY_MARK_THRESHOLD_MINUTES } from "../resolvers/status.resolver";
 import { WEEKDAYS, type Weekday } from "../types/recurrence";
 import { formatClockTimeLabel } from "./schedule";
+import { compareCodePoints } from "../text-order";
 
 /**
  * Base schedule proposals, "Try for two weeks" (advisor plan Phase 4, workstream 4C, and
@@ -248,8 +249,8 @@ export function summarizeMoves(input: Readonly<{
       movedDates: same.map((move) => move.date).sort(),
     });
   }
-  return patterns.sort((a, b) => a.behaviorId.localeCompare(b.behaviorId)
-    || b.movedDays - a.movedDays || a.targetSpreadMinutes - b.targetSpreadMinutes || a.fromTime.localeCompare(b.fromTime));
+  return patterns.sort((a, b) => compareCodePoints(a.behaviorId, b.behaviorId)
+    || b.movedDays - a.movedDays || a.targetSpreadMinutes - b.targetSpreadMinutes || compareCodePoints(a.fromTime, b.fromTime));
 }
 
 /**
@@ -494,11 +495,11 @@ export function summarizeCompletionTimes(input: Readonly<{
       completedDates: active.map((sample) => sample.date).sort(),
     });
   }
-  return patterns.sort((a, b) => a.behaviorId.localeCompare(b.behaviorId)
+  return patterns.sort((a, b) => compareCodePoints(a.behaviorId, b.behaviorId)
     || b.weightedScore - a.weightedScore
     || b.confirmedDays - a.confirmedDays
     || a.targetSpreadMinutes - b.targetSpreadMinutes
-    || a.fromTime.localeCompare(b.fromTime));
+    || compareCodePoints(a.fromTime, b.fromTime));
 }
 
 /**

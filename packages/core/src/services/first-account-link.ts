@@ -1,6 +1,7 @@
 import { DEFAULT_CATEGORY_NAMES } from "../types/database";
 import type { PortabilitySnapshot } from "../types/portability-rows";
 import type { AccountSyncSnapshot } from "../resolvers/account-sync.resolver";
+import { accountSyncKindsWith } from "../sync-contract/account-sync.contract";
 import type { Json } from "../types/json";
 import { normalizeCategoryName } from "./category.service";
 import { toBehaviorConfigurationSnapshotPayload } from "./configuration-payload";
@@ -8,6 +9,7 @@ import { normalizeBehaviorConfiguration } from "../resolvers/behavior-configurat
 import type { BehaviorConfigurationSnapshot } from "../types/behavior-configuration-event";
 
 const DEFAULT_TIMEZONE = "America/New_York";
+const PRIVATE_FIRST_LINK_KINDS = new Set<string>(accountSyncKindsWith("privateFirstLink"));
 
 // Private account fields cannot travel through the location-free BehaviorLog export,
 // which also omits Behavior Where (Ticket 215) and completion place labels (Ticket 216).
@@ -15,7 +17,8 @@ export function firstLinkIncludesTravel(snapshot: AccountSyncSnapshot): boolean 
   return snapshot.entities.some(({ kind, value }) => {
     // BehaviorLog import does not restore day notes (Ticket 292), so they also need the private path.
     // A Period (Ticket 374) keeps its id, revision and note only on the private path.
-    if (kind === "place_label_settings" || kind === "place_marker" || kind === "completion_place_label" || kind === "where_suggestion_dismissal" || kind === "day_note" || kind === "period") return true;
+    // The kinds with privateFirstLink in the account sync contract.
+    if (PRIVATE_FIRST_LINK_KINDS.has(kind)) return true;
     const row = object(value);
     // BehaviorLog import leaves existing category descriptions alone. The account
     // merge can review a locally edited default Category instead of discarding it.

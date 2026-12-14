@@ -4,7 +4,7 @@ import type { OccurrenceRecord } from "../data-store";
 import { resolveReminderDeliveries, type ReminderResolverBehavior } from "./reminder.resolver";
 import { isRoutineParent } from "./sub-behavior.resolver";
 import { effectiveStartAt, isMoved } from "./time.resolver";
-import { formatOccurrenceScheduleLabel } from "../services/schedule";
+import { formatOccurrenceScheduleLabel, type ClockTimeFormatter } from "../services/schedule";
 import { normalizeScheduleKind, normalizeSchedulePreset } from "../services/occurrence-generation";
 import { normalizeOccurrenceStatus } from "../services/occurrence.service";
 
@@ -56,6 +56,8 @@ export function resolveNativeReminderGenerationHorizon(behaviors: BehaviorRecord
 export function planNativeReminderRequests(input: {
   behaviors: BehaviorRecord[]; occurrences: OccurrenceRecord[];
   now: Temporal.Instant; targetThrough: Temporal.Instant;
+  /** Host clock-time format for the notification body (Ticket 401). Default: 12-hour English. */
+  formatClockTime?: ClockTimeFormatter;
 }): NativeReminderRequest[] {
   const behaviors = new Map(reminderBehaviors(input.behaviors).map(behavior => [behavior.id, behavior]));
   const requests: NativeReminderRequest[] = [];
@@ -72,7 +74,7 @@ export function planNativeReminderRequests(input: {
       scheduleKind: normalizeScheduleKind(occurrence.schedule_kind),
       schedulePreset: normalizeSchedulePreset(occurrence.schedule_preset),
       scheduleStartTime: occurrence.schedule_start_time, scheduleEndTime: occurrence.schedule_end_time,
-    });
+    }, input.formatClockTime);
     requests.push({ id: `cadence.local.${occurrence.id}`, title: behavior.title.trim() || "Behavior reminder",
       body: isMoved(occurrence) ? `Moved for today. Planned for ${schedule}.` : `Scheduled for ${schedule}.`, fireAt: delivery.scheduledSendAt });
   }

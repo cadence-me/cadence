@@ -38,7 +38,10 @@ export const BASELINE = new Map([
  * point a specifier at a different file than TypeScript sees, so the check refuses to run
  * until the alias is listed here and, where needed, handled in `resolveImport`.
  */
-export const KNOWN_VITE_ALIASES = new Set(["@"]);
+// `jsbi` (Ticket 401) swaps the Temporal polyfill's BigInt emulation for
+// packages/core/src/temporal-native-bigint.ts. Only that node_modules package imports `jsbi`, never
+// a file this check walks, so resolveImport and apps/desktop/tsconfig.json need no entry for it.
+export const KNOWN_VITE_ALIASES = new Set(["@", "jsbi"]);
 
 export const FIX = [
   "Fix: a file the Mac compiles must not import Next.js, a Server Action, server-only code or app/.",

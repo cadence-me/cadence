@@ -1,11 +1,31 @@
-import { describe, expect, it } from "vitest";
+import { createHash } from "node:crypto";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import React from "react";
 import { readFileSync } from "node:fs";
 import type { Session } from "@supabase/supabase-js";
-import { accountStateFromSession, cancelDesktopAccountLink, createKeychainStorage, DESKTOP_AUTH_CALLBACK, desktopAuthRedirect, disconnectDesktopAccount, parseDesktopAuthCallback, readDesktopAuthConfig, reconnectDesktopAccount } from "../apps/desktop/src/account/auth";
+import { accountStateFromSession, cancelDesktopAccountLink, createKeychainStorage, DESKTOP_AUTH_CALLBACK, DesktopAuth, desktopAuthRedirect, disconnectDesktopAccount, parseDesktopAuthCallback, readDesktopAuthConfig, reconnectDesktopAccount } from "../apps/desktop/src/account/auth";
 import { localErrorMessage } from "../apps/desktop/src/local-actions";
 import { AccountPanel } from "../apps/desktop/src/account/account-panel";
+
+// A Keychain stand-in that accepts only the item names the native layer stores and counts reads.
+const native = vi.hoisted(() => ({ items: new Map<string, string>(), names: [] as string[], opened: [] as string[], reads: 0 }));
+vi.mock("@tauri-apps/api/core", () => ({
+  isTauri: () => true,
+  invoke: vi.fn(async (command: string, args: { name?: string; value?: string; url?: string }) => {
+    if (command === "auth_open_url") { native.opened.push(args.url!); return; }
+    if (!["supabase-session", "supabase-pkce", "pending-state"].includes(args.name ?? "")) throw new Error("Unexpected secure key");
+    native.names.push(args.name!);
+    if (command === "auth_secret_get") { native.reads++; return native.items.get(args.name!) ?? null; }
+    if (command === "auth_secret_set") { native.items.set(args.name!, args.value!); return; }
+    if (command === "auth_secret_remove") { native.items.delete(args.name!); return; }
+    throw new Error("Unexpected native command");
+  }),
+}));
+
+afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); native.items.clear(); native.names = []; native.opened = []; native.reads = 0; });
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+const newAuth = () => new DesktopAuth({ url: "https://example.invalid", key: "synthetic-public-key" }, () => {});
 
 describe("desktop authentication", () => {
   it("reads the account name from session metadata with safe fallbacks", () => {
@@ -33,10 +53,7 @@ describe("desktop authentication", () => {
   });
   it("uses the official Tauri deep-link plugin for only the cadence scheme", () => {
     const config = JSON.parse(readFileSync("apps/desktop/src-tauri/tauri.conf.json", "utf8"));
-    const native = readFileSync("apps/desktop/src-tauri/native/auth.m", "utf8");
     expect(config.plugins["deep-link"].desktop.schemes).toEqual(["cadence"]);
-    expect(native).not.toContain("NSAppleEventManager");
-    expect(native).not.toContain("cadence_auth_urls");
   });
 
   it("accepts the exact current callback once its state matches", () => {
@@ -131,12 +148,12 @@ describe("desktop authentication", () => {
 
   it("disconnects ChatGPT before the Cadence account, including an unconfirmed provider revocation", async () => {
     const order: string[] = [];
-    const native = async (command: string) => { order.push(command); return { backupPath: null, path: "/live" }; };
-    await disconnectDesktopAccount("keep", async () => { order.push("secrets"); }, async () => { order.push("pending"); }, native,
+    const nativeCommand = async (command: string) => { order.push(command); return { backupPath: null, path: "/live" }; };
+    await disconnectDesktopAccount("keep", async () => { order.push("secrets"); }, async () => { order.push("pending"); }, nativeCommand,
       async () => { order.push("chatgpt"); return { outcome: "revocationFailed" }; });
     expect(order).toEqual(["chatgpt", "secrets", "pending", "disconnect_keep_local_copy"]);
     order.length = 0;
-    await expect(disconnectDesktopAccount("keep", async () => { order.push("secrets"); }, async () => undefined, native,
+    await expect(disconnectDesktopAccount("keep", async () => { order.push("secrets"); }, async () => undefined, nativeCommand,
       async () => { throw new Error("macOS Keychain could not save the ChatGPT connection."); }))
       .rejects.toThrow("macOS Keychain could not save the ChatGPT connection.");
     expect(order).toEqual([]);
@@ -155,5 +172,72 @@ describe("desktop authentication", () => {
     await expect(cancelDesktopAccountLink(clearSecrets, clearMetadata, async () => { throw new Error("Keychain unavailable"); }))
       .rejects.toThrow("Keychain unavailable");
     expect(order).toEqual([]);
+  });
+});
+
+describe("desktop auth PKCE storage", () => {
+  it("starts Google sign-in and exchanges the code with Supabase Auth's per-flow PKCE storage", async () => {
+    const exchanged: { code_verifier?: string }[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      expect(String(input)).toContain("/auth/v1/token?grant_type=pkce");
+      exchanged.push(JSON.parse(String(init?.body)));
+      return json({ error: "invalid_grant", error_description: "synthetic" }, 400);
+    }));
+    const auth = newAuth();
+    try {
+      await auth.begin();
+      expect(native.opened).toHaveLength(1);
+      const authorize = new URL(native.opened[0]);
+      expect(authorize.pathname).toBe("/auth/v1/authorize");
+      expect(authorize.searchParams.get("redirect_to")).toMatch(/^cadence:\/\/auth\/callback\?state=/);
+      // The fixed verifier stays in the Keychain; the per-flow slot and index never reach it.
+      const verifier = JSON.parse(native.items.get("supabase-pkce")!);
+      const challenge = createHash("sha256").update(verifier).digest("base64url");
+      expect(authorize.searchParams.get("code_challenge")).toBe(challenge);
+      expect(new Set(native.names)).toEqual(new Set(["supabase-session", "supabase-pkce", "pending-state"]));
+
+      await auth.accountClient().auth.exchangeCodeForSession("synthetic-code");
+      expect(exchanged).toEqual([expect.objectContaining({ auth_code: "synthetic-code", code_verifier: verifier })]);
+      expect(native.items.has("supabase-pkce")).toBe(false);
+    } finally {
+      await auth.dispose();
+    }
+  });
+});
+
+describe("desktop auth idle", () => {
+  it("does no idle Keychain polling and refreshes an expired token before an actual account request", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-09-14T12:00:00Z"));
+    const session = {
+      access_token: "synthetic-old-token", refresh_token: "synthetic-refresh",
+      expires_at: Date.now() / 1000 + 3600, expires_in: 3600, token_type: "bearer",
+      user: { id: "synthetic-user", aud: "authenticated" },
+    };
+    native.items.set("supabase-session", JSON.stringify(session));
+    const requests: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      requests.push(url);
+      if (url.includes("/auth/v1/token")) return json({ ...session, access_token: "synthetic-fresh-token", expires_at: Date.now() / 1000 + 3600 });
+      expect(new Headers(init?.headers).get("Authorization")).toBe("Bearer synthetic-fresh-token");
+      return json([]);
+    }));
+    const auth = newAuth();
+    try {
+      await auth.accountClient().auth.getSession();
+      const reads = native.reads;
+      await vi.advanceTimersByTimeAsync(6 * 60 * 60_000);
+      expect(native.reads).toBe(reads);
+      expect(requests).toEqual([]);
+      const response = await auth.accountClient().rpc("synthetic_snapshot");
+      expect(response.error).toBeNull();
+      expect(requests).toHaveLength(2);
+      expect(requests[0]).toContain("/auth/v1/token");
+      expect(requests[1]).toContain("/rest/v1/rpc/synthetic_snapshot");
+    } finally {
+      await auth.dispose();
+    }
+    expect(vi.getTimerCount()).toBe(0);
   });
 });

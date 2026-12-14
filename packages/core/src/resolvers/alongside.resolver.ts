@@ -17,6 +17,7 @@ import type { EffectiveWhere } from "./effective-where.resolver";
 import type { AlongsidePairingGuesses } from "../types/brief-moves";
 import { TRAVEL_PLACE_KEY_PATTERN, travelPlaceKey } from "../services/travel-place-key";
 import { normalizeTravelPlaceText } from "../services/travel-refresh-policy";
+import { compareCodePoints, compareDisplayText } from "../text-order";
 
 export const ALONGSIDE_SOURCES = ["person", "guess", "default"] as const;
 export type AlongsideSource = (typeof ALONGSIDE_SOURCES)[number];
@@ -223,7 +224,7 @@ export function pickBriefAlongsideQuestion(input: Readonly<{
   const open = input.items.filter((item) => item.questionOpen && !asked.has(item.behaviorId));
   if (!open.length) return null;
   const [first] = [...open].sort((left, right) => Temporal.Instant.compare(Temporal.Instant.from(left.startAt), Temporal.Instant.from(right.startAt))
-    || left.title.localeCompare(right.title) || left.behaviorId.localeCompare(right.behaviorId));
+    || compareDisplayText(left.title, right.title) || compareCodePoints(left.behaviorId, right.behaviorId));
   return { behaviorId: first!.behaviorId, title: first!.title };
 }
 

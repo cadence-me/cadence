@@ -13,6 +13,7 @@ import type {
   CoachSignalOccurrence,
   ResolveCoachSignalsInput,
 } from "./coach-signals.resolver";
+import { compareCodePoints } from "../text-order";
 
 /**
  * Coach signals version 2 (advisor plan Phase 4, workstream 4B step 1; review decision D1).
@@ -545,7 +546,7 @@ function doneTogether(ctx: Ctx): CoachSignal[] {
     }
   }
   const best = new Map<string, Pair>();
-  for (const pair of pairs.sort((x, y) => y.strength - x.strength || x.a.localeCompare(y.a) || x.b.localeCompare(y.b))) {
+  for (const pair of pairs.sort((x, y) => y.strength - x.strength || compareCodePoints(x.a, y.a) || compareCodePoints(x.b, y.b))) {
     if (!best.has(pair.a)) best.set(pair.a, pair);
   }
   return [...best.values()].map((pair) => ({ kind: "done_together" as const, behaviorId: pair.a, facts: pair.facts }));
@@ -776,12 +777,12 @@ function subBehaviorDropoff(ctx: Ctx): CoachSignal[] {
   const T = V.subBehaviorDropoff;
   const signals: CoachSignal[] = [];
   const byParent = groupBy([...ctx.active.values()], (behavior) => behavior.parentBehaviorId ?? null);
-  for (const [parentId, steps] of [...byParent].sort(([a], [b]) => a.localeCompare(b))) {
+  for (const [parentId, steps] of [...byParent].sort(([a], [b]) => compareCodePoints(a, b))) {
     if (steps.length < 2) continue;
     const ids = new Set(steps.map((step) => step.id));
     // Marks only: an unmarked step is missing a decision, never a miss (D5).
     const marked = ctx.recent.filter((row) => ids.has(row.behaviorId) && row.status !== "unresolved");
-    for (const step of [...steps].sort((a, b) => a.id.localeCompare(b.id))) {
+    for (const step of [...steps].sort((a, b) => compareCodePoints(a.id, b.id))) {
       const own = marked.filter((row) => row.behaviorId === step.id);
       const days = new Set(own.map((row) => row.localDate));
       const others = marked.filter((row) => row.behaviorId !== step.id && days.has(row.localDate));

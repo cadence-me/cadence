@@ -146,13 +146,17 @@ function appVersion(target, installing = false) {
 }
 const pause = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
+// A leading --poll-ms=<n> shortens the wait between device reads. Tests use it; real devices keep 2 s.
+const pollArgument = process.argv[2]?.match(/^--poll-ms=(\d{1,5})$/);
+const POLL_MS = pollArgument ? Number(pollArgument[1]) : 2000;
+
 function waitFor(read, accepts, timeoutMs) {
   const deadline = Date.now() + timeoutMs;
   do {
     const value = read();
     if (accepts(value)) return value;
     if (Date.now() >= deadline) return null;
-    pause(Math.min(2000, deadline - Date.now()));
+    pause(Math.min(POLL_MS, deadline - Date.now()));
   } while (Date.now() <= deadline);
   return null;
 }
@@ -186,7 +190,7 @@ function updateInstall(target, expectedVersion) {
   console.log(`restarted: pid ${next}, version ${expectedVersion}`);
 }
 
-const [command, name, ...rest] = process.argv.slice(2);
+const [command, name, ...rest] = process.argv.slice(pollArgument ? 3 : 2);
 if (command === "list") {
   for (const entry of loadInventory()) console.log(`${entry.name}\t${entry.platform ?? "macos"}\t${entry.description ?? ""}`);
 } else if (command === "check") {

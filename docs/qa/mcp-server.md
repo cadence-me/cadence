@@ -269,7 +269,7 @@ Owner-approved end-of-acceptance cleanup remains separately ID-bound.
 Offline guard/fault tests:
 
 ```sh
-node node_modules/vitest/vitest.mjs run tests/mcp-hosted-isolation.test.mjs
+node node_modules/vitest/vitest.mjs run tests/mcp-hosted-fixtures.test.mjs
 ```
 
 These mocks prove the guards and assertion behavior; they do not prove hosted RLS.

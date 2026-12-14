@@ -1,9 +1,8 @@
 import { execFileSync } from "node:child_process";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { mkdirSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
 import { createClient, type Session } from "@supabase/supabase-js";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { writeEvidence } from "./helpers/local-integration-harness";
 
 // Ticket 340: the sign-in callback's code exchange (`/token?grant_type=pkce`) and the
 // cookie client's refreshes outside the proxy share Supabase Auth's per-address
@@ -147,9 +146,7 @@ run(`sign-in callback limits per person (expect ${expectMode})`, () => {
 
   afterAll(async () => {
     for (const id of userIds) await admin().auth.admin.deleteUser(id).catch(() => {});
-    if (!evidencePath) return;
-    mkdirSync(dirname(evidencePath), { recursive: true });
-    writeFileSync(evidencePath, `${JSON.stringify({ at: new Date().toISOString(), expect: expectMode, evidence }, null, 2)}\n`);
+    writeEvidence(evidencePath, { at: new Date().toISOString(), expect: expectMode, evidence });
   });
 
   it("signs a person in through the callback with a real code", async () => {

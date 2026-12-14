@@ -5,6 +5,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DailyBriefWorkbench } from "@/app/design-system/DailyBriefBench";
 import { BRIEFING_FIXTURE_IDS } from "@/lib/services/briefing-fixtures";
 
+// The guide has its own test (briefing-workbench-guide.dom); rendering it here only costs time.
+vi.mock("@/app/design-system/BriefingWorkbenchGuide", () => ({ BriefingWorkbenchGuide: () => null }));
+
 let container: HTMLDivElement;
 let root: Root;
 let fetcher: ReturnType<typeof vi.fn<typeof fetch>>;
@@ -107,6 +110,18 @@ function change(element: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElem
   if (!(element instanceof HTMLSelectElement)) element.dispatchEvent(new Event("change", { bubbles: true }));
 }
 
+const waitFor = <T,>(check: () => T) => vi.waitFor(check, { interval: 5 });
+const select = (label: string) => container.querySelector<HTMLSelectElement>(`select[aria-label="${label}"]`)!;
+const input = (label: string) => container.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)!;
+const textarea = (label: string) => container.querySelector<HTMLTextAreaElement>(`textarea[aria-label="${label}"]`)!;
+const click = (label: string) => act(() => button(label).click());
+const set = (element: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement, value: string) => act(() => change(element, value));
+/** Runs a comparison and waits for candidate B's output. */
+async function runComparison() {
+  await click("Run new comparison");
+  await waitFor(() => expect(output("B").textContent).toContain("Generated candidate"));
+}
+
 function deferred<T>() {
   let resolve!: (value: T) => void;
   const promise = new Promise<T>((done) => { resolve = done; });
@@ -133,46 +148,95 @@ afterEach(async () => {
 });
 
 describe("Daily Brief workbench: Compare", () => {
-  it("opens on Compare and exposes the evaluation matrix without generating on fixture selection", async () => {
+  it("edits configuration, presets, JSON and fixtures without generating, then sends the chosen context and generation", async () => {
+    // Opens on Compare and exposes the evaluation matrix without generating on fixture selection.
     expect(button("Compare").getAttribute("aria-pressed")).toBe("true");
-    const select = [...container.querySelectorAll("select")].find(element => element.parentElement?.textContent?.startsWith("Synthetic snapshot"))!;
-    expect([...select.options].map(option => option.value)).toEqual([...BRIEFING_FIXTURE_IDS]);
-    for (const id of BRIEFING_FIXTURE_IDS) await act(() => change(select, id));
-    expect(select.value).toBe(BRIEFING_FIXTURE_IDS.at(-1));
+    expect(container.textContent).toContain("Recipe: Daily Brief");
+    const fixture = [...container.querySelectorAll("select")].find(element => element.parentElement?.textContent?.startsWith("Synthetic snapshot"))!;
+    expect([...fixture.options].map(option => option.value)).toEqual([...BRIEFING_FIXTURE_IDS]);
+    for (const id of BRIEFING_FIXTURE_IDS) await set(fixture, id);
+    expect(fixture.value).toBe(BRIEFING_FIXTURE_IDS.at(-1));
     expect(button("Rerun candidate on this case").disabled).toBe(true);
     const configurations = [...container.querySelectorAll('details')].filter(element => element.querySelector('summary')?.textContent?.startsWith('Configure '));
     expect(configurations.every(element => !element.open)).toBe(true);
+    // Ticket 290: only the server's generation values, defaulting to production.
+    for (const index of [1, 2]) {
+      expect(container.querySelector(`[aria-label="Generation ${index}"] legend`)?.textContent).toBe("Generation");
+      expect([...select(`Model ${index}`).options].map((option) => option.value)).toEqual(GENERATION_OPTIONS.models);
+      expect([...select(`Reasoning effort ${index}`).options].map((option) => option.value)).toEqual(GENERATION_OPTIONS.efforts);
+      expect([...select(`Prompt ${index}`).options].map((option) => option.value)).toEqual(GENERATION_OPTIONS.promptVariants);
+      expect([select(`Model ${index}`).value, select(`Reasoning effort ${index}`).value, select(`Prompt ${index}`).value]).toEqual(["bench-model-prod", "low", "layered"]);
+    }
+
+    // Shows the loaded preset and returns to Choose preset after a custom edit.
+    const preset = select("Preset 1");
+    expect(preset.value).toBe("cadence-default");
+    await set(preset, "warm-priorities");
+    expect(preset.value).toBe("warm-priorities");
+    expect(select("tone 1").value).toBe("warm");
+    expect(input("Maximum words 1").value).toBe("80");
+    await set(select("tone 1"), "calm");
+    expect(preset.value).toBe("");
+
+    // No generation on configuration edits, preset loads or JSON loads.
+    await set(select("tone 1"), "warm");
+    await set(select("Preset 1"), "cadence-default");
+    await click("Edit JSON");
+    await click("Load into configuration 1");
     expect(calls()).toHaveLength(0);
+
+    // Invalid imported configuration leaves the current configuration as it was.
+    const history = input("History days 1");
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+    await click("Edit JSON");
+    await set(textarea("Configuration JSON editor"), JSON.stringify({ version: "1.0", prompt: "arbitrary prompt" }));
+    await click("Load into configuration 1");
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain("Invalid configuration JSON");
+    expect(history.value).toBe("90");
+
+    // Legacy saved drafts migrate; an unsupported recipe import is refused.
+    const { DEFAULT_BRIEFING_CONFIG } = await import("@cadence/core/services/briefing-config");
+    const legacy = { ...DEFAULT_BRIEFING_CONFIG, version: "1.0" } as Record<string, unknown>;
+    delete legacy.recipe; delete legacy.context; delete legacy.analysis;
+    localStorage.setItem("cadence.briefing-workbench.config.v1", JSON.stringify(legacy));
+    await click("Load saved draft");
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+    await click("Edit JSON");
+    const editor = textarea("Configuration JSON editor");
+    expect(JSON.parse(editor.value)).toMatchObject({ version: "1.3", recipe: { id: "daily_brief", version: "1.0" } });
+    await set(editor, JSON.stringify({ ...DEFAULT_BRIEFING_CONFIG, recipe: { id: "other_recipe", version: "1.0" } }));
+    await click("Load into configuration 1");
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain("Invalid configuration JSON");
+    expect(maybeButton("Cancel comparison")).toBeNull();
+
+    // Context controls stay independent; finish times are marked unavailable. The default preset restores the default context.
+    await set(select("Preset 1"), "cadence-default");
+    const checkbox = (name: string) => input(`${name} 1`);
+    await act(async () => { checkbox("Historical completion times").click(); });
+    expect(checkbox("Completion history").checked).toBe(false);
+    expect(checkbox("Historical average duration").checked).toBe(true);
+    await act(() => checkbox("Recorded elapsed durations").click());
+    expect(checkbox("Recorded elapsed durations").checked).toBe(true);
+    // Ticket 290: each candidate sends its own generation choice.
+    await set(select("Model 2"), "bench-model-a");
+    await set(select("Reasoning effort 2"), "high");
+    await set(select("Prompt 2"), "consolidated");
+    expect(calls()).toHaveLength(0);
+
+    await runComparison();
+    expect(server.posts).toHaveLength(1);
+    expect((server.posts[0]!.configs as { context: unknown }[])[0]!.context).toMatchObject({ includeCompletionHistory: false, includeRecordedElapsedDurations: true, includeHistoricalCompletionTimes: true });
+    expect(server.posts[0]!.generation).toEqual([GENERATION_OPTIONS.defaults, { model: "bench-model-a", effort: "high", promptVariant: "consolidated" }]);
   });
 
   it("shows the server recovery instructions when comparison context is incomplete", async () => {
     server.comparison = () => Response.json({ error: "context_incomplete", recovery: "Open Settings and choose Save timezone." }, { status: 409 });
-    await act(() => button("Run new comparison").click());
+    await click("Run new comparison");
     expect(container.querySelector('[role="alert"]')?.textContent).toContain("context_incomplete. Open Settings and choose Save timezone.");
   });
 
-  it("does not generate on mount, configuration edits, preset loads, or JSON loads", async () => {
-    await act(() => change(container.querySelector<HTMLSelectElement>('select[aria-label="tone 1"]')!, "warm"));
-    await act(() => change(container.querySelector<HTMLSelectElement>('select[aria-label="Preset 1"]')!, "cadence-default"));
-    await act(() => button("Edit JSON").click());
-    await act(() => button("Load into configuration 1").click());
-    expect(calls()).toHaveLength(0);
-  });
-
-  it("shows the loaded preset and returns to Choose preset after a custom edit", async () => {
-    const preset = container.querySelector<HTMLSelectElement>('select[aria-label="Preset 1"]')!;
-    expect(preset.value).toBe("cadence-default");
-    await act(() => change(preset, "warm-priorities"));
-    expect(preset.value).toBe("warm-priorities");
-    expect(container.querySelector<HTMLSelectElement>('select[aria-label="tone 1"]')!.value).toBe("warm");
-    expect(container.querySelector<HTMLInputElement>('input[aria-label="Maximum words 1"]')!.value).toBe("80");
-    await act(() => change(container.querySelector<HTMLSelectElement>('select[aria-label="tone 1"]')!, "calm"));
-    expect(preset.value).toBe("");
-  });
-
   it("sends two validated configurations with a saved-review request, then reads the saved case", async () => {
-    await act(() => button("Run new comparison").click());
-    await vi.waitFor(() => expect(output("B").textContent).toContain("Generated candidate"));
+    await runComparison();
     const body = server.posts[0]!;
     expect(Object.keys(body).sort()).toEqual(["configs", "fixtureId", "generation", "review"]);
     // Ticket 290: both candidates default to the production values the server listed.
@@ -191,8 +255,8 @@ describe("Daily Brief workbench: Compare", () => {
   it("renders withheld failures alongside valid bubbles and exposes inspector versions", async () => {
     const inspector = { recipe: { id: "daily_brief", version: "1.0" }, policyVersion: "3.0", configurationRevision: "reviewed-config" };
     server.results = [{ state: "error", error: "advisor_unavailable", validation: "withheld", latencyMs: 1, inspector }, { ...ready("Generated comparison 2"), inspector }];
-    await act(() => button("Run new comparison").click());
-    await vi.waitFor(() => expect(container.textContent).toContain("withheld; 1 ms"));
+    await click("Run new comparison");
+    await waitFor(() => expect(container.textContent).toContain("withheld; 1 ms"));
     expect(output("A").textContent).toContain("advisor_unavailable");
     expect(output("B").textContent).toContain("Generated comparison 2");
     const inspectors = [...container.querySelectorAll("details")].filter(element => element.querySelector("summary")?.textContent?.includes("versions and planner inspector"));
@@ -201,9 +265,8 @@ describe("Daily Brief workbench: Compare", () => {
   });
 
   it("keeps completed results after a configuration edit and marks the changed draft", async () => {
-    await act(() => button("Run new comparison").click());
-    await vi.waitFor(() => expect(output("B").textContent).toContain("Generated candidate"));
-    await act(() => change(container.querySelector<HTMLSelectElement>('select[aria-label="tone 2"]')!, "calm"));
+    await runComparison();
+    await set(select("tone 2"), "calm");
     expect(output("B").textContent).toContain("Generated candidate");
     expect(output("B").textContent).toContain("the draft has changed since this run");
     expect(output("A").textContent).not.toContain("the draft has changed");
@@ -217,8 +280,8 @@ describe("Daily Brief workbench: Compare", () => {
       compareResponse({ ...body, configs: [(body.configs as unknown[])[0]], review: { ...review, candidates: [review.candidates[0]!] } });
       return pending.promise;
     };
-    await act(() => button("Run new comparison").click());
-    await act(() => button("Cancel comparison").click());
+    await click("Run new comparison");
+    await click("Cancel comparison");
     await act(() => pending.resolve(Response.json({ results: [ready("Discard cancelled")] })));
     expect(container.textContent).not.toContain("Discard cancelled");
     expect(output("A").textContent).toContain("Finished before cancel");
@@ -227,76 +290,73 @@ describe("Daily Brief workbench: Compare", () => {
 
   it("shows unsaved results as Not saved and does not offer feedback for them", async () => {
     server.save = false;
-    await act(() => button("Run new comparison").click());
-    await vi.waitFor(() => expect(output("B").textContent).toContain("Generated candidate"));
+    await runComparison();
     expect(container.textContent).toContain("Not saved.");
     expect(container.querySelector('textarea[aria-label="Feedback comment"]')).toBeNull();
     const before = output("B").querySelector('[aria-label="Reading review"]')!.textContent;
     server.results = [ready("Short"), ready("A considerably longer alternative to count despite identical timing metadata")];
-    await act(() => button("Run new comparison").click());
+    await click("Run new comparison");
     expect(output("B").querySelector('[aria-label="Reading review"]')!.textContent).not.toBe(before);
   });
 
   it("saves anchored prose feedback with the compared runs and an in-output quotation", async () => {
-    await act(() => button("Run new comparison").click());
-    await vi.waitFor(() => expect(output("B").textContent).toContain("Generated candidate"));
+    await runComparison();
     await act(() => [...container.querySelectorAll<HTMLInputElement>('input[name="briefing-preference"]')].find((input) => input.parentElement?.textContent === "Prefer B")!.click());
-    await act(() => change(container.querySelector<HTMLTextAreaElement>('textarea[aria-label="Feedback comment"]')!, "B is clearer, but it repeats itself."));
+    await set(textarea("Feedback comment"), "B is clearer, but it repeats itself.");
     const paragraph = [...output("B").querySelectorAll("p")].find((element) => element.textContent?.startsWith("Generated candidate"))!;
     const range = document.createRange(); range.selectNodeContents(paragraph);
     window.getSelection()!.removeAllRanges(); window.getSelection()!.addRange(range);
-    await act(() => button("Quote selected text").click());
-    await act(() => change(container.querySelector<HTMLTextAreaElement>('textarea[aria-label="Replacement wording"]')!, "Say it once."));
-    await act(() => button("Save feedback").click());
-    await vi.waitFor(() => expect(container.querySelector('[aria-label="Saved feedback"]')?.textContent).toContain("B is clearer, but it repeats itself."));
+    await click("Quote selected text");
+    await set(textarea("Replacement wording"), "Say it once.");
+    await click("Save feedback");
+    await waitFor(() => expect(container.querySelector('[aria-label="Saved feedback"]')?.textContent).toContain("B is clearer, but it repeats itself."));
     const [post] = reviewPosts();
     expect(post).toMatchObject({ source: "synthetic", action: "feedback", runIds: ["run-0", "run-1"], preference: "prefer_b",
       quote: { runId: "run-1", text: expect.stringContaining("Generated candidate") }, replacement: "Say it once." });
-    expect(container.querySelector<HTMLTextAreaElement>('textarea[aria-label="Feedback comment"]')!.value).toBe("");
+    expect(textarea("Feedback comment").value).toBe("");
   });
 
   it("keeps a feedback draft while switching views", async () => {
-    await act(() => button("Run new comparison").click());
-    await vi.waitFor(() => expect(output("B").textContent).toContain("Generated candidate"));
-    await act(() => change(container.querySelector<HTMLTextAreaElement>('textarea[aria-label="Feedback comment"]')!, "Half-written note"));
-    await act(() => button("Saved reviews").click());
-    await act(() => button("Compare").click());
-    expect(container.querySelector<HTMLTextAreaElement>('textarea[aria-label="Feedback comment"]')!.value).toBe("Half-written note");
+    await runComparison();
+    await set(textarea("Feedback comment"), "Half-written note");
+    await click("Saved reviews");
+    await click("Compare");
+    expect(textarea("Feedback comment").value).toBe("Half-written note");
   });
 
   it("keeps feedback attached to its exact run pair and preserves the selected run after saving", async () => {
-    const comment = () => container.querySelector<HTMLTextAreaElement>('textarea[aria-label="Feedback comment"]')!;
-    await act(() => button("Run new comparison").click());
-    await act(() => change(comment(), "About the original candidate"));
-    await act(() => button("Rerun candidate on this case").click());
+    const comment = () => textarea("Feedback comment");
+    await click("Run new comparison");
+    await set(comment(), "About the original candidate");
+    await click("Rerun candidate on this case");
     expect(comment().value).toBe("");
-    await act(() => change(container.querySelector<HTMLSelectElement>('select[aria-label="Candidate run"]')!, "run-1"));
+    await set(select("Candidate run"), "run-1");
     expect(comment().value).toBe("About the original candidate");
-    await act(() => button("Save feedback").click());
+    await click("Save feedback");
     expect(reviewPosts().at(-1).runIds).toEqual(["run-0", "run-1"]);
-    expect(container.querySelector<HTMLSelectElement>('select[aria-label="Candidate run"]')!.value).toBe("run-1");
-    await act(() => change(comment(), "Do not carry to another case"));
-    await act(() => button("Run new comparison").click());
+    expect(select("Candidate run").value).toBe("run-1");
+    await set(comment(), "Do not carry to another case");
+    await click("Run new comparison");
     expect(comment().value).toBe("");
   });
 
   it("keeps edits made while feedback is saving", async () => {
-    await act(() => button("Run new comparison").click());
-    const comment = () => container.querySelector<HTMLTextAreaElement>('textarea[aria-label="Feedback comment"]')!;
-    await act(() => change(comment(), "First comment"));
+    await click("Run new comparison");
+    const comment = () => textarea("Feedback comment");
+    await set(comment(), "First comment");
     const pending = deferred<Response>();
     fetcher.mockImplementation((input, init) => init?.method === "POST" && String(input).startsWith("/api/dev/briefing-reviews") ? pending.promise : route(input, init));
-    await act(() => button("Save feedback").click());
-    await act(() => change(comment(), "New thought while saving"));
+    await click("Save feedback");
+    await set(comment(), "New thought while saving");
     await act(() => pending.resolve(Response.json({})));
     expect(comment().value).toBe("New thought while saving");
   });
 
   it("keeps an unsaved rerun visible beside its baseline without attaching feedback to an older run", async () => {
-    await act(() => button("Run new comparison").click());
+    await click("Run new comparison");
     server.save = false;
     server.results = [ready("Unsaved revised candidate")];
-    await act(() => button("Rerun candidate on this case").click());
+    await click("Rerun candidate on this case");
     expect(output("A").textContent).toContain("Generated baseline");
     expect(output("B").textContent).toContain("Unsaved revised candidate");
     expect(container.textContent).toContain("Not saved.");
@@ -304,93 +364,80 @@ describe("Daily Brief workbench: Compare", () => {
   });
 
   it("creates a new candidate when its rationale changes", async () => {
-    await act(() => button("Run new comparison").click());
+    await click("Run new comparison");
     const original = (server.posts[0]!.review as { candidates: Candidate[] }).candidates[1]!;
-    await act(() => change(container.querySelector<HTMLInputElement>('input[aria-label="Candidate rationale"]')!, "Clarify the observation"));
-    await act(() => button("Rerun candidate on this case").click());
+    await set(input("Candidate rationale"), "Clarify the observation");
+    await click("Rerun candidate on this case");
     const revised = (server.posts[1]!.review as { candidates: Candidate[] }).candidates[0]!;
     expect(revised.id).not.toBe(original.id);
     expect(revised.rationale).toBe("Clarify the observation");
   });
 
   it("reruns only the candidate on the open case and keeps the pinned baseline output", async () => {
-    await act(() => button("Run new comparison").click());
-    await vi.waitFor(() => expect(output("B").textContent).toContain("Generated candidate"));
+    await runComparison();
     const caseId = (server.posts[0]!.review as { caseId: string }).caseId;
-    await act(() => change(container.querySelector<HTMLInputElement>('input[aria-label="Candidate name"]')!, "Shorter"));
-    await act(() => change(container.querySelector<HTMLInputElement>('input[aria-label="Maximum words 2"]')!, "90"));
-    await act(() => button("Rerun candidate on this case").click());
-    await vi.waitFor(() => expect(output("B").textContent).toContain("Shorter"));
+    await set(input("Candidate name"), "Shorter");
+    await set(input("Maximum words 2"), "90");
+    await click("Rerun candidate on this case");
+    await waitFor(() => expect(output("B").textContent).toContain("Shorter"));
     const rerun = server.posts[1]!;
     expect(rerun).toMatchObject({ mode: "saved", accountRef: null, review: { caseId, candidates: [{ role: "candidate", label: "Shorter" }] } });
     expect(rerun.configs).toHaveLength(1);
     expect(output("A").textContent).toContain("Generated baseline");
-    expect(container.querySelector<HTMLSelectElement>('select[aria-label="Candidate run"]')!.options).toHaveLength(2);
+    expect(select("Candidate run").options).toHaveLength(2);
     expect(container.querySelector('[aria-label="Output B"]')!.closest("main")!.textContent).toContain("Differences between A and B");
   });
 
   it("writes a review packet, loads a configuration proposal into B and records a decision", async () => {
-    await act(() => button("Run new comparison").click());
-    await vi.waitFor(() => expect(output("B").textContent).toContain("Generated candidate"));
+    await runComparison();
     const caseId = (server.posts[0]!.review as { caseId: string }).caseId;
-    await act(() => button("Write review packet").click());
-    await vi.waitFor(() => expect(container.textContent).toContain(`${caseId}/review-packet.md`));
+    await click("Write review packet");
+    await waitFor(() => expect(container.textContent).toContain(`${caseId}/review-packet.md`));
     const { DEFAULT_BRIEFING_CONFIG } = await import("@cadence/core/services/briefing-config");
     server.cases.get(caseId)!.proposals.push({ schemaVersion: 1, kind: "proposal", id: "proposal-0001", caseId, createdAt: "2026-11-01T12:00:00Z", feedbackIds: [],
       interpretedProblem: "The overview repeats the tip.", owner: "configuration", expectedEffect: "One statement.", possibleRegression: "Less context.", rerunCaseIds: [caseId],
       change: { kind: "configuration", label: "Explain once", config: { ...DEFAULT_BRIEFING_CONFIG, length: { maxWords: 90 } }, parentCandidateId: null } });
-    await act(() => button("Check for proposals").click());
-    await vi.waitFor(() => expect(container.textContent).toContain("The overview repeats the tip."));
-    await act(() => button("Load into candidate B").click());
-    expect(container.querySelector<HTMLInputElement>('input[aria-label="Candidate name"]')!.value).toBe("Explain once");
-    expect(container.querySelector<HTMLInputElement>('input[aria-label="Maximum words 2"]')!.value).toBe("90");
-    await act(() => button("Accept").click());
-    await vi.waitFor(() => expect(reviewPosts().at(-1)).toMatchObject({ action: "disposition", proposalId: "proposal-0001", decision: "accepted" }));
+    await click("Check for proposals");
+    await waitFor(() => expect(container.textContent).toContain("The overview repeats the tip."));
+    await click("Load into candidate B");
+    expect(input("Candidate name").value).toBe("Explain once");
+    expect(input("Maximum words 2").value).toBe("90");
+    await click("Accept");
+    await waitFor(() => expect(reviewPosts().at(-1)).toMatchObject({ action: "disposition", proposalId: "proposal-0001", decision: "accepted" }));
   });
 
   it("lists saved reviews, reopens one with its feedback after a remount, and deletes after confirmation", async () => {
-    await act(() => button("Run new comparison").click());
-    await vi.waitFor(() => expect(output("B").textContent).toContain("Generated candidate"));
-    await act(() => change(container.querySelector<HTMLTextAreaElement>('textarea[aria-label="Feedback comment"]')!, "Keep this."));
-    await act(() => button("Save feedback").click());
-    await vi.waitFor(() => expect(container.querySelector('[aria-label="Saved feedback"]')).not.toBeNull());
+    await runComparison();
+    await set(textarea("Feedback comment"), "Keep this.");
+    await click("Save feedback");
+    await waitFor(() => expect(container.querySelector('[aria-label="Saved feedback"]')).not.toBeNull());
     await act(() => root.unmount());
     root = createRoot(container);
     await act(() => root.render(<DailyBriefWorkbench />));
-    await act(() => change(container.querySelector<HTMLSelectElement>('select[aria-label="tone 2"]')!, "calm"));
-    await act(() => button("Saved reviews").click());
-    await vi.waitFor(() => expect(container.textContent).toContain("1 feedback"));
-    await act(() => button("Open").click());
-    await vi.waitFor(() => expect(container.querySelector('[aria-label="Saved feedback"]')?.textContent).toContain("Keep this."));
+    await set(select("tone 2"), "calm");
+    await click("Saved reviews");
+    await waitFor(() => expect(container.textContent).toContain("1 feedback"));
+    await click("Open");
+    await waitFor(() => expect(container.querySelector('[aria-label="Saved feedback"]')?.textContent).toContain("Keep this."));
     expect(output("B").textContent).toContain("Generated candidate");
     // Opening a case continues from its saved configurations.
     expect(output("B").textContent).not.toContain("the draft has changed");
-    await act(() => button("Saved reviews").click());
-    await act(() => button("Delete").click());
-    await act(() => button("Confirm delete").click());
-    await vi.waitFor(() => expect(container.textContent).toContain("No saved reviews yet."));
+    await click("Saved reviews");
+    await click("Delete");
+    await click("Confirm delete");
+    await waitFor(() => expect(container.textContent).toContain("No saved reviews yet."));
     expect(server.cases.size).toBe(0);
   });
 
   it("stores only validated configuration in browser storage, never output or feedback", async () => {
-    await act(() => button("Run new comparison").click());
-    await vi.waitFor(() => expect(output("B").textContent).toContain("Generated candidate"));
-    await act(() => button("Save draft").click());
+    await runComparison();
+    await click("Save draft");
     expect(localStorage.length).toBe(1);
     const stored = localStorage.getItem("cadence.briefing-workbench.config.v1")!;
     expect(JSON.parse(stored)).toMatchObject({ version: "1.3", recipe: { id: "daily_brief", version: "1.0" }, scope: { historyDays: 90 } });
     expect(stored).not.toMatch(/Generated|FACTS_IN_INSPECTOR|snapshotId|accountRef|caseId/);
   });
 
-  it("rejects invalid imported configuration without changing the current configuration", async () => {
-    const history = container.querySelector<HTMLInputElement>('input[aria-label="History days 1"]')!;
-    await act(() => button("Edit JSON").click());
-    await act(() => change(container.querySelector<HTMLTextAreaElement>('textarea[aria-label="Configuration JSON editor"]')!, JSON.stringify({ version: "1.0", prompt: "arbitrary prompt" })));
-    await act(() => button("Load into configuration 1").click());
-    expect(container.querySelector('[role="alert"]')?.textContent).toContain("Invalid configuration JSON");
-    expect(history.value).toBe("90");
-    expect(calls()).toHaveLength(0);
-  });
 });
 
 function accountMetadata(accountRef = "account_owner") {
@@ -401,7 +448,7 @@ function accountMetadata(accountRef = "account_owner") {
 }
 async function selectAccount() {
   server.mode = "account";
-  await act(() => change(container.querySelector<HTMLSelectElement>('select[aria-label="Context source"]')!, "account"));
+  await set(select("Context source"), "account");
 }
 
 describe("Daily Brief workbench: My account", () => {
@@ -434,8 +481,7 @@ describe("Daily Brief workbench: My account", () => {
     const calendar = [...container.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')].find(input => input.parentElement?.textContent === "Include available Calendar context")!;
     expect(calendar.disabled).toBe(true); expect(calendar.checked).toBe(false);
     expect(button("Save draft").disabled).toBe(true); expect(button("Export configuration").disabled).toBe(true);
-    await act(() => button("Run new comparison").click());
-    await vi.waitFor(() => expect(output("B").textContent).toContain("Generated candidate"));
+    await runComparison();
     expect(server.posts[0]).toMatchObject({ mode: "account", accountRef: "account_owner", preferenceRevision: 4, configs: expect.any(Array), review: { caseId: expect.any(String) } });
     expect(server.posts[0]).not.toHaveProperty("fixtureId");
     expect(fetcher.mock.calls.some(([url]) => String(url).startsWith("/api/dev/briefing-reviews?source=account&caseId="))).toBe(true);
@@ -448,43 +494,42 @@ describe("Daily Brief workbench: My account", () => {
   });
 
   it.each(["account", "consent", "unavailable"] as const)("closes the open account case on %s changes", async (reason) => {
-    await selectAccount(); await act(() => button("Run new comparison").click());
-    await vi.waitFor(() => expect(output("B").textContent).toContain("Generated candidate"));
+    await selectAccount(); await runComparison();
     const metadata = accountMetadata(reason === "account" ? "account_other" : "account_owner");
     if (reason === "consent") { metadata.settings.enabled = false; metadata.settings.revision++; metadata.behaviors = []; }
     server.account = () => reason === "unavailable" ? Response.json({ error: "unauthenticated" }, { status: 401 }) : Response.json(metadata);
     await act(() => window.dispatchEvent(new Event("focus")));
-    await vi.waitFor(() => expect(output("B").textContent).not.toContain("Generated candidate"));
+    await waitFor(() => expect(output("B").textContent).not.toContain("Generated candidate"));
     expect(container.textContent).not.toContain("FACTS_IN_INSPECTOR");
   });
 
   it("withholds results when the signed-in account changes before delivery", async () => {
     let calls = 0;
     server.account = () => Response.json(accountMetadata(calls++ === 0 ? "account_owner" : "account_other"));
-    await selectAccount(); await act(() => button("Run new comparison").click());
-    await vi.waitFor(() => expect(container.querySelector('[role="alert"]')?.textContent).toContain("context_changed"));
+    await selectAccount(); await click("Run new comparison");
+    await waitFor(() => expect(container.querySelector('[role="alert"]')?.textContent).toContain("context_changed"));
     expect(output("B").textContent).not.toContain("Generated candidate");
     expect(container.textContent).not.toContain("PRIVATE_ACCOUNT_BEHAVIOR");
   });
 
   it.each(["context_changed", "access_denied", "unauthenticated"])("clears previous private results when a new request reports %s", async (error) => {
     await selectAccount();
-    await act(() => button("Run new comparison").click());
-    await act(() => change(container.querySelector<HTMLTextAreaElement>('textarea[aria-label="Feedback comment"]')!, "PRIVATE_DRAFT"));
+    await click("Run new comparison");
+    await set(textarea("Feedback comment"), "PRIVATE_DRAFT");
     server.comparison = () => Response.json({ error }, { status: 403 });
-    await act(() => button("Run new comparison").click());
+    await click("Run new comparison");
     expect(output("B").textContent).not.toContain("Generated candidate");
     expect(container.textContent).not.toMatch(/PRIVATE_DRAFT|PRIVATE_ACCOUNT_BEHAVIOR|FACTS_IN_INSPECTOR/);
   });
 
   it.each(["Save feedback", "Write review packet", "Check for proposals", "Saved reviews"])("clears private results after %s loses authorization", async (action) => {
     await selectAccount();
-    await act(() => button("Run new comparison").click());
-    await act(() => change(container.querySelector<HTMLTextAreaElement>('textarea[aria-label="Feedback comment"]')!, "PRIVATE_DRAFT"));
-    await act(() => change(container.querySelector<HTMLInputElement>('input[aria-label="Candidate name"]')!, "PRIVATE_NAME"));
+    await click("Run new comparison");
+    await set(textarea("Feedback comment"), "PRIVATE_DRAFT");
+    await set(input("Candidate name"), "PRIVATE_NAME");
     fetcher.mockImplementation((input, init) => String(input).startsWith("/api/dev/briefing-reviews")
       ? Promise.resolve(Response.json({ error: "unauthenticated" }, { status: 401 })) : route(input, init));
-    await act(() => button(action).click());
+    await click(action);
     expect(container.textContent).not.toMatch(/Generated candidate|PRIVATE_ACCOUNT_BEHAVIOR|FACTS_IN_INSPECTOR/);
     expect(container.querySelector('textarea[aria-label="Feedback comment"]')).toBeNull();
     expect(container.querySelector<HTMLInputElement>('input[aria-label="Candidate name"]')?.value).not.toBe("PRIVATE_NAME");
@@ -493,13 +538,13 @@ describe("Daily Brief workbench: My account", () => {
 
   it("ignores an account refresh that arrives after a review authorization failure", async () => {
     await selectAccount();
-    await act(() => button("Run new comparison").click());
+    await click("Run new comparison");
     const pending = deferred<Response>();
     server.account = () => pending.promise;
     await act(() => window.dispatchEvent(new Event("focus")));
     fetcher.mockImplementation((input, init) => String(input).startsWith("/api/dev/briefing-reviews")
       ? Promise.resolve(Response.json({ error: "unauthenticated" }, { status: 401 })) : route(input, init));
-    await act(() => button("Write review packet").click());
+    await click("Write review packet");
     await act(() => pending.resolve(Response.json(accountMetadata())));
     expect(container.textContent).not.toMatch(/Generated candidate|PRIVATE_ACCOUNT_BEHAVIOR|FACTS_IN_INSPECTOR/);
     expect(button("Run new comparison").disabled).toBe(true);
@@ -508,9 +553,9 @@ describe("Daily Brief workbench: My account", () => {
   it("aborts a pending account comparison on mode change and ignores its late response", async () => {
     const pending = deferred<Response>();
     server.comparison = () => pending.promise;
-    await selectAccount(); await act(() => button("Run new comparison").click());
+    await selectAccount(); await click("Run new comparison");
     const postSignal = fetcher.mock.calls.find(([, init]) => init?.method === "POST")![1]!.signal;
-    await act(() => change(container.querySelector<HTMLSelectElement>('select[aria-label="Context source"]')!, "synthetic"));
+    await set(select("Context source"), "synthetic");
     expect(postSignal?.aborted).toBe(true);
     await act(() => pending.resolve(Response.json({ results: [ready("PRIVATE_LATE"), ready("PRIVATE_LATE")] })));
     expect(container.textContent).not.toContain("PRIVATE_LATE");
@@ -519,8 +564,8 @@ describe("Daily Brief workbench: My account", () => {
 
   it.each(["case", "list"] as const)("ignores late saved-account %s reads after changing source", async (kind) => {
     await selectAccount();
-    await act(() => button("Run new comparison").click());
-    await act(() => button("Saved reviews").click());
+    await click("Run new comparison");
+    await click("Saved reviews");
     const pending = deferred<Response>();
     let response!: Response;
     fetcher.mockImplementation(async (input, init) => {
@@ -530,67 +575,17 @@ describe("Daily Brief workbench: My account", () => {
       }
       return route(input, init);
     });
-    await act(() => button(kind === "case" ? "Open" : "Refresh list").click());
+    await click(kind === "case" ? "Open" : "Refresh list");
     server.cases.clear();
-    await act(() => change(container.querySelector<HTMLSelectElement>('select[aria-label="Context source"]')!, "synthetic"));
+    await set(select("Context source"), "synthetic");
     await act(() => pending.resolve(response));
     if (kind === "list") expect(container.textContent).not.toContain("2 runs");
-    await act(() => button("Compare").click());
+    await click("Compare");
     expect(output("B").textContent).not.toContain("Generated candidate");
   });
 });
 
-it("keeps context controls independent and marks finish times unavailable", async () => {
-  const checkbox = (name: string) => container.querySelector<HTMLInputElement>(`input[aria-label="${name} 1"]`)!;
-  expect(container.textContent).toContain("Recipe: Daily Brief");
-  await act(async () => { checkbox("Historical completion times").click(); });
-  expect(checkbox("Completion history").checked).toBe(false);
-  expect(checkbox("Historical average duration").checked).toBe(true);
-  await act(() => checkbox("Recorded elapsed durations").click());
-  expect(checkbox("Recorded elapsed durations").checked).toBe(true);
-  expect(calls()).toHaveLength(0);
-  await act(() => button("Run new comparison").click());
-  await vi.waitFor(() => expect(server.posts).toHaveLength(1));
-  expect((server.posts[0]!.configs as { context: unknown }[])[0]!.context).toMatchObject({ includeCompletionHistory: false, includeRecordedElapsedDurations: true, includeHistoricalCompletionTimes: true });
-});
-
-it("migrates legacy saved drafts and rejects unsupported recipe imports without running a comparison", async () => {
-  const { DEFAULT_BRIEFING_CONFIG } = await import("@cadence/core/services/briefing-config");
-  const legacy = { ...DEFAULT_BRIEFING_CONFIG, version: "1.0" } as Record<string, unknown>;
-  delete legacy.recipe; delete legacy.context; delete legacy.analysis;
-  localStorage.setItem("cadence.briefing-workbench.config.v1", JSON.stringify(legacy));
-  await act(() => button("Load saved draft").click());
-  await act(() => button("Edit JSON").click());
-  const editor = container.querySelector<HTMLTextAreaElement>('textarea[aria-label="Configuration JSON editor"]')!;
-  expect(JSON.parse(editor.value)).toMatchObject({ version: "1.3", recipe: { id: "daily_brief", version: "1.0" } });
-  await act(() => change(editor, JSON.stringify({ ...DEFAULT_BRIEFING_CONFIG, recipe: { id: "other_recipe", version: "1.0" } })));
-  await act(() => button("Load into configuration 1").click());
-  expect(container.querySelector('[role="alert"]')?.textContent).toContain("Invalid configuration JSON");
-  expect(calls()).toHaveLength(0);
-  expect(maybeButton("Cancel comparison")).toBeNull();
-});
-
 describe("Daily Brief workbench: Generation (Ticket 290)", () => {
-  const select = (label: string) => container.querySelector<HTMLSelectElement>(`select[aria-label="${label}"]`)!;
-
-  it("offers only the server's values, defaults to production, and sends each candidate's choice", async () => {
-    for (const index of [1, 2]) {
-      const group = container.querySelector(`[aria-label="Generation ${index}"]`)!;
-      expect(group.querySelector("legend")?.textContent).toBe("Generation");
-      expect([...select(`Model ${index}`).options].map((option) => option.value)).toEqual(GENERATION_OPTIONS.models);
-      expect([...select(`Reasoning effort ${index}`).options].map((option) => option.value)).toEqual(GENERATION_OPTIONS.efforts);
-      expect([...select(`Prompt ${index}`).options].map((option) => option.value)).toEqual(GENERATION_OPTIONS.promptVariants);
-      expect([select(`Model ${index}`).value, select(`Reasoning effort ${index}`).value, select(`Prompt ${index}`).value]).toEqual(["bench-model-prod", "low", "layered"]);
-    }
-    await act(() => change(select("Model 2"), "bench-model-a"));
-    await act(() => change(select("Reasoning effort 2"), "high"));
-    await act(() => change(select("Prompt 2"), "consolidated"));
-    expect(calls()).toHaveLength(0);
-    await act(() => button("Run new comparison").click());
-    await vi.waitFor(() => expect(output("B").textContent).toContain("Generated candidate"));
-    expect(server.posts[0]!.generation).toEqual([GENERATION_OPTIONS.defaults, { model: "bench-model-a", effort: "high", promptVariant: "consolidated" }]);
-  });
-
   it("shows model, effort, prompt, token usage and the failure reason in each result column", async () => {
     server.results = [
       { ...ready("Generated baseline"), model: "bench-model-prod", effort: "low", promptVariant: "layered", promptRevision: "rev-layered",
@@ -598,8 +593,8 @@ describe("Daily Brief workbench: Generation (Ticket 290)", () => {
       { state: "error" as const, error: "advisor_unavailable", reason: "validation_word_limit", inspector: {}, latencyMs: 1, validation: "withheld",
         model: "bench-model-a", effort: "high", promptVariant: "consolidated", promptRevision: "rev-consolidated", usage: [] },
     ] as unknown as Result[];
-    await act(() => button("Run new comparison").click());
-    await vi.waitFor(() => expect(container.querySelector('[aria-label="Generation B"]')).not.toBeNull());
+    await click("Run new comparison");
+    await waitFor(() => expect(container.querySelector('[aria-label="Generation B"]')).not.toBeNull());
     const a = container.querySelector('[aria-label="Generation A"]')!.textContent!;
     const b = container.querySelector('[aria-label="Generation B"]')!.textContent!;
     expect(a).toContain("Model bench-model-prod · Reasoning effort low · Prompt Layered (production) (revision rev-layered)");
@@ -612,15 +607,14 @@ describe("Daily Brief workbench: Generation (Ticket 290)", () => {
   });
 
   it("marks the run stale when a generation choice changes, and reruns it as a new candidate", async () => {
-    await act(() => button("Run new comparison").click());
-    await vi.waitFor(() => expect(output("B").textContent).toContain("Generated candidate"));
+    await runComparison();
     expect(output("B").textContent).not.toContain("the draft has changed");
     const original = (server.posts[0]!.review as { candidates: Candidate[] }).candidates[1]!;
-    await act(() => change(select("Reasoning effort 2"), "medium"));
+    await set(select("Reasoning effort 2"), "medium");
     expect(output("B").textContent).toContain("the draft has changed since this run");
     expect(output("A").textContent).not.toContain("the draft has changed");
-    await act(() => button("Rerun candidate on this case").click());
-    await vi.waitFor(() => expect(server.posts).toHaveLength(2));
+    await click("Rerun candidate on this case");
+    await waitFor(() => expect(server.posts).toHaveLength(2));
     const rerun = server.posts[1]!;
     expect(rerun.generation).toEqual([{ ...GENERATION_OPTIONS.defaults, effort: "medium" }]);
     expect((rerun.review as { candidates: Candidate[] }).candidates[0]!.id).not.toBe(original.id);
@@ -631,10 +625,10 @@ describe("Daily Brief workbench: Generation (Ticket 290)", () => {
     server.generation = () => Response.json({ error: "access_denied" }, { status: 403 });
     root = createRoot(container);
     await act(() => root.render(<DailyBriefWorkbench />));
-    await vi.waitFor(() => expect(container.textContent).toContain("Generation choices unavailable (access_denied). Runs use the production model, effort and prompt."));
+    await waitFor(() => expect(container.textContent).toContain("Generation choices unavailable (access_denied). Runs use the production model, effort and prompt."));
     expect(container.querySelector('select[aria-label="Model 1"]')).toBeNull();
-    await act(() => button("Run new comparison").click());
-    await vi.waitFor(() => expect(server.posts).toHaveLength(1));
+    await click("Run new comparison");
+    await waitFor(() => expect(server.posts).toHaveLength(1));
     expect(server.posts[0]).not.toHaveProperty("generation");
   });
 });

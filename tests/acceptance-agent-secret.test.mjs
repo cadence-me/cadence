@@ -1,14 +1,15 @@
 // Ticket 254: the agent-secret wrapper, driven end to end with a fake `op` and a
 // fake macOS Keychain (`security`). The tests prove that item values and the
 // service-account token never reach stdout, stderr, files or the ledger.
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { spawnSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
+import { createRun } from '../scripts/acceptance/ledger.mjs';
 import { AGENT_VAULT, KEYCHAIN_ACCOUNT, KEYCHAIN_SERVICE, classifyOpError, parseCli, parseSecretRef, runAgentSecret, tokenFilePath } from '../scripts/acceptance/agent-secret.mjs';
 
 const SCRIPT = fileURLToPath(new URL('../scripts/acceptance/agent-secret.mjs', import.meta.url));
@@ -17,10 +18,12 @@ const sha = (text) => createHash('sha256').update(text).digest('hex');
 let root, fakebin, xdg, work, home, config, secrets;
 
 function writeExecutable(path, body) {
-  writeFileSync(path, `#!${process.execPath}\n${body}`);
+  writeFileSync(path, `#!/bin/sh\n${body}`);
   chmodSync(path, 0o755);
 }
 
+// The stubs read plain files that setup() writes into fakebin: token, vaults.json,
+// items.json, items/<item>/<field>, and the keychain-missing, truncate and leak switches.
 function setup(overrides = {}) {
   secrets = {
     token: `ops_FAKE_TOKEN_${randomBytes(12).toString('hex')}`,
@@ -34,7 +37,24 @@ function setup(overrides = {}) {
     items: { 'anthropic-api-key/credential': secrets.anthropic, 'openai-api-key/credential': secrets.openai },
     ...overrides,
   };
-  writeFileSync(join(fakebin, 'config.json'), JSON.stringify(config));
+  rmSync(join(fakebin, 'items'), { recursive: true, force: true });
+  for (const [key, value] of Object.entries(config.items)) {
+    mkdirSync(join(fakebin, 'items', key, '..'), { recursive: true });
+    writeFileSync(join(fakebin, 'items', key), value);
+  }
+  const itemList = Object.keys(config.items).map((k) => ({ id: k, title: k.split('/')[0], vault: { name: AGENT_VAULT } }));
+  const switches = {
+    token: config.token,
+    'vaults.json': JSON.stringify(config.vaults),
+    'items.json': JSON.stringify(itemList),
+    'keychain-missing': config.keychainMissing ? '1' : undefined,
+    truncate: config.truncateStore ? String(config.truncateStore) : undefined,
+    leak: config.leakOnError ? `${config.leakOnError}\n${Object.values(config.items)[0]}` : undefined,
+  };
+  for (const [name, value] of Object.entries(switches)) {
+    if (value === undefined) rmSync(join(fakebin, name), { force: true });
+    else writeFileSync(join(fakebin, name), value);
+  }
   // On non-darwin hosts (such as Ubuntu CI), the CLI reads from the XDG token file.
   const linuxDir = join(xdg, 'cadence-agent');
   const linuxToken = join(linuxDir, `${KEYCHAIN_SERVICE}.token`);
@@ -47,71 +67,84 @@ function setup(overrides = {}) {
   }
 }
 
+// The stubs are written once: macOS checks every new executable on its first run, which
+// costs more than the stub itself. Each test links them into its own fakebin.
+let stubs;
+beforeAll(() => {
+  stubs = mkdtempSync(join(tmpdir(), 'agent-secret-stubs-'));
+  // Fake Keychain: answers the exact service/account lookup with -w, and
+  // `security -i` writes with the real 4,088-byte line limit. Stored items live
+  // in fakebin/store/<service>|<account>, outside the directories the leak scan reads.
+  writeExecutable(join(stubs, 'security'), `set -f
+bin=$(dirname "$0")
+printf '[' >>"$HOME/security-calls.log"; sep=
+for arg; do printf '%s"%s"' "$sep" "$arg" >>"$HOME/security-calls.log"; sep=,; done
+printf ']\\n' >>"$HOME/security-calls.log"
+if [ "$1" = -i ]; then
+  while IFS= read -r line; do
+    [ -n "$line" ] || continue
+    [ "\${#line}" -le 4088 ] || { echo 'security: line too long' >&2; exit 1; }
+    set -- $line
+    if [ $# -ne 10 ] || [ "$1 $2 $3 $5 $7 $8 $9" != 'add-generic-password -U -s -a -T /usr/bin/security -w' ]; then
+      echo 'security: unknown command' >&2; exit 1
+    fi
+    value=\${10}
+    [ -f "$bin/truncate" ] && value=$(printf %s "$value" | cut -c "1-$(cat "$bin/truncate")")
+    printf %s "$value" >"$bin/store/$4|$6"
+  done
+  exit 0
+fi
+if [ "$1 $2 $4 $6" = 'find-generic-password -s -a -w' ]; then
+  [ -f "$bin/store/$3|$5" ] && { cat "$bin/store/$3|$5"; echo; exit 0; }
+  if [ "$3|$5" = '${KEYCHAIN_SERVICE}|${KEYCHAIN_ACCOUNT}' ] && [ ! -f "$bin/keychain-missing" ]; then cat "$bin/token"; echo; exit 0; fi
+fi
+echo 'security: SecKeychainSearchCopyNext: The specified item could not be found in the keychain.' >&2
+exit 44
+`);
+  // Fake 1Password CLI: requires the service-account token, never the desktop app.
+  // Each call logs one JSON line: args, OP_* names, whether the token matched, HOME and OP_CONFIG_DIR.
+  writeExecutable(join(stubs, 'op'), `bin=$(dirname "$0")
+token=$(cat "$bin/token")
+matches=false; [ "\${OP_SERVICE_ACCOUNT_TOKEN-}" = "$token" ] && matches=true
+{
+  printf '{"args":['; sep=
+  for arg; do printf '%s"%s"' "$sep" "$arg"; sep=,; done
+  printf '],"opVars":['; sep=
+  for name in $(env | sed -n 's/^\\(OP_[A-Za-z0-9_]*\\)=.*/\\1/p' | sort); do printf '%s"%s"' "$sep" "$name"; sep=,; done
+  printf '],"tokenMatches":%s,"home":"%s","configDir":"%s"}\\n' "$matches" "$HOME" "\${OP_CONFIG_DIR-}"
+} >>"$bin/op-calls.log"
+[ "$matches" = true ] || { echo '[ERROR] authentication required' >&2; exit 1; }
+case "$1 $2" in
+  'vault list') cat "$bin/vaults.json"; exit 0 ;;
+  'item list') cat "$bin/items.json"; exit 0 ;;
+esac
+if [ "$1" = read ]; then
+  for ref; do :; done
+  key=\${ref#'op://${AGENT_VAULT}/'}
+  [ "$key" != "$ref" ] || { echo '[ERROR] vault not found' >&2; exit 1; }
+  if [ -f "$bin/leak" ] && [ "$(head -n 1 "$bin/leak")" = "$key" ]; then
+    echo "[ERROR] boom token=$token value=$(tail -n 1 "$bin/leak")" >&2; exit 1
+  fi
+  [ -f "$bin/items/$key" ] || { echo "[ERROR] \\"\${key%%/*}\\" isn't an item in the vault" >&2; exit 1; }
+  cat "$bin/items/$key"; exit 0
+fi
+echo '[ERROR] unsupported' >&2
+exit 2
+`);
+});
+
+afterAll(() => {
+  rmSync(stubs, { recursive: true, force: true });
+});
+
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), 'agent-secret-'));
   fakebin = join(root, 'fakebin');
   xdg = join(fakebin, 'xdg');
   work = join(root, 'work');
   home = join(root, 'home');
-  for (const dir of [fakebin, xdg, work, home]) mkdirSync(dir);
-  // Fake Keychain: answers the exact service/account lookup with -w, and
-  // \`security -i\` writes with the real 4,088-byte line limit. Stored items live
-  // in fakebin/store.json, outside the directories the leak scan reads.
-  writeExecutable(join(fakebin, 'security'), `
-const { readFileSync, appendFileSync, writeFileSync, existsSync } = require('node:fs');
-const { join } = require('node:path');
-const config = JSON.parse(readFileSync(join(__dirname, 'config.json'), 'utf8'));
-const args = process.argv.slice(2);
-appendFileSync(join(process.env.HOME, 'security-calls.log'), JSON.stringify(args) + '\\n');
-const storePath = join(__dirname, 'store.json');
-const store = existsSync(storePath) ? JSON.parse(readFileSync(storePath, 'utf8')) : {};
-if (args[0] === '-i') {
-  const input = readFileSync(0, 'utf8');
-  for (const line of input.split('\\n').filter(Boolean)) {
-    if (Buffer.byteLength(line) > 4088) { process.stderr.write('security: line too long\\n'); process.exit(1); }
-    const m = /^add-generic-password -U -s (\\S+) -a (\\S+) -T \\/usr\\/bin\\/security -w (\\S+)$/.exec(line);
-    if (!m) { process.stderr.write('security: unknown command\\n'); process.exit(1); }
-    store[m[1] + '|' + m[2]] = config.truncateStore ? m[3].slice(0, config.truncateStore) : m[3];
-  }
-  writeFileSync(storePath, JSON.stringify(store));
-  process.exit(0);
-}
-if (args[0] === 'find-generic-password' && args.includes('-w')) {
-  const kept = store[args[args.indexOf('-s') + 1] + '|' + args[args.indexOf('-a') + 1]];
-  if (kept !== undefined) { process.stdout.write(kept + '\\n'); process.exit(0); }
-}
-const ok = args[0] === 'find-generic-password' && args.includes('-w')
-  && args[args.indexOf('-s') + 1] === ${JSON.stringify(KEYCHAIN_SERVICE)}
-  && args[args.indexOf('-a') + 1] === ${JSON.stringify(KEYCHAIN_ACCOUNT)};
-if (!ok || config.keychainMissing) { process.stderr.write('security: SecKeychainSearchCopyNext: The specified item could not be found in the keychain.\\n'); process.exit(44); }
-process.stdout.write(config.token + '\\n');
-`);
-  // Fake 1Password CLI: requires the service-account token, never the desktop app.
-  writeExecutable(join(fakebin, 'op'), `
-const { readFileSync, appendFileSync } = require('node:fs');
-const { join } = require('node:path');
-const config = JSON.parse(readFileSync(join(__dirname, 'config.json'), 'utf8'));
-const args = process.argv.slice(2);
-const opVars = Object.keys(process.env).filter((k) => k.startsWith('OP_')).sort();
-appendFileSync(join(__dirname, 'op-calls.log'), JSON.stringify({ args, opVars, tokenMatches: process.env.OP_SERVICE_ACCOUNT_TOKEN === config.token, home: process.env.HOME, configDir: process.env.OP_CONFIG_DIR }) + '\\n');
-if (process.env.OP_SERVICE_ACCOUNT_TOKEN !== config.token) { process.stderr.write('[ERROR] authentication required\\n'); process.exit(1); }
-if (args[0] === 'vault' && args[1] === 'list') { process.stdout.write(JSON.stringify(config.vaults)); process.exit(0); }
-if (args[0] === 'item' && args[1] === 'list') {
-  process.stdout.write(JSON.stringify(Object.keys(config.items).map((k) => ({ id: k, title: k.split('/')[0], vault: { name: ${JSON.stringify(AGENT_VAULT)} } }))));
-  process.exit(0);
-}
-if (args[0] === 'read') {
-  const ref = args[args.length - 1];
-  const prefix = 'op://' + ${JSON.stringify(AGENT_VAULT)} + '/';
-  if (!ref.startsWith(prefix)) { process.stderr.write('[ERROR] vault not found\\n'); process.exit(1); }
-  const key = ref.slice(prefix.length);
-  if (config.leakOnError === key) { process.stderr.write('[ERROR] boom token=' + config.token + ' value=' + Object.values(config.items)[0] + '\\n'); process.exit(1); }
-  if (!(key in config.items)) { process.stderr.write('[ERROR] "' + key.split('/')[0] + '" isn\\'t an item in the vault\\n'); process.exit(1); }
-  process.stdout.write(config.items[key]);
-  process.exit(0);
-}
-process.stderr.write('[ERROR] unsupported\\n'); process.exit(2);
-`);
+  for (const dir of [fakebin, xdg, work, home, join(fakebin, 'store')]) mkdirSync(dir);
+  for (const stub of ['security', 'op']) symlinkSync(join(stubs, stub), join(fakebin, stub));
   // Child: proves the values arrived, reports only hashes and OP_* names.
   writeFileSync(join(fakebin, 'child.mjs'), `
 import { writeFileSync } from 'node:fs';
@@ -134,14 +167,16 @@ afterEach(() => {
   rmSync(root, { recursive: true, force: true });
 });
 
-function run(args, extraEnv = {}, input = undefined) {
-  const env = { PATH: `${fakebin}:${process.env.PATH}`, HOME: home, XDG_CONFIG_HOME: xdg, OP_ACCOUNT: 'should-not-pass', OP_SERVICE_ACCOUNT_TOKEN: 'parent-token-should-not-pass', ...extraEnv };
-  const result = spawnSync(process.execPath, [SCRIPT, ...args], { cwd: work, env, encoding: 'utf8', input });
+const callerEnv = (extraEnv) => ({ PATH: `${fakebin}:${process.env.PATH}`, HOME: home, XDG_CONFIG_HOME: xdg, OP_ACCOUNT: 'should-not-pass', OP_SERVICE_ACCOUNT_TOKEN: 'parent-token-should-not-pass', ...extraEnv });
+
+/** The real command line, for the cases that depend on process exit or the child's inherited output. */
+function runCli(args, extraEnv = {}) {
+  const result = spawnSync(process.execPath, [SCRIPT, ...args], { cwd: work, env: callerEnv(extraEnv), encoding: 'utf8' });
   return { code: result.status, stdout: result.stdout, stderr: result.stderr };
 }
 
-async function runInProcess(args, { platform, extraEnv = {}, input = '' } = {}) {
-  const env = { PATH: `${fakebin}:${process.env.PATH}`, HOME: home, XDG_CONFIG_HOME: xdg, OP_ACCOUNT: 'should-not-pass', OP_SERVICE_ACCOUNT_TOKEN: 'parent-token-should-not-pass', ...extraEnv };
+/** runAgentSecret in this process. A child it starts inherits this process's stdio. */
+async function run(args, { platform, extraEnv = {}, input = '' } = {}) {
   let stdout = '';
   let stderr = '';
   const io = {
@@ -150,7 +185,7 @@ async function runInProcess(args, { platform, extraEnv = {}, input = '' } = {}) 
   };
   const stdin = Readable.from(input === undefined ? [] : [input]);
   stdin.isTTY = false;
-  const code = await runAgentSecret(args, { env, cwd: work, io, stdin, platform });
+  const code = await runAgentSecret(args, { env: callerEnv(extraEnv), cwd: work, io, stdin, platform });
   return { code, stdout, stderr };
 }
 
@@ -185,7 +220,7 @@ function opCalls() {
 
 describe('agent-secret op isolation', () => {
   it('runs op with a private HOME and config folder, never the caller\'s HOME, and removes it afterwards', () => {
-    const result = run(['--check', '--env', 'ANTHROPIC_API_KEY=anthropic-api-key']);
+    const result = runCli(['--check', '--env', 'ANTHROPIC_API_KEY=anthropic-api-key']);
     expect(result.code).toBe(0);
     const calls = opCalls();
     expect(calls.length).toBeGreaterThan(0);
@@ -201,7 +236,7 @@ describe('agent-secret op isolation', () => {
 describe('agent-secret wrapper', () => {
   it('passes values to the child through the environment and never prints or writes them', () => {
     const out = join(work, 'child.json');
-    const result = run(['--run', 'runs/r1', '--caller', 'ticket-251-runner', '--env', 'ANTHROPIC_API_KEY=anthropic-api-key', '--env', 'OPENAI_API_KEY=op://Cadence Agents/openai-api-key/credential', '--', process.execPath, join(fakebin, 'child.mjs'), out, 'extra']);
+    const result = runCli(['--run', 'runs/r1', '--caller', 'ticket-251-runner', '--env', 'ANTHROPIC_API_KEY=anthropic-api-key', '--env', 'OPENAI_API_KEY=op://Cadence Agents/openai-api-key/credential', '--', process.execPath, join(fakebin, 'child.mjs'), out, 'extra']);
     expect(result.code).toBe(0);
     expect(result.stdout).toContain('child ran');
     expect(result.stderr).toContain('child stderr line');
@@ -232,9 +267,9 @@ describe('agent-secret wrapper', () => {
     expectNoLeak(result);
   });
 
-  it('refuses items outside the agent vault before calling op or the Keychain', () => {
+  it('refuses items outside the agent vault before calling op or the Keychain', async () => {
     for (const ref of ['op://Cadence/mcp-signing-key/private key', 'op://Personal/anthropic/credential', 'op://Private/x/y', 'a/b/c', 'item?attribute=otp']) {
-      const result = run(['--env', `ANTHROPIC_API_KEY=${ref}`, '--', process.execPath, '-e', 'process.exit(0)']);
+      const result = await run(['--env', `ANTHROPIC_API_KEY=${ref}`, '--', process.execPath, '-e', 'process.exit(0)']);
       expect(result.code, ref).toBe(3);
       expect(result.stderr).toContain('refused ANTHROPIC_API_KEY');
       expectNoLeak(result);
@@ -249,12 +284,12 @@ describe('agent-secret wrapper', () => {
     for (const line of lines) expect(JSON.stringify(line)).not.toMatch(/mcp-signing-key|Personal|Private|otp/);
   });
 
-  it('refuses a raw key passed as the item reference and never logs or echoes it', () => {
+  it('refuses a raw key passed as the item reference and never logs or echoes it', async () => {
     const longKey = `sk-ant-api03-${randomBytes(48).toString('base64url')}`;
     const secretPart = (ref) => ref.replace(/^op:\/\//, '').split('/').find((p) => p.length > 20);
     const refs = [secrets.anthropic, `${secrets.openai}/credential`, longKey, `op://${secrets.anthropic}/x/y`, `op://${AGENT_VAULT}/${secrets.openai}`, `ghp_${randomBytes(18).toString('hex')}`];
     for (const ref of refs) {
-      const result = run(['--run', 'runs/raw', '--env', `ANTHROPIC_API_KEY=${ref}`, '--', process.execPath, '-e', 'process.exit(0)']);
+      const result = await run(['--run', 'runs/raw', '--env', `ANTHROPIC_API_KEY=${ref}`, '--', process.execPath, '-e', 'process.exit(0)']);
       expect(result.code, ref).toBe(3);
       expect(result.stderr).toContain('refused ANTHROPIC_API_KEY');
       expect(result.stderr).not.toContain(secretPart(ref));
@@ -267,17 +302,17 @@ describe('agent-secret wrapper', () => {
     expect(existsSync(join(home, 'security-calls.log'))).toBe(false);
   });
 
-  it('refuses reserved environment names', () => {
+  it('refuses reserved environment names', async () => {
     for (const name of ['PATH', 'NODE_OPTIONS', 'OP_SERVICE_ACCOUNT_TOKEN', 'DYLD_INSERT_LIBRARIES']) {
-      const result = run(['--env', `${name}=anthropic-api-key`, '--', process.execPath, '-e', '0']);
+      const result = await run(['--env', `${name}=anthropic-api-key`, '--', process.execPath, '-e', '0']);
       expect(result.code, name).toBe(3);
     }
     expect(opCalls()).toEqual([]);
   });
 
-  it('stops without calling op when the Keychain has no token', () => {
+  it('stops without calling op when the Keychain has no token', async () => {
     setup({ keychainMissing: true });
-    const result = run(['--env', 'ANTHROPIC_API_KEY=anthropic-api-key', '--', process.execPath, join(fakebin, 'child.mjs'), join(work, 'child.json')]);
+    const result = await run(['--env', 'ANTHROPIC_API_KEY=anthropic-api-key', '--', process.execPath, join(fakebin, 'child.mjs'), join(work, 'child.json')]);
     expect(result.code).toBe(4);
     expect(result.stderr).toContain('docs/qa/agent-secrets.md');
     expect(result.stderr).not.toContain('SecKeychain');
@@ -288,17 +323,17 @@ describe('agent-secret wrapper', () => {
     expectNoLeak(result);
   });
 
-  it('does not relay op errors, even if op prints the token or a value', () => {
+  it('does not relay op errors, even if op prints the token or a value', async () => {
     setup({ leakOnError: 'openai-api-key/credential' });
-    const result = run(['--env', 'ANTHROPIC_API_KEY=anthropic-api-key', '--env', 'OPENAI_API_KEY=openai-api-key', '--', process.execPath, join(fakebin, 'child.mjs'), join(work, 'child.json')]);
+    const result = await run(['--env', 'ANTHROPIC_API_KEY=anthropic-api-key', '--env', 'OPENAI_API_KEY=openai-api-key', '--', process.execPath, join(fakebin, 'child.mjs'), join(work, 'child.json')]);
     expect(result.code).toBe(5);
     expect(result.stderr).toContain('could not read "openai-api-key/credential"');
     expect(existsSync(join(work, 'child.json'))).toBe(false);
     expectNoLeak(result);
   });
 
-  it('reports a missing item by name and does not start the child', () => {
-    const result = run(['--env', 'ANTHROPIC_API_KEY=missing-item', '--', process.execPath, join(fakebin, 'child.mjs'), join(work, 'child.json')]);
+  it('reports a missing item by name and does not start the child', async () => {
+    const result = await run(['--env', 'ANTHROPIC_API_KEY=missing-item', '--', process.execPath, join(fakebin, 'child.mjs'), join(work, 'child.json')]);
     expect(result.code).toBe(5);
     expect(result.stderr).toContain('(item_not_found)');
     const [line] = ledgerLines(join(work, '.intent/acceptance/secret-access.jsonl'));
@@ -306,8 +341,8 @@ describe('agent-secret wrapper', () => {
     expectNoLeak(result);
   });
 
-  it('defaults the caller to the command name and propagates the child exit code', () => {
-    const result = run(['--run', 'runs/r2', '--env', 'ANTHROPIC_API_KEY=anthropic-api-key', '--', process.execPath, join(fakebin, 'child.mjs'), join(work, 'child.json')], { CHILD_EXIT: '7' });
+  it('defaults the caller to the command name and propagates the child exit code', async () => {
+    const result = await run(['--run', 'runs/r2', '--env', 'ANTHROPIC_API_KEY=anthropic-api-key', '--', process.execPath, '-e', 'process.exit(Number(process.env.CHILD_EXIT))'], { extraEnv: { CHILD_EXIT: '7' } });
     expect(result.code).toBe(7);
     expect(ledgerLines(join(work, 'runs/r2/events.jsonl'))[0]).toMatchObject({ outcome: 'ok', caller: 'node' });
     expectNoLeak(result);
@@ -339,9 +374,9 @@ writeFileSync(report, JSON.stringify(seen));
     return path;
   };
 
-  it('leaves a new --run folder for the runner to create, then files its access lines there', () => {
+  it('leaves a new --run folder for the runner to create, then files its access lines there', async () => {
     const report = join(work, 'runner.json');
-    const result = run(['--run', 'runs/t1-new', '--caller', 'client-runners', '--env', 'ANTHROPIC_API_KEY=anthropic-api-key', '--env', 'OPENAI_API_KEY=openai-api-key', '--',
+    const result = await run(['--run', 'runs/t1-new', '--caller', 'client-runners', '--env', 'ANTHROPIC_API_KEY=anthropic-api-key', '--env', 'OPENAI_API_KEY=openai-api-key', '--',
       process.execPath, runnerChild(), report, join(work, 'runs'), 't1-new']);
     expect(result.code).toBe(0);
     expect(JSON.parse(readFileSync(report, 'utf8'))).toEqual({ folderBefore: false, pendingBefore: true, secretLinesWhileRunning: 0 });
@@ -353,11 +388,10 @@ writeFileSync(report, JSON.stringify(seen));
     expectNoLeak(result);
   });
 
-  it('appends straight to an existing run folder, as on a resume', () => {
+  it('appends straight to an existing run folder, as on a resume', async () => {
     const report = join(work, 'runner.json');
-    const setupRun = spawnSync(process.execPath, ['--input-type=module', '-e', `const { createRun } = await import(${JSON.stringify(LEDGER)}); createRun({ target: 'local', runId: 't1-old', root: ${JSON.stringify(join(work, 'runs'))}, gitSha: null }).close();`]);
-    expect(setupRun.status).toBe(0);
-    const result = run(['--run', 'runs/t1-old', '--env', 'ANTHROPIC_API_KEY=anthropic-api-key', '--', process.execPath, runnerChild(), report, join(work, 'runs'), 't1-old', 'resume']);
+    createRun({ target: 'local', runId: 't1-old', root: join(work, 'runs'), gitSha: null }).close();
+    const result = await run(['--run', 'runs/t1-old', '--env', 'ANTHROPIC_API_KEY=anthropic-api-key', '--', process.execPath, runnerChild(), report, join(work, 'runs'), 't1-old', 'resume']);
     expect(result.code).toBe(0);
     expect(JSON.parse(readFileSync(report, 'utf8'))).toEqual({ folderBefore: true, pendingBefore: false, secretLinesWhileRunning: 1 });
     expect(ledgerLines(join(work, 'runs/t1-old/events.jsonl')).map((l) => l.type)).toEqual(['secret_access', 'runner_event']);
@@ -365,16 +399,16 @@ writeFileSync(report, JSON.stringify(seen));
     expectNoLeak(result);
   });
 
-  it('keeps the access lines in the run folder when the child fails before creating it', () => {
-    const result = run(['--run', 'runs/t1-crash', '--env', 'ANTHROPIC_API_KEY=anthropic-api-key', '--', process.execPath, '-e', 'process.exit(3)']);
+  it('keeps the access lines in the run folder when the child fails before creating it', async () => {
+    const result = await run(['--run', 'runs/t1-crash', '--env', 'ANTHROPIC_API_KEY=anthropic-api-key', '--', process.execPath, '-e', 'process.exit(3)']);
     expect(result.code).toBe(3);
     expect(ledgerLines(join(work, 'runs/t1-crash/events.jsonl'))).toMatchObject([{ type: 'secret_access', outcome: 'ok', env: 'ANTHROPIC_API_KEY' }]);
     expect(existsSync(join(work, 'runs/t1-crash.secret-access.jsonl'))).toBe(false);
     expectNoLeak(result);
   });
 
-  it('--check prints vault and item names only and needs no item value', () => {
-    const result = run(['--check', '--env', 'ANTHROPIC_API_KEY=anthropic-api-key']);
+  it('--check prints vault and item names only and needs no item value', async () => {
+    const result = await run(['--check', '--env', 'ANTHROPIC_API_KEY=anthropic-api-key']);
     expect(result.code).toBe(0);
     expect(result.stdout).toContain(`service account vaults: ${AGENT_VAULT}`);
     expect(result.stdout).toContain('ANTHROPIC_API_KEY=anthropic-api-key/credential: item present');
@@ -382,23 +416,23 @@ writeFileSync(report, JSON.stringify(seen));
     expectNoLeak(result);
   });
 
-  it('--check fails when the service account can reach an owner vault', () => {
+  it('--check fails when the service account can reach an owner vault', async () => {
     setup({ vaults: [{ id: 'v1', name: AGENT_VAULT }, { id: 'v2', name: 'Cadence' }] });
-    const result = run(['--check']);
+    const result = await run(['--check']);
     expect(result.code).toBe(6);
     expect(result.stderr).toContain('can reach other vaults (Cadence)');
     expectNoLeak(result);
   });
 
-  it('rejects malformed command lines with usage errors', () => {
-    expect(run(['--env', 'ANTHROPIC_API_KEY=anthropic-api-key']).code).toBe(2);
-    expect(run(['--', 'node']).code).toBe(2);
-    expect(run(['--env', 'A=x', '--env', 'A=y', '--', 'node']).code).toBe(2);
-    expect(run(['--bogus', '--', 'node']).code).toBe(2);
+  it('rejects malformed command lines with usage errors', async () => {
+    expect(runCli(['--env', 'ANTHROPIC_API_KEY=anthropic-api-key']).code).toBe(2);
+    expect((await run(['--', 'node'])).code).toBe(2);
+    expect((await run(['--env', 'A=x', '--env', 'A=y', '--', 'node'])).code).toBe(2);
+    expect((await run(['--bogus', '--', 'node'])).code).toBe(2);
     expect(opCalls()).toEqual([]);
   });
 
-  it('never prints argument values in usage errors, even a raw key in the wrong place', () => {
+  it('never prints argument values in usage errors, even a raw key in the wrong place', async () => {
     // Alphanumeric and hyphenated keys pass a printable-label check, so the
     // message must not echo the argument at all.
     const child = ['--', process.execPath, '-e', '0'];
@@ -415,7 +449,7 @@ writeFileSync(report, JSON.stringify(seen));
       [upperKey, ['--env', `${upperKey}=openai-api-key`, '--env', `${upperKey}=openai-api-key`, ...child]],
     ];
     for (const [key, args] of cases) {
-      const result = run(args);
+      const result = await run(args);
       expect(result.code).toBe(2);
       expect(result.stderr.includes(key), 'key echoed to stderr').toBe(false);
       expect(result.stdout.includes(key), 'key echoed to stdout').toBe(false);
@@ -428,10 +462,7 @@ writeFileSync(report, JSON.stringify(seen));
 describe('agent-secret --store-token (setup step 5)', () => {
   // A realistic service-account token: ops_ plus base64url, well over the prompt's 128 bytes.
   const fakeToken = () => `ops_${randomBytes(1200).toString('base64url')}`;
-  const stored = () => {
-    const path = join(fakebin, 'store.json');
-    return existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : {};
-  };
+  const stored = () => Object.fromEntries(readdirSync(join(fakebin, 'store')).map((key) => [key, readFileSync(join(fakebin, 'store', key), 'utf8')]));
   const securityCalls = () => {
     const path = join(home, 'security-calls.log');
     return existsSync(path) ? readFileSync(path, 'utf8') : '';
@@ -447,7 +478,7 @@ describe('agent-secret --store-token (setup step 5)', () => {
   it('stores a token over 1,500 characters from stdin, untruncated, under the service and account the wrapper reads', async () => {
     const token = fakeToken();
     expect(token.length).toBeGreaterThan(1500);
-    const result = await runInProcess(['--store-token'], { platform: 'darwin', input: `${token}\n` });
+    const result = await run(['--store-token'], { platform: 'darwin', input: `${token}\n` });
     expect(result.code).toBe(0);
     expect(stored()[`${KEYCHAIN_SERVICE}|${KEYCHAIN_ACCOUNT}`]).toBe(token);
     expect(result.stdout).toContain(`stored ${token.length} characters; read back ${token.length}`);
@@ -457,8 +488,8 @@ describe('agent-secret --store-token (setup step 5)', () => {
     expectTokenNowhere(result, token);
     // The wrapper then reads the same item.
     setup({ token: 'unused' });
-    writeFileSync(join(fakebin, 'store.json'), JSON.stringify({ [`${KEYCHAIN_SERVICE}|${KEYCHAIN_ACCOUNT}`]: token }));
-    const check = await runInProcess(['--check'], { platform: 'darwin', input: '' });
+    writeFileSync(join(fakebin, 'store', `${KEYCHAIN_SERVICE}|${KEYCHAIN_ACCOUNT}`), token);
+    const check = await run(['--check'], { platform: 'darwin', input: '' });
     expect(check.stdout).toContain('token: present in the Keychain');
   });
 
@@ -468,7 +499,7 @@ describe('agent-secret --store-token (setup step 5)', () => {
       `ops_${'A'.repeat(4000)}`, `${fakeToken()}\n${fakeToken()}`,
     ];
     for (const input of bad) {
-      const result = await runInProcess(['--store-token'], { platform: 'darwin', input });
+      const result = await run(['--store-token'], { platform: 'darwin', input });
       expect(result.code, input.slice(0, 12)).toBe(7);
       expect(result.stderr).toContain('agent-secret:');
       for (const part of input.split(/\s+/)) if (part.length > 12) expect(result.stderr + result.stdout).not.toContain(part.slice(4, 30));
@@ -480,7 +511,7 @@ describe('agent-secret --store-token (setup step 5)', () => {
   it('fails when the read-back length differs, as a prompt-truncated write would', async () => {
     setup({ truncateStore: 128 });
     const token = fakeToken();
-    const result = await runInProcess(['--store-token'], { platform: 'darwin', input: token });
+    const result = await run(['--store-token'], { platform: 'darwin', input: token });
     expect(result.code).toBe(8);
     expect(result.stderr).toContain(`read back 128 characters, expected ${token.length}`);
     expectTokenNowhere(result, token);
@@ -488,11 +519,11 @@ describe('agent-secret --store-token (setup step 5)', () => {
 
   it('accepts a throwaway Keychain service for tests and refuses it elsewhere', async () => {
     const token = fakeToken();
-    expect((await runInProcess(['--store-token', '--keychain-service', 'cadence-agent-1password-throwaway'], { platform: 'darwin', input: token })).code).toBe(0);
+    expect((await run(['--store-token', '--keychain-service', 'cadence-agent-1password-throwaway'], { platform: 'darwin', input: token })).code).toBe(0);
     expect(stored()['cadence-agent-1password-throwaway|service-account-token']).toBe(token);
-    expect((await runInProcess(['--store-token', '--keychain-service', 'Bad Name'], { platform: 'darwin', input: token })).code).toBe(2);
-    expect((await runInProcess(['--keychain-service', 'x', '--', 'node'], { platform: 'darwin' })).code).toBe(2);
-    expect((await runInProcess(['--store-token', '--env', 'A=anthropic-api-key'], { platform: 'darwin', input: token })).code).toBe(2);
+    expect((await run(['--store-token', '--keychain-service', 'Bad Name'], { platform: 'darwin', input: token })).code).toBe(2);
+    expect((await run(['--keychain-service', 'x', '--', 'node'], { platform: 'darwin' })).code).toBe(2);
+    expect((await run(['--store-token', '--env', 'A=anthropic-api-key'], { platform: 'darwin', input: token })).code).toBe(2);
   });
 
   it('documents step 5 without the truncating prompt, with the npm path, a Terminal one-liner and a redo line', () => {
@@ -548,7 +579,7 @@ describe('agent-secret Linux token file store', () => {
   it('stores a token to a mode-0600 file in a mode-0700 directory and reads it back in --check', async () => {
     const linuxXdg = join(root, 'linux-xdg');
     const token = fakeToken();
-    const stored = await runInProcess(['--store-token'], { platform: 'linux', extraEnv: { XDG_CONFIG_HOME: linuxXdg }, input: `${token}\n` });
+    const stored = await run(['--store-token'], { platform: 'linux', extraEnv: { XDG_CONFIG_HOME: linuxXdg }, input: `${token}\n` });
     expect(stored.code).toBe(0);
     const expectedPath = join(linuxXdg, 'cadence-agent', `${KEYCHAIN_SERVICE}.token`);
     expect(stored.stdout).toContain(`stored ${token.length} characters; read back ${token.length}`);
@@ -561,7 +592,7 @@ describe('agent-secret Linux token file store', () => {
     expect(existsSync(join(home, 'security-calls.log'))).toBe(false);
 
     setup({ token });
-    const check = await runInProcess(['--check', '--env', 'ANTHROPIC_API_KEY=anthropic-api-key'], { platform: 'linux', extraEnv: { XDG_CONFIG_HOME: linuxXdg } });
+    const check = await run(['--check', '--env', 'ANTHROPIC_API_KEY=anthropic-api-key'], { platform: 'linux', extraEnv: { XDG_CONFIG_HOME: linuxXdg } });
     expect(check.code).toBe(0);
     expect(check.stdout).toContain(`token: present in ${expectedPath}`);
     expect(check.stdout).toContain(`service account vaults: ${AGENT_VAULT}`);
@@ -572,10 +603,10 @@ describe('agent-secret Linux token file store', () => {
   it('refuses to read a Linux token file whose permissions are group- or world-accessible', async () => {
     const linuxXdg = join(root, 'linux-loose');
     const token = fakeToken();
-    expect((await runInProcess(['--store-token'], { platform: 'linux', extraEnv: { XDG_CONFIG_HOME: linuxXdg }, input: token })).code).toBe(0);
+    expect((await run(['--store-token'], { platform: 'linux', extraEnv: { XDG_CONFIG_HOME: linuxXdg }, input: token })).code).toBe(0);
     const filePath = join(linuxXdg, 'cadence-agent', `${KEYCHAIN_SERVICE}.token`);
     chmodSync(filePath, 0o644);
-    const result = await runInProcess(['--check'], { platform: 'linux', extraEnv: { XDG_CONFIG_HOME: linuxXdg } });
+    const result = await run(['--check'], { platform: 'linux', extraEnv: { XDG_CONFIG_HOME: linuxXdg } });
     expect(result.code).toBe(4);
     expect(result.stderr).toContain('chmod 600');
     expect(result.stderr).not.toContain(token);
@@ -584,7 +615,7 @@ describe('agent-secret Linux token file store', () => {
 
   it('stops with exit 4 when the Linux token file is missing', async () => {
     const linuxXdg = join(root, 'linux-empty');
-    const result = await runInProcess(['--check'], { platform: 'linux', extraEnv: { XDG_CONFIG_HOME: linuxXdg } });
+    const result = await run(['--check'], { platform: 'linux', extraEnv: { XDG_CONFIG_HOME: linuxXdg } });
     expect(result.code).toBe(4);
     expect(result.stderr).toContain('docs/qa/agent-secrets.md');
     expect(opCalls()).toEqual([]);
@@ -593,7 +624,7 @@ describe('agent-secret Linux token file store', () => {
   it('supports --keychain-service for named token files on Linux', async () => {
     const linuxXdg = join(root, 'linux-named');
     const token = fakeToken();
-    const res = await runInProcess(['--store-token', '--keychain-service', 'cadence-agent-1password-throwaway'], { platform: 'linux', extraEnv: { XDG_CONFIG_HOME: linuxXdg }, input: token });
+    const res = await run(['--store-token', '--keychain-service', 'cadence-agent-1password-throwaway'], { platform: 'linux', extraEnv: { XDG_CONFIG_HOME: linuxXdg }, input: token });
     expect(res.code).toBe(0);
     expect(existsSync(join(linuxXdg, 'cadence-agent', 'cadence-agent-1password-throwaway.token'))).toBe(true);
   });

@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { INTEGRATION_FORBIDDEN_OUTPUT_FIELD_FRAGMENTS, validateOperationOutput } from "@cadence/core/integration";
 import { readOperationHandlers, type ReadOperationName } from "@/lib/integrations/operations/read";
 import type { IntegrationContext } from "@/lib/integrations/request-context";
-import type { BehaviorWithCategory } from "@/lib/db/behaviors.repo";
+import type { AppSupabaseClient, BehaviorWithCategory } from "@/lib/db/behaviors.repo";
 import type { Occurrence } from "@/lib/types/database";
 import { getIntegrationDay } from "@/lib/services/integration-day.service";
 import { periodsOverlappingRange, type PeriodRecord } from "@cadence/core/resolvers/period.resolver";
@@ -496,5 +496,38 @@ describe("integration read handlers", () => {
       expect(fetched.value.metadata).not.toHaveProperty("behavior_id");
       expect(await readOperationHandlers.fetch(context, { id: `period:${id(99)}` })).toMatchObject({ ok: false, error: { code: "not_found" } });
     });
+  });
+});
+
+function clientWithRows(count: number) {
+  const rows = Array.from({ length: count }, (_, id) => ({ id: String(id) }));
+  const query = {
+    select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(), gte: vi.fn().mockReturnThis(),
+    lte: vi.fn().mockReturnThis(), order: vi.fn().mockReturnThis(),
+    range: vi.fn(async (from: number, through: number) => ({ data: rows.slice(from, through + 1), error: null })),
+  };
+  return { query, client: { from: vi.fn(() => query) } as unknown as AppSupabaseClient };
+}
+
+// The service tests above mock this repository; these use the real one.
+describe("integration read repository", () => {
+  const repo = () => vi.importActual<typeof import("@/lib/db/integration-read.repo")>("@/lib/db/integration-read.repo");
+  it("reads beyond PostgREST's page cap with owner and range filters on every page", async () => {
+    const { client, query } = clientWithRows(1001);
+    const { readIntegrationOccurrences } = await repo();
+    expect(await readIntegrationOccurrences(client, "user-a", { startLocalDate: "2026-03-01", endLocalDate: "2026-03-31" })).toHaveLength(1001);
+    expect(query.eq.mock.calls).toEqual([["user_id", "user-a"], ["user_id", "user-a"]]);
+    expect(query.gte.mock.calls).toEqual([["local_date", "2026-03-01"], ["local_date", "2026-03-01"]]);
+    expect(query.lte.mock.calls).toEqual([["local_date", "2026-03-31"], ["local_date", "2026-03-31"]]);
+    expect(query.range.mock.calls).toEqual([[0, 999], [1000, 1999]]);
+    expect(query.order).toHaveBeenCalledWith("id");
+  });
+  it("does not silently cap categories and propagates read failures", async () => {
+    const { client, query } = clientWithRows(1001);
+    const { readIntegrationCategories } = await repo();
+    expect(await readIntegrationCategories(client, "user-a")).toHaveLength(1001);
+    expect(query.eq).toHaveBeenCalledWith("user_id", "user-a");
+    query.range.mockRejectedValueOnce(new Error("database unavailable"));
+    await expect(readIntegrationCategories(client, "user-a")).rejects.toThrow("database unavailable");
   });
 });

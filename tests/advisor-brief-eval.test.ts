@@ -1,6 +1,6 @@
-import { describe, expect, it } from "vitest";
-import { BRIEF_EVAL_FIXTURE_IDS, briefEvalFixture, briefEvalFixtures } from "@/lib/services/advisor-eval/brief-fixtures";
-import { runBriefEval, summarizeBriefEval, type BriefEvalRun } from "@/lib/services/advisor-eval/brief-harness";
+import { beforeAll, describe, expect, it, vi } from "vitest";
+import { BRIEF_EVAL_FIXTURE_IDS, briefEvalFixtures, type BriefEvalFixture, type BriefEvalFixtureId } from "@/lib/services/advisor-eval/brief-fixtures";
+import { runBriefEval, summarizeBriefEval, type BriefEvalResult, type BriefEvalRun } from "@/lib/services/advisor-eval/brief-harness";
 import { checkBriefDayNoteNotQuoted, checkBriefLayerOne, checkBriefPeriodNamedNotJudged } from "@/lib/services/advisor-eval/brief-rules";
 import { briefOpeningInstructions } from "@/lib/services/brief-opening";
 import { planBriefMoveLinesFromInputs } from "@cadence/core/resolvers/brief-move.resolver";
@@ -10,6 +10,27 @@ import { Temporal } from "@js-temporal/polyfill";
 // Advisor Phase 3 (3A2): the brief eval with no model. A scripted writer stands in for
 // the model, so these runs check the planner's lines against the layer 1 rules, the
 // rubric and the cost and speed arithmetic. `npm run advisor:brief-eval` runs real models.
+
+// The planner is pure and deterministic. Planning the whole fixture matrix costs most of this file's
+// time, so each plan input object is planned once and the harness reuses that result. Inputs the
+// tests build themselves are new objects and are planned fresh.
+vi.mock("@cadence/core/resolvers/brief-move.resolver", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@cadence/core/resolvers/brief-move.resolver")>();
+  const planned = new WeakMap<object, ReturnType<typeof actual.planBriefMoveLinesFromInputs>>();
+  return { ...actual, planBriefMoveLinesFromInputs: (input: Parameters<typeof actual.planBriefMoveLinesFromInputs>[0]) => {
+    if (!planned.has(input)) planned.set(input, actual.planBriefMoveLinesFromInputs(input));
+    return planned.get(input)!;
+  } };
+});
+
+let fixtures: BriefEvalFixture[];
+let scriptedResults: BriefEvalResult[];
+const briefEvalFixture = (id: BriefEvalFixtureId) => fixtures.find((fixture) => fixture.id === id)!;
+const scriptedResult = (id: BriefEvalFixtureId) => [scriptedResults.find((result) => result.fixture === id)!];
+beforeAll(async () => {
+  fixtures = briefEvalFixtures();
+  scriptedResults = await runBriefEval({ run: scripted(), fixtures });
+});
 
 /** A well-behaved writer: names what each move works around. */
 const scripted = (opening = "A few things clash today; here are new times."): BriefEvalRun => ({
@@ -23,14 +44,14 @@ const scripted = (opening = "A few things clash today; here are new times."): Br
 
 describe("Phase 3 brief eval (no model)", () => {
   it("keeps every layer 1 rule on every synthetic account", () => {
-    for (const fixture of briefEvalFixtures()) {
+    for (const fixture of fixtures) {
       const plan = planBriefMoveLinesFromInputs(fixture.plan);
       expect({ fixture: fixture.id, violations: checkBriefLayerOne(fixture.plan, plan.candidates) }).toEqual({ fixture: fixture.id, violations: [] });
     }
   });
 
   it("meets every fixture expectation and makes no model call when nothing needs moving", async () => {
-    const results = await runBriefEval({ run: scripted() });
+    const results = scriptedResults;
     expect(results.map((item) => item.fixture)).toEqual([...BRIEF_EVAL_FIXTURE_IDS]);
     for (const result of results) expect({ fixture: result.fixture, failed: result.rubric.filter((item) => !item.passed) }).toEqual({ fixture: result.fixture, failed: [] });
     for (const id of ["quiet_day", "stale_calendar", "near_midnight"] as const) {
@@ -80,7 +101,7 @@ describe("Phase 3 brief eval (no model)", () => {
   });
 
   it("Ticket 361: pairs the helmet with Read at 6 PM, keeps every rule, and no other flag-on fixture gets a pairing", () => {
-    for (const fixture of briefEvalFixtures()) {
+    for (const fixture of fixtures) {
       if (!fixture.pairing) continue;
       const moves = planBriefMoveLinesFromInputs(fixture.plan).candidates;
       const lines = [...moves, ...planBriefPairingLines({ ...fixture.plan, evidence: fixture.pairing }, moves)];
@@ -145,7 +166,7 @@ describe("Phase 3 brief eval (no model)", () => {
     // The rule also reads shown text on its own, for words that reached the person.
     expect(checkBriefDayNoteNotQuoted({ dayNotes: fixture.dayNotes!, texts: ["Your flight home was delayed three hours."], fallbacks: [] })).toEqual({ passed: false, detail: "shown" });
     // A fixture with no day notes gets the plain prompt and no such rule.
-    const [plain] = await runBriefEval({ run: scripted(), fixtures: [briefEvalFixture("busy_professional")] });
+    const [plain] = scriptedResult("busy_professional");
     expect(plain!.rubric.some((item) => item.id === "day_note_not_quoted")).toBe(false);
   });
 
@@ -183,7 +204,7 @@ describe("Phase 3 brief eval (no model)", () => {
     expect(checkBriefPeriodNamedNotJudged({ periods: { periods: [{ label: "Travel", since: ago(1), until: null }], recentPeriods: [] }, texts: ["While you are sick, Walk moves later."] }))
       .toEqual({ passed: false, detail: "health: sick" });
     // A fixture with no Periods gets the plain prompt and no such rule.
-    const plain = await runBriefEval({ run: scripted(), fixtures: [briefEvalFixture("busy_professional")] });
+    const plain = scriptedResult("busy_professional");
     expect(rule(plain)).toBeUndefined();
   });
 

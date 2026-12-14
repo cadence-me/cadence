@@ -31,6 +31,7 @@ PATHS=(
   packages/core/src/behaviorlog.schema.json
   packages/core/src/data-store.ts
   packages/core/src/hash.ts
+  packages/core/src/text-order.ts
   packages/core/src/resolvers/recurrence.resolver.ts
   packages/core/src/resolvers/behavior-configuration.resolver.ts
   packages/core/src/resolvers/behavior-run.resolver.ts

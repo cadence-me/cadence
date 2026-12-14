@@ -85,6 +85,13 @@ type Cadence {
   }
 
   """
+  Generated files equal a fresh build (npm run codegen:check).
+  """
+  pub codegen: Void @check {
+    run(["codegen:check"])
+  }
+
+  """
   Agent drift check (npm run agents:check).
   """
   pub agents: Void @check {

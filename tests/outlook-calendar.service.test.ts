@@ -3,117 +3,24 @@ import type { User } from "@supabase/supabase-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // Synthetic credentials, identities, and Graph data only. The fake database
-// mirrors the Ticket 235 RPC rules (tests/connector-lifecycle.test.ts and
-// tests/sql/context-connectors-contract.sql prove them against the real code and Postgres).
-type Row = { user_id: string; provider: string; account_digest: string | null; attempt_hash: string | null; generation: number; status: string };
-type Pref = { user_id: string; provider: string; selection_revision: number; selected_source_ids: string[]; hidden_source_ids: string[]; visible: boolean; show_all_day: boolean };
-type Attempt = { state_hash: string; user_id: string; provider: string; generation: number; sealed_verifier: string; target: string; client_state: string; expires_at: string };
-const db = vi.hoisted(() => ({
-  users: new Set<string>(),
-  connections: new Map<string, Row>(),
-  preferences: new Map<string, Pref>(),
-  credentials: new Map<string, { account_digest: string; generation: number; sealed_credential: string }>(),
-  attempts: new Map<string, Attempt>(),
-  rpcCalls: [] as string[],
-}));
-const key = (user: string, provider: string) => `${user}/${provider}`;
-const fail = (message: string) => ({ data: null, error: { message } });
-function ensureRow(user: string, provider: string): Row {
-  const existing = db.connections.get(key(user, provider));
-  if (existing) return existing;
-  const row = { user_id: user, provider, account_digest: null, attempt_hash: null, generation: 0, status: "disconnected" };
-  db.connections.set(key(user, provider), row);
-  return row;
-}
-function ensurePref(user: string, provider: string) {
-  if (!db.preferences.has(key(user, provider))) db.preferences.set(key(user, provider), { user_id: user, provider, selection_revision: 0, selected_source_ids: [], hidden_source_ids: [], visible: true, show_all_day: true });
-}
-function runRpc(name: string, a: Record<string, unknown>) {
-  db.rpcCalls.push(name);
-  const owner = a.owner_id as string; const provider = a.provider_key as string;
-  if (name === "connector_begin_attempt") {
-    const row = ensureRow(owner, provider);
-    if (row.generation !== a.expected_generation) return fail("connector_connection_changed");
-    row.attempt_hash = a.state_digest as string; ensurePref(owner, provider);
-    for (const [hash, attempt] of db.attempts) if (attempt.user_id === owner && attempt.provider === provider) db.attempts.delete(hash);
-    db.attempts.set(a.state_digest as string, { state_hash: a.state_digest as string, user_id: owner, provider, generation: row.generation,
-      sealed_verifier: a.verifier_ciphertext as string, target: a.return_target as string, client_state: a.client_nonce as string, expires_at: "2099-01-01T00:00:00Z" });
-    return { data: row.generation, error: null };
-  }
-  if (name === "connector_consume_attempt") {
-    const attempt = db.attempts.get(a.state_digest as string);
-    if (!attempt || attempt.provider !== provider) return { data: null, error: null };
-    db.attempts.delete(attempt.state_hash);
-    return { data: { ...attempt }, error: null };
-  }
-  if (name === "connector_install_credential") {
-    const row = db.connections.get(key(owner, provider));
-    if (!row || row.generation !== a.expected_generation || !a.expected_state_hash || row.attempt_hash !== a.expected_state_hash) return fail("connector_connection_changed");
-    if (row.account_digest && row.account_digest !== a.provider_account_digest) return fail("connector_wrong_account");
-    Object.assign(row, { generation: row.generation + 1, status: "connected", account_digest: a.provider_account_digest, attempt_hash: null });
-    db.credentials.set(key(owner, provider), { account_digest: row.account_digest!, generation: row.generation, sealed_credential: a.credential_ciphertext as string });
-    return { data: row.generation, error: null };
-  }
-  if (name === "connector_read_credential") {
-    const row = db.connections.get(key(owner, provider)); const credential = db.credentials.get(key(owner, provider));
-    const ok = row && credential && row.status === "connected" && row.generation === a.expected_generation && credential.generation === row.generation &&
-      credential.account_digest === a.expected_account_digest;
-    return { data: ok ? credential.sealed_credential : null, error: null };
-  }
-  if (name === "connector_replace_credential") {
-    const row = db.connections.get(key(owner, provider)); const credential = db.credentials.get(key(owner, provider));
-    if (!row || !credential || row.status !== "connected" || row.generation !== a.expected_generation || row.account_digest !== a.expected_account_digest) return { data: false, error: null };
-    credential.sealed_credential = a.credential_ciphertext as string;
-    return { data: true, error: null };
-  }
-  if (name === "connector_disconnect") {
-    const row = db.connections.get(key(owner, provider));
-    if (!row || row.generation !== a.expected_generation || (a.next_status === "reconnect_required" && row.status !== "connected")) return fail("connector_connection_changed");
-    Object.assign(row, { generation: row.generation + 1, status: a.next_status, attempt_hash: null, account_digest: a.next_status === "disconnected" ? null : row.account_digest });
-    for (const [hash, attempt] of db.attempts) if (attempt.user_id === owner && attempt.provider === provider) db.attempts.delete(hash);
-    db.credentials.delete(key(owner, provider));
-    const pref = db.preferences.get(key(owner, provider));
-    if (pref) Object.assign(pref, { selected_source_ids: [], hidden_source_ids: [], selection_revision: pref.selection_revision + 1 });
-    return { data: row.generation, error: null };
-  }
-  return fail("unknown rpc");
-}
+// (tests/helpers/connector-test-helpers.ts) mirrors the Ticket 235 RPC rules.
 const mocks = vi.hoisted(() => ({ rpc: vi.fn(), cookieUser: null as null | { id: string }, auth: vi.fn() }));
 vi.mock("@/lib/supabase/admin", () => ({ createServiceRoleClient: () => ({ rpc: mocks.rpc }) }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ auth: { getUser: async () => ({ data: { user: mocks.cookieUser }, error: null }) } }) }));
 vi.mock("@/lib/services/google-calendar-request", async (importOriginal) => ({ ...await importOriginal<object>(), authenticateCalendarRequest: mocks.auth }));
 
-function userClient(subject: string) {
-  return { from(table: string) {
-    if (table === "profiles") return { select: () => ({ eq: () => ({ single: async () => ({ data: { timezone: "America/New_York" }, error: null }) }) }) };
-    const filters: Record<string, unknown> = {}; let patch: Record<string, unknown> | null = null;
-    const rows = () => [...(table === "connector_connections" ? db.connections.values() : db.preferences.values())]
-      .filter((row) => row.user_id === subject && Object.entries(filters).every(([column, value]) => (row as Record<string, unknown>)[column] === value))
-      .map((row) => ({ ...row, attempt_hash: undefined }));
-    const builder = {
-      select() { return builder; },
-      update(values: Record<string, unknown>) { patch = values; return builder; },
-      eq(column: string, value: unknown) { filters[column] = value; return builder; },
-      async maybeSingle() {
-        const found = rows()[0] ?? null;
-        if (patch && found) { const pref = db.preferences.get(key(found.user_id, found.provider as string))!; Object.assign(pref, patch, { selection_revision: pref.selection_revision + 1 }); }
-        return { data: found, error: null };
-      },
-      then(resolve: (value: unknown) => void) { resolve({ data: rows(), error: null }); },
-    };
-    return builder;
-  } };
-}
-
-import { connectorAccountDigest, readConnectorCredentialConfig, openConnectorCredential, type ConnectorCaller } from "@/lib/services/connector-credentials";
+import { connectorAccountDigest, readConnectorCredentialConfig, openConnectorCredential } from "@/lib/services/connector-credentials";
 import { OUTLOOK_PERSONAL_TENANT_ID, outlookNonce } from "@/lib/services/outlook-calendar-oauth";
 import {
   completeOutlookCalendarDesktopConnection, disconnectOutlookCalendar, finishOutlookCalendarCallback, getOutlookCalendarConnection,
   getOutlookCalendarEvents, listOutlookCalendarsForCaller, startOutlookCalendarConnection, updateOutlookCalendarPreferences,
   type OutlookServiceOptions,
 } from "@/lib/services/outlook-calendar.service";
-import { ConnectorError } from "@/lib/types/connectors";
 import * as connectorRepo from "@/lib/db/connectors.repo";
+import {
+  connectorCaller, connectorKey as key, createConnectorDb, expectStalledReadDiscarded, installConnectorMocks, stallConnectorRepoRead,
+  stubConnectorCredentialKeys,
+} from "./helpers/connector-test-helpers";
 import * as connectionRoute from "@/app/api/outlook-calendar/connection/route";
 import * as eventsRoute from "@/app/api/outlook-calendar/events/route";
 import * as callbackRoute from "@/app/auth/outlook-calendar/callback/route";
@@ -125,20 +32,14 @@ const WORK_TENANT = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
 const ORIGIN = "https://cadence.example";
 const NOW_MS = Date.parse("2026-11-01T13:00:00Z");
 const CLIENT_STATE = "desktop-keychain-state-0123456789abcdef";
-const caller = (id: string): ConnectorCaller => ({ client: userClient(id) as unknown as ConnectorCaller["client"], user: { id } as User });
+const db = createConnectorDb();
+const caller = (id: string) => connectorCaller(db, id);
 
 // Fake Microsoft identity platform and Graph.
-const ms = {
-  identity: { tid: OUTLOOK_PERSONAL_TENANT_ID, sub: "subject-a" },
-  validRefresh: new Set<string>(),
-  rotateTo: null as string | null,
-  calls: [] as Array<{ url: URL; body: URLSearchParams | null; auth: string | null }>,
-  graph: null as null | ((url: URL) => Response),
-  stepMs: 0,
-  time: NOW_MS,
-  onView: null as null | (() => void),
-  refreshScope: null as string | null,
-};
+const msDefaults = () => ({ identity: { tid: OUTLOOK_PERSONAL_TENANT_ID, sub: "subject-a" }, rotateTo: null as string | null,
+  calls: [] as Array<{ url: URL; body: URLSearchParams | null; auth: string | null }>, graph: null as null | ((url: URL) => Response), stepMs: 0,
+  time: NOW_MS, onView: null as null | (() => void), refreshScope: null as string | null });
+const ms = { ...msDefaults(), validRefresh: new Set<string>() };
 function idToken(nonce: string) {
   const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
   const seconds = Math.floor(ms.time / 1000);
@@ -178,23 +79,23 @@ const options: OutlookServiceOptions = { fetch: fetcher, clock: () => ms.time, s
 const tokenCalls = () => ms.calls.filter((call) => call.url.hostname === "login.microsoftonline.com").length;
 
 beforeEach(() => {
-  db.users = new Set([OWNER, ATTACKER]); db.connections.clear(); db.preferences.clear(); db.credentials.clear(); db.attempts.clear(); db.rpcCalls = [];
-  mocks.rpc.mockReset(); mocks.rpc.mockImplementation(async (name: string, args: Record<string, unknown>) => runRpc(name, args));
+  db.reset();
+  installConnectorMocks(db, mocks);
   mocks.cookieUser = null;
-  mocks.auth.mockReset(); mocks.auth.mockImplementation(async (request: Request) => {
-    const header = request.headers.get("authorization");
-    if (!header?.startsWith("Bearer ")) throw new ConnectorError("unauthenticated");
-    return caller(header.slice(7));
-  });
-  Object.assign(ms, { identity: { tid: OUTLOOK_PERSONAL_TENANT_ID, sub: "subject-a" }, rotateTo: null, calls: [], graph: null, stepMs: 0, time: NOW_MS, onView: null, refreshScope: null });
+  Object.assign(ms, msDefaults());
   ms.validRefresh.clear(); fetcher.mockClear();
-  vi.stubEnv("CONNECTOR_CREDENTIAL_ENCRYPTION_KEY", Buffer.alloc(32, 9).toString("base64")); vi.stubEnv("CONNECTOR_CREDENTIAL_KEY_ID", "c1");
-  vi.stubEnv("CONNECTOR_CREDENTIAL_DECRYPTION_KEYS", "");
+  stubConnectorCredentialKeys(9);
   vi.stubEnv("OUTLOOK_CALENDAR_CLIENT_ID", CLIENT_ID); vi.stubEnv("OUTLOOK_CALENDAR_CLIENT_SECRET", "synthetic-client-secret");
   vi.stubEnv("OUTLOOK_CALENDAR_CALLBACK_URL", `${ORIGIN}/auth/outlook-calendar/callback`);
 });
 afterEach(() => { vi.unstubAllEnvs(); vi.restoreAllMocks(); });
 
+type CallbackInput = Parameters<typeof finishOutlookCalendarCallback>[0];
+/** Finishes the browser callback; defaults to a code for the signed-in owner. */
+const finish = (input: Partial<CallbackInput> & { state: string }) => finishOutlookCalendarCallback({ code: "code", error: null, errorDescription: null,
+  cookieUser: { id: OWNER } as User, requestOrigin: ORIGIN, ...input }, options);
+const complete = (body: Record<string, unknown>) => completeOutlookCalendarDesktopConnection(caller(OWNER), { clientState: CLIENT_STATE, ...body }, options);
+const readDay = (overrides: Parameters<typeof getOutlookCalendarEvents>[3] = {}) => getOutlookCalendarEvents(caller(OWNER), "2026-11-01", "2026-11-01", { ...options, ...overrides });
 async function startWeb(owner = OWNER) {
   const { url } = await startOutlookCalendarConnection(caller(owner), { target: "web" }, ORIGIN);
   return new URL(url).searchParams.get("state")!;
@@ -202,7 +103,7 @@ async function startWeb(owner = OWNER) {
 async function connectWeb(owner = OWNER) {
   const state = await startWeb(owner);
   mocks.cookieUser = { id: owner };
-  return finishOutlookCalendarCallback({ state, code: "code-1", error: null, errorDescription: null, cookieUser: { id: owner } as User, requestOrigin: ORIGIN }, options);
+  return finish({ state, code: "code-1", cookieUser: { id: owner } as User });
 }
 
 describe("consent start", () => {
@@ -240,33 +141,29 @@ describe("web callback", () => {
 
   it("rejects a different signed-in Cadence user without exchanging the code", async () => {
     const state = await startWeb(ATTACKER);
-    const location = await finishOutlookCalendarCallback({ state, code: "code", error: null, errorDescription: null, cookieUser: { id: OWNER } as User, requestOrigin: ORIGIN }, options);
-    expect(location).toBe(`${ORIGIN}/settings?outlook_calendar=unauthenticated`);
+    expect(await finish({ state })).toBe(`${ORIGIN}/settings?outlook_calendar=unauthenticated`);
     const anonymous = await startWeb(ATTACKER);
-    expect(await finishOutlookCalendarCallback({ state: anonymous, code: "code", error: null, errorDescription: null, cookieUser: null, requestOrigin: ORIGIN }, options))
-      .toBe(`${ORIGIN}/settings?outlook_calendar=unauthenticated`);
+    expect(await finish({ state: anonymous, cookieUser: null })).toBe(`${ORIGIN}/settings?outlook_calendar=unauthenticated`);
     expect(tokenCalls()).toBe(0);
     expect(db.connections.get(key(OWNER, "outlook_calendar"))).toBeUndefined();
   });
 
   it("refuses replayed, expired, and malformed state", async () => {
     const state = await startWeb();
-    const input = { state, code: "code", error: null, errorDescription: null, cookieUser: { id: OWNER } as User, requestOrigin: ORIGIN };
-    expect(await finishOutlookCalendarCallback(input, options)).toContain("=connected");
-    expect(await finishOutlookCalendarCallback(input, options)).toBe(`${ORIGIN}/settings?outlook_calendar=expired_attempt`);
+    expect(await finish({ state })).toContain("=connected");
+    expect(await finish({ state })).toBe(`${ORIGIN}/settings?outlook_calendar=expired_attempt`);
     const expired = await startWeb();
     db.attempts.clear();
-    expect(await finishOutlookCalendarCallback({ ...input, state: expired }, options)).toContain("=expired_attempt");
+    expect(await finish({ state: expired })).toContain("=expired_attempt");
     const calls = db.rpcCalls.length;
-    expect(await finishOutlookCalendarCallback({ ...input, state: "short" }, options)).toBe(`${ORIGIN}/settings?outlook_calendar=error`);
+    expect(await finish({ state: "short" })).toBe(`${ORIGIN}/settings?outlook_calendar=error`);
     expect(db.rpcCalls.length).toBe(calls);
     expect(tokenCalls()).toBe(1);
   });
 
   it("maps consent denial and tenant admin approval without exchanging tokens", async () => {
-    const base = { code: null, cookieUser: { id: OWNER } as User, requestOrigin: ORIGIN };
-    expect(await finishOutlookCalendarCallback({ ...base, state: await startWeb(), error: "access_denied", errorDescription: "AADSTS65004" }, options)).toContain("=cancelled");
-    expect(await finishOutlookCalendarCallback({ ...base, state: await startWeb(), error: "access_denied", errorDescription: "AADSTS90094 admin" }, options)).toContain("=admin_approval_required");
+    expect(await finish({ code: null, state: await startWeb(), error: "access_denied", errorDescription: "AADSTS65004" })).toContain("=cancelled");
+    expect(await finish({ code: null, state: await startWeb(), error: "access_denied", errorDescription: "AADSTS90094 admin" })).toContain("=admin_approval_required");
     expect(tokenCalls()).toBe(0);
     expect(db.attempts.size).toBe(0);
   });
@@ -296,43 +193,40 @@ describe("desktop completion", () => {
 
   it("forwards the code to the app without consuming the attempt and completes only for the initiating session", async () => {
     const state = await startDesktop();
-    const location = await finishOutlookCalendarCallback({ state, code: "desktop-code", error: null, errorDescription: null, cookieUser: null, requestOrigin: ORIGIN }, options);
-    const deepLink = new URL(location);
+    const deepLink = new URL(await finish({ state, code: "desktop-code", cookieUser: null }));
     expect(deepLink.protocol + deepLink.host + deepLink.pathname).toBe("cadence:outlook-calendar/callback");
     expect(Object.fromEntries(deepLink.searchParams)).toEqual({ state, code: "desktop-code" });
     expect(db.attempts.size).toBe(1);
     expect(tokenCalls()).toBe(0);
-    const result = await completeOutlookCalendarDesktopConnection(caller(OWNER), { state, clientState: CLIENT_STATE, code: "desktop-code" }, options);
-    expect(result).toMatchObject({ status: "connected", result: "connected", generation: 1 });
-    await expect(completeOutlookCalendarDesktopConnection(caller(OWNER), { state, clientState: CLIENT_STATE, code: "desktop-code" }, options)).rejects.toThrow("expired_attempt");
+    expect(await complete({ state, code: "desktop-code" })).toMatchObject({ status: "connected", result: "connected", generation: 1 });
+    await expect(complete({ state, code: "desktop-code" })).rejects.toThrow("expired_attempt");
   });
 
   it("does not let an attacker-started attempt link a victim's Microsoft account, or accept the wrong Keychain state", async () => {
     const attackerState = await startDesktop(ATTACKER);
-    await expect(completeOutlookCalendarDesktopConnection(caller(OWNER), { state: attackerState, clientState: CLIENT_STATE, code: "victim-code" }, options)).rejects.toThrow("expired_attempt");
+    await expect(complete({ state: attackerState, code: "victim-code" })).rejects.toThrow("expired_attempt");
     const state = await startDesktop();
-    await expect(completeOutlookCalendarDesktopConnection(caller(OWNER), { state, clientState: `${CLIENT_STATE}x`, code: "c" }, options)).rejects.toThrow("expired_attempt");
+    await expect(complete({ state, clientState: `${CLIENT_STATE}x`, code: "c" })).rejects.toThrow("expired_attempt");
     const sameLength = await startDesktop();
-    await expect(completeOutlookCalendarDesktopConnection(caller(OWNER), { state: sameLength, clientState: `${CLIENT_STATE.slice(0, -1)}0`, code: "c" }, options)).rejects.toThrow("expired_attempt");
+    await expect(complete({ state: sameLength, clientState: `${CLIENT_STATE.slice(0, -1)}0`, code: "c" })).rejects.toThrow("expired_attempt");
     expect(tokenCalls()).toBe(0);
     expect(db.credentials.size).toBe(0);
   });
 
   it("refuses web state on the desktop path and desktop state on the web path", async () => {
     const webState = await startWeb();
-    await expect(completeOutlookCalendarDesktopConnection(caller(OWNER), { state: webState, clientState: CLIENT_STATE, code: "c" }, options)).rejects.toThrow("invalid_request");
+    await expect(complete({ state: webState, code: "c" })).rejects.toThrow("invalid_request");
     const desktopState = await startDesktop();
     // Changing the target marker changes the hash, so no attempt is found.
     const swapped = `w${desktopState.slice(1)}`;
-    expect(await finishOutlookCalendarCallback({ state: swapped, code: "c", error: null, errorDescription: null, cookieUser: { id: OWNER } as User, requestOrigin: ORIGIN }, options)).toContain("=expired_attempt");
+    expect(await finish({ state: swapped, code: "c" })).toContain("=expired_attempt");
   });
 
   it("forwards consent denial as a fixed result and clears the attempt on completion", async () => {
     const state = await startDesktop();
-    const location = await finishOutlookCalendarCallback({ state, code: null, error: "access_denied", errorDescription: "AADSTS90095", cookieUser: null, requestOrigin: ORIGIN }, options);
+    const location = await finish({ state, code: null, error: "access_denied", errorDescription: "AADSTS90095", cookieUser: null });
     expect(new URL(location).searchParams.get("result")).toBe("admin_approval_required");
-    expect(await completeOutlookCalendarDesktopConnection(caller(OWNER), { state, clientState: CLIENT_STATE, result: "admin_approval_required" }, options))
-      .toMatchObject({ result: "admin_approval_required", status: "disconnected" });
+    expect(await complete({ state, result: "admin_approval_required" })).toMatchObject({ result: "admin_approval_required", status: "disconnected" });
     expect(db.attempts.size).toBe(0);
   });
 });
@@ -384,16 +278,16 @@ describe("reads, rotation, and fences", () => {
 
   it("fences a read whose connection changed in flight or whose expected generation is stale", async () => {
     await connectAndSelect();
-    await expect(getOutlookCalendarEvents(caller(OWNER), "2026-11-01", "2026-11-01", { ...options, expectedConnectionGeneration: 9 })).rejects.toThrow("connection_changed");
+    await expect(readDay({ expectedConnectionGeneration: 9 })).rejects.toThrow("connection_changed");
     ms.onView = () => { const pref = db.preferences.get(key(OWNER, "outlook_calendar"))!; pref.selection_revision += 1; };
-    await expect(getOutlookCalendarEvents(caller(OWNER), "2026-11-01", "2026-11-01", options)).rejects.toThrow("connection_changed");
+    await expect(readDay()).rejects.toThrow("connection_changed");
   });
 
   it("marks only Outlook reconnect_required on a revoked grant or Graph 401", async () => {
     await connectAndSelect();
     db.connections.set(key(OWNER, "hevy"), { user_id: OWNER, provider: "hevy", account_digest: "a".repeat(64), attempt_hash: null, generation: 3, status: "connected" });
     ms.graph = (url) => url.pathname === "/v1.0/me/calendars" ? Response.json({ value: [{ id: "calendar-1", name: "Personal" }] }) : new Response("{}", { status: 401 });
-    await expect(getOutlookCalendarEvents(caller(OWNER), "2026-11-01", "2026-11-01", options)).rejects.toThrow("reconnect_required");
+    await expect(readDay()).rejects.toThrow("reconnect_required");
     expect(db.connections.get(key(OWNER, "outlook_calendar"))!.status).toBe("reconnect_required");
     expect(db.credentials.has(key(OWNER, "outlook_calendar"))).toBe(false);
     expect(db.connections.get(key(OWNER, "hevy"))).toMatchObject({ status: "connected", generation: 3 });
@@ -404,7 +298,7 @@ describe("reads, rotation, and fences", () => {
     ms.refreshScope = "https://graph.microsoft.com/Calendars.ReadBasic offline_access";
     const graphCalls = () => ms.calls.filter((call) => call.url.hostname === "graph.microsoft.com").length;
     const before = graphCalls();
-    await expect(getOutlookCalendarEvents(caller(OWNER), "2026-11-01", "2026-11-01", options)).rejects.toThrow("reconnect_required");
+    await expect(readDay()).rejects.toThrow("reconnect_required");
     expect(graphCalls()).toBe(before);
     expect(db.connections.get(key(OWNER, "outlook_calendar"))!.status).toBe("reconnect_required");
     expect(db.credentials.has(key(OWNER, "outlook_calendar"))).toBe(false);
@@ -415,7 +309,7 @@ describe("reads, rotation, and fences", () => {
     await connectAndSelect();
     ms.stepMs = 13_000;
     const before = ms.calls.length;
-    await expect(getOutlookCalendarEvents(caller(OWNER), "2026-11-01", "2026-11-01", options)).rejects.toThrow("timeout");
+    await expect(readDay()).rejects.toThrow("timeout");
     // Refresh (0-13 s) and listing (13-26 s) run; calendarView never starts.
     expect(ms.calls.slice(before).map((call) => call.url.pathname)).toEqual(["/common/oauth2/v2.0/token", "/v1.0/me/calendars"]);
   });
@@ -425,14 +319,14 @@ describe("reads, rotation, and fences", () => {
     const original = fetcher.getMockImplementation()!;
     fetcher.mockImplementation(async (input, init) => new URL(input.toString()).hostname === "login.microsoftonline.com" ? new Promise<Response>(() => undefined) : original(input, init));
     const started = Date.now();
-    await expect(getOutlookCalendarEvents(caller(OWNER), "2026-11-01", "2026-11-01", { ...options, deadlineMs: 50 })).rejects.toThrow("timeout");
+    await expect(readDay({ deadlineMs: 50 })).rejects.toThrow("timeout");
     expect(Date.now() - started).toBeLessThan(2_000);
     fetcher.mockImplementation(original);
     // The refresh returns a rotated token, but only after the 25 s deadline: no Graph call and no rotation.
     ms.rotateTo = "refresh-late"; ms.stepMs = 26_000;
     const before = ms.calls.length;
     const sealed = db.credentials.get(key(OWNER, "outlook_calendar"))!.sealed_credential;
-    await expect(getOutlookCalendarEvents(caller(OWNER), "2026-11-01", "2026-11-01", options)).rejects.toThrow("timeout");
+    await expect(readDay()).rejects.toThrow("timeout");
     expect(ms.calls.slice(before).map((call) => call.url.hostname)).toEqual(["login.microsoftonline.com"]);
     expect(db.credentials.get(key(OWNER, "outlook_calendar"))!.sealed_credential).toBe(sealed);
   });
@@ -458,39 +352,16 @@ describe("reads, rotation, and fences", () => {
       await disconnectOutlookCalendar(caller(OWNER));
       return original(...args);
     });
-    await expect(updateOutlookCalendarPreferences(caller(OWNER), {
-      selectedSourceIds: ["calendar-2"], hiddenSourceIds: [], visible: true, showAllDay: true,
-    }, options)).rejects.toMatchObject({ code: "connection_changed" });
+    await expect(updateOutlookCalendarPreferences(caller(OWNER), { selectedSourceIds: ["calendar-2"], hiddenSourceIds: [], visible: true, showAllDay: true }, options))
+      .rejects.toMatchObject({ code: "connection_changed" });
     expect(db.preferences.get(key(OWNER, "outlook_calendar"))!.selected_source_ids).toEqual([]);
   });
 
-  it.each(["credential", "final fence"])("bounds a stalled %s read and discards late completion", async (stage) => {
+  it.each(["credential", "final fence"] as const)("bounds a stalled %s read and discards late completion", async (stage) => {
     await connectAndSelect();
     ms.calls = [];
-    let release!: () => void;
-    const pending = new Promise<void>((resolve) => { release = resolve; });
-    if (stage === "credential") {
-      const original = connectorRepo.readConnectorCredential;
-      vi.spyOn(connectorRepo, "readConnectorCredential").mockImplementation(async (connection) => {
-        await pending;
-        return original(connection);
-      });
-    } else {
-      const original = connectorRepo.readConnectorConnection;
-      let reads = 0;
-      vi.spyOn(connectorRepo, "readConnectorConnection").mockImplementation(async (...args) => {
-        if (++reads === 2) await pending;
-        return original(...args);
-      });
-    }
-    const result = getOutlookCalendarEvents(caller(OWNER), "2026-11-01", "2026-11-01", { ...options, deadlineMs: 20 });
-    await expect(result).rejects.toMatchObject({ code: "timeout" });
-    const calls = ms.calls.length;
-    expect(calls).toBe(stage === "credential" ? 0 : 3);
-    release();
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(ms.calls).toHaveLength(calls);
-    await expect(result).rejects.toMatchObject({ code: "timeout" });
+    await expectStalledReadDiscarded({ stage, stall: () => stallConnectorRepoRead(stage), callCount: () => ms.calls.length, fenceCalls: 3,
+      read: () => readDay({ deadlineMs: 20 }) });
   });
 });
 

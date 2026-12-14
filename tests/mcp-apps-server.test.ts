@@ -3,7 +3,8 @@
 import { createHash } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
-import { listIntegrationToolDescriptors, validateAgainstSchema } from "@cadence/core/integration";
+import { INTEGRATION_CONTRACT_VERSION, listIntegrationToolDescriptors, validateAgainstSchema } from "@cadence/core/integration";
+import contractLock from "../packages/core/src/integration/contract-lock.json";
 import { POST } from "@/app/mcp/route";
 import { recordIntegrationActivity } from "@/lib/db/integration.repo";
 import { executeMcpOperation } from "@/lib/integrations/operations/execute";
@@ -22,8 +23,11 @@ vi.mock("@/lib/db/integration.repo", () => ({ recordIntegrationActivity: vi.fn()
 vi.mock("@/lib/services/integration-day.service", () => ({ getIntegrationDay: vi.fn() }));
 vi.mock("@/lib/services/integration-read.service", () => ({ IntegrationReadError: class extends Error {} }));
 
-// sha256 of JSON.stringify(mcpTools()) for published contract 1.8.0, as tests/integration-alongside-contract.test.ts pins it.
-const PUBLISHED_TOOLS_SHA256 = "693fd4257b1aa436e0b3edb76a170a2c94fbf4b4697e4b2d29ce645d3c268425";
+// sha256 of JSON.stringify(mcpTools()) for the published contract, as the contract lock records it
+// (packages/core/src/integration/contract-lock.json, immutable once merged).
+const publishedLockEntry = contractLock.published.find((entry) => entry.version === INTEGRATION_CONTRACT_VERSION);
+if (!publishedLockEntry) throw new Error(`contract-lock.json has no entry for ${INTEGRATION_CONTRACT_VERSION}. Fix: run "npm run codegen".`);
+const PUBLISHED_TOOLS_SHA256 = publishedLockEntry.toolsListSha256;
 const sha256 = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 const token = "a".repeat(43);
 const url = "http://127.0.0.1:4321/mcp";
@@ -225,7 +229,7 @@ describe.each(PATHS)("MCP Apps with the flag on, %s path", (label, pin) => {
 
   it("keeps the 403 step-up for a write tool unchanged", async () => {
     vi.mocked(executeMcpOperation).mockResolvedValue({ ok: false, error: { code: "insufficient_scope", message: "Reconnect.", retryable: false,
-      contract_version: "1.8.0", required_scopes: ["cadence.occurrences.write"] } } as never);
+      contract_version: INTEGRATION_CONTRACT_VERSION, required_scopes: ["cadence.occurrences.write"] } } as never);
     const response = await raw(pin, "tools/call", { name: "set_occurrence_status", arguments: {} });
     expect(response.status).toBe(403);
     expect(response.headers.get("www-authenticate")).toContain('error="insufficient_scope", scope="cadence.read cadence.occurrences.write"');

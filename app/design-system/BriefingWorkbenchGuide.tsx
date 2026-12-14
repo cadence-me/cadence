@@ -95,7 +95,7 @@ export function BriefingWorkbenchGuide({ repositoryRoot = "" }: { repositoryRoot
           <ul>{references.references.map(source => <li key={source.id}><a className="inline-flex min-h-11 items-center underline" href={source.url} target="_blank" rel="noreferrer">Read original: {source.title}</a></li>)}</ul>
           <JsonDocument value={references} filename="briefing-references.json" />
         </section>
-        <p className="max-w-prose text-sm">After editing, run <code>npm run test -- tests/briefing-config.test.ts tests/briefing-references.test.ts tests/briefing-ontology.test.ts</code>. Reload the workbench to load the documents. Generation still requires Run comparison.</p>
+        <p className="max-w-prose text-sm">After editing, run <code>npm run test -- tests/briefing-config.test.ts tests/advice-library.test.ts tests/briefing-pipeline.test.ts</code>. Reload the workbench to load the documents. Generation still requires Run comparison.</p>
       </div>
     </details>
   </section>;

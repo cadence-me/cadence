@@ -1,10 +1,7 @@
 import { renderToStaticMarkup } from "./helpers/render-with-refresh";
 import { describe, expect, it, vi } from "vitest";
 
-import {
-  resolveActionStateForRequest,
-  TimeTracker,
-} from "@/components/timeline/TimeTracker";
+import { resolveActionStateForRequest, TimeTracker } from "@/components/timeline/TimeTracker";
 import { TimelineGroup } from "@/components/timeline/TimelineGroup";
 import type {
   OccurrenceActionState,
@@ -15,16 +12,10 @@ import type {
 } from "@/lib/types/timeline";
 
 const action: TimeTrackingFormAction = async (state) => state;
-const occurrenceAction: OccurrenceFormAction = async (
-  state: OccurrenceActionState,
-) => state;
+const occurrenceAction: OccurrenceFormAction = async (state: OccurrenceActionState) => state;
 const IDLE: TimeTrackingActionState = { status: "idle", message: "" };
 
-vi.mock("next/navigation", () => ({
-  useRouter: () => ({
-    refresh: vi.fn(),
-  }),
-}));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 
 describe("Timeline time tracking", () => {
   it("renders idle, running, and recorded controls with the required labels", () => {
@@ -61,12 +52,8 @@ describe("Timeline time tracking", () => {
 
     expect(idle).toContain(">Track Time</button>");
     expect(idle).not.toContain("<h4");
-    expect(running).toContain(">Stop</button>");
-    expect(running).toContain(">Reset tracked time</button>");
-    expect(running).toContain(">Track time</h4>");
-    expect(stopped).toContain("00:01:05");
-    expect(stopped).toContain(">Track Time</button>");
-    expect(stopped).toContain(">Reset tracked time</button>");
+    for (const text of [">Stop</button>", ">Reset tracked time</button>", ">Track time</h4>"]) expect(running).toContain(text);
+    for (const text of ["00:01:05", ">Track Time</button>", ">Reset tracked time</button>"]) expect(stopped).toContain(text);
     expect(stopped).not.toContain("<h4");
     expect(idle).toContain("timeline-time-tracker-action");
     expect(stopped).toContain("timeline-time-tracker-strong");
@@ -130,9 +117,7 @@ describe("Timeline time tracking", () => {
       />,
     );
 
-    expect(html).toContain('data-visual-tone="needs_decision"');
-    expect(html).toContain('aria-label="Track time"');
-    expect(html).toContain(">Track Time</button>");
+    for (const text of ['data-visual-tone="needs_decision"', 'aria-label="Track time"', ">Track Time</button>"]) expect(html).toContain(text);
   });
 
   it("accepts only the latest response across start, stop, reset, then start", () => {

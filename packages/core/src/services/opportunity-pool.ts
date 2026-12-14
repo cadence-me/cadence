@@ -11,6 +11,7 @@ import {
 import { isBehaviorInOpportunityPool, suggestDefaultOpportunitySlot } from "../resolvers/opportunity.resolver";
 import type { TimelineOccurrenceView, TimelineOpportunityPoolItem, TimelineView } from "../types/timeline";
 import { storedBehaviorWhere } from "./behavior-where";
+import { compareCodePoints, compareDisplayText } from "../text-order";
 
 /**
  * Behaviors of Opportunity: today's pool for the Timeline's Opportunity Basket. Each
@@ -49,7 +50,7 @@ export function resolveOpportunityPool(input: Readonly<{
       suggestedStart: { startsAt: slot.startsAt.toString(), localTime: slot.localTime, source: slot.source },
       lengthMinutes,
     };
-  }).sort((left, right) => left.title.localeCompare(right.title) || left.behaviorId.localeCompare(right.behaviorId));
+  }).sort((left, right) => compareDisplayText(left.title, right.title) || compareCodePoints(left.behaviorId, right.behaviorId));
 }
 
 /**

@@ -1,11 +1,12 @@
 #!/usr/bin/env node
 // Fails when a version number copied into a smoke script or test disagrees with its
 // source of truth. Two sequences are covered:
-// - the account sync contract (ACCOUNT_SYNC_CONTRACT in the core resolver), copied into
+// - the account sync contract (ACCOUNT_SYNC_CONTRACT in the sync contract module), copied into
 //   the Local Supabase rehearsal's SQL smokes and RPC smoke, which `verify` never runs;
 // - the desktop SQLite schema, where `MIGRATIONS` in db.rs must list every migration file
 //   once, in order, and the native test must expect the highest version.
-// The MCP contract version is pinned by tests/integration-contract.test.ts, not here.
+// The MCP contract version is pinned by packages/core/src/integration/contract-lock.json
+// (scripts/codegen/mcp-contract.generator.mjs, run by npm run codegen:check), not here.
 // tests/sql/sub-behaviors-smoke.sql tests fixed contracts 8 and 9 on purpose; it is not read.
 import fs from "node:fs";
 import path from "node:path";
@@ -14,21 +15,21 @@ import { fileURLToPath } from "node:url";
 const repositoryRoot = fileURLToPath(new URL("../", import.meta.url));
 
 export const FILES = {
-  resolver: "packages/core/src/resolvers/account-sync.resolver.ts",
+  contract: "packages/core/src/sync-contract/account-sync.contract.ts",
   supabaseMigrations: "supabase/migrations",
   contractSmoke: "tests/sql/account-sync-contract-smoke.sql",
   writeSmoke: "tests/sql/account-sync-contract-write-smoke.sql",
   rpcSmoke: "scripts/account-sync-rpc-smoke.mjs",
-  desktopDb: "apps/desktop/src-tauri/src/local_store/db.rs",
+  desktopDb: "crates/cadence-local-store/src/db.rs",
   desktopMigrations: "apps/desktop/src-tauri/migrations",
-  desktopTests: "apps/desktop/src-tauri/src/local_store/tests.rs",
+  desktopTests: "crates/cadence-local-store/src/tests.rs",
 };
 
-const RESOLVER_SOURCE = `ACCOUNT_SYNC_CONTRACT in ${FILES.resolver}`;
+const RESOLVER_SOURCE = `ACCOUNT_SYNC_CONTRACT in ${FILES.contract}`;
 
 export function parseAccountSyncContract(source) {
   const match = /export const ACCOUNT_SYNC_CONTRACT = (\d+);/.exec(source);
-  if (!match) throw new Error(`${FILES.resolver}: cannot find "export const ACCOUNT_SYNC_CONTRACT = <number>;".`);
+  if (!match) throw new Error(`${FILES.contract}: cannot find "export const ACCOUNT_SYNC_CONTRACT = <number>;".`);
   return Number(match[1]);
 }
 
@@ -196,7 +197,7 @@ export function checkDesktopSchemaExpectation(testsRs, highest) {
 
 export function checkContractNumbers(root = repositoryRoot) {
   const read = (file) => fs.readFileSync(path.join(root, file), "utf8");
-  const contract = parseAccountSyncContract(read(FILES.resolver));
+  const contract = parseAccountSyncContract(read(FILES.contract));
   const supabaseDir = path.join(root, FILES.supabaseMigrations);
   const floor = parseWriterFloor(fs.readdirSync(supabaseDir)
     .filter((name) => name.endsWith(".sql"))

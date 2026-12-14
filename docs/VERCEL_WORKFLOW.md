@@ -125,6 +125,15 @@ Rules:
   the mode. The owner's November 12 decision keeps the production flag unset.
   `docs/OPERATIONS.md`, "Daily Brief device-model mode (Ticket 298)", holds rotation
   and rollback.
+- Ticket 409 future iPhone app, application project only, all unset until iPhone
+  activation. `APPLE_IOS_TEAM_ID` and `APPLE_IOS_BUNDLE_ID` turn on
+  `/.well-known/apple-app-site-association` (404 while either is blank or malformed).
+  `APPLE_APNS_KEY_ID`, `APPLE_APNS_PRIVATE_KEY` (the `.p8` contents, sensitive) and
+  `APPLE_APNS_ENVIRONMENT` (`sandbox` or `production`) configure the Live Activity
+  sender, which has no caller yet. All are server-only; never prefix them with
+  `NEXT_PUBLIC_` or `VITE_`. Setting them is an owner-gated rollout step; redeploy
+  after a change. `docs/OPERATIONS.md`, "iPhone push and associated domains
+  (Ticket 409)".
 
 ## Supabase Auth
 
@@ -343,10 +352,10 @@ squash-merge body that quotes them builds nothing extra.
 
 ### Upload filter (`.vercelignore`)
 
-`.vercelignore` drops non-runtime folders from CLI uploads (`vercel deploy`): the desktop
+`.vercelignore` drops non-runtime folders from Vercel uploads and Git builds: the desktop
 app except its `package.json`, `load-tests/`, `integrations/`, `supabase/`, `assets/`,
-agent and CI configuration, large `docs/` subfolders, `tests/sql/`,
-`tests/acceptance-web-client/` and top-level test files. Every added pattern starts with `/`,
+agent and CI configuration, large `docs/` subfolders, and all of `tests/` except
+`tests/fixtures/`. Every added pattern starts with `/`,
 because `.vercelignore` follows `.gitignore` syntax and a bare `supabase/` would also
 drop `lib/supabase/`. The file must never ignore `apps/marketing/`,
 `docs/ontology/briefing-workbench.json`, `design-system.{manifest,surfaces,usage}.json`,
@@ -356,8 +365,10 @@ checks every listed build input against the file with `git check-ignore`.
 
 Measured 2026-11-28: the filter keeps 1,310 of 2,785 tracked files, about 33 MB of
 76 MB. A copy of only the kept files passed `npm ci`, `npm run build` and
-`npm run marketing:build`. Whether Vercel also applies the file to Git deployments is
-not verified here; the rehearsal shows both builds pass either way.
+`npm run marketing:build`. On 2026-12-10, Vercel Git builds confirmed `.vercelignore`
+applies to Git deployments too: keeping `tests/helpers/` while dropping `apps/desktop/*`
+failed `next build` typecheck on `tests/helpers/sync-chaos/ops.ts`, so `/tests/*` (with
+`!/tests/fixtures/`) is now excluded.
 
 ### Bundler benchmark
 

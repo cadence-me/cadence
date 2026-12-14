@@ -627,7 +627,7 @@ edition. The serializers in `lib/services/integration-read-serialization.ts` add
 person's answer only with the flag on, although `select *` may return the column with
 it off. Write receipts carry the answer through `cadence_private.integration_write_source`
 (migration `20261125180000`). Evidence: `tests/integration-alongside-contract.test.ts`,
-`tests/integration-alongside-write.test.ts` and the protocol suite's
+`tests/integration-write.test.ts` and the protocol suite's
 `alongside-*` checks, which run when a server reports 1.9.0. Live client acceptance
 for the field is Ticket 365.
 
@@ -724,7 +724,7 @@ Code: `lib/mcp/apps/` (`config.ts`, `show-day.ts`, `view-resources.ts`,
 - **View HTML seam.** `lib/mcp/apps/day-view-html.ts` exports
   `DAY_VIEW_HTML: string`. Since Ticket 377 it is generated: `npm run mcp-views:build`
   builds `packages/mcp-views` to one HTML file and writes it there, and
-  `tests/mcp-day-view-build.test.ts` fails when the file differs from a fresh build. The
+  `tests/mcp-apps-show-day.test.ts` fails when the file differs from a fresh build. The
   view makes no request; `docs/UI_SPEC.md`, "Cadence day view in an AI client".
 - **Rollback.** Set the flag to anything but `true`. No migration and no stored state
   belong to the trial. Clients may hold `tools/list` for five minutes; a call to

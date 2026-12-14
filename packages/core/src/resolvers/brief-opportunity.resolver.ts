@@ -19,6 +19,7 @@ import {
   type BriefOpportunityReasonCode,
   type BriefOpportunityWhere,
 } from "../types/brief-opportunities";
+import { compareCodePoints, compareDisplayText } from "../text-order";
 
 /**
  * Behaviors of Opportunity (Task 7): the Daily Brief's "Add for today" lines, with no
@@ -219,6 +220,6 @@ function compareCandidates(left: BriefOpportunityPoolItem, right: BriefOpportuni
   return Number(left.onToday) - Number(right.onToday)
     || whereRank(left.whereKind) - whereRank(right.whereKind)
     || days(right) - days(left)
-    || left.title.localeCompare(right.title)
-    || left.behaviorId.localeCompare(right.behaviorId);
+    || compareDisplayText(left.title, right.title)
+    || compareCodePoints(left.behaviorId, right.behaviorId);
 }

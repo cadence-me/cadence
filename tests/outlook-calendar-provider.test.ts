@@ -2,17 +2,8 @@ import { readFileSync } from "node:fs";
 import { Temporal } from "@js-temporal/polyfill";
 import { describe, expect, it, vi } from "vitest";
 import {
-  OUTLOOK_READ_DEADLINE_MS,
-  OutlookCalendarProviderError,
-  adaptOutlookEvent,
-  listOutlookCalendars,
-  outlookCalendarViewUrl,
-  outlookGraphUrlAllowed,
-  outlookLocationText,
-  readOutlookCalendarEvents,
-  resolveOutlookTimezone,
-  type OutlookCalendar,
-  type OutlookCalendarReadInput,
+  OUTLOOK_READ_DEADLINE_MS, OutlookCalendarProviderError, adaptOutlookEvent, listOutlookCalendars, outlookCalendarViewUrl, outlookGraphUrlAllowed,
+  outlookLocationText, readOutlookCalendarEvents, resolveOutlookTimezone, type OutlookCalendar, type OutlookCalendarReadInput,
 } from "@/lib/services/outlook-calendar-provider";
 import { OUTLOOK_WINDOWS_ZONES, OUTLOOK_WINDOWS_ZONES_CLDR_RELEASE } from "@/lib/services/outlook-calendar-windows-zones";
 import { validateVersionedExternalEventSnapshot } from "@cadence/core/services/external-event-validation";
@@ -57,6 +48,12 @@ function allDay(id: string, start: string, end: string, zone: string, extra: Rec
   return timed(id, start, end, { isAllDay: true, originalStartTimeZone: zone, showAs: "free", ...extra });
 }
 function page(value: unknown[], nextLink?: string) { return json(nextLink ? { value, "@odata.nextLink": nextLink } : { value }); }
+const read = (h: ReturnType<typeof harness>, overrides: Partial<OutlookCalendarReadInput> = {}) => readOutlookCalendarEvents(input(h, overrides));
+const list = (h: ReturnType<typeof harness>) => listOutlookCalendars({ accessToken: TOKEN, deadlineAt: 25_000, now: h.time.now, fetch: h.fetch, sleep: h.sleep });
+const adapt = (item: unknown) => adaptOutlookEvent(item, { calendar: CAL, range: RANGE });
+/** The failure code of a read result, or null when it succeeded. */
+const code = (result: Awaited<ReturnType<typeof readOutlookCalendarEvents>>) => result.ok ? null : result.error.code;
+const viewLink = (query: string) => `https://graph.microsoft.com${VIEW_PATH}?${query}`;
 
 describe("pinned CLDR Windows zone mapping", () => {
   it("is the complete territory-001 table from CLDR 48.2 and every target is a valid IANA zone", () => {
@@ -94,7 +91,7 @@ describe("Graph request boundary", () => {
 
   it("sends only GET requests with immutable IDs and no outlook.timezone header", async () => {
     const h = harness([page([])]);
-    const result = await readOutlookCalendarEvents(input(h));
+    const result = await read(h);
     expect(result.ok).toBe(true);
     const [call] = h.calls;
     expect(call!.init.method).toBe("GET");
@@ -110,17 +107,11 @@ describe("Graph request boundary", () => {
     expect(outlookGraphUrlAllowed(ok, "calendarView")).not.toBeNull();
     expect(outlookGraphUrlAllowed("https://graph.microsoft.com/v1.0/me/calendars?$skiptoken=x", "calendars")).not.toBeNull();
     for (const bad of [
-      "https://graph.microsoft.com.evil.example/v1.0/me/calendars/calendar-1/calendarView",
-      "https://evil.example/v1.0/me/calendars/calendar-1/calendarView",
-      "http://graph.microsoft.com/v1.0/me/calendars/calendar-1/calendarView",
-      "https://graph.microsoft.com:8443/v1.0/me/calendars/calendar-1/calendarView",
-      "https://user:pw@graph.microsoft.com/v1.0/me/calendars/calendar-1/calendarView",
-      "https://graph.microsoft.com/v1.0/users/victim/calendars/calendar-1/calendarView",
-      "https://graph.microsoft.com/v1.0/me/messages",
-      "https://graph.microsoft.com/beta/me/calendars/calendar-1/calendarView",
-      "https://graph.microsoft.com/v1.0/me/calendars/calendar-1/events",
-      "https://graph.microsoft.com/v1.0/me/calendars/a/b/calendarView",
-      "not a url",
+      "https://graph.microsoft.com.evil.example/v1.0/me/calendars/calendar-1/calendarView", "https://evil.example/v1.0/me/calendars/calendar-1/calendarView",
+      "http://graph.microsoft.com/v1.0/me/calendars/calendar-1/calendarView", "https://graph.microsoft.com:8443/v1.0/me/calendars/calendar-1/calendarView",
+      "https://user:pw@graph.microsoft.com/v1.0/me/calendars/calendar-1/calendarView", "https://graph.microsoft.com/v1.0/users/victim/calendars/calendar-1/calendarView",
+      "https://graph.microsoft.com/v1.0/me/messages", "https://graph.microsoft.com/beta/me/calendars/calendar-1/calendarView",
+      "https://graph.microsoft.com/v1.0/me/calendars/calendar-1/events", "https://graph.microsoft.com/v1.0/me/calendars/a/b/calendarView", "not a url",
     ]) expect(outlookGraphUrlAllowed(bad, "calendarView")).toBeNull();
   });
 });
@@ -147,29 +138,25 @@ describe("Calendars.Read data minimization (Ticket 242)", () => {
   it("keeps every paged request minimal and adds the select list when a next link omits it", async () => {
     const next = `https://graph.microsoft.com${VIEW_PATH}?$skip=1000`;
     const h = harness([page([], next), page([])]);
-    const result = await readOutlookCalendarEvents(input(h));
+    const result = await read(h);
     expect(result.ok).toBe(true);
     expect(h.calls).toHaveLength(2);
     for (const call of h.calls) assertMinimal(call.url, EVENT_FIELDS);
     const listNext = "https://graph.microsoft.com/v1.0/me/calendars?$skip=10";
     const l = harness([json({ value: [{ id: "b", name: "Work" }], "@odata.nextLink": listNext }), json({ value: [] })]);
-    await listOutlookCalendars({ accessToken: TOKEN, deadlineAt: 25_000, now: l.time.now, fetch: l.fetch, sleep: l.sleep });
+    await list(l);
     for (const call of l.calls) assertMinimal(call.url, ["id", "name", "isDefaultCalendar"]);
   });
 
   it.each([
-    `$select=id,subject,body&$skip=1000`,
-    `$select=id,bodyPreview&$skip=1000`,
-    `$select=id,subject&$expand=attachments`,
-    `$expand=extensions&$skip=1000`,
-    `%24expand=attachments&$skip=1000`,
-    `$select=id,location&$skip=1000`,
+    `$select=id,subject,body&$skip=1000`, `$select=id,bodyPreview&$skip=1000`, `$select=id,subject&$expand=attachments`,
+    `$expand=extensions&$skip=1000`, `%24expand=attachments&$skip=1000`, `$select=id,location&$skip=1000`,
   ])("refuses a calendarView next link that broadens the request (%s) before sending the token", async (query) => {
-    const h = harness([page([], `https://graph.microsoft.com${VIEW_PATH}?${query}`)]);
-    const result = await readOutlookCalendarEvents(input(h));
+    const h = harness([page([], viewLink(query))]);
+    const result = await read(h);
     expect(result.ok).toBe(false);
     expect(h.calls).toHaveLength(1);
-    expect(outlookGraphUrlAllowed(`https://graph.microsoft.com${VIEW_PATH}?${query}`, "calendarView")).toBeNull();
+    expect(outlookGraphUrlAllowed(viewLink(query), "calendarView")).toBeNull();
   });
 
   it("keeps an opaque skip token byte-for-byte when appending the select list", () => {
@@ -191,7 +178,7 @@ describe("Calendars.Read data minimization (Ticket 242)", () => {
       extensions: [{ id: marker }], location: { displayName: marker }, attendees: [{ emailAddress: { address: `${marker}@example.invalid` } }],
       organizer: { emailAddress: { name: marker } }, onlineMeeting: { joinUrl: `https://example.invalid/${marker}` }, categories: [marker], iCalUId: marker,
     })])]);
-    const result = await readOutlookCalendarEvents(input(h));
+    const result = await read(h);
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(JSON.stringify(result.snapshot)).not.toContain(marker);
@@ -211,7 +198,7 @@ describe("calendarView mapping", () => {
       allDay("all-day-pacific", "2026-11-02T08:00:00.0000000", "2026-11-03T08:00:00.0000000", "Pacific Standard Time", { subject: "Pacific holiday",
         responseStatus: { response: "none" }, lastModifiedDateTime: "2026-10-29T08:00:00Z", changeKey: "change-key-2", webLink: undefined }),
     ])]);
-    const result = await readOutlookCalendarEvents(input(h));
+    const result = await read(h);
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     // The adapter orders by provider ID; the fixture lists the same events in authoring order.
@@ -226,7 +213,7 @@ describe("calendarView mapping", () => {
       timed("before-window", "2026-10-31T02:00:00", "2026-11-01T05:00:00"),
       timed("ends-at-start", "2026-10-31T20:00:00", "2026-11-01T04:00:00", { id: "ends-at-start" }),
     ])]);
-    const result = await readOutlookCalendarEvents(input(h));
+    const result = await read(h);
     if (!result.ok) throw new Error("expected success");
     const byId = Object.fromEntries(result.snapshot.events.map((event) => [event.providerEventId, event]));
     expect(byId.fallback).toMatchObject({ kind: "timed", duration: { kind: "known", seconds: 3600 } });
@@ -245,7 +232,7 @@ describe("calendarView mapping", () => {
       timed("occ-3", "2026-11-03T15:00:00", "2026-11-03T16:00:00", { ...series, type: "occurrence", originalStart: "2026-11-03T15:00:00Z", isCancelled: true }),
       { ...timed("master", "2026-11-01T14:00:00", "2026-11-01T15:00:00"), type: "seriesMaster" },
     ])]);
-    const result = await readOutlookCalendarEvents(input(h));
+    const result = await read(h);
     if (!result.ok) throw new Error("expected success");
     const exception = result.snapshot.events.find((event) => event.providerEventId === "exc-2")!;
     expect(exception.recurrence).toEqual({ seriesId: "series-1", originalStart: { kind: "timed", startAt: "2026-11-02T15:00:00Z" } });
@@ -266,7 +253,7 @@ describe("calendarView mapping", () => {
       allDay("offset", "2026-11-02T09:00:00", "2026-11-03T09:00:00", "Pacific Standard Time"),
       timed("timed-custom", "2026-11-02T15:00:00", "2026-11-02T16:00:00", { originalStartTimeZone: "tzone://Microsoft/Custom" }),
     ])]);
-    const result = await readOutlookCalendarEvents(input(h));
+    const result = await read(h);
     if (!result.ok) throw new Error("quarantine keeps the read going");
     const snapshot = result.snapshot;
     expect(snapshot.completeness).toBe("incomplete");
@@ -281,10 +268,10 @@ describe("calendarView mapping", () => {
 
   it("quarantines a response that is not in UTC instead of guessing its zone", () => {
     const item = { ...timed("x", "2026-11-02T10:00:00", "2026-11-02T11:00:00"), start: { dateTime: "2026-11-02T10:00:00", timeZone: "Pacific Standard Time" } };
-    expect(adaptOutlookEvent(item, { calendar: CAL, range: RANGE })).toEqual({ kind: "quarantine", reason: "unexpected_response_timezone" });
-    expect(adaptOutlookEvent({ ...timed("y", "2026-11-02T10:00:00", "2026-11-02T10:00:00") }, { calendar: CAL, range: RANGE })).toEqual({ kind: "quarantine", reason: "invalid_interval" });
-    expect(adaptOutlookEvent({ ...timed("z", "2026-02-30T10:00:00", "2026-11-02T10:00:00") }, { calendar: CAL, range: RANGE })).toEqual({ kind: "quarantine", reason: "malformed_item" });
-    expect(adaptOutlookEvent("not an object", { calendar: CAL, range: RANGE })).toEqual({ kind: "quarantine", reason: "malformed_item" });
+    expect(adapt(item)).toEqual({ kind: "quarantine", reason: "unexpected_response_timezone" });
+    expect(adapt(timed("y", "2026-11-02T10:00:00", "2026-11-02T10:00:00"))).toEqual({ kind: "quarantine", reason: "invalid_interval" });
+    expect(adapt(timed("z", "2026-02-30T10:00:00", "2026-11-02T10:00:00"))).toEqual({ kind: "quarantine", reason: "malformed_item" });
+    expect(adapt("not an object")).toEqual({ kind: "quarantine", reason: "malformed_item" });
   });
 
   it("maps unknown provider values honestly, drops unknown fields, and accepts only Outlook HTTPS links", () => {
@@ -304,7 +291,7 @@ describe("pagination and failures", () => {
   it("follows validated Graph next links and sends the token to each page", async () => {
     const next = `https://graph.microsoft.com${VIEW_PATH}?$skiptoken=page2`;
     const h = harness([page([timed("a", "2026-11-01T14:00:00", "2026-11-01T15:00:00")], next), page([timed("b", "2026-11-02T14:00:00", "2026-11-02T15:00:00")])]);
-    const result = await readOutlookCalendarEvents(input(h));
+    const result = await read(h);
     if (!result.ok) throw new Error("expected success");
     // A next link without $select keeps its exact query and gets the contract list appended.
     expect(h.calls.map((call) => call.url)).toEqual([outlookCalendarViewUrl("calendar-1", RANGE).toString(),
@@ -318,7 +305,7 @@ describe("pagination and failures", () => {
     "http://graph.microsoft.com/v1.0/me/calendars/calendar-1/calendarView?$skiptoken=x",
   ])("refuses foreign next page %s before sending credentials", async (link) => {
     const h = harness([page([timed("a", "2026-11-01T14:00:00", "2026-11-01T15:00:00")], link)]);
-    const result = await readOutlookCalendarEvents(input(h));
+    const result = await read(h);
     expect(h.calls).toHaveLength(1);
     if (result.ok) throw new Error("expected failure");
     expect(result.error).toMatchObject({ code: "malformed_provider_response", calendarId: "calendar-1" });
@@ -329,45 +316,45 @@ describe("pagination and failures", () => {
   it("stops repeated or endless pagination at the 20-page bound", async () => {
     const link = `https://graph.microsoft.com${VIEW_PATH}?$skiptoken=same`;
     const repeated = harness([page([], link), page([], link)]);
-    const first = await readOutlookCalendarEvents(input(repeated));
-    expect(first.ok ? null : first.error.code).toBe("incomplete_pagination");
+    const first = await read(repeated);
+    expect(code(first)).toBe("incomplete_pagination");
     const endless = harness(Array.from({ length: 25 }, (_, index) => page([], `https://graph.microsoft.com${VIEW_PATH}?$skiptoken=${index}`)));
-    const second = await readOutlookCalendarEvents(input(endless));
-    expect(second.ok ? null : second.error.code).toBe("incomplete_pagination");
+    const second = await read(endless);
+    expect(code(second)).toBe("incomplete_pagination");
     expect(endless.calls).toHaveLength(20);
   });
 
   it("maps 401, 403, 400, and malformed bodies without retrying", async () => {
-    for (const [response, code] of [[json({}, 401), "reconnect_required"], [json({}, 403), "permission_denied"], [json({}, 400), "invalid_request"],
+    for (const [response, expected] of [[json({}, 401), "reconnect_required"], [json({}, 403), "permission_denied"], [json({}, 400), "invalid_request"],
       [new Response("{not json", { status: 200 }), "malformed_provider_response"], [json({ value: "x" }), "malformed_provider_response"]] as const) {
       const h = harness([response]);
-      const result = await readOutlookCalendarEvents(input(h));
-      expect(result.ok ? null : result.error.code).toBe(code);
+      const result = await read(h);
+      expect(code(result)).toBe(expected);
       expect(h.calls).toHaveLength(1);
     }
   });
 
   it("honors a Retry-After that fits and stops at once when it does not", async () => {
     const fits = harness([json({}, 429, { "retry-after": "2" }), page([])]);
-    expect((await readOutlookCalendarEvents(input(fits))).ok).toBe(true);
+    expect((await read(fits)).ok).toBe(true);
     expect(fits.sleeps).toEqual([2000]);
 
     const beyond = harness([json({}, 429, { "retry-after": "60" })]);
-    const result = await readOutlookCalendarEvents(input(beyond));
+    const result = await read(beyond);
     expect(beyond.calls).toHaveLength(1);
     expect(beyond.sleeps).toEqual([]);
     expect(result.ok ? null : result.error).toMatchObject({ code: "rate_limited", retryable: true, retryAfterSeconds: 60 });
 
     // The wait plus one second must fit: 24 s + 1 s reaches the 25 s deadline exactly.
     const edge = harness([json({}, 429, { "retry-after": "24" })]);
-    const edgeResult = await readOutlookCalendarEvents(input(edge));
+    const edgeResult = await read(edge);
     expect(edgeResult.ok ? null : edgeResult.error.retryAfterSeconds).toBe(24);
     expect(edge.sleeps).toEqual([]);
   });
 
   it("distinguishes 503 from 429 and stops after two retries", async () => {
     const h = harness([json({}, 503), json({}, 503), json({}, 503, { "retry-after": "1" })]);
-    const result = await readOutlookCalendarEvents(input(h));
+    const result = await read(h);
     expect(h.calls).toHaveLength(3);
     expect(h.sleeps).toEqual([250, 500]);
     expect(result.ok ? null : result.error).toMatchObject({ code: "provider_unavailable", retryable: true, retryAfterSeconds: 1 });
@@ -376,7 +363,7 @@ describe("pagination and failures", () => {
   it("applies one absolute deadline across calendars, pages, and retries", async () => {
     const calendars = [CAL, { id: "calendar-2", name: "Work", isDefault: false }, { id: "calendar-3", name: "Team", isDefault: false }];
     const h = harness([page([]), json({}, 503), page([]), page([])], { stepMs: 9_000 });
-    const result = await readOutlookCalendarEvents(input(h, { calendars, range: { ...RANGE, selectedCalendarIds: calendars.map((calendar) => calendar.id) } }));
+    const result = await read(h, { calendars, range: { ...RANGE, selectedCalendarIds: calendars.map((calendar) => calendar.id) } });
     // 9 s + 9 s (503) + backoff; the retry starts at 18.25 s and completes at 27.25 s,
     // after the deadline, so its page is discarded and calendar-3 never starts.
     expect(h.calls).toHaveLength(3);
@@ -390,14 +377,14 @@ describe("pagination and failures", () => {
     const started = Date.now();
     const unresponsive = await readOutlookCalendarEvents({ ...input(harness([])), now: Date.now, deadlineAt: Date.now() + 50,
       fetch: () => new Promise<Response>(() => undefined) });
-    expect(unresponsive.ok ? null : unresponsive.error.code).toBe("timeout");
+    expect(code(unresponsive)).toBe("timeout");
     const stalled = await readOutlookCalendarEvents({ ...input(harness([])), now: Date.now, deadlineAt: Date.now() + 50,
       fetch: async () => new Response(new ReadableStream({ start(controller) { controller.enqueue(new TextEncoder().encode("{\"value\":[")); } }), { status: 200 }) });
-    expect(stalled.ok ? null : stalled.error.code).toBe("timeout");
+    expect(code(stalled)).toBe("timeout");
     expect(Date.now() - started).toBeLessThan(2_000);
     // The response arrives after the absolute deadline (the clock moves 26 s during the call): discarded, never complete.
     const late = harness([page([timed("a", "2026-11-01T14:00:00", "2026-11-01T15:00:00")])], { stepMs: 26_000 });
-    const lateResult = await readOutlookCalendarEvents(input(late));
+    const lateResult = await read(late);
     if (lateResult.ok) throw new Error("late page must not be accepted");
     expect(lateResult.error.code).toBe("timeout");
     expect(lateResult.partialSnapshot.events).toEqual([]);
@@ -409,7 +396,7 @@ describe("pagination and failures", () => {
     expect(outlookCalendarViewUrl(calendar.id, range).pathname).toBe("/v1.0/me/calendars/AAMkAD%3D/calendarView");
     for (const link of ["https://graph.microsoft.com/v1.0/me/calendars/AAMkAD=/calendarView?$skip=10", "https://graph.microsoft.com/v1.0/me/calendars/AAMkAD%3D/calendarview?$skip=10"]) {
       const h = harness([page([], link), page([])]);
-      const result = await readOutlookCalendarEvents(input(h, { calendars: [calendar], range }));
+      const result = await read(h, { calendars: [calendar], range });
       expect(result.ok).toBe(true);
       expect(h.calls).toHaveLength(2);
     }
@@ -417,32 +404,32 @@ describe("pagination and failures", () => {
       "https://graph.microsoft.com/v1.0/me/calendars/%2e%2e/calendarView", "https://graph.microsoft.com/v1.0/me/calendars/%E0%A4%A/calendarView",
       "https://evil.example/v1.0/me/calendars/AAMkAD=/calendarView"]) {
       const h = harness([page([], link)]);
-      const result = await readOutlookCalendarEvents(input(h, { calendars: [calendar], range }));
-      expect(result.ok ? null : result.error.code).toBe("malformed_provider_response");
+      const result = await read(h, { calendars: [calendar], range });
+      expect(code(result)).toBe("malformed_provider_response");
       expect(h.calls).toHaveLength(1);
     }
   });
 
   it("times out an exhausted deadline before any request and on a network failure at the deadline", async () => {
     const h = harness([]);
-    const result = await readOutlookCalendarEvents(input(h, { deadlineAt: h.time.now() }));
+    const result = await read(h, { deadlineAt: h.time.now() });
     expect(h.calls).toHaveLength(0);
-    expect(result.ok ? null : result.error.code).toBe("timeout");
+    expect(code(result)).toBe("timeout");
     const failing = harness([() => { throw new TypeError("network"); }, () => { throw new TypeError("network"); }, () => { throw new TypeError("network"); }]);
-    const network = await readOutlookCalendarEvents(input(failing));
-    expect(network.ok ? null : network.error.code).toBe("provider_unavailable");
+    const network = await read(failing);
+    expect(code(network)).toBe("provider_unavailable");
   });
 
   it("rejects oversized responses by declared length or streamed bytes", async () => {
     const declared = harness([new Response("{}", { status: 200, headers: { "content-length": "6000000" } })]);
-    const first = await readOutlookCalendarEvents(input(declared));
-    expect(first.ok ? null : first.error.code).toBe("incomplete_pagination");
+    const first = await read(declared);
+    expect(code(first)).toBe("incomplete_pagination");
     const chunk = new Uint8Array(1_000_000).fill(32);
     let sent = 0;
     const stream = new ReadableStream<Uint8Array>({ pull(controller) { sent += 1; controller.enqueue(chunk); if (sent > 50) controller.close(); } });
     const streamed = harness([new Response(stream, { status: 200 })]);
-    const second = await readOutlookCalendarEvents(input(streamed));
-    expect(second.ok ? null : second.error.code).toBe("incomplete_pagination");
+    const second = await read(streamed);
+    expect(code(second)).toBe("incomplete_pagination");
     expect(sent).toBeLessThan(10);
   });
 });
@@ -451,7 +438,7 @@ describe("calendar listing", () => {
   it("lists bounded calendars across validated pages and sorts the default first", async () => {
     const next = "https://graph.microsoft.com/v1.0/me/calendars?$skiptoken=2";
     const h = harness([json({ value: [{ id: "b", name: "Work" }], "@odata.nextLink": next }), json({ value: [{ id: "a", name: "Calendar", isDefaultCalendar: true, owner: { address: "x@example.invalid" } }] })]);
-    const calendars = await listOutlookCalendars({ accessToken: TOKEN, deadlineAt: 25_000, now: h.time.now, fetch: h.fetch, sleep: h.sleep });
+    const calendars = await list(h);
     expect(calendars).toEqual([{ id: "a", name: "Calendar", isDefault: true }, { id: "b", name: "Work", isDefault: false }]);
     expect(new URL(h.calls[0]!.url).searchParams.get("$select")).toBe("id,name,isDefaultCalendar");
   });
@@ -478,7 +465,7 @@ describe("travel location read (Ticket 283)", () => {
     expect(outlookGraphUrlAllowed(next, "calendarView")).toBeNull();
     expect(outlookGraphUrlAllowed(`https://graph.microsoft.com${VIEW_PATH}?$select=id,body`, "calendarView", true)).toBeNull();
     const h = harness([page([], `https://graph.microsoft.com${VIEW_PATH}?$skip=1000`), page([])]);
-    expect((await readOutlookCalendarEvents(input(h, { includeLocation: true }))).ok).toBe(true);
+    expect((await read(h, { includeLocation: true })).ok).toBe(true);
     for (const call of h.calls) expect(new URL(call.url).searchParams.get("$select")!.split(",").sort()).toEqual([...LOCATION_FIELDS].sort());
   });
 
@@ -491,7 +478,7 @@ describe("travel location read (Ticket 283)", () => {
         location: { displayName: "Microsoft Teams Meeting", locationType: "default", uniqueIdType: "private" } }),
       timed("evt-3", "2026-11-01T18:00:00.0000000", "2026-11-01T19:00:00.0000000"),
     ])]);
-    const result = await readOutlookCalendarEvents(input(h, { includeLocation: true }));
+    const result = await read(h, { includeLocation: true });
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(() => validateVersionedExternalEventSnapshot(result.snapshot)).not.toThrow();
@@ -505,19 +492,16 @@ describe("travel location read (Ticket 283)", () => {
 
   it("keeps the first-slice shape when no location is asked for", async () => {
     const h = harness([page([timed("evt-1", "2026-11-01T14:00:00.0000000", "2026-11-01T15:00:00.0000000", { location: { displayName: "Dentist" } })])]);
-    const result = await readOutlookCalendarEvents(input(h));
+    const result = await read(h);
     expect(result.ok && result.snapshot.events[0]).toMatchObject({ location: "", fieldAvailability: { location: "unsupported" } });
   });
 
-  it("builds one routable text and reads an online meeting's placeholder as no place", () => {
-    expect(outlookLocationText({ displayName: "1 Main St, Springfield", address: { street: "1 Main St", city: "Springfield" } })).toBe("1 Main St, Springfield");
-    expect(outlookLocationText({ displayName: "Room 5", locationType: "conferenceRoom" }, true)).toBe("Room 5");
-    expect(outlookLocationText({ displayName: "Office", address: { city: "Chicago" } }, true)).toBe("Office, Chicago");
-    expect(outlookLocationText({ displayName: "Microsoft Teams Meeting" }, true)).toBe("");
-    expect(outlookLocationText({ displayName: "Microsoft Teams Meeting" })).toBe("Microsoft Teams Meeting");
-    expect(outlookLocationText({ displayName: "  " })).toBe("");
-    expect(outlookLocationText("Room 4")).toBe("");
-    expect(outlookLocationText(null)).toBe("");
-    expect(outlookLocationText([{ displayName: "Room" }])).toBe("");
+  it.each([
+    [{ displayName: "1 Main St, Springfield", address: { street: "1 Main St", city: "Springfield" } }, undefined, "1 Main St, Springfield"],
+    [{ displayName: "Room 5", locationType: "conferenceRoom" }, true, "Room 5"], [{ displayName: "Office", address: { city: "Chicago" } }, true, "Office, Chicago"],
+    [{ displayName: "Microsoft Teams Meeting" }, true, ""], [{ displayName: "Microsoft Teams Meeting" }, undefined, "Microsoft Teams Meeting"],
+    [{ displayName: "  " }, undefined, ""], ["Room 4", undefined, ""], [null, undefined, ""], [[{ displayName: "Room" }], undefined, ""],
+  ] as const)("builds one routable text and reads an online meeting's placeholder as no place: %j (online %s)", (location, online, text) => {
+    expect(outlookLocationText(location, online)).toBe(text);
   });
 });

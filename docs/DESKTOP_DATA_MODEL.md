@@ -181,9 +181,24 @@ parity or replace the web contract in `DATA_MODEL.md`.
 
 ## Database and migrations
 
-`apps/desktop/src-tauri/src/local_store` owns `cadence.sqlite3` in Tauri's
-application data directory. The earlier `native-boundary-spike.sqlite3`
-remains separate. Its `spike_read` and `spike_write` commands remain available.
+`crates/cadence-local-store` owns `cadence.sqlite3` in Tauri's application data
+directory. The earlier `native-boundary-spike.sqlite3` remains separate. Its
+`spike_read` and `spike_write` commands remain available.
+
+The store is a Rust crate without Tauri (Ticket 407), so a future iPhone app can link
+it. The desktop app's Tauri commands (`apps/desktop/src-tauri/src/local_store.rs`,
+`auth.rs`, `files.rs`) resolve the path, lock the store and call it. The account
+metadata, first-link and sync-completion transactions are in
+`crates/cadence-local-store/src/account.rs`. `crates/cadence-local-store-ffi` exposes the
+same requests through a C ABI (`open`, `invoke`, `close`, `free`; ownership rules in its
+`README.md`). File names, locations, schema and migration checksums did not change.
+
+There is one migration chain, `apps/desktop/src-tauri/migrations/`, the files existing
+databases recorded. The crate embeds it (`MIGRATIONS` in `db.rs`), and
+`crates/cadence-local-store/migrations.sha256` holds each file's SHA-256: the native
+tests fail when a file, the embedded chain and the manifest differ, or when another
+`.sql` file or `migrations` folder appears under `crates/` or `apps/desktop/`. A new
+migration adds its file, its `MIGRATIONS` entry and its manifest line.
 
 The database uses foreign keys, WAL, a five-second busy timeout, and owner-only
 file permissions on Unix. One transaction applies pending migrations and
@@ -314,7 +329,7 @@ snake_case web names. No request accepts SQL, a table name, or a file path.
 Read operations execute within a consistent read transaction. Reads reject a
 result above 100,000 rows instead of returning a partial result.
 
-Operations, arguments and results: `apps/desktop/src-tauri/src/local_store/`.
+Operations, arguments and results: `crates/cadence-local-store/src/`.
 
 Every mutation also requires `profileId`, `mutationId`, and `now`. IDs and
 planned row timestamps come from TypeScript. The native transaction checks
@@ -527,7 +542,13 @@ failed cancellation persistence, and export timestamp boundaries. The
 feature-gated `local-store-contract` binary
 provides a JSON-lines transport for real TypeScript adapter tests against this
 same native boundary. It accepts a temporary database path only and is excluded
-from normal builds. It does not expose a SQL operation.
+from normal builds. It does not expose a SQL operation. A line of the form
+`{"nativeCommand": "auth_…", "args": {…}}` runs one of the account commands the
+app registers as separate Tauri commands (account metadata, day-note checkpoints,
+first link, sync context and `auth_complete_account_sync`) through the same Rust
+functions, without the Keychain, so the multi-device sync simulator
+(`tests/sync-chaos.sim.test.ts`, Ticket 395) can link and synchronize two real
+stores.
 
 `tests/desktop-store-contract.test.ts` exercises actual shared planning and
 desktop adapters against the runner. Full shared local-Supabase/SQLite contract
@@ -566,8 +587,12 @@ The configuration snapshot carries `end` and `pause` like core's
 operation may re-express an end or pause start that already happened (rule T1),
 naming `end` or `pause` in its changed fields; the back-on day never moves.
 Generation refuses a stale plan that creates a row on a day the end or pause stops
-entirely, and lets an end or pause delete elapsed bare rows from the day before the
-stop onward; marked, noted and timed rows stay. The local archive job is removed.
+entirely, and lets an end or pause delete an elapsed bare row it stops; marked, noted
+and timed rows stay. Ticket 403 (B38): the guard judges the row as the planner and
+Postgres (`behavior_stops_occurrence`) do, by its instants (planned, or a move's) in the
+Behavior's current timezone, not by its stored local date, which keeps the zone it was
+planned in. A range ends at its end time on its stored local day in that zone, as core's
+`plannedRangeEnd` derives it. The local archive job is removed.
 
 ## Behaviors of Opportunity (Task 8)
 
@@ -628,7 +653,7 @@ the hosted link columns (`docs/DATA_MODEL.md`, "Sub-behaviors"):
    older snapshots read as null and false. Allowed changed fields add
    `parent_behavior_id` and `inherit_parent_schedule`.
 
-Native commands (`local_store/sub_behavior.rs`), each one transaction:
+Native commands (`crates/cadence-local-store/src/sub_behavior.rs`), each one transaction:
 `createBehaviorGroup` (a parent, then 1 to 50 children naming it),
 `updateBehaviorGroup` (1 to 51 graph updates), `reorderSubBehaviors` (dense order,
 every live child listed once, bumps revision and `updated_at`) and
@@ -650,7 +675,10 @@ stays 8, so Cadence for Mac 0.1.14 (contract 8) keeps syncing. A Behavior row wi
 SQLite schema 32 stores `routine_schedule` with the same named times and selected
 parent slot IDs as web. Migration promotes existing parents and keeps their slot IDs.
 Contract 13 syncs this metadata with the Behavior and its schedule graph. Empty
-parents remain in the list and generate no Occurrences or native reminders.
+parents remain in the list and generate no Occurrences or native reminders. The
+check that a follower's times match its parent's skips archived steps (Ticket 403,
+B37): a timezone change moves active Behaviors only, so an archived step keeps its old
+zone until it is restored, when the check applies again.
 
 Daily Brief routine moves need no local write: the hosted brief moves a routine's steps
 together (`docs/PRODUCT_SPEC.md`, "Sub-behaviors and routines"), and their
@@ -665,7 +693,7 @@ become unanswered; no row is lost from schema 28.
 
 1. The native configuration snapshot carries `alongside`; an older snapshot without the
    key reads as unanswered. The allowed changed fields add `alongside`, so a change
-   needs a revision whose snapshots carry the answer (`local_store/behavior.rs`). The
+   needs a revision whose snapshots carry the answer (`crates/cadence-local-store/src/behavior.rs`). The
    Mac follows the hosted history rule (`docs/DATA_MODEL.md`, "Alongside setting"): the
    shared planner (`withHistoryAlongside`) leaves the key and the changed field out of an
    unanswered Behavior's events, and the native store compares snapshots with the key
@@ -705,7 +733,7 @@ nullable `note` of 1 to 2,000 characters, `revision` and the two instants. Prima
 `(user_id, id)`; index `(user_id, start_on)`. The table starts empty and no existing
 row changes.
 
-1. **Commands** (`local_store/period.rs`): `readPeriods` (every Period, or with both
+1. **Commands** (`crates/cadence-local-store/src/period.rs`): `readPeriods` (every Period, or with both
    dates those with a day inside the range), `readPeriod`, `createPeriod`,
    `createPeriodIfAbsent`, `updatePeriod` and `deletePeriod`. Each write is one
    transaction with its outbox entry. `createPeriod` and `createPeriodIfAbsent` refuse
@@ -814,7 +842,9 @@ synchronized, and preserve the sequence high-water mark. An exact retained retry
 returns current state. Changed payloads and stale revisions fail. Domain mutations
 and unsynchronized domain outbox entries keep their existing contracts.
 
-Startup recovery runs before exposing LocalStore. It checks disk space, reserves
+Startup recovery runs before exposing LocalStore. It checks disk space (`statfs` on
+Apple platforms, `statvfs` elsewhere, in whole KiB as `df -Pk` reported it before
+Ticket 407, without a subprocess), reserves
 a protected backup, and records durable recovery stages. Verification compares
 integrity, foreign keys, account metadata, baselines, product rows, and non-reminder
 outbox data. Cleanup, checkpoint, VACUUM, and reopen must pass before tracking
@@ -827,7 +857,7 @@ repair release includes its table migration without activating Note shortcut UI.
 ## Sync contract
 
 Desktop sends `ACCOUNT_SYNC_CONTRACT` from
-`packages/core/src/resolvers/account-sync.resolver.ts` with every hosted read and
+`packages/core/src/sync-contract/account-sync.contract.ts` with every hosted read and
 apply. The server returns only that contract's kinds and fields, and it keeps
 hosted fields that this build cannot see. The native reader stays strict. Any
 unexpected field therefore signals a server projection fault, not a newer
@@ -846,6 +876,37 @@ Rules for a schema change:
 - **Breaking** (a rename, a removal, a change in meaning or allowed values, or a
   cross-row invariant that old builds could violate): also raise
   `account_sync_min_writer_contract()`. Builds below it show "Update Cadence".
+
+One source (Ticket 397). `packages/core/src/sync-contract/account-sync.contract.ts`
+holds every kind, field, `since`, default and row rule. TypeScript imports it.
+`npm run codegen` writes from it:
+
+- `crates/cadence-local-store/src/sync_contract.generated.rs`: the
+  `AccountSyncEntityKind` enum, the synced row structs (`deny_unknown_fields`), their
+  `StoredRow` impls and `UPSERT_REQUIRED`. `rows.rs` re-exports them. This renderer is
+  the template for a future Swift generator for iOS, so the schema stays
+  language-neutral except for the `rust` type overrides and `serdeDefault`.
+- `packages/core/src/sync-contract/shapes/contract-<n>.json`: one add-only file per
+  contract from 13. A file on `origin/main` never changes meaning; a shape change needs
+  a new contract.
+- `tests/sql/account-sync-contract-shape.generated.sql`: the shape smoke. The Local
+  Supabase rehearsal runs it against all migrations. It checks the current contract,
+  the exact columns and nullability of every synced table, the three hosted registries,
+  and, for every contract from 1 to the current one, the kinds and fields
+  `project_account_sync_snapshot` shows.
+
+`npm run codegen:check` compares the schema with the hand-written copies (the hosted
+registry rows, the frozen list in `tests/sql/account-sync-contract-smoke.sql`,
+`lib/db/database.types.ts`, the `import.rs` snapshot keys and the kind flags in
+`sync_apply.rs`). The frozen list stays hand-written as an independent witness, and
+covers every synced table, `occurrence_moves` included.
+
+Owner decision (Ticket 397, December 10, 2026): a Mac Behavior upsert may omit
+`archive_notes` and `routine_schedule`. Both have defaults, so the generated
+`Behavior::UPSERT_REQUIRED` would otherwise name them, and the Mac has never required
+them. This is recorded as `upsertMayOmit` in the schema, not as drift. `codegen:check`
+refuses an `upsertMayOmit` that does not start with "Owner decision": an agent never
+adds one to make a check pass.
 
 ## Dependency-safe synchronization (Ticket 130)
 
@@ -903,3 +964,593 @@ hold no ChatGPT credential. After a rejected refresh, the session keeps only the
 email, subject, scopes and the needs-reconnect flag, so the app can name the account
 to reconnect. The sign-in `state`, `nonce` and PKCE verifier live only in process
 memory while the callback listener runs.
+
+## Multi-device sync fixes (Ticket 403)
+
+SQLite schema 33 (`0033_slot_retirement_clears_lineage.sql`) and the store commands
+close the Mac's half of seven defects the sync chaos simulator found
+(`docs/qa/2026-12-09-sync-chaos-simulator.md`).
+
+1. **Retired times clear lineage (B3).** Postgres clears an Occurrence's captured
+   configuration lineage on any update that names a schedule-snapshot column, including
+   the `ON DELETE SET NULL` that retires its time entry (`docs/DATA_MODEL.md`). A
+   `BEFORE DELETE` trigger on `behavior_schedule_slots` does the same in every local
+   path (editor, account sync, restore). Existing rows are not rewritten.
+2. **Sync apply passes no duplicate (B5).** Account sync writes rows one at a time
+   against non-deferrable unique indexes. Before writing, it parks every existing time
+   entry the plan moves or deletes, and every scheduled Occurrence the plan gives a new
+   identity, on a transaction-local `reserved:<id>` value, as the Behavior editor does;
+   every parked row is rewritten or deleted before commit. Occurrence deletions still go
+   first. A constraint refusal now names the constraint SQLite reports ("UNIQUE constraint
+   failed: table.column", a CHECK expression or a trigger's message); these carry schema
+   names and migration text only, never a person's text.
+3. **The scheduler wins (B30, D39).** A future, currently Unresolved Occurrence with no
+   Note and no time session may be deleted when its Behavior is rescheduled, with its
+   earlier tap and undo status history. Generation decides that, with the clock: it
+   removes only rows still in the future. Account sync apply carries the decision and
+   reads no clock, because the delete often arrives after the row's time has passed and a
+   time check would then refuse it on every sync. It accepts the delete of a scheduled,
+   Unresolved Occurrence with no Note and no time session when the plan deletes every one
+   of its status events, the same rule as Postgres `apply_account_sync_plan`. Status
+   events leave first, revisions before what they revise. A status event delete without
+   its Occurrence is still refused. Completed and Not Completed rows, rows with a Note or
+   a time session, and opportunity Occurrences with status history stay protected. A Note
+   is trimmed of spaces only, as in Postgres.
+4. **Local Occurrence coverage (B1).** Local generation passes coverage windows from active
+   Behaviors only, as the web does, so an archived Behavior's old timezone no longer makes
+   the summary zone "multiple" and `commitSyncState` accepts the commit.
+
+B37 and B38 are recorded with the routine and the end-and-pause rules above.
+
+## Account sync loop (Ticket 406)
+
+The loop around the account merge lives in `packages/local-runtime/src/sync-loop.ts` since
+Ticket 408 (`runAccountSyncRound`, `answerAccountSyncReview`; `apps/desktop/src/sync-engine.ts`
+re-exports it); `product.tsx`, through the runtime's `SyncCoordinator`, and the sync simulator
+both call it. Three rules close two defects the sync chaos simulator found
+(`docs/qa/2026-12-09-sync-chaos-simulator.md`) and add one terminal state.
+
+1. **A review is planned again (B15).** An open account review no longer stops sync. Every
+   sync (a save, Sync now, the online event, the retry timer, a resume) plans against the
+   current local and account data: no conflict left applies the sync and closes the review;
+   otherwise the review shows the current conflicts. Nothing is written while a conflict
+   remains. An answer refused as stale ("The synchronization conflict review is stale.
+   Review the current changes again.") is planned again the same way: when the new plan asks
+   the same questions (the same rows, reasons and both versions), the same answers are
+   applied to the current data; when the questions changed, the review shows them with that
+   message, and earlier answers are not applied. The review keeps the answers being chosen
+   while its questions stay the same; new questions start unanswered. The first-link review
+   keeps its own flow. An answer and a sync round never overlap: an answer waits for the
+   round that is running, and a sync asked for while an answer is being applied runs after
+   it. Otherwise a background round could record the answer's result first (the answer would
+   then fail on a stale baseline although it was applied) or show an answered review again.
+2. **A lost apply reply is recovered (B24).** Before `apply_account_sync_plan` is sent, the
+   Mac remembers the plan; it forgets it once it records the result. While it remembers one,
+   the next sync first reads that plan's receipt (`account_sync_apply_receipts`, by
+   idempotency key, as the day-note recovery does). No receipt, or a result fingerprint
+   other than the plan's merged fingerprint: the plan did not commit, and the sync plans
+   afresh. A matching receipt: the Mac records the baseline the lost reply would have given
+   it, which is the merged rows, except the rows the plan still had to write on this Mac,
+   which keep this Mac's version so that the next plan brings the account's version in. The
+   person's newer edits then sync as ordinary changes, with no conflict against the Mac's
+   own earlier write. The CAS on the saved baseline refuses the recovery after any later
+   sync. Contract 13 is unchanged. Limits: the plan is kept in memory, so quitting Cadence
+   between the lost reply and the next sync forgets it (the next edit of a row the lost
+   plan wrote can then still show a conflict, as before); and a plan that merged day notes
+   keeps the persisted day-note checkpoint recovery instead. A durable journal of the
+   attempted plan, which a restart would keep, is left to the delta-sync ticket. The
+   remembered plan is also forgotten when the link is dropped (Disconnect, or the deleted
+   state below), so it is never looked up after another account is linked.
+3. **A deleted account is terminal.** After the account is deleted elsewhere (Ticket 404),
+   its access token stays valid until it expires and `read_account_sync_snapshot` answers a
+   snapshot with no rows at all, not even the profile. The Mac never plans against a
+   snapshot without the profile row. It asks Supabase Auth (`GET /auth/v1/user`), which
+   answers 403 `user_not_found` for a deleted account (checked on the local stack); any
+   error with that code is the `deleted` sync status, checked before `revoked`. Any other
+   profile-less snapshot fails as invalid and retries. `deleted` never retries and opens no
+   review: the Mac drops the link as "Disconnect, keep local copy" does
+   (`disconnect_keep_local_copy`), keeps every local row, and the account panel says once:
+   "Your Cadence account was deleted. This Mac stopped syncing and keeps all its data." The
+   closed account drawer reads "Account deleted". The person may sign in again; that is a
+   first link like any other. If dropping the link fails (the Keychain or the ChatGPT session
+   refuses), the saved session is still on the Mac, so the app does not say the link is
+   gone: sync stays stopped for the session, the account stays shown as linked with the
+   same message and the failure, and Disconnect can be tried again. The next launch sees
+   the deletion again and retries by itself. Once the access token has expired, a deleted account cannot
+   be told apart from an expired session, and the Mac shows the existing revoked state
+   ("Reconnect account").
+
+## Account sync merge fixes (Ticket 405)
+
+The shared merge (`resolveAccountSync`, `packages/core`) changed for the multi-device sync
+defects in `docs/qa/2026-12-09-sync-chaos-simulator.md`; its rules are in
+`docs/DATA_MODEL.md` ("Account sync merge rules (Ticket 405)"). The Mac plans with the same
+resolver, so the rules reach Cadence for Mac with its next release. No SQLite schema change.
+
+**Contract 14 (breaking).** A reviewed answer may now leave both branches of one Occurrence's
+status history on the account (B10), which a contract 13 build refuses ("The hosted account
+snapshot contains branched status history."), and a contract 13 build writes a reset time
+session back (B21). `ACCOUNT_SYNC_CONTRACT` is 14; migration
+`20261210180833_account_sync_time_session_deletes.sql` registers row rule
+`status_event`/`branched_history` (it hides nothing from any reader; it makes 14 the
+current contract) and raises `account_sync_min_writer_contract()` to 14. No field or kind
+changes, so `shapes/contract-14.json` equals contract 13's shape plus the rule. Once the
+owner pushes the migration, every Mac build below contract 14 shows "Update Cadence". A
+build below the floor can never complete a sync round (every round ends in the apply, and
+local writes apply only after it). The one thing it could still do was a first link
+answered with "ignore" (take the account's data), which needs only the read
+(`first-link.ts`); every later sync of that build would then fail, so that is refused as
+well. The migration therefore refuses its read too, with the message the
+Mac already maps to `update_required` ("Update Cadence before synchronizing account
+data.", `22023`). Without that, a contract 13 build reading branched history would fail
+while planning with the message above instead. The
+contract 14 Mac release must therefore be available before the migration reaches the
+account: both steps are the owner's. Idempotency keys include the contract, so no contract
+14 plan reuses a contract 13 receipt; a contract 13 receipt is only looked up to recover an
+attempt that already applied.
+
+Three changes in `sync_apply.rs`:
+
+1. **Time session deletes (B21).** "Reset tracked time" deletes an Occurrence's sessions;
+   sync apply now accepts a `time_session` delete, as Postgres does after migration
+   `20261210180833_account_sync_time_session_deletes.sql`. An Occurrence with a time
+   session still refuses deletion.
+2. **Intervention after its Occurrence (B6).** When a plan deletes an Occurrence and updates
+   a passive imported intervention that pointed at it, the Occurrence delete (which runs
+   first) already set the intervention's `occurrence_id` to null (`ON DELETE SET NULL`).
+   The intervention's compare-and-set now expects that null instead of refusing with "A
+   local record changed after sync planning."
+3. **Regenerated reminders.** A store that regenerates an Occurrence's reminders replaces
+   a pending row with a new one at the same send time, and the merge then deletes the
+   other store's old row. Sync apply now accepts a `reminder_delivery` delete without
+   its Occurrence when the expected row is pending, unsent, unclaimed and not imported
+   (Postgres does the same after migration `20261210180833`);
+   any other reminder still leaves only with its Occurrence ("Account sync can delete a
+   reminder only with its Occurrence.").
+
+## Duplicate scheduled Occurrences that both hold data (Ticket 412)
+
+The merge keeps the account's copy of a scheduled Occurrence when the Mac holds a twin of it
+(same schedule identity, another id) and both hold data (`docs/DATA_MODEL.md`). The Mac's
+plan deletes the twin and moves its rows to the kept Occurrence with their ids unchanged.
+`sync_apply.rs` accepts that, narrowly:
+
+- **The twin's delete.** An Occurrence with a Note, a resolved status, tracked time or
+  status history may leave only when the same plan upserts an Occurrence with its schedule
+  identity (scheduled origin, Behavior, local date, start time, kind and range end) and
+  moves every one of its status events, time sessions and imported interventions there (an
+  upsert whose expected row names the twin and whose value names the kept Occurrence;
+  `imported_interventions.occurrence_id` is `ON DELETE SET NULL`, so one left behind would
+  lose its link silently). A non-blank Note on the twin needs a non-blank Note on the kept
+  row. A resolved twin needs a resolved kept row, unless its status history moves with it:
+  a reviewed answer that keeps the account's undo may end Unresolved with every event kept,
+  while a twin with no history records its mark only in its status. Its reminders move
+  there or leave; its completion place label leaves (labels now leave before Occurrences,
+  so the cascade cannot remove one first). Anything left behind, another identity, a lost
+  Note or a lost status, and the delete is refused as before.
+- **The moved rows.** A status event may change only its `occurrence_id`, and only to the
+  twin of the Occurrence the plan deletes ("Account sync cannot rewrite append-only
+  history." otherwise). The twin's delete runs first and cascades the rows away, so each
+  arrives on the kept Occurrence as an insert with its id unchanged (validation already
+  compared it with the expected row). The SQLite append-only trigger is not involved, so
+  no SQLite migration changes.
+
+Postgres needs no change: the kept copy is the account's, so the account receives the
+moved rows as new rows and never deletes a twin.
+
+## Local runtime and sync journal (Ticket 408)
+
+The account sync round, the review loop, the retry rule, the first account link and the
+Occurrence stores run in `packages/local-runtime` (`@cadence/local-runtime`), outside React
+and Tauri (`docs/ARCHITECTURE_MAP.md`). The Mac constructs them with Tauri- and
+Supabase-backed ports; `product.tsx` subscribes to the `SyncCoordinator`'s state (the sync
+status and the open review) and asks it to sync or to apply an answer. The rules, their timing,
+the texts and the errors are the ones Tickets 406 and earlier set: retry an offline or failed
+round at most five times, one second doubling to 30 seconds with ±25% jitter; a round and an
+answer never overlap; a sync asked for during a round runs after a round that finished
+current; `deleted` stops sync. One ordering detail changed: the key that identifies a review's
+questions sorts by code point instead of the host locale (the key is only compared for
+equality, so the same questions still match).
+
+**The two-commit sync journal.** A sync commits twice, to the account
+(`apply_account_sync_plan`) and to this Mac (`applyAccountSync`). Before the hosted call the
+runtime writes one journal entry (`SyncJournalEntry`): the account and profile, the
+idempotency key, the merged fingerprint, the saved baseline it started from, the outbox
+high-water, both stores' writes, the merged rows, this Mac's planning-time version of each row
+it writes, the day-note checkpoint keys and whether it is a first link. Once this Mac records
+the result (`auth_complete_account_sync`) the entry is cleared. A day-note plan writes no entry;
+it keeps its persisted checkpoint. The next sync recovers an entry first:
+
+1. The account's receipt for the idempotency key decides. No receipt, or another result
+   fingerprint: the plan never committed; the entry is discarded and the sync plans afresh.
+2. A matching receipt with a durable journal: the runtime finishes the local apply from the
+   entry (the writes still carry their expected rows, so the store refuses them if a row
+   changed since) and records the merged rows as the baseline, under the saved-baseline CAS.
+   When the store refuses the writes, which happens when the person edited a row the plan
+   writes, or when the writes had already committed before a crash, the runtime records
+   Ticket 406's lost-reply baseline instead (the merged rows, with this Mac's version of the
+   rows still to write); the next plan then brings those rows in, or finds them equal, and
+   nothing is written twice. An entry whose link or baseline moved on is discarded without
+   writing. A first-link entry is cleared once the first link commits, and is never replayed
+   (the first-link retry owns it).
+3. A matching receipt without a durable journal: Ticket 406's rule, unchanged.
+
+Crash points, each tested through the ports (`tests/local-runtime-sync-journal.test.ts`):
+before the hosted call, during it (committed or not), after the hosted commit and before the
+local apply, during the local apply (before or after its commit). Each converges on the next
+sync with every write applied once.
+
+**What holds today on the Mac.** Since Ticket 414 the Mac's store keeps the journal (SQLite
+schema 34, `account_sync_journal`), and the Mac's journal is durable (`durable: true`, over
+`auth_write_sync_journal`, `auth_read_sync_journal` and `auth_clear_sync_journal`): quitting
+Cadence or a crash between the hosted commit and the local record keeps the entry, and the next
+sync finishes the local apply from it (rule 2). `auth_complete_account_sync` deletes the entry in
+the transaction that records the result, and both Disconnect paths delete it, so an account
+deleted elsewhere (which runs "Disconnect, keep local copy") leaves none behind. Before Ticket 414
+the journal lived in memory per account client (`durable: false`, Ticket 406's rule), and
+quitting forgot it. The crash points above are also tested against the real store
+(`tests/local-runtime-sync-journal.test.ts`, the contract-binary run, which kills the store
+process at each point): every write applies once.
+
+**The Occurrence command contract on the Mac (IOS-190c).** The commands take a
+caller-supplied `commandId` and the caller's expectations (`docs/DATA_MODEL.md`, "Occurrence
+command contract"). The Mac uses the `commandId` as the write's `mutationId`: the outbox keeps
+every write by id (`mutation_outbox.mutation_id` is unique) and refuses another request with
+the same id ("The mutation ID was already used for a different plan."), so one command never
+writes twice, even after a restart; the runtime turns that refusal into a typed
+`command_reused` conflict. A replay returns the original outcome from the store's ledger
+(`occurrence_command_ledger`, SQLite schema 34, Ticket 414), after a restart too. Today's
+actions pass no `commandId`, so they behave as before.
+
+**Rust follow-up (built in Ticket 414: SQLite schema 34,
+`0034_sync_journal_and_command_ledger.sql`).** Two pieces; nothing else in the runtime changes,
+and no hosted change is needed (the receipt table already holds what recovery reads). Both
+tables are local only, never synchronize (the account sync contract stays 14), and are pure
+additions: a schema 33 database upgrades in place and keeps every row. The commands are Tauri
+commands (`apps/desktop/src-tauri/src/auth.rs`, `command_ledger.rs`) and `nativeCommand`s of
+the contract harness and the C interface (`account::native_command`), over the functions in
+`crates/cadence-local-store/src/sync_journal.rs` and `command_ledger.rs`. Where the built
+store differs from the plan below:
+
+- `auth_read_sync_journal` returns the entry only for the current link (the row's profile and
+  account are the linked ones), so an entry never outlives its link.
+- Every journal refusal (another account or profile, no link, an entry that lacks a field the
+  table needs, a key that is not 64 characters, more than 256 MiB) is "Account synchronization
+  state could not be saved."; a read failure is "Account synchronization state could not be
+  read.".
+- The entry is bounded at 256 MiB, four times the 64 MiB account snapshot bound (the bound
+  the store also puts on a saved baseline and an import plan), not at 64 MiB as planned
+  below. The entry holds the merged snapshot and the writes as well as the local rows: a
+  first-link hydrate or import is about twice its account, and a sync that rewrites every row
+  on one side about four times, since each write carries an expected row and a value. A 64 MiB
+  bound on the whole entry refused the first link of an account between about 32 and 64 MiB,
+  which the in-memory journal accepted. The contract line protocol and the C interface still
+  refuse any request over 64 MiB.
+- `occurrence_command_record` uses `INSERT ... ON CONFLICT (local_profile_id, command_id) DO
+  NOTHING`, not `INSERT OR IGNORE`: the first record still wins, but SQLite's `OR IGNORE` also
+  skips a row that fails a CHECK, so an unknown operation or a short fingerprint would be
+  dropped without an error. The commands carry no profile: both use the store's profile, as
+  `auth_complete_account_sync` does. `created_at` is the store's clock. `commandId` must be a
+  UUID ("A local identifier must be a UUID.", as for every write id), and a constraint refusal
+  uses the store's existing constraint text.
+- "Disconnect, keep local copy" deletes the journal entry and keeps the command ledger, which
+  belongs to the kept local data as the outbox does; removing the account data removes both
+  with the profile (the cascade).
+- `auth_finish_sync_journal` is not built. Recovery is already crash-safe without it: a crash
+  after the local apply committed and before the result was recorded leaves the entry; the
+  replayed writes are then refused (their expected rows changed), the lost-reply baseline is
+  recorded, and the next plan finds those rows equal, so nothing is written twice or lost (the
+  contract-binary run tests that crash point). The optional command would only record the
+  merged baseline in that window instead of the lost-reply one.
+
+
+1. Table `account_sync_journal` (one row per profile):
+   `local_profile_id TEXT PRIMARY KEY REFERENCES profiles(id) ON DELETE CASCADE`,
+   `hosted_user_id TEXT NOT NULL`, `idempotency_key TEXT NOT NULL CHECK (length(idempotency_key) = 64)`,
+   `merged_fingerprint TEXT NOT NULL`, `baseline_fingerprint TEXT NOT NULL`,
+   `entry_json TEXT NOT NULL CHECK (json_valid(entry_json))` (the whole `SyncJournalEntry`,
+   at most 64 MiB like an import plan; built as 256 MiB, see above), `created_at TEXT NOT NULL`; `STRICT`. Commands:
+   - `auth_write_sync_journal { entry: SyncJournalEntry }` → `null`. One `IMMEDIATE`
+     transaction: `INSERT OR REPLACE` for the profile. Refuses an entry whose
+     `accountLinkId` is not the linked account ("Account synchronization state could not be
+     saved.").
+   - `auth_read_sync_journal {}` → `SyncJournalEntry | null`.
+   - `auth_clear_sync_journal { idempotencyKey: string }` → `null`. Deletes the row only when
+     it holds that key.
+   - `auth_complete_account_sync` gains, in its existing transaction, `DELETE FROM
+     account_sync_journal WHERE local_profile_id=?1` (so recording a result and clearing its
+     entry are one commit), and `disconnect_keep_local_copy` / the remove path delete the row.
+   - Optional, to close the last window: `auth_finish_sync_journal { idempotencyKey,
+     writes, baselineFingerprint, baselineJson, outboxHighWater, completedAt }` applies the
+     writes (the `applyAccountSync` validation), records the baseline under the CAS and deletes
+     the row in one transaction; the runtime would then call it instead of `applyAccountSync`
+     plus `auth_complete_account_sync` during recovery.
+   The Mac adapter (`macAccountStore` in `apps/desktop/src/account/account-sync.ts`) then
+   returns a journal with `durable: true` over these commands, and the simulator's
+   `MacStore.ACCOUNT_COMMANDS` lists them. Tests to switch from the in-memory adapter:
+   `tests/local-runtime-sync-journal.test.ts` gains a run against the contract binary; the
+   B24 case in `tests/desktop-sync-loop.test.ts` ("forgets the plan ... after a restart")
+   becomes "recovers after a restart"; Rust tests for write/read/clear, the clearing inside
+   `complete_account_sync`, and the cascade on disconnect.
+2. Command replay by id: a table that keeps the runtime's own `OccurrenceCommandRecord`.
+   The outbox cannot serve: its `request_json` is the store-level payload (it carries `now`, a
+   random event id and the `mutationId`), not the command-level request the fingerprint is
+   taken over; its `result_json` is not the command's outcome (a status command returns
+   `{ result, timezone }`, a time-session command a `TimeTrackingActionResult` built from
+   re-reads); and an "already running" or "already stopped" no-op writes no outbox row.
+   Table `occurrence_command_ledger`:
+   `local_profile_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE`,
+   `command_id TEXT NOT NULL`, `operation TEXT NOT NULL CHECK (operation IN ('occurrence_status',
+   'parent_slot_status', 'occurrence_done_at', 'occurrence_not_done_reason', 'occurrence_note',
+   'time_session_start', 'time_session_stop'))`, `request_fingerprint TEXT NOT NULL CHECK
+   (length(request_fingerprint) = 64)`, `outcome_json TEXT NOT NULL CHECK (json_valid(outcome_json))`
+  , `created_at TEXT NOT NULL`, `PRIMARY KEY (local_profile_id, command_id)`;
+   `STRICT`. The values are exactly what `runOccurrenceCommand` in
+   `packages/core/src/services/occurrence.service.ts` computes: the ledger operation name, the
+   SHA-256 hex of `stableJson({ operation, request })`, and `JSON.stringify(outcome)`
+   (every outcome is plain JSON today). Commands:
+   - `occurrence_command_read { commandId: string }` → `{ operation: string;
+     requestFingerprint: string; outcome: unknown } | null` (the outcome parsed from
+     `outcome_json`).
+   - `occurrence_command_record { commandId: string; operation: string; requestFingerprint:
+     string; outcome: unknown }` → `null`. `INSERT OR IGNORE` in one `IMMEDIATE` transaction:
+     the first record of an id wins, as in the in-memory ledger.
+   - The disconnect paths that remove the local profile's data delete its rows (the cascade
+     covers profile removal).
+   The Mac adapter (`localOccurrenceLedger` in `apps/desktop/src/local-occurrence.service.ts`)
+   then returns a ledger over these two commands instead of the in-memory one. The record is
+   written after the command's write commits, as today: a quit between the two leaves the write
+   without a record, and the retry after the restart is still refused by the outbox
+   (`command_reused`), never applied twice. Tests to switch: the restart case in
+   `tests/occurrence-command-contract.test.ts` ("after a restart ... a replay is refused by the
+   store") becomes "after a restart a replay returns the original outcome" against the
+   contract binary; Rust tests for read, record (first wins), the operation check and the
+   cascade.
+
+
+## Incremental account sync: store side (Ticket 410 part B, SQLite schema 35)
+
+The design is `docs/plans/2026-12-10-incremental-delta-sync.md` (§5); its §12 lists where the
+built store differs. Part B is the store; the runtime that calls these commands is part C
+(the next section). Nothing a person sees changes. Migration
+`0035_incremental_account_sync.sql` is local only; the account sync contract stays 14 until
+contract 15 ships.
+
+**Migration 0035.**
+
+- `account_sync_baselines` is rebuilt (create, copy, drop, rename) as a `STRICT` table that
+  keeps every column and row. `baseline_json` becomes nullable: it keeps today's value until a
+  full round at contract 15 writes the baseline rows, then it is `NULL` and
+  `auth_account_sync_context` builds `baselineJson` from the rows (`{schemaVersion, userId,
+  entities}`, sorted by kind then id, without `fingerprint`). New columns: `hosted_epoch`,
+  `hosted_cursor`, `cursor_contract` (all three set or all `NULL`), `baseline_digest` (the
+  XOR of the row hashes, 64 lowercase hex characters), `delta_rounds`, `full_round_at`,
+  `digest_checked_at`, `audit_checked_at` and `force_full` (0 or 1). No table referenced it
+  before, so 0035 is not a `TABLE_REBUILD_VERSIONS` migration; a later rebuild of it must
+  join that list, because `account_sync_baseline_rows` references it now.
+- `account_sync_baseline_rows (local_profile_id, kind, entity_id, value_json, row_hash)`,
+  `STRICT, WITHOUT ROWID`, removed with its baseline (`ON DELETE CASCADE`). `row_hash` is the
+  TypeScript `accountSyncRowHash` (64 lowercase hex characters); Rust stores it and never
+  computes one. One partial expression index per field of `ACCOUNT_SYNC_LOOKUP_FIELDS`
+  (`account_sync_baseline_rows_<field>`), and a `(user_id, <field>)` index on the local
+  tables for each lookup the planner would otherwise answer by scanning the person's rows
+  (`<table>_sync_lookup_<field>`). Without table statistics SQLite prefers the covering
+  primary key to an expression index, so the baseline query names its index (`INDEXED BY`).
+- `sync_local_changes (seq INTEGER PRIMARY KEY AUTOINCREMENT, kind, entity_id)`, `STRICT`,
+  indexed on `(kind, entity_id)`: the entity-level change log.
+- No backfill. SQLite cannot compute the row hash, so the first round after the update is a
+  full round (no cursor) that reads `baseline_json` as today.
+
+**The change log.** Each of the 26 tables below has `<table>_sync_log_insert`, `_update` and
+`_delete` triggers that append the key while the store is linked: an
+`account_link_metadata`, `account_sync_baselines` or `account_first_link_attempts` row exists.
+So writes made during a first link are logged, and a local-only store logs nothing. Every
+update logs (no column comparison: over-logging only adds a seed); an update that changes an
+`id` logs the old and the new key. Writes by a sync apply and by other triggers (0032, 0033)
+log like any other write. At store start a store with no baseline and no first-link attempt
+deletes the whole log; both Disconnect paths delete it too.
+
+| Kind | Local table | Logged key |
+|---|---|---|
+| `profile` | `profiles`, `travel_settings` | `('profile', 'profile')` |
+| `category` | `categories` | `('category', id)` |
+| `behavior` | `behaviors` | `('behavior', id)` |
+| `schedule` | `behavior_schedules` | `('schedule', id)` |
+| `schedule_slot` | `behavior_schedule_slots` | `('schedule_slot', id)` |
+| `definition_event` | `behavior_definition_events` | `('definition_event', id)` |
+| `configuration_event` | `behavior_configuration_events` | `('configuration_event', id)` |
+| `occurrence` | `occurrences` | `('occurrence', id)` |
+| `status_event` | `occurrence_status_events` | `('status_event', id)` |
+| `time_session` | `occurrence_time_sessions` | `('time_session', id)` |
+| `import_run` | `behaviorlog_import_runs` | `('import_run', id)` |
+| `mapping` | `behaviorlog_import_record_mappings` | `('mapping', id)` |
+| `imported_note` | `imported_notes` | `('imported_note', id)` |
+| `imported_intervention` | `imported_interventions` | `('imported_intervention', id)` |
+| `reminder_delivery` | `reminder_deliveries` | `('reminder_delivery', id)` |
+| `note_shortcut_state` | `note_shortcut_states` | `('note_shortcut_state', id)` |
+| `place_label_settings` | `place_label_settings` | `('place_label_settings', 'place_labels')` |
+| `place_marker` | `place_markers` | `('place_marker', id)` |
+| `completion_place_label` | `completion_place_labels` | `('completion_place_label', id)` |
+| `where_suggestion_dismissal` | `where_suggestion_dismissals` | `('where_suggestion_dismissal', id)` |
+| `day_note` | `day_notes` | `('day_note', id)` |
+| `period` | `periods` | `('period', id)` |
+| `behavior_source_link` | `behavior_source_links` | `('behavior_source_link', id)` |
+| `occurrence_source_match` | `occurrence_source_matches` | `('occurrence_source_match', id)` |
+| `occurrence_move` | `occurrence_moves` | `('occurrence_move', id)` |
+
+**Rule for later store migrations.** A migration that touches a synced table (a rebuild or a
+data change) ends with `UPDATE account_sync_baselines SET force_full = 1` and recreates the
+three log triggers and the `<table>_sync_lookup_<field>` indexes of every table it rebuilds. `delta_tests` fails when a table above lacks
+one of its triggers after all migrations.
+
+**The log mark and compaction.** The log's mark is the largest `seq` it ever assigned
+(`sqlite_sequence`), so it never moves back when compaction deletes the newest entries.
+`readImportSnapshot` returns it as `logMark`, read with the rows. Every transaction that sets a
+new baseline compacts:
+
+- a full round (`auth_complete_account_sync` with rows) and the first-link commit delete the
+  entries with `seq <= logMark`;
+- a delta round deletes the entries with `seq <= logMark` only for keys in `workingKeys`;
+  every other entry stays (keys outside the working set, local trigger side effects);
+- then settled-key compaction deletes every entry of a key whose stored local value equals its
+  new baseline row, both without `updated_at` (Rust's `local_entity_value`, the value the
+  compare-and-set uses; a missing row on both sides is equal). Any doubt keeps the entry. This
+  removes a round's own writes, so a first-link hydration leaves only the edits made during it.
+
+Each of these refuses a `logMark` above the log's current mark, which would delete entries the
+planner never read. A delta round and `auth_advance_sync_cursor` refuse a new cursor from
+another epoch or with a lower `seq` than the expected one; either means a full round.
+
+A completion without rows (today's runtime) keeps `baseline_json`, and deletes the baseline
+rows, the digest, the cursor and the whole log: the next round is full anyway, and the log
+does not grow while no runtime reads it.
+
+**Store commands** (Tauri commands in `apps/desktop/src-tauri/src/sync_delta.rs`, and
+`nativeCommand`s of the contract harness and the C interface, all over
+`crates/cadence-local-store/src/delta.rs`; the TypeScript shapes are the type declarations in
+`packages/local-runtime/src/ports.ts`). A read is one read transaction, a write one
+`IMMEDIATE` transaction. Keys are `[kind, id]`. A row copy is `{kind, id, baseline, local}`:
+`baseline` is the stored row value, `local` the raw local row (§5.7: the element
+`readImportSnapshot` returns for that key; for the profile `{profile, travelSettings}`), each
+`null` when absent.
+
+| Command | Arguments | Result |
+|---|---|---|
+| `auth_read_sync_delta_context` | `profileId` | `null` without a baseline; otherwise `{accountLinkId, cursor, forceFull, token, digest, baselineRowCount, logMark, logKeyCount, logKeys, outboxHighWater, digestCheckedAt, auditCheckedAt}`; `logKeys` is empty above 20,000 distinct keys |
+| `auth_sync_lookups` | `profileId, lookups` (`keys`, `kinds`, `match`) | `{answers: [{lookup, rows}]}`; `keys` gives one copy per requested key in order, `kinds` and `match` every id found in either copy, sorted by id; a `match` then reads both copies of each such id by id, so a copy is null only when that row is absent, not when its field differs from the other copy's; a `match` must be a row of `ACCOUNT_SYNC_LOOKUP_FIELDS` and compares text exactly |
+| `auth_read_sync_rows` | `profileId, keys, sinceMark` | `{logMark, rows, newLogKeys}`: the mark r, one copy per key at r, the keys logged in `(sinceMark, r]` |
+| `auth_apply_account_sync_delta` | `profileId, hostedUserId, expectedToken, expectedCursor, localWrites, logMark, workingKeys, baselineRows, cursor, token, outboxHighWater, completedAt` | `null`. Compare-and-set on the token and cursor (and `force_full = 0`), the local writes with their expected rows, the baseline rows (each in `workingKeys`; `value: null` deletes), the cursor, token, `delta_rounds`, `completed_at` and the `account-sync` cursor, key-scoped compaction, the outbox, the journal |
+| `auth_advance_sync_cursor` | `expectedToken, expectedCursor, cursor` | `null`; the same compare-and-set, then the cursor only |
+| `auth_record_sync_lost_reply` | `expectedToken, baselineRows, outboxHighWater, completedAt?` | `null`; writes the rows, sets `force_full`, marks the outbox, clears the journal; no compaction |
+| `auth_read_sync_baseline_hashes` | `profileId` | `{rows: [kind, id, rowHash][]}` |
+| `auth_append_sync_log` | `keys, auditedAt` | `null`; one entry per key, and `audit_checked_at` |
+| `auth_record_sync_check` | `forceFull?, digestCheckedAt?` | `null`; sets `force_full` (never clears it) and `digest_checked_at` |
+
+`auth_complete_account_sync` and `applyFirstLinkAccountSync` take `logMark`, `rowHashes` (one
+per entity of `baselineJson`, in its order) and an optional `cursor`, all or none: with them
+they replace the baseline rows, set `baseline_json = NULL`, the digest, the cursor,
+`full_round_at`, `delta_rounds = 0` and `force_full = 0`, then compact. A local BehaviorLog
+restore sets `force_full`. Refusals reuse the existing texts: "Account synchronization started
+from a stale baseline." (a compare-and-set), "Account synchronization result is invalid." (a
+shape the store cannot store: a hash that is not 64 lowercase hex characters, a row outside
+the working set, a lookup outside the list), "Account synchronization state could not be read."
+or "could not be saved.".
+
+## Incremental account sync: runtime side (Ticket 410 part C)
+
+The delta round lives in the local runtime (`packages/local-runtime/src/account-sync-delta.ts`);
+the Mac supplies the ports (`apps/desktop/src/account/account-sync.ts`: the nine store
+commands above as `macSyncDeltaStore`, and `read_account_sync_changes` and
+`read_account_sync_digest` through the Supabase client, with the snapshot read's cancellation
+and session handling). The design's §12 lists where the runtime differs from its text. Nothing a
+person sees changes: no new text, and the sync status reads as before.
+
+**Which rounds are delta.** Only the automatic `synchronize` of the sync loop. The conflict
+review (plan and answer), restore and the first link stay full rounds. Every round first runs
+the journal recovery (version 1 and 2), then decides. `synchronizeAccount(ports, profileId,
+{ deltaRounds: false })` runs every round full (tests; not a setting a person sees). A store or
+an account without the delta commands runs full, as before.
+
+**One delta round.**
+
+1. Read `auth_read_sync_delta_context`. The local log audit runs here when due (below).
+2. Read the hosted change pages after the cursor; their union (later page wins) is Δ_H.
+3. No logged keys and no Δ_H: store the read's head with `auth_advance_sync_cursor` (nothing
+   to plan). The hosted digest audit runs when the read's head equals the cursor and it is due.
+4. Close the working set W with `accountSyncWorkingSet` (core), answering its lookups with
+   `auth_sync_lookups`; each local copy is composed by `localAccountSyncEntity`. Then read W's
+   rows at the log mark r (`auth_read_sync_rows`, with the keys logged since the context's
+   mark) and close again on them. Three reads that still move W run full (SYNC-10).
+5. Plan with `resolveAccountSync` on the copies restricted to W. Conflicts: the round writes
+   nothing and answers `conflict`; the review plans in full. A day-note checkpoint plan runs
+   full.
+6. The merge-induced spine check: when the merge changes a spine row, the rows that reference
+   it join W once (SYNC-09); a second expansion runs full.
+7. `workingKeys` is W with every key the plan writes (new ids included, design §12 I6). The
+   idempotency key covers the working keys and the baseline token; the new token is
+   `sha256(token + ":" + idempotencyKey)`.
+8. Without hosted writes: no apply, no journal; the local commit stores the read's head. With
+   hosted writes: write a version-2 journal entry, apply with `mode: "delta"`, then commit
+   locally with `auth_apply_account_sync_delta` (the reply's rows for T override Δ_H in the
+   baseline rows; `value: null` deletes a row). That commit clears the journal.
+
+**Journal version 2.** `syncJournalEntry` writes `schemaVersion: 2, mode: "full"` for a full
+round (the same fields as version 1). A delta round writes `mode: "delta"` with `epoch`,
+`baseCursor` (the read's head), `expectedCursor` (the stored cursor, for the store's
+compare-and-set), `workingKeys`, `logMark`, `hostedRows` (Δ_H) and `hostedRequest` (the exact
+apply payload). Its `mergedFingerprint` is `sha256("delta:" + merged)`, so a runtime that knows
+only version 1 finds no matching receipt and discards the entry. Recovery of a delta entry
+replays `hostedRequest` (the account answers a known idempotency key with its stored reply):
+
+| Replay answers | Recovery |
+|---|---|
+| The stored reply, or a late commit's | Finish locally from the entry (`auth_apply_account_sync_delta`) |
+| A definite refusal (an error the account answered, with a code) | Discard the entry; the round plans afresh |
+| A transport error | Keep the entry; the round fails and retries |
+| A reply, but the local commit is refused (a written row changed since, or `force_full` was set) | `auth_record_sync_lost_reply`: today's lost-reply baseline restricted to W (merged rows; each local write's key keeps this device's row) with `force_full`, so the next round is full |
+
+A version-1 entry or a version-2 full entry recovers as before; its completion carries no
+rows, which clears the cursor, so the next round is full.
+
+**Fallbacks (design §5.5).** Each runs one full round now, logged as `account_sync_round
+{mode: "full", reason}`:
+
+| Reason | When |
+|---|---|
+| `no_baseline`, `no_cursor` | No delta state yet (the first round after updating) |
+| `contract_changed` | The cursor was read for another contract |
+| `force_full` | The store holds `force_full` (a restore, a lost reply, an audit mismatch, a migration) |
+| `local_change_large` | More than 20,000 distinct logged keys (SYNC-03) |
+| `day_note_checkpoint` | A pending day-note checkpoint, or a plan that needs one |
+| `resync_required`, `too_large` | The change feed's answer (tombstones purged, a transaction too large) |
+| `hosted_delta_large` | More than 20,000 change rows or 16 MiB to read (SYNC-02) |
+| `unknown_kind` | A kind this contract does not know; also sets `force_full` |
+| `delta_unavailable` | The account has no change feed yet (PostgREST `PGRST202`) |
+| `digest_mismatch` | The hosted digest audit disagreed; also sets `force_full` |
+| `working_set_large` | W above half the baseline rows (SYNC-04) |
+| `planner_error` | The planner failed on W; also sets `force_full` |
+| `closure_moving` | Three row reads at r moved W (SYNC-10) |
+| `merge_induced_spine_change` | A second merge-induced spine expansion (SYNC-09) |
+| `hosted_force_full` | The apply refused with HINT `account_sync_force_full`; also sets `force_full` |
+| `head_moved_twice` | A second plain "The hosted account changed during synchronization." (SYNC-08) |
+| `local_finish_refused`, `invalid_reply` | The local commit was refused or the reply was invalid (lost-reply baseline above) |
+
+A plain refusal clears the journal entry and replans once from the new head. A delta round
+that goes offline fails as today and retries; it does not fall back. A store error while the
+working set closes, or a local row the log audit cannot compose, is a planner fault: it sets
+`force_full` and runs full (`planner_error`). A hinted refusal of a journal replay also sets
+`force_full`.
+
+**Audits (design §5.6, SYNC-07).** Both run when the last run is absent, older than 24 hours,
+or in the future (a clock that went back), only in delta-eligible rounds.
+
+- The hosted digest audit runs when the read shows the head at the cursor: it compares
+  `read_account_sync_digest` with the stored digest when the digest's epoch and cursor equal
+  the stored cursor. A match records `digest_checked_at`; a mismatch sets `force_full`, logs
+  `account_sync_digest_mismatch` and runs one full round.
+- The local log audit hashes every local entity (`portabilityEntities`) against
+  `auth_read_sync_baseline_hashes`, reads the candidates' two copies, drops those that are
+  same and those already logged, and appends the rest with `auth_append_sync_log`, which
+  records `audit_checked_at`. It never runs a full round.
+
+**Full rounds and the first link (B4).** A full round's completion and the first-link commit
+send `logMark` (the local read's mark), `rowHashes` (`accountSyncRowHash` of each baseline
+entity, in order) and `cursor` (the hosted read's or the apply reply's, null when absent), all
+together. A store without a log mark gets none.
+
+**Counting.** The runtime logs every round as `account_sync_round` (`{mode: "delta", state}` or
+`{mode: "full", reason}`). The Mac counts them in memory (`accountSyncRoundTally`) and, with
+`CADENCE_SYNC_ROUND_LOG=1` in a test run (the sync simulator), writes every runtime event to
+the console. A built app never prints them.
+
+**Tests.** `tests/local-runtime-delta-sync.test.ts`: the preconditions, the audit cadence and
+the lost-reply rows; the round over an in-memory store (journal encoding, the idempotency key
+of a rowless working key, the closure check at r with a time session started on an Occurrence
+the web deleted, three moving reads, the hosted `too_large` and large-delta answers, a large
+working set, a staged day-note checkpoint, a planner error, one spine expansion and the refused
+second, a reply that does not parse); and against the real store through the contract binary
+(both sides in one delta round, no seeds, a key changed back, a null reply row, a tombstone
+absent from B, each fallback, both refusals, each recovery branch, both audits, the first round
+after a first link) and the §5.7 pinning test, which gives every key of a store holding 18
+kinds a log entry above r and a TypeScript-composed baseline row, and checks that Rust's
+settled-key compaction removes every entry.

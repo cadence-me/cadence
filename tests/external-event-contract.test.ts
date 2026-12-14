@@ -42,21 +42,13 @@ describe("external event contract", () => {
     expect(snapshot.adapterVersion).toBe(EXTERNAL_EVENT_ADAPTER_VERSION);
     expect(snapshot.events[0]).toMatchObject({
       duration: { kind: "known", seconds: 3_600 },
-      recurrence: {
-        seriesId: "series-1",
-        originalStart: { kind: "timed", startAt: "2026-11-01T05:00:00Z" },
-      },
+      recurrence: { seriesId: "series-1", originalStart: { kind: "timed", startAt: "2026-11-01T05:00:00Z" } },
     });
-    expect(snapshot.events[1]).toMatchObject({
-      duration: { kind: "calendar_days", days: 2 },
-    });
+    expect(snapshot.events[1]).toMatchObject({ duration: { kind: "calendar_days", days: 2 } });
     expect(projection.events[0]).not.toHaveProperty("title");
     expect(projection.events[0]).not.toHaveProperty("description");
     expect(projection.events[0]).not.toHaveProperty("attendees");
-    expect(projection).toMatchObject({
-      completeness: "complete",
-      freshness: { state: "current", canAssertNoOverlap: true },
-    });
+    expect(projection).toMatchObject({ completeness: "complete", freshness: { state: "current", canAssertNoOverlap: true } });
   });
 
   it("keeps the JSON Schema version and top-level shape aligned with the runtime contract", async () => {
@@ -64,11 +56,7 @@ describe("external event contract", () => {
     const schema = JSON.parse(await readFile(schemaUrl, "utf8")) as {
       properties: Record<string, { const?: string }>;
       required: string[];
-      $defs: Record<string, {
-        required?: string[];
-        allOf?: Array<{ required?: string[] }>;
-        enum?: string[];
-      }>;
+      $defs: Record<string, { required?: string[]; allOf?: Array<{ required?: string[] }>; enum?: string[] }>;
     };
 
     expect(schema.properties.schemaVersion?.const).toBe(EXTERNAL_EVENT_SCHEMA_VERSION);
@@ -82,45 +70,40 @@ describe("external event contract", () => {
     const allDay = schema.$defs.allDayEvent?.allOf?.flatMap((part) => part.required ?? []) ?? [];
     expect(new Set([...base, ...timed])).toEqual(new Set(Object.keys((fixture.events as object[])[0]!)));
     expect(new Set([...base, ...allDay])).toEqual(new Set(Object.keys((fixture.events as object[])[1]!)));
-    expect(schema.$defs.fieldAvailabilityValue?.enum).toEqual([
-      "not_provided", "restricted", "provider_omitted", "unsupported", "unknown",
-    ]);
+    expect(schema.$defs.fieldAvailabilityValue?.enum).toEqual(["not_provided", "restricted", "provider_omitted", "unsupported", "unknown"]);
     expect(schema.$defs.detailCompletenessValue?.enum).toEqual([
-      "complete", "provider_omitted", "client_truncated", "restricted", "unsupported", "unknown",
+      "complete",
+      "provider_omitted",
+      "client_truncated",
+      "restricted",
+      "unsupported",
+      "unknown",
     ]);
   });
 
   it("rejects unsupported versions, mismatched durations, reversed spans, and false completeness", async () => {
     const fixture = JSON.parse(await readFile(fixtureUrl, "utf8"));
 
-    expect(() => validateExternalEventSnapshot({ ...fixture, schemaVersion: "2.0.0" }))
-      .toThrow(ExternalEventValidationError);
-    expect(() => validateExternalEventSnapshot({ ...fixture, unexpected: true }))
-      .toThrow("must contain exactly");
-    expect(() => validateExternalEventSnapshot({
-      ...fixture,
-      events: [{ ...fixture.events[0], duration: { kind: "known", seconds: 0 } }],
-    })).toThrow("duration.seconds");
-    expect(() => validateExternalEventSnapshot({
-      ...fixture,
-      events: [{
-        ...fixture.events[0],
-        startAt: fixture.events[0].endAt,
-        endAt: fixture.events[0].startAt,
-      }],
-    })).toThrow("endAt");
-    expect(() => validateExternalEventSnapshot({
-      ...fixture,
-      coverage: [{ ...fixture.coverage[0], paginationComplete: false }],
-    })).toThrow("complete snapshots");
-    expect(() => validateExternalEventSnapshot({
-      ...fixture,
-      events: [{
-        ...fixture.events[0],
-        endUnspecified: true,
-        duration: { kind: "known", seconds: 3_600 },
-      }],
-    })).toThrow("duration");
+    expect(() => validateExternalEventSnapshot({ ...fixture, schemaVersion: "2.0.0" })).toThrow(ExternalEventValidationError);
+    expect(() => validateExternalEventSnapshot({ ...fixture, unexpected: true })).toThrow("must contain exactly");
+    expect(() => validateExternalEventSnapshot({ ...fixture, events: [{ ...fixture.events[0], duration: { kind: "known", seconds: 0 } }] })).toThrow(
+      "duration.seconds",
+    );
+    expect(() =>
+      validateExternalEventSnapshot({
+        ...fixture,
+        events: [{ ...fixture.events[0], startAt: fixture.events[0].endAt, endAt: fixture.events[0].startAt }],
+      }),
+    ).toThrow("endAt");
+    expect(() => validateExternalEventSnapshot({ ...fixture, coverage: [{ ...fixture.coverage[0], paginationComplete: false }] })).toThrow(
+      "complete snapshots",
+    );
+    expect(() =>
+      validateExternalEventSnapshot({
+        ...fixture,
+        events: [{ ...fixture.events[0], endUnspecified: true, duration: { kind: "known", seconds: 3_600 } }],
+      }),
+    ).toThrow("duration");
   });
 });
 
@@ -145,13 +128,11 @@ function versionError(run: () => unknown): ExternalEventValidationError {
 describe("external event contract 1.1.0 (Outlook and iCloud)", () => {
   it("keeps the Google 1.0.0 fixture byte-equal and accepted by the older strict validator", async () => {
     const bytes = await readFile(fixtureUrl, "utf8");
-    expect(createHash("sha256").update(bytes).digest("hex"))
-      .toBe("78b0e13958ae7711175f5ae745dead092cc5ad09a707c7dbc2b017bb7067772e");
+    expect(createHash("sha256").update(bytes).digest("hex")).toBe("78b0e13958ae7711175f5ae745dead092cc5ad09a707c7dbc2b017bb7067772e");
     const google = JSON.parse(bytes);
     expect(validateExternalEventSnapshot(google)).toBe(google);
     expect(validateVersionedExternalEventSnapshot(google)).toBe(google);
-    expect(projectVersionedExternalEventSchedulingFacts(google))
-      .toEqual(projectExternalEventSchedulingFacts(google));
+    expect(projectVersionedExternalEventSchedulingFacts(google)).toEqual(projectExternalEventSchedulingFacts(google));
     expect(projectVersionedExternalEventSchedulingFacts(google)).not.toHaveProperty("source");
   });
 
@@ -179,8 +160,7 @@ describe("external event contract 1.1.0 (Outlook and iCloud)", () => {
       { ...outlook, source: "hevy" },
     ];
     for (const snapshot of mismatches) {
-      expect(versionError(() => validateVersionedExternalEventSnapshot(snapshot)).code)
-        .toBe("unsupported_schema_version");
+      expect(versionError(() => validateVersionedExternalEventSnapshot(snapshot)).code).toBe("unsupported_schema_version");
     }
     expect(EXTERNAL_EVENT_SOURCE_VERSIONS).toEqual({
       google_calendar: { schemaVersion: "1.0.0", adapterVersion: "google-calendar-v1" },
@@ -193,27 +173,27 @@ describe("external event contract 1.1.0 (Outlook and iCloud)", () => {
     const outlook = await readJson(outlookFixtureUrl);
     const icloud = await readJson(icloudFixtureUrl);
     const [timed] = outlook.events;
-    expect(() => validateVersionedExternalEventSnapshot({
-      ...outlook, events: [{ ...timed, source: "icloud_calendar" }],
-    })).toThrow("events[0].source");
-    expect(() => validateVersionedExternalEventSnapshot({
-      ...outlook, events: [{ ...timed, source: "google_calendar" }],
-    })).toThrow("events[0].source");
-    expect(() => validateVersionedExternalEventSnapshot({
-      ...outlook, events: [{ ...timed, id: "google_calendar/calendar-1/timed-1" }],
-    })).toThrow("namespaced by outlook_calendar/");
-    expect(() => validateVersionedExternalEventSnapshot({
-      ...outlook, events: [{ ...timed, logicalInstanceId: "timed-1" }],
-    })).toThrow("logicalInstanceId");
-    expect(() => validateVersionedExternalEventSnapshot({
-      ...icloud, tombstones: [{ ...icloud.tombstones[0], source: "outlook_calendar" }],
-    })).toThrow("tombstones[0].source");
-    expect(() => validateVersionedExternalEventSnapshot({
-      ...icloud, tombstones: [{ ...icloud.tombstones[0], id: "uid-1" }],
-    })).toThrow("tombstones[0].id");
-    expect(() => validateVersionedExternalEventSnapshot({
-      ...outlook, events: [{ ...timed, calendarId: "calendar-other" }],
-    })).toThrow("selected calendar");
+    expect(() => validateVersionedExternalEventSnapshot({ ...outlook, events: [{ ...timed, source: "icloud_calendar" }] })).toThrow(
+      "events[0].source",
+    );
+    expect(() => validateVersionedExternalEventSnapshot({ ...outlook, events: [{ ...timed, source: "google_calendar" }] })).toThrow(
+      "events[0].source",
+    );
+    expect(() => validateVersionedExternalEventSnapshot({ ...outlook, events: [{ ...timed, id: "google_calendar/calendar-1/timed-1" }] })).toThrow(
+      "namespaced by outlook_calendar/",
+    );
+    expect(() => validateVersionedExternalEventSnapshot({ ...outlook, events: [{ ...timed, logicalInstanceId: "timed-1" }] })).toThrow(
+      "logicalInstanceId",
+    );
+    expect(() =>
+      validateVersionedExternalEventSnapshot({ ...icloud, tombstones: [{ ...icloud.tombstones[0], source: "outlook_calendar" }] }),
+    ).toThrow("tombstones[0].source");
+    expect(() => validateVersionedExternalEventSnapshot({ ...icloud, tombstones: [{ ...icloud.tombstones[0], id: "uid-1" }] })).toThrow(
+      "tombstones[0].id",
+    );
+    expect(() => validateVersionedExternalEventSnapshot({ ...outlook, events: [{ ...timed, calendarId: "calendar-other" }] })).toThrow(
+      "selected calendar",
+    );
   });
 
   it("keeps first-slice details out of Outlook and iCloud events", async () => {
@@ -226,8 +206,14 @@ describe("external event contract 1.1.0 (Outlook and iCloud)", () => {
       [{ ...outlook, events: [{ ...timed, location: "Room 4" }] }, "location"],
       [{ ...outlook, events: [{ ...timed, attendees: [] }] }, "attendees"],
       [{ ...outlook, events: [{ ...timed, organizer: { displayName: null, email: "a@example.com", self: false } }] }, "organizer"],
-      [{ ...outlook, events: [{ ...timed, fieldAvailability: { ...timed.fieldAvailability, location: "restricted" } }] }, "fieldAvailability.location"],
-      [{ ...outlook, events: [{ ...timed, location: "Room 4", fieldAvailability: { ...timed.fieldAvailability, location: "not_provided" } }] }, "location"],
+      [
+        { ...outlook, events: [{ ...timed, fieldAvailability: { ...timed.fieldAvailability, location: "restricted" } }] },
+        "fieldAvailability.location",
+      ],
+      [
+        { ...outlook, events: [{ ...timed, location: "Room 4", fieldAvailability: { ...timed.fieldAvailability, location: "not_provided" } }] },
+        "location",
+      ],
       [{ ...icloud, events: [{ ...instance, location: "", fieldAvailability: withoutLocation(instance.fieldAvailability) }] }, "non-empty"],
       [{ ...outlook, events: [{ ...timed, state: "confirmed" }] }, "state"],
       [{ ...icloud, events: [{ ...instance, sourceUrl: "https://www.icloud.com/calendar" }] }, "sourceUrl"],
@@ -244,11 +230,15 @@ describe("external event contract 1.1.0 (Outlook and iCloud)", () => {
     const icloud = await readJson(icloudFixtureUrl);
     const [timed] = outlook.events;
     const [instance] = icloud.events;
-    const located = validateVersionedExternalEventSnapshot({ ...outlook, events: [{ ...timed, location: "Main Campus, 1 Main St",
-      fieldAvailability: withoutLocation(timed.fieldAvailability) }] });
+    const located = validateVersionedExternalEventSnapshot({
+      ...outlook,
+      events: [{ ...timed, location: "Main Campus, 1 Main St", fieldAvailability: withoutLocation(timed.fieldAvailability) }],
+    });
     expect(located.events[0]!.location).toBe("Main Campus, 1 Main St");
-    const unlocated = validateVersionedExternalEventSnapshot({ ...icloud, events: [{ ...instance, location: "",
-      fieldAvailability: { ...instance.fieldAvailability, location: "not_provided" } }] });
+    const unlocated = validateVersionedExternalEventSnapshot({
+      ...icloud,
+      events: [{ ...instance, location: "", fieldAvailability: { ...instance.fieldAvailability, location: "not_provided" } }],
+    });
     expect(unlocated.events[0]!.location).toBe("");
   });
 
@@ -277,9 +267,9 @@ describe("external event contract 1.1.0 (Outlook and iCloud)", () => {
     expect(icloud.tombstones[0]).toMatchObject({ source: "icloud_calendar", providerEventId: "uid-1" });
 
     const raw = await readJson(outlookFixtureUrl);
-    expect(() => validateVersionedExternalEventSnapshot({
-      ...raw, events: [{ ...raw.events[0], duration: { kind: "known", seconds: 10_800 } }],
-    })).toThrow("duration.seconds");
+    expect(() =>
+      validateVersionedExternalEventSnapshot({ ...raw, events: [{ ...raw.events[0], duration: { kind: "known", seconds: 10_800 } }] }),
+    ).toThrow("duration.seconds");
 
     const projection = projectVersionedExternalEventSchedulingFacts(icloud);
     expect(projection).toMatchObject({ schemaVersion: "1.1.0", source: "icloud_calendar" });
@@ -289,14 +279,11 @@ describe("external event contract 1.1.0 (Outlook and iCloud)", () => {
 
   it("rejects duplicate IDs and complete claims over incomplete coverage", async () => {
     const outlook = await readJson(outlookFixtureUrl);
-    expect(() => validateVersionedExternalEventSnapshot({
-      ...outlook, events: [outlook.events[0], outlook.events[0]],
-    })).toThrow("must be unique");
-    expect(() => validateVersionedExternalEventSnapshot({ ...outlook, coverage: [] }))
-      .toThrow("complete coverage");
-    expect(() => validateVersionedExternalEventSnapshot({
-      ...outlook, coverage: [{ ...outlook.coverage[0], paginationComplete: false }],
-    })).toThrow("complete pagination");
+    expect(() => validateVersionedExternalEventSnapshot({ ...outlook, events: [outlook.events[0], outlook.events[0]] })).toThrow("must be unique");
+    expect(() => validateVersionedExternalEventSnapshot({ ...outlook, coverage: [] })).toThrow("complete coverage");
+    expect(() => validateVersionedExternalEventSnapshot({ ...outlook, coverage: [{ ...outlook.coverage[0], paginationComplete: false }] })).toThrow(
+      "complete pagination",
+    );
 
     const incomplete = {
       ...outlook,
@@ -306,9 +293,9 @@ describe("external event contract 1.1.0 (Outlook and iCloud)", () => {
       failures: [{ code: "timeout", calendarId: "calendar-1", retryable: true, retryAfterSeconds: null, message: "Deadline reached" }],
     };
     expect(validateVersionedExternalEventSnapshot(incomplete).completeness).toBe("incomplete");
-    expect(() => validateVersionedExternalEventSnapshot({
-      ...incomplete, freshness: { ...incomplete.freshness, canAssertNoOverlap: true },
-    })).toThrow("canAssertNoOverlap");
+    expect(() => validateVersionedExternalEventSnapshot({ ...incomplete, freshness: { ...incomplete.freshness, canAssertNoOverlap: true } })).toThrow(
+      "canAssertNoOverlap",
+    );
   });
 
   it("namespaces identities and cache scopes across sources, accounts, generations, and ranges", async () => {
@@ -317,8 +304,9 @@ describe("external event contract 1.1.0 (Outlook and iCloud)", () => {
     expect(google.events[0]!.calendarId).toBe(outlook.events[0]!.calendarId);
     expect(google.events[0]!.providerEventId).toBe(outlook.events[0]!.providerEventId);
     expect(google.events[0]!.id).not.toBe(outlook.events[0]!.id);
-    expect(externalEventNormalizedId("icloud_calendar", ["account-1", "/calendars/home/", "uid 1"]))
-      .toBe("icloud_calendar/account-1/%2Fcalendars%2Fhome%2F/uid%201");
+    expect(externalEventNormalizedId("icloud_calendar", ["account-1", "/calendars/home/", "uid 1"])).toBe(
+      "icloud_calendar/account-1/%2Fcalendars%2Fhome%2F/uid%201",
+    );
     expect(() => externalEventNormalizedId("outlook_calendar", ["calendar-1", ""])).toThrow("identity");
 
     const scope = externalEventSnapshotScope(outlook);

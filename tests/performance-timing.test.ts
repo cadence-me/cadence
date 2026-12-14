@@ -1,10 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import {
-  isPerformanceTimingEnabled,
-  measurePerformanceSpan,
-  withPerformanceRoute,
-} from "@/lib/services/performance-timing";
+import { isPerformanceTimingEnabled, measurePerformanceSpan, withPerformanceRoute } from "@/lib/services/performance-timing";
 
 describe("performance timing", () => {
   const originalFlag = process.env.CADENCE_PERF_LOG;
@@ -18,9 +14,7 @@ describe("performance timing", () => {
     delete process.env.CADENCE_PERF_LOG;
     const consoleInfo = vi.spyOn(console, "info").mockImplementation(() => {});
 
-    await expect(
-      measurePerformanceSpan({ span: "db.list_user_behaviors" }, async () => 1),
-    ).resolves.toBe(1);
+    await expect(measurePerformanceSpan({ span: "db.list_user_behaviors" }, async () => 1)).resolves.toBe(1);
 
     expect(isPerformanceTimingEnabled()).toBe(false);
     expect(consoleInfo).not.toHaveBeenCalled();
@@ -36,31 +30,17 @@ describe("performance timing", () => {
         "page.bundle_load",
         () =>
           measurePerformanceSpan(
-            {
-              span: "db.list_user_behaviors",
-              counts: {
-                behaviors: 3,
-                occurrences: 8.2,
-                behavior_title_count: 99,
-                token_count: 2,
-              },
-            },
+            { span: "db.list_user_behaviors", counts: { behaviors: 3, occurrences: 8.2, behavior_title_count: 99, token_count: 2 } },
             async () => ["ok"],
           ),
-        {
-          counts: {
-            page_loads: 1,
-          },
-        },
+        { counts: { page_loads: 1 } },
       ),
     ).resolves.toEqual(["ok"]);
 
     expect(isPerformanceTimingEnabled()).toBe(true);
     expect(consoleInfo).toHaveBeenCalledTimes(2);
 
-    const nestedEvent = JSON.parse(
-      String(consoleInfo.mock.calls[0]?.[0]),
-    ) as Record<string, unknown>;
+    const nestedEvent = JSON.parse(String(consoleInfo.mock.calls[0]?.[0])) as Record<string, unknown>;
 
     expect(nestedEvent).toMatchObject({
       source: "cadence",
@@ -68,10 +48,7 @@ describe("performance timing", () => {
       route: "/timeline",
       span: "db.list_user_behaviors",
       status: "success",
-      counts: {
-        behaviors: 3,
-        occurrences: 8,
-      },
+      counts: { behaviors: 3, occurrences: 8 },
     });
     expect(nestedEvent).not.toHaveProperty("behavior_title_count");
     expect(nestedEvent).not.toHaveProperty("token_count");
@@ -88,9 +65,7 @@ describe("performance timing", () => {
       }),
     ).rejects.toThrow("Private note");
 
-    const event = JSON.parse(
-      String(consoleInfo.mock.calls[0]?.[0]),
-    ) as Record<string, unknown>;
+    const event = JSON.parse(String(consoleInfo.mock.calls[0]?.[0])) as Record<string, unknown>;
     const serialized = JSON.stringify(event);
 
     expect(event).toMatchObject({
@@ -108,12 +83,16 @@ describe("performance timing", () => {
   it("adds only short machine error codes", async () => {
     process.env.CADENCE_PERF_LOG = "1";
     const consoleInfo = vi.spyOn(console, "info").mockImplementation(() => {});
-    await expect(measurePerformanceSpan({ span: "service.coded" }, async () => {
-      throw Object.assign(new Error("Private"), { code: "rate_limited" });
-    })).rejects.toThrow();
-    await expect(measurePerformanceSpan({ span: "service.uncoded" }, async () => {
-      throw Object.assign(new Error("Private"), { code: "Private note for person@example.com" });
-    })).rejects.toThrow();
+    await expect(
+      measurePerformanceSpan({ span: "service.coded" }, async () => {
+        throw Object.assign(new Error("Private"), { code: "rate_limited" });
+      }),
+    ).rejects.toThrow();
+    await expect(
+      measurePerformanceSpan({ span: "service.uncoded" }, async () => {
+        throw Object.assign(new Error("Private"), { code: "Private note for person@example.com" });
+      }),
+    ).rejects.toThrow();
     const [coded, uncoded] = consoleInfo.mock.calls.map(([line]) => JSON.parse(String(line)) as Record<string, unknown>);
     expect(coded).toMatchObject({ error_code: "rate_limited" });
     expect(uncoded).not.toHaveProperty("error_code");
@@ -124,15 +103,9 @@ describe("performance timing", () => {
     const consoleInfo = vi.spyOn(console, "info").mockImplementation(() => {});
     const id = "4fd91c27-ff2d-40af-95bb-64501d7d1e27";
 
-    await withPerformanceRoute(
-      `/timeline/${id}`,
-      `db.get_${id}`,
-      async () => null,
-    );
+    await withPerformanceRoute(`/timeline/${id}`, `db.get_${id}`, async () => null);
 
-    const event = JSON.parse(
-      String(consoleInfo.mock.calls[0]?.[0]),
-    ) as Record<string, unknown>;
+    const event = JSON.parse(String(consoleInfo.mock.calls[0]?.[0])) as Record<string, unknown>;
     const serialized = JSON.stringify(event);
 
     expect(serialized).not.toContain(id);

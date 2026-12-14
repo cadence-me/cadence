@@ -10,13 +10,9 @@ import {
 import type { TimelineOccurrenceInput } from "../lib/types/timeline";
 import { DEFAULT_TIMEZONE } from "../lib/types/recurrence";
 
-const NOW_BEFORE_LOCAL_MIDNIGHT = Temporal.Instant.from(
-  "2026-06-08T03:30:00Z",
-);
+const NOW_BEFORE_LOCAL_MIDNIGHT = Temporal.Instant.from("2026-06-08T03:30:00Z");
 
-function occurrence(
-  overrides: Partial<TimelineOccurrenceInput> & Pick<TimelineOccurrenceInput, "id">,
-): TimelineOccurrenceInput {
+function occurrence(overrides: Partial<TimelineOccurrenceInput> & Pick<TimelineOccurrenceInput, "id">): TimelineOccurrenceInput {
   return {
     behaviorId: `behavior-${overrides.id}`,
     title: `Behavior ${overrides.id}`,
@@ -48,12 +44,7 @@ describe("resolveTimeline", () => {
           scheduledFor: "2026-06-06T14:00:00Z",
           status: "unresolved",
         }),
-        occurrence({
-          id: "prior-completed",
-          localDate: "2026-06-06",
-          scheduledFor: "2026-06-06T15:00:00Z",
-          status: "completed",
-        }),
+        occurrence({ id: "prior-completed", localDate: "2026-06-06", scheduledFor: "2026-06-06T15:00:00Z", status: "completed" }),
         occurrence({
           id: "current-unresolved",
           localDate: "2026-06-07",
@@ -67,9 +58,7 @@ describe("resolveTimeline", () => {
     expect(timeline.needsDecision.occurrenceCount).toBe(1);
     expect(timeline.needsDecision.daySections).toHaveLength(1);
     expect(timeline.needsDecision.daySections[0]?.localDate).toBe("2026-06-06");
-    expect(
-      timeline.needsDecision.daySections[0]?.unresolvedOccurrenceCount,
-    ).toBe(1);
+    expect(timeline.needsDecision.daySections[0]?.unresolvedOccurrenceCount).toBe(1);
     expect(timeline.needsDecision.daySections[0]?.occurrences[0]).toMatchObject({
       id: "prior-unresolved",
       visualTone: "needs_decision",
@@ -116,11 +105,7 @@ describe("resolveTimeline", () => {
 
     expect(timeline.needsDecision.occurrenceCount).toBe(1);
     expect(timeline.needsDecision.daySections).toHaveLength(2);
-    expect(
-      timeline.needsDecision.daySections.map(
-        (section) => section.unresolvedOccurrenceCount,
-      ),
-    ).toEqual([1, 0]);
+    expect(timeline.needsDecision.daySections.map((section) => section.unresolvedOccurrenceCount)).toEqual([1, 0]);
     expect(
       timeline.needsDecision.daySections.flatMap((section) =>
         section.occurrences.map((item) => ({
@@ -186,11 +171,7 @@ describe("resolveTimeline", () => {
   });
 
   it("shows the current day plus the next seven days by default", () => {
-    const timeline = resolveTimeline({
-      now: NOW_BEFORE_LOCAL_MIDNIGHT,
-      timezone: DEFAULT_TIMEZONE,
-      occurrences: [],
-    });
+    const timeline = resolveTimeline({ now: NOW_BEFORE_LOCAL_MIDNIGHT, timezone: DEFAULT_TIMEZONE, occurrences: [] });
 
     expect(timeline.visibleFutureDays).toBe(TIMELINE_DEFAULT_FUTURE_DAYS);
     expect(timeline.daySections).toHaveLength(TIMELINE_DEFAULT_FUTURE_DAYS + 1);
@@ -204,11 +185,7 @@ describe("resolveTimeline", () => {
       "2026-06-13",
       "2026-06-14",
     ]);
-    expect(
-      timeline.daySections.every(
-        (section) => section.emptyMessage === EMPTY_DAY_MESSAGE,
-      ),
-    ).toBe(true);
+    expect(timeline.daySections.every((section) => section.emptyMessage === EMPTY_DAY_MESSAGE)).toBe(true);
     expect(timeline.nextFutureDays).toBe(14);
   });
 
@@ -218,25 +195,12 @@ describe("resolveTimeline", () => {
       timezone: DEFAULT_TIMEZONE,
       futureDays: 0,
       occurrences: [
-        occurrence({
-          id: "later",
-          title: "Later",
-          scheduledFor: "2026-06-07T22:00:00Z",
-          scheduledTimeLabel: "6:00 PM",
-        }),
-        occurrence({
-          id: "earlier",
-          title: "Earlier",
-          scheduledFor: "2026-06-07T12:00:00Z",
-          scheduledTimeLabel: "8:00 AM",
-        }),
+        occurrence({ id: "later", title: "Later", scheduledFor: "2026-06-07T22:00:00Z", scheduledTimeLabel: "6:00 PM" }),
+        occurrence({ id: "earlier", title: "Earlier", scheduledFor: "2026-06-07T12:00:00Z", scheduledTimeLabel: "8:00 AM" }),
       ],
     });
 
-    expect(timeline.daySections[0]?.occurrences.map((item) => item.id)).toEqual([
-      "earlier",
-      "later",
-    ]);
+    expect(timeline.daySections[0]?.occurrences.map((item) => item.id)).toEqual(["earlier", "later"]);
   });
 
   it("groups same-day occurrences from the same behavior into a stack", () => {
@@ -286,12 +250,7 @@ describe("resolveTimeline", () => {
         occurrenceIds: ["stretch-morning", "stretch-evening"],
         tones: ["not_completed", "completed"],
       },
-      {
-        behaviorId: "walk",
-        isGroupedStack: false,
-        occurrenceIds: ["walk"],
-        tones: ["default"],
-      },
+      { behaviorId: "walk", isGroupedStack: false, occurrenceIds: ["walk"], tones: ["default"] },
     ]);
   });
 
@@ -301,10 +260,7 @@ describe("resolveTimeline", () => {
       timezone: DEFAULT_TIMEZONE,
       futureDays: 0,
       occurrences: [
-        occurrence({
-          id: "completed",
-          status: "completed",
-        }),
+        occurrence({ id: "completed", status: "completed" }),
         occurrence({
           id: "not-completed",
           status: "not_completed",
@@ -397,13 +353,35 @@ describe("resolveTimeline with Behaviors of Opportunity", () => {
   it("hides Remove for an added row with a note, time, mark, match or unknown history", () => {
     const rows = [
       todayRow({ id: "noted", origin: "opportunity", addedBy: "user", hasStatusHistory: false, note: "ok" }),
-      todayRow({ id: "timed", origin: "opportunity", addedBy: "user", hasStatusHistory: false, timeTracking: { recordedSeconds: 60, runningStartedAt: null } }),
-      todayRow({ id: "running", origin: "opportunity", addedBy: "user", hasStatusHistory: false, timeTracking: { recordedSeconds: 0, runningStartedAt: "2026-06-08T15:00:00Z" } }),
-      todayRow({ id: "marked", origin: "opportunity", addedBy: "user", hasStatusHistory: true, status: "completed", statusMarkedAt: "2026-06-08T15:00:00Z" }),
+      todayRow({
+        id: "timed",
+        origin: "opportunity",
+        addedBy: "user",
+        hasStatusHistory: false,
+        timeTracking: { recordedSeconds: 60, runningStartedAt: null },
+      }),
+      todayRow({
+        id: "running",
+        origin: "opportunity",
+        addedBy: "user",
+        hasStatusHistory: false,
+        timeTracking: { recordedSeconds: 0, runningStartedAt: "2026-06-08T15:00:00Z" },
+      }),
+      todayRow({
+        id: "marked",
+        origin: "opportunity",
+        addedBy: "user",
+        hasStatusHistory: true,
+        status: "completed",
+        statusMarkedAt: "2026-06-08T15:00:00Z",
+      }),
       todayRow({ id: "matched", origin: "opportunity", addedBy: "user", hasStatusHistory: false, hasActiveSourceMatch: true }),
       todayRow({ id: "unknown", origin: "opportunity", addedBy: "user" }),
     ];
-    expect(resolve(rows).daySections[0]!.occurrences.map(({ id, canRemove }) => [id, canRemove]).sort())
-      .toEqual(rows.map(({ id }) => [id, false]).sort());
+    expect(
+      resolve(rows)
+        .daySections[0]!.occurrences.map(({ id, canRemove }) => [id, canRemove])
+        .sort(),
+    ).toEqual(rows.map(({ id }) => [id, false]).sort());
   });
 });

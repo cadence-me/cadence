@@ -49,6 +49,7 @@ import {
   formatRecordedDuration,
   resolveOccurrenceTimeTracking,
 } from "./time-tracking.resolver";
+import { compareCodePoints, compareDisplayText } from "../text-order";
 
 const BEHAVIORLOG_SCHEMA_VERSION = "0.3.0-draft";
 const BEHAVIORLOG_FORMAT = "behaviorlog.bundle";
@@ -244,6 +245,9 @@ export function resolveExportBundle(input: ResolveExportInput): ExportBundle {
   const behaviorConfigurationEventById = new Map(
     behaviorConfigurationEvents.map((event) => [event.id, event]),
   );
+  const behaviorConfigurationEventsByBehaviorId = configurationEventsByBehavior(
+    behaviorConfigurationEvents,
+  );
   const retainedHistory = retainedBehaviorLogHistory(input, { behaviorConfigurationEvents, behaviors, categories, profile: input.profile });
   const includedOccurrences = input.occurrences
     .filter((occurrence) => behaviorById.has(occurrence.behaviorId))
@@ -268,6 +272,7 @@ export function resolveExportBundle(input: ResolveExportInput): ExportBundle {
         occurrence,
         behaviorById,
         behaviorConfigurationEventById,
+        behaviorConfigurationEventsByBehaviorId,
         includeNotes,
       }),
     );
@@ -276,6 +281,8 @@ export function resolveExportBundle(input: ResolveExportInput): ExportBundle {
       occurrence,
       behaviorById,
       behaviorConfigurationEventById: new Map(),
+      // The legacy JSONL and CSV views stay byte-stable without configuration history.
+      behaviorConfigurationEventsByBehaviorId: new Map(),
       includeNotes,
     }),
   );
@@ -453,7 +460,7 @@ function toJsonCategories(
         return sortOrderComparison;
       }
 
-      return left.name.localeCompare(right.name);
+      return compareDisplayText(left.name, right.name);
     })
     .map((category) => ({
       id: category.id,
@@ -660,12 +667,15 @@ function toJsonOccurrence(input: {
     string,
     ExportJsonBehaviorConfigurationEvent
   >;
+  /** Each Behavior's configuration events, oldest first; used only for an Occurrence with no linked zone. */
+  behaviorConfigurationEventsByBehaviorId: ReadonlyMap<string, readonly ExportJsonBehaviorConfigurationEvent[]>;
   includeNotes: boolean;
 }): ExportJsonOccurrence {
   const {
     occurrence,
     behaviorById,
     behaviorConfigurationEventById,
+    behaviorConfigurationEventsByBehaviorId,
     includeNotes,
   } = input;
   const behavior = behaviorById.get(occurrence.behaviorId);
@@ -674,13 +684,18 @@ function toJsonOccurrence(input: {
         occurrence.behaviorConfigurationEventId,
       )
     : null;
-  const timezone =
+  const linkedTimezone =
     occurrence.timezone ||
     (configurationEvent?.behavior_id === occurrence.behaviorId
       ? configurationEvent.next_configuration.timezone
-      : null) ||
-    behavior?.timezone ||
-    DEFAULT_TIMEZONE;
+      : null);
+  const timezone =
+    linkedTimezone ||
+    generationTimezone(
+      occurrence,
+      behaviorConfigurationEventsByBehaviorId.get(occurrence.behaviorId) ?? [],
+      behavior?.timezone || DEFAULT_TIMEZONE,
+    );
 
   return {
     id: occurrence.id,
@@ -715,6 +730,56 @@ function toJsonOccurrence(input: {
     created_at: occurrence.createdAt,
     updated_at: occurrence.updatedAt,
   };
+}
+
+function configurationEventsByBehavior(
+  events: readonly ExportJsonBehaviorConfigurationEvent[],
+): Map<string, ExportJsonBehaviorConfigurationEvent[]> {
+  const byBehavior = new Map<string, ExportJsonBehaviorConfigurationEvent[]>();
+  for (const event of events) {
+    byBehavior.set(event.behavior_id, [...(byBehavior.get(event.behavior_id) ?? []), event]);
+  }
+  for (const list of byBehavior.values()) {
+    list.sort((left, right) =>
+      Temporal.Instant.compare(left.effective_at, right.effective_at) ||
+      compareCodePoints(left.recorded_at, right.recorded_at) ||
+      compareCodePoints(left.id, right.id),
+    );
+  }
+  return byBehavior;
+}
+
+/**
+ * Ticket 399 (B34): the zone an Occurrence with no configuration event was generated in.
+ * Its local date came from the zone in force when it was generated, which a later timezone
+ * change does not move, so the Behavior's current zone can contradict it. Candidates, in
+ * order: the zone in force when the Occurrence was created, the Behavior's current zone, then
+ * every zone in its configuration history, newest first. The first one in which the planned
+ * time falls on the Occurrence's local date wins; with none, the current zone.
+ */
+function generationTimezone(
+  occurrence: ExportOccurrenceInput,
+  ordered: readonly ExportJsonBehaviorConfigurationEvent[],
+  currentTimezone: string,
+): string {
+  if (ordered.length === 0) return currentTimezone;
+  // The planned time decides the local date, so it is meant here (not the effective start).
+  const [planned, generatedAt] = [occurrence.scheduledFor, occurrence.createdAt ?? occurrence.scheduledFor].map((value) => Temporal.Instant.from(value));
+  const inForce = ordered
+    .filter((event) => Temporal.Instant.compare(event.effective_at, generatedAt) <= 0)
+    .at(-1)?.next_configuration.timezone;
+  const history = ordered.toReversed().flatMap((event) => [
+    event.next_configuration.timezone,
+    event.previous_configuration?.timezone,
+  ]);
+  return (
+    [inForce, currentTimezone, ...history].find(
+      (zone): zone is string =>
+        Boolean(zone) &&
+        planned!.toZonedDateTimeISO(zone!).toPlainDate().toString() ===
+          occurrence.localDate,
+    ) ?? currentTimezone
+  );
 }
 
 function toJsonBackup(input: {
@@ -816,7 +881,7 @@ function toJsonDayNotes(dayNotes: readonly ExportDayNoteInput[], range: ExportDa
   return dayNotes
     .filter((dayNote): dayNote is ExportDayNoteInput & { note: string } => Boolean(dayNote.note && dayNote.note.trim()))
     .filter((dayNote) => isLocalDateWithinRange(dayNote.localDate, range))
-    .sort((left, right) => (left.localDate < right.localDate ? -1 : left.localDate > right.localDate ? 1 : left.id.localeCompare(right.id)))
+    .sort((left, right) => (left.localDate < right.localDate ? -1 : left.localDate > right.localDate ? 1 : compareCodePoints(left.id, right.id)))
     .map((dayNote) => ({
       id: dayNote.id,
       local_date: dayNote.localDate,
@@ -868,7 +933,7 @@ function toJsonTimeSessions(input: {
         Temporal.Instant.from(right.startedAt),
       );
 
-      return startedAt !== 0 ? startedAt : left.id.localeCompare(right.id);
+      return startedAt !== 0 ? startedAt : compareCodePoints(left.id, right.id);
     })
     .map((session) => ({
       id: session.id,
@@ -1140,11 +1205,11 @@ function toBehaviorLogBundle(input: ExportImportedHistory & {
   const includedBehaviorIds = new Set(input.behaviors.map((behavior) => behavior.id));
   const retainedConfigurationRecords = retainedHistory.configurationEvents.filter((event) => includedBehaviorIds.has(String(event.behavior_id)));
   const configurationRecords = [...retainedConfigurationRecords, ...nativeConfigurationRecords]
-    .sort((left, right) => String(left.recorded_at_utc).localeCompare(String(right.recorded_at_utc)) || String(left.event_id).localeCompare(String(right.event_id)));
+    .sort((left, right) => compareCodePoints(String(left.recorded_at_utc), String(right.recorded_at_utc)) || compareCodePoints(String(left.event_id), String(right.event_id)));
   const occurrenceById = new Map(input.occurrences.map((occurrence) => [occurrence.id, occurrence]));
   const occurrenceIds = new Set(occurrenceById.keys());
   const nativeRecords = input.nativeReminders.filter((row) => occurrenceIds.has(row.occurrenceId))
-    .sort((left, right) => Temporal.Instant.compare(left.fireAt, right.fireAt) || left.id.localeCompare(right.id))
+    .sort((left, right) => Temporal.Instant.compare(left.fireAt, right.fireAt) || compareCodePoints(left.id, right.id))
     .map((row) => {
       if (!["planned", "scheduled", "cancelled", "failed", "delivered"].includes(row.status)) {
         throw new Error(`Unsupported native reminder state: ${row.status}.`);
@@ -1157,7 +1222,7 @@ function toBehaviorLogBundle(input: ExportImportedHistory & {
       };
     });
   const moveRecords = input.occurrenceMoves.filter((row) => occurrenceIds.has(row.occurrenceId))
-    .sort((left, right) => Temporal.Instant.compare(left.createdAt, right.createdAt) || left.id.localeCompare(right.id))
+    .sort((left, right) => Temporal.Instant.compare(left.createdAt, right.createdAt) || compareCodePoints(left.id, right.id))
     .map((row) => ({
       id: row.id, occurrence_id: row.occurrenceId, behavior_id: row.behaviorId, local_date: row.localDate,
       timezone: row.timezone, kind: row.kind,
@@ -1780,7 +1845,7 @@ function toHistoricalBehaviorLogSchedules(input: {
 
   return {
     records: Array.from(recordsById.values()).sort((left, right) =>
-      left.schedule_id.localeCompare(right.schedule_id),
+      compareCodePoints(left.schedule_id, right.schedule_id),
     ),
     scheduleIdByOccurrenceId,
   };
@@ -1882,7 +1947,7 @@ function toLegacyBehaviorLogSchedules(
 
   return {
     records: Array.from(recordsById.values()).sort((left, right) =>
-      left.schedule_id.localeCompare(right.schedule_id),
+      compareCodePoints(left.schedule_id, right.schedule_id),
     ),
     scheduleIdByOccurrenceId,
   };
@@ -2254,7 +2319,7 @@ function toBehaviorLogStatusEvents(input: {
     );
 
   return [...explicitEvents, ...syntheticEvents].sort((left, right) =>
-    String(left.recorded_at_utc).localeCompare(String(right.recorded_at_utc)),
+    compareCodePoints(String(left.recorded_at_utc), String(right.recorded_at_utc)),
   );
 }
 
@@ -2347,8 +2412,8 @@ function retainedBehaviorLogHistory(input: ExportImportedHistory, current: Param
   const occurrences = new Map<string, { timezone: string; configurationEventId: string | null; scheduledForUtc: string; localDate: string }>();
   const object = (value: unknown): Record<string, unknown> | null => value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null;
   const capture = (event: Record<string, unknown>) => JSON.stringify({ ...event, event_id: undefined }, (_key, value) =>
-    object(value) ? Object.fromEntries(Object.entries(value).sort(([left], [right]) => left.localeCompare(right))) : value);
-  for (const run of [...input.importRuns ?? []].filter((row) => row.status === "applied").sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id))) {
+    object(value) ? Object.fromEntries(Object.entries(value).sort(([left], [right]) => compareCodePoints(left, right))) : value);
+  for (const run of [...input.importRuns ?? []].filter((row) => row.status === "applied").sort((a, b) => compareCodePoints(a.created_at, b.created_at) || compareCodePoints(a.id, b.id))) {
     const portability = object(object(run.dry_run_summary)?.portability);
     if (portability?.version !== 1) continue;
     for (const value of Array.isArray(portability.categories) ? portability.categories : []) {
@@ -2985,7 +3050,7 @@ function compareBehaviorDefinitionEvents(
     return recordedComparison;
   }
 
-  return left.id.localeCompare(right.id);
+  return compareCodePoints(left.id, right.id);
 }
 
 function compareBehaviorConfigurationEvents(
@@ -2999,7 +3064,7 @@ function compareBehaviorConfigurationEvents(
 
   return recordedComparison !== 0
     ? recordedComparison
-    : left.id.localeCompare(right.id);
+    : compareCodePoints(left.id, right.id);
 }
 
 function compareJsonBehaviorConfigurationEvents(
@@ -3013,7 +3078,7 @@ function compareJsonBehaviorConfigurationEvents(
 
   return recordedComparison !== 0
     ? recordedComparison
-    : left.id.localeCompare(right.id);
+    : compareCodePoints(left.id, right.id);
 }
 
 function compareStatusEvents(
@@ -3029,7 +3094,7 @@ function compareStatusEvents(
     return recordedComparison;
   }
 
-  return left.id.localeCompare(right.id);
+  return compareCodePoints(left.id, right.id);
 }
 
 function compareReminderDeliveries(
@@ -3045,7 +3110,7 @@ function compareReminderDeliveries(
     return scheduledComparison;
   }
 
-  return left.id.localeCompare(right.id);
+  return compareCodePoints(left.id, right.id);
 }
 
 function sanitizeInterventionFailureReason(
@@ -3192,7 +3257,7 @@ function summarizeTimeTracking(
 
       return `- ${title}: ${totals.stoppedSessionCount} stopped ${totals.stoppedSessionCount === 1 ? "session" : "sessions"}, ${formatRecordedDuration(totals.recordedSeconds)} recorded, ${formatRecordedDuration(averageSeconds)} average tracked time`;
     })
-    .sort((left, right) => left.localeCompare(right));
+    .sort((left, right) => compareDisplayText(left, right));
 }
 
 /** Drops a parent's own Occurrence on a local date its sub-behaviors cover. */
@@ -3245,7 +3310,7 @@ function summarizeByBehavior(
       const title = behaviorById.get(behaviorId)?.title ?? own[0]?.behavior_title ?? "Unknown behavior";
       const children = (childrenByParent.get(behaviorId) ?? []).sort((left, right) =>
         (behaviorById.get(left)?.sub_behavior_sort_order ?? 0) - (behaviorById.get(right)?.sub_behavior_sort_order ?? 0)
-        || left.localeCompare(right));
+        || compareCodePoints(left, right));
       if (children.length === 0) return `- ${line(title, countOccurrences(own))}`;
       const routine = [...own, ...children.flatMap((childId) => groups.get(childId) ?? [])];
       return [
@@ -3257,7 +3322,7 @@ function summarizeByBehavior(
         }),
       ].join("\n");
     })
-    .sort((left, right) => left.localeCompare(right));
+    .sort((left, right) => compareDisplayText(left, right));
 }
 
 function summarizeByCategory(occurrences: ExportJsonOccurrence[]): string[] {
@@ -3276,7 +3341,7 @@ function summarizeByCategory(occurrences: ExportJsonOccurrence[]): string[] {
 
       return `- ${categoryName}: ${counts.completedCount} completed, ${counts.notCompletedCount} not completed, ${counts.unresolvedCount} unresolved`;
     })
-    .sort((left, right) => left.localeCompare(right));
+    .sort((left, right) => compareDisplayText(left, right));
 }
 
 function summarizeOccurrenceNotes(
@@ -3294,7 +3359,7 @@ function summarizeOccurrenceNotes(
       return `- ${occurrence.local_date} - ${occurrence.behavior_title} - ${occurrence.schedule} - ${statusLabel}: ${note}`;
     })
     .filter((line) => !line.endsWith(": "))
-    .sort((left, right) => left.localeCompare(right));
+    .sort((left, right) => compareDisplayText(left, right));
 }
 
 function normalizeMarkdownNote(note: string): string {
@@ -3392,13 +3457,13 @@ function compareBehaviors(
   left: ExportBehaviorInput,
   right: ExportBehaviorInput,
 ): number {
-  const titleComparison = left.title.localeCompare(right.title);
+  const titleComparison = compareDisplayText(left.title, right.title);
 
   if (titleComparison !== 0) {
     return titleComparison;
   }
 
-  return left.id.localeCompare(right.id);
+  return compareCodePoints(left.id, right.id);
 }
 
 function compareOccurrences(
@@ -3427,7 +3492,7 @@ function compareOccurrences(
   const leftTitle = behaviorById.get(left.behaviorId)?.title ?? "";
   const rightTitle = behaviorById.get(right.behaviorId)?.title ?? "";
 
-  return leftTitle.localeCompare(rightTitle);
+  return compareDisplayText(leftTitle, rightTitle);
 }
 
 function formatOptionalInstantInTimezone(

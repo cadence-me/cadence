@@ -1,7 +1,6 @@
-import { mkdirSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
 import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
+import { writeEvidence } from "./helpers/local-integration-harness";
 
 // Ticket 338: Supabase Auth limits email requests and code checks per IP address.
 // Cadence makes those calls from its server. This test runs two people at two
@@ -237,8 +236,6 @@ run(`email sign-in limits per person (expect ${expectMode})`, () => {
   }, 60_000);
 
   it("writes evidence", () => {
-    if (!evidencePath) return;
-    mkdirSync(dirname(evidencePath), { recursive: true });
-    writeFileSync(evidencePath, `${JSON.stringify({ at: new Date().toISOString(), expect: expectMode, evidence }, null, 2)}\n`);
+    writeEvidence(evidencePath, { at: new Date().toISOString(), expect: expectMode, evidence });
   });
 });

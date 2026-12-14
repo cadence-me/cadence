@@ -3,10 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createWebPushReminderSender } from "@/lib/services/web-push.service";
 
-vi.mock("web-push", () => ({
-  sendNotification: vi.fn(),
-  WebPushError: class WebPushError extends Error {},
-}));
+vi.mock("web-push", () => ({ sendNotification: vi.fn(), WebPushError: class WebPushError extends Error {} }));
 
 const FALLBACK_SUBJECT = "mailto:notifications@cadence.local";
 
@@ -38,22 +35,12 @@ describe("web push VAPID subject", () => {
       endpoint: "https://push.example.com/subscription/1",
       p256dh: "test-p256dh",
       auth: "test-auth",
-      payload: {
-        title: "Test reminder",
-        body: "Test body",
-        tag: "test-reminder",
-        url: "/timeline",
-      },
+      payload: { title: "Test reminder", body: "Test body", tag: "test-reminder", url: "/timeline" },
     });
 
     expect(webPush.sendNotification).toHaveBeenCalledOnce();
-    expect(
-      vi.mocked(webPush.sendNotification).mock.calls[0]?.[2]?.vapidDetails
-        ?.subject,
-    ).toBe(expectedSubject);
-    expect(
-      vi.mocked(webPush.sendNotification).mock.calls[0]?.[2]?.timeout,
-    ).toBe(10_000);
+    expect(vi.mocked(webPush.sendNotification).mock.calls[0]?.[2]?.vapidDetails?.subject).toBe(expectedSubject);
+    expect(vi.mocked(webPush.sendNotification).mock.calls[0]?.[2]?.timeout).toBe(10_000);
     expect(timeoutSpy).toHaveBeenCalledWith(10_000);
   });
 });

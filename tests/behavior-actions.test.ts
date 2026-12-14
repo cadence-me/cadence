@@ -9,9 +9,7 @@ const mocks = vi.hoisted(() => ({
   updateBehaviorArchiveNoteFromFormData: vi.fn(),
 }));
 
-vi.mock("next/cache", () => ({
-  revalidatePath: mocks.revalidatePath,
-}));
+vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidatePath }));
 
 vi.mock("@/lib/services/behavior.service", () => ({
   createBehaviorFromFormData: mocks.createBehaviorFromFormData,
@@ -26,30 +24,15 @@ describe("behavior actions", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.createBehaviorFromFormData.mockResolvedValue(behaviorView());
-    mocks.behaviorErrorToActionState.mockReturnValue({
-      status: "error",
-      message: "Action failed.",
-    });
+    mocks.behaviorErrorToActionState.mockReturnValue({ status: "error", message: "Action failed." });
   });
 
   it("returns the created behavior and avoids revalidating the current route", async () => {
-    const { createBehaviorAction } = await import(
-      "../app/(app)/behaviors/actions"
-    );
+    const { createBehaviorAction } = await import("../app/(app)/behaviors/actions");
     const formData = new FormData();
-    const result = await createBehaviorAction(
-      {
-        status: "idle",
-        message: "",
-      },
-      formData,
-    );
+    const result = await createBehaviorAction({ status: "idle", message: "" }, formData);
 
-    expect(result).toEqual({
-      status: "success",
-      message: "Behavior created.",
-      behavior: behaviorView(),
-    });
+    expect(result).toEqual({ status: "success", message: "Behavior created.", behavior: behaviorView() });
     expect(mocks.revalidatePath).toHaveBeenCalledTimes(1);
     expect(mocks.revalidatePath).toHaveBeenCalledWith("/timeline");
     expect(mocks.revalidatePath).not.toHaveBeenCalledWith("/behaviors");
@@ -84,17 +67,7 @@ function behaviorView(): BehaviorView {
     },
     scheduledTime: "07:30",
     scheduledTimeLabel: "7:30 AM",
-    scheduleSlots: [
-      {
-        id: "slot-1",
-        kind: "exact",
-        preset: null,
-        startTime: "07:30",
-        endTime: null,
-        label: "7:30 AM",
-        sortOrder: 0,
-      },
-    ],
+    scheduleSlots: [{ id: "slot-1", kind: "exact", preset: null, startTime: "07:30", endTime: null, label: "7:30 AM", sortOrder: 0 }],
     scheduleSummary: "7:30 AM",
     timezone: "America/New_York",
     browserReminderEnabled: true,

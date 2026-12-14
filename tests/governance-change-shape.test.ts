@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { findChangeShapeViolations, main, parseArguments } from "../scripts/check-change-shape.mjs";
 
@@ -94,8 +94,8 @@ describe("check-change-shape.mjs ranges", () => {
     git(root, "commit", "--quiet", "-m", file);
     return git(root, "rev-parse", "HEAD");
   };
-  /** main has README; `parent` adds code; `feature`, stacked on it, adds a guide page. */
-  function repository() {
+  let sharedRepo: { root: string; parent: string; feature: string };
+  beforeAll(() => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), "cadence-change-shape-"));
     temporary.push(root);
     git(root, "init", "--quiet", "--initial-branch=main");
@@ -105,8 +105,8 @@ describe("check-change-shape.mjs ranges", () => {
     const parent = commit(root, "lib/a.ts");
     git(root, "switch", "--quiet", "-c", "feature");
     const feature = commit(root, "docs/user-guide/timeline.md");
-    return { root, parent, feature };
-  }
+    sharedRepo = { root, parent, feature };
+  });
   const quiet = <T,>(run: () => T) => {
     const log = vi.spyOn(console, "log").mockImplementation(() => {});
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
@@ -128,22 +128,22 @@ describe("check-change-shape.mjs ranges", () => {
   });
 
   it("judges a stacked pull request against its own base, not origin/main", () => {
-    const { root, parent, feature } = repository();
+    const { root, parent, feature } = sharedRepo;
     expect(quiet(() => main(root))).toBe(1);
     expect(quiet(() => main(root, { base: parent, head: feature }))).toBe(0);
   });
 
+  it("skips with a note when the base does not exist", () => {
+    const { root } = sharedRepo;
+    expect(quiet(() => main(root, { base: "0123456789012345678901234567890123456789", head: "HEAD" }))).toBe(0);
+  });
+
   it("ignores uncommitted and untracked files when given a head", () => {
-    const { root, parent } = repository();
+    const { root, parent } = sharedRepo;
     git(root, "switch", "--quiet", "parent");
     write(root, "docs/user-guide/draft.md");
     expect(quiet(() => main(root))).toBe(1);
     expect(quiet(() => main(root, { head: "HEAD" }))).toBe(0);
     expect(quiet(() => main(root, { base: "origin/main", head: parent }))).toBe(0);
-  });
-
-  it("skips with a note when the base does not exist", () => {
-    const { root } = repository();
-    expect(quiet(() => main(root, { base: "0123456789012345678901234567890123456789", head: "HEAD" }))).toBe(0);
   });
 });

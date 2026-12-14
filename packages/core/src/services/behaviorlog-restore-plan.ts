@@ -12,6 +12,7 @@ import type { BehaviorDefinition, BehaviorDefinitionEventPlan } from "../types/b
 import type { BehaviorConfigurationSchedule } from "../types/behavior-configuration-event";
 import { DEFAULT_TIMEZONE, type Weekday } from "../types/recurrence";
 import type { BehaviorLogRestoreAction, BehaviorLogRestorePreview } from "../types/behaviorlog-restore";
+import { compareCodePoints } from "../text-order";
 
 type RestoreRowPrecondition = {
   record_type:
@@ -396,10 +397,14 @@ export function buildRestorePayload(input: {
               definitionEvent?.next_title ??
               existingBehavior?.title ??
               definition.title,
-            description:
-              definitionEvent?.next_description ??
-              existingBehavior?.description ??
-              definition.description,
+            // Without a planned definition event the stored description stays, even a
+            // cleared one: falling back to the backup's text would change the definition
+            // with no append-only history event (Ticket 399, B32).
+            description: definitionEvent
+              ? definitionEvent.next_description
+              : existingBehavior
+                ? existingBehavior.description ?? null
+                : definition.description,
             recurrence_rule: primarySchedule ? toCadenceRecurrenceRule(primarySchedule) : null,
             scheduled_time: primarySchedule
               ? primarySchedule.localTime ?? primarySchedule.windowStartLocal
@@ -613,9 +618,7 @@ export function buildRestorePayload(input: {
           if ((left.stopped_at === null) !== (right.stopped_at === null)) {
             return left.stopped_at === null ? 1 : -1;
           }
-          return `${left.started_at}:${left.id}`.localeCompare(
-            `${right.started_at}:${right.id}`,
-          );
+          return compareCodePoints(`${left.started_at}:${left.id}`, `${right.started_at}:${right.id}`);
         }),
       imported_notes: input.importPreview.plan.notes
         .filter((note) => shouldUpsert(actionIndex.note.get(note.externalId)))
@@ -876,9 +879,7 @@ function buildRestoreRowPreconditions(input: {
   }
 
   return [...preconditions.values()].sort((left, right) =>
-    `${left.record_type}:${left.local_id}`.localeCompare(
-      `${right.record_type}:${right.local_id}`,
-    ),
+    compareCodePoints(`${left.record_type}:${left.local_id}`, `${right.record_type}:${right.local_id}`),
   );
 }
 
@@ -1000,9 +1001,7 @@ function buildRestoreBehaviorDefinitionEvents(input: {
   }
 
   return events.sort((left, right) =>
-    `${left.recorded_at}:${left.id}`.localeCompare(
-      `${right.recorded_at}:${right.id}`,
-    ),
+    compareCodePoints(`${left.recorded_at}:${left.id}`, `${right.recorded_at}:${right.id}`),
   );
 }
 
@@ -1279,9 +1278,7 @@ function compareDefinitionEventPlans(
   left: BehaviorLogImportDefinitionEventPlan,
   right: BehaviorLogImportDefinitionEventPlan,
 ): number {
-  return `${left.recordedAtUtc}:${left.externalId}`.localeCompare(
-    `${right.recordedAtUtc}:${right.externalId}`,
-  );
+  return compareCodePoints(`${left.recordedAtUtc}:${left.externalId}`, `${right.recordedAtUtc}:${right.externalId}`);
 }
 
 function latestDefinitionEventByBehavior(

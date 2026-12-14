@@ -421,7 +421,7 @@
     },
     {
       "componentId": "flow.account-deletion-panel",
-      "file": "tests/ux-ticket-049-052-ui.test.tsx",
+      "file": "tests/settings-interactions-ui.test.tsx",
       "line": 95,
       "route": null,
       "usageKind": "render",
@@ -429,7 +429,7 @@
     },
     {
       "componentId": "flow.account-deletion-panel",
-      "file": "tests/ux-ticket-049-052-ui.test.tsx",
+      "file": "tests/settings-interactions-ui.test.tsx",
       "line": 119,
       "route": null,
       "usageKind": "render",
@@ -725,7 +725,7 @@
     },
     {
       "componentId": "module.behavior-log-import-panel",
-      "file": "tests/ticket-090-ui.test.tsx",
+      "file": "tests/settings-interactions-ui.test.tsx",
       "line": 59,
       "route": null,
       "usageKind": "render",
@@ -765,7 +765,7 @@
     },
     {
       "componentId": "module.behavior-log-restore-panel",
-      "file": "tests/ticket-090-ui.test.tsx",
+      "file": "tests/settings-interactions-ui.test.tsx",
       "line": 74,
       "route": null,
       "usageKind": "render",
@@ -1157,7 +1157,7 @@
     },
     {
       "componentId": "module.chatgpt-plan-card",
-      "file": "tests/desktop-chatgpt-plan.dom.test.tsx",
+      "file": "tests/desktop-settings-groups.dom.test.tsx",
       "line": 40,
       "route": null,
       "usageKind": "render",
@@ -1165,7 +1165,7 @@
     },
     {
       "componentId": "module.chatgpt-plan-card",
-      "file": "tests/desktop-chatgpt-plan.dom.test.tsx",
+      "file": "tests/desktop-settings-groups.dom.test.tsx",
       "line": 92,
       "route": null,
       "usageKind": "render",
@@ -1661,7 +1661,7 @@
     },
     {
       "componentId": "module.needs-decision-dialog",
-      "file": "tests/ux-ticket-049-052-ui.test.tsx",
+      "file": "tests/settings-interactions-ui.test.tsx",
       "line": 303,
       "route": null,
       "usageKind": "render",
@@ -1853,7 +1853,7 @@
     },
     {
       "componentId": "module.reminder-editor",
-      "file": "tests/desktop-ui.test.tsx",
+      "file": "tests/desktop-settings-ui.test.tsx",
       "line": 61,
       "route": null,
       "usageKind": "render",
@@ -1861,7 +1861,7 @@
     },
     {
       "componentId": "module.reminder-editor",
-      "file": "tests/desktop-ui.test.tsx",
+      "file": "tests/desktop-settings-ui.test.tsx",
       "line": 81,
       "route": null,
       "usageKind": "render",
@@ -1869,7 +1869,7 @@
     },
     {
       "componentId": "module.reminder-editor",
-      "file": "tests/reminder-editor-ui.test.tsx",
+      "file": "tests/settings-interactions-ui.test.tsx",
       "line": 10,
       "route": null,
       "usageKind": "render",
@@ -2373,7 +2373,7 @@
     },
     {
       "componentId": "module.timeline-group",
-      "file": "tests/ux-ticket-049-052-ui.test.tsx",
+      "file": "tests/settings-interactions-ui.test.tsx",
       "line": 320,
       "route": null,
       "usageKind": "render",
@@ -2405,7 +2405,7 @@
     },
     {
       "componentId": "module.timezone-panel",
-      "file": "tests/ux-ticket-049-052-ui.test.tsx",
+      "file": "tests/settings-interactions-ui.test.tsx",
       "line": 55,
       "route": null,
       "usageKind": "render",

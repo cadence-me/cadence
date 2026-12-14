@@ -124,3 +124,24 @@ describe("countableSourceWorkouts", () => {
     expect(countableSourceWorkouts({ ...base, occurrence: { status: "unresolved", localDate: "2026-11-12" } })).toEqual([]);
   });
 });
+
+// A link on a routine's parent covers its sub-behaviors: their workouts are not counted by hand.
+describe("counting a workout on a sub-behavior", () => {
+  const sub = (parentBehaviorId: string) => deps({
+    readOccurrence: async () => ({ id: OCCURRENCE, behaviorId: "stretch", parentBehaviorId, status: "unresolved", localDate: "2026-11-12", timezone: "America/New_York" }),
+    listLinks: async () => [link("routine", "provider_keys", [LEGS])],
+    readDay: async () => ({ connected: true, activities: [workout("2026-11-12T23:05:00Z", 20, ["b".repeat(64)])], accountDigest: "acct" }),
+  });
+
+  it("refuses when the parent Behavior has a link", async () => {
+    const { value, calls } = sub("routine");
+    await expect(countUnlinkedWorkout(caller, body, value)).resolves.toEqual({ counted: false, reason: "linked" });
+    expect(calls).toEqual([]);
+  });
+
+  it("counts it when another routine's parent has the link", async () => {
+    const { value, calls } = sub("other-routine");
+    await expect(countUnlinkedWorkout(caller, body, value)).resolves.toMatchObject({ counted: true });
+    expect(calls).toEqual(["mark", "attach"]);
+  });
+});

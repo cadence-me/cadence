@@ -1,8 +1,7 @@
-import { execFileSync } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { applySetCookies, localSql, mailCountSince, writeEvidence } from "./helpers/local-integration-harness";
 
 // Ticket 332 (D31.2, D31.3): email sign-in end to end, against a running Cadence
 // web server with CADENCE_SIGN_IN_EMAIL=on, loopback Supabase and its Mailpit
@@ -25,8 +24,7 @@ const supabaseUrl = process.env.CADENCE_LOCAL_SUPABASE_URL;
 const serviceKey = process.env.CADENCE_LOCAL_SUPABASE_SERVICE_KEY;
 const publishableKey = process.env.CADENCE_LOCAL_SUPABASE_PUBLISHABLE_KEY;
 const mailpitUrl = process.env.CADENCE_LOCAL_MAILPIT_URL ?? "http://127.0.0.1:55324";
-const dbContainer =
-  process.env.CADENCE_LOCAL_SUPABASE_DB_CONTAINER ?? "supabase_db_habit-tracking-app";
+const dbContainer = process.env.CADENCE_LOCAL_SUPABASE_DB_CONTAINER ?? "supabase_db_habit-tracking-app";
 const evidencePath = process.env.CADENCE_EMAIL_SIGN_IN_EVIDENCE;
 // Cloudflare's dummy token: passes with the test secret when Turnstile is on, and is
 // ignored when it is off (Ticket 338 runs this file with Cadence's own check on).
@@ -50,20 +48,8 @@ class Browser {
       headers["sec-fetch-site"] = "same-origin";
       body = new URLSearchParams(init.form).toString();
     }
-    const response = await fetch(new URL(path, appUrl), {
-      method: init.method ?? (init.form ? "POST" : "GET"),
-      headers,
-      body,
-      redirect: "manual",
-    });
-    for (const line of response.headers.getSetCookie()) {
-      const [pair, ...attributes] = line.split(";");
-      const [name, ...rest] = pair.split("=");
-      const value = rest.join("=");
-      const expired = attributes.some((a) => /max-age=0\b/i.test(a.trim())) || value === "";
-      if (expired) this.jar.delete(name.trim());
-      else this.jar.set(name.trim(), value);
-    }
+    const response = await fetch(new URL(path, appUrl), { method: init.method ?? (init.form ? "POST" : "GET"), headers, body, redirect: "manual" });
+    applySetCookies(this.jar, response);
     return response;
   }
 
@@ -89,9 +75,7 @@ class Browser {
       .map(([, value]) => decodeURIComponent(value));
     if (!parts.length) return null;
     const raw = parts.join("");
-    const json = raw.startsWith("base64-")
-      ? Buffer.from(raw.slice("base64-".length), "base64url").toString("utf8")
-      : raw;
+    const json = raw.startsWith("base64-") ? Buffer.from(raw.slice("base64-".length), "base64url").toString("utf8") : raw;
     return (JSON.parse(json) as { user?: { id?: string } }).user?.id ?? null;
   }
 }
@@ -100,14 +84,12 @@ type Mail = { link: string; tokenHash: string; code: string; at: number };
 
 async function waitForMail(email: string, after: number): Promise<Mail> {
   for (let attempt = 0; attempt < 60; attempt += 1) {
-    const search = await fetch(
-      `${mailpitUrl}/api/v1/search?query=${encodeURIComponent(`to:"${email}"`)}`,
-    ).then((r) => r.json() as Promise<{ messages?: Array<{ ID: string; Created: string }> }>);
+    const search = await fetch(`${mailpitUrl}/api/v1/search?query=${encodeURIComponent(`to:"${email}"`)}`).then(
+      (r) => r.json() as Promise<{ messages?: Array<{ ID: string; Created: string }> }>,
+    );
     const message = (search.messages ?? []).find((m) => Date.parse(m.Created) >= after);
     if (message) {
-      const full = await fetch(`${mailpitUrl}/api/v1/message/${message.ID}`).then(
-        (r) => r.json() as Promise<{ HTML: string; Subject: string }>,
-      );
+      const full = await fetch(`${mailpitUrl}/api/v1/message/${message.ID}`).then((r) => r.json() as Promise<{ HTML: string; Subject: string }>);
       expect(full.Subject).toBe("Sign in to Cadence");
       const link = full.HTML.match(/href="([^"]+)"/)?.[1]?.replaceAll("&amp;", "&") ?? "";
       const tokenHash = new URL(link).searchParams.get("token_hash") ?? "";
@@ -119,34 +101,19 @@ async function waitForMail(email: string, after: number): Promise<Mail> {
   throw new Error(`No sign-in email arrived for the test address.`);
 }
 
-async function countMail(email: string, after: number) {
-  const search = await fetch(
-    `${mailpitUrl}/api/v1/search?query=${encodeURIComponent(`to:"${email}"`)}`,
-  ).then((r) => r.json() as Promise<{ messages?: Array<{ Created: string }> }>);
-  return (search.messages ?? []).filter((m) => Date.parse(m.Created) >= after).length;
-}
+const countMail = (email: string, after: number) => mailCountSince(email, after, mailpitUrl);
 
-function sql(statement: string): string {
-  return execFileSync(
-    "docker",
-    ["exec", dbContainer, "psql", "-U", "postgres", "-tAc", statement],
-    { encoding: "utf8" },
-  ).trim();
-}
+const sql = (statement: string) => localSql(statement, dbContainer);
 
 const literal = (value: string) => `'${value.replaceAll("'", "''")}'`;
 
 function storedPasswordLength(email: string) {
-  return Number(
-    sql(`select length(coalesce(encrypted_password, '')) from auth.users where email = ${literal(email)}`),
-  );
+  return Number(sql(`select length(coalesce(encrypted_password, '')) from auth.users where email = ${literal(email)}`));
 }
 
 async function requestEmail(browser: Browser, email: string, next = "/timeline") {
   const after = Date.now() - 1000;
-  const response = await browser.request("/auth/sign-in/email", {
-    form: { email, next, "cf-turnstile-response": TURNSTILE_TEST_TOKEN },
-  });
+  const response = await browser.request("/auth/sign-in/email", { form: { email, next, "cf-turnstile-response": TURNSTILE_TEST_TOKEN } });
   return { response, after };
 }
 
@@ -160,9 +127,7 @@ run("Email sign-in end to end (Ticket 332)", () => {
     if (host !== "127.0.0.1" && host !== "localhost") {
       throw new Error("The email sign-in check runs only against loopback Supabase.");
     }
-    admin = createClient(supabaseUrl!, serviceKey!, {
-      auth: { persistSession: false, autoRefreshToken: false },
-    });
+    admin = createClient(supabaseUrl!, serviceKey!, { auth: { persistSession: false, autoRefreshToken: false } });
   });
 
   afterAll(async () => {
@@ -170,10 +135,7 @@ run("Email sign-in end to end (Ticket 332)", () => {
       const id = sql(`select id from auth.users where email = ${literal(email)}`);
       if (id) await admin.auth.admin.deleteUser(id);
     }
-    if (evidencePath) {
-      mkdirSync(evidencePath.replace(/\/[^/]+$/, ""), { recursive: true });
-      writeFileSync(evidencePath, `${JSON.stringify({ ranAt: new Date().toISOString(), evidence }, null, 2)}\n`);
-    }
+    writeEvidence(evidencePath, { ranAt: new Date().toISOString(), evidence });
   });
 
   it("the login action opens the email form and keeps next", async () => {
@@ -205,16 +167,12 @@ run("Email sign-in end to end (Ticket 332)", () => {
     expect(mail.code).toMatch(/^\d{6}$/);
     expect(mail.link).toContain("/login/confirm?token_hash=");
 
-    const wrong = await browser.request("/auth/email/verify", {
-      form: { code: mail.code === "000000" ? "111111" : "000000" },
-    });
+    const wrong = await browser.request("/auth/email/verify", { form: { code: mail.code === "000000" ? "111111" : "000000" } });
     expect(browser.location(wrong)).toBe("/login/email?next=%2Fsettings&error=code_rejected&sent=1");
     expect(browser.signedInUserId()).toBeNull();
 
     const pending = browser.cookie("cadence_email_sign_in")!;
-    const right = await browser.request("/auth/email/verify", {
-      form: { code: `${mail.code.slice(0, 3)} ${mail.code.slice(3)}` },
-    });
+    const right = await browser.request("/auth/email/verify", { form: { code: `${mail.code.slice(0, 3)} ${mail.code.slice(3)}` } });
     expect(browser.location(right)).toBe("/settings");
     const userId = browser.signedInUserId();
     expect(userId).toMatch(/^[0-9a-f-]{36}$/);
@@ -296,9 +254,7 @@ run("Email sign-in end to end (Ticket 332)", () => {
     const resend = await browser.request("/auth/sign-in/email", {
       form: { resend: "1", next: "/timeline", "cf-turnstile-response": TURNSTILE_TEST_TOKEN },
     });
-    expect(browser.location(resend)).toBe(
-      "/login/email?next=%2Ftimeline&error=email_rate_limited&sent=1",
-    );
+    expect(browser.location(resend)).toBe("/login/email?next=%2Ftimeline&error=email_rate_limited&sent=1");
     await new Promise((resolve) => setTimeout(resolve, 1500));
     expect(await countMail(email, after)).toBe(1);
     record("resend inside 60 s refused with a plain message", "passed");
@@ -331,9 +287,7 @@ run("Email sign-in end to end (Ticket 332)", () => {
     const victimId = data.user!.id;
     const fresh = address("unconfirmed");
     created.push(fresh);
-    const attacker = createClient(supabaseUrl!, publishableKey!, {
-      auth: { persistSession: false, autoRefreshToken: false },
-    });
+    const attacker = createClient(supabaseUrl!, publishableKey!, { auth: { persistSession: false, autoRefreshToken: false } });
     const password = `Attack-${randomUUID()}-aA1!`;
 
     for (const email of [victim, fresh]) {
@@ -348,9 +302,7 @@ run("Email sign-in end to end (Ticket 332)", () => {
     const owner = new Browser();
     const after = Date.now() - 1000;
     await new Promise((resolve) => setTimeout(resolve, 61_000));
-    await owner.request("/auth/sign-in/email", {
-      form: { email: victim, next: "/timeline", "cf-turnstile-response": TURNSTILE_TEST_TOKEN },
-    });
+    await owner.request("/auth/sign-in/email", { form: { email: victim, next: "/timeline", "cf-turnstile-response": TURNSTILE_TEST_TOKEN } });
     const mail = await waitForMail(victim, after + 60_000);
     await owner.request("/auth/email/verify", { form: { code: mail.code } });
     expect(owner.signedInUserId()).toBe(victimId);
@@ -360,9 +312,7 @@ run("Email sign-in end to end (Ticket 332)", () => {
   it("a signed-in person cannot add a password", async () => {
     const email = address("update");
     created.push(email);
-    const client = createClient(supabaseUrl!, publishableKey!, {
-      auth: { persistSession: false, autoRefreshToken: false },
-    });
+    const client = createClient(supabaseUrl!, publishableKey!, { auth: { persistSession: false, autoRefreshToken: false } });
     const after = Date.now() - 1000;
     await client.auth.signInWithOtp({ email, options: { shouldCreateUser: true } });
     const mail = await waitForMail(email, after);

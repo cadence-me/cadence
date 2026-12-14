@@ -6,17 +6,25 @@ import { Temporal } from "@js-temporal/polyfill";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { validateRecordedActivitySnapshot } from "@cadence/core/services/recorded-activity-validation";
+import { validateExternalEventSnapshot } from "@cadence/core/services/external-event-validation";
 import { useDesktopConnectors, type DesktopConnectorsResult } from "../apps/desktop/src/calendar/use-connectors";
+import { DesktopCalendarCache } from "../apps/desktop/src/calendar/cache";
+import { DesktopAiCalendarConnection, DesktopCalendarConnection } from "../apps/desktop/src/calendar/google-calendar";
+import { DesktopCalendarCoordinator } from "../apps/desktop/src/calendar/coordinator";
+import { useDesktopGoogleCalendar, type DesktopGoogleCalendarHookResult } from "../apps/desktop/src/calendar/use-google-calendar";
 import { hevyScopeKey } from "../apps/desktop/src/calendar/hevy";
 import { OUTLOOK_ATTEMPT_KEY } from "../apps/desktop/src/calendar/outlook-calendar";
 import { icloudScopeKey } from "../apps/desktop/src/calendar/icloud-calendar";
 import icloudFixture from "./fixtures/external-event-snapshot.icloud.valid.json";
 import hevyFixture from "./fixtures/recorded-activity-snapshot.valid.json";
+import googleFixture from "./fixtures/external-event-snapshot.valid.json";
 
 // Ticket 238 desktop connector hook: offline freshness from the per-source cache,
 // account-switch cleanup, and the Outlook deep link with Keychain correlation.
+// The Google Calendar hook shares the same broker mock (request for connectors,
+// connection and updatePreferences for Google).
 
-const transport = vi.hoisted(() => ({ request: vi.fn() }));
+const transport = vi.hoisted(() => ({ request: vi.fn(), connection: vi.fn(), updatePreferences: vi.fn() }));
 vi.mock("../apps/desktop/src/calendar/google-calendar", async (importOriginal) => ({
   ...await importOriginal<object>(), createDesktopCalendarBroker: () => transport,
 }));
@@ -76,7 +84,7 @@ afterEach(async () => {
   container.remove();
   vi.useRealTimers();
   vi.restoreAllMocks();
-  transport.request.mockReset();
+  transport.request.mockReset(); transport.connection.mockReset(); transport.updatePreferences.mockReset();
 });
 
 describe("useDesktopConnectors", () => {
@@ -208,5 +216,96 @@ describe("desktop iCloud source", () => {
     expect(transport.request).toHaveBeenCalledWith("/api/icloud-calendar/connection", { method: "POST", body: JSON.stringify({ appleId: "synthetic@example.invalid", appPassword: "abcd-efgh-ijkl-mnop" }) });
     expect(JSON.stringify(native.invoke.mock.calls)).not.toContain("abcd-efgh-ijkl-mnop");
     expect(JSON.stringify([...rows.values()])).not.toContain("synthetic@example.invalid");
+  });
+});
+
+describe("desktop Google Calendar hook", () => {
+  const snapshot = validateExternalEventSnapshot(googleFixture);
+  const preferences = { selectedCalendarIds: [...snapshot.requestedRange.selectedCalendarIds], hiddenCalendarIds: [], visible: true, showAllDay: true };
+  const googleView = { accountId: snapshot.accountId, status: "connected" as const, generation: snapshot.connectionGeneration, selectionRevision: 1, preferences };
+  const result = (value: typeof snapshot) => ({ snapshot: value, source: "network" as const, stale: false, refreshError: null });
+  let google!: DesktopGoogleCalendarHookResult;
+  let refresh: ReturnType<typeof spyRefresh>;
+  const spyRefresh = () => vi.spyOn(DesktopCalendarCoordinator.prototype, "refresh");
+  function GoogleProbe({ value = snapshot, screen = "settings" }: { value?: typeof snapshot; screen?: "timeline" | "settings" }) {
+    const hook = useDesktopGoogleCalendar({ client, accountId: value.accountId, timezone: value.requestedRange.timezone,
+      range: value.requestedRange, enabled: true, screen });
+    useEffect(() => { publishGoogle(hook); });
+    return null;
+  }
+  function publishGoogle(hook: DesktopGoogleCalendarHookResult) { google = hook; }
+  beforeEach(() => {
+    vi.useRealTimers();
+    transport.connection.mockResolvedValue(googleView);
+    transport.updatePreferences.mockResolvedValue(googleView);
+    vi.spyOn(DesktopCalendarCache.prototype, "readCurrent").mockResolvedValue(null);
+    vi.spyOn(DesktopCalendarCache.prototype, "clear").mockResolvedValue(undefined);
+    refresh = spyRefresh().mockResolvedValue(result(snapshot));
+  });
+
+  it("publishes manual Settings refresh and refreshes again when Timeline opens", async () => {
+    await act(() => root.render(<GoogleProbe screen="settings" />));
+    expect(google.snapshot).toEqual(snapshot);
+    let finishCallback!: (value: Awaited<ReturnType<DesktopCalendarConnection["complete"]>>) => void;
+    let failCallback!: (error: Error) => void;
+    vi.spyOn(DesktopCalendarConnection.prototype, "complete").mockImplementation(() => new Promise((resolve, reject) => {
+      finishCallback = resolve;
+      failCallback = reject;
+    }));
+    await act(async () => { deepLink.onOpenUrl.mock.lastCall![0](["cadence://calendar/callback?state=opaque&result=same_account_required"]); });
+    await act(async () => { await google.refresh("resume"); });
+    expect(google.wrongAccount).toBe(false);
+    await act(async () => { finishCallback({ result: "same_account_required", connection: googleView }); });
+    expect(google.panelVersion).toBe(1);
+    expect(google.wrongAccount).toBe(true);
+    await act(async () => { await google.coordinator!.savePreferences(preferences); });
+    expect(google.snapshot).toBeNull();
+    expect(google.wrongAccount).toBe(false);
+    await act(async () => { await google.coordinator!.refreshEvents(snapshot.requestedRange); });
+    expect(google.snapshot).toEqual(snapshot);
+    const calls = refresh.mock.calls.length;
+    await act(() => root.render(<GoogleProbe screen="timeline" />));
+    expect(refresh.mock.calls.length).toBe(calls + 1);
+    expect(refresh.mock.lastCall?.[1]).toBe("open");
+    const callsAfterOpen = refresh.mock.calls.length;
+    await act(async () => { deepLink.onOpenUrl.mock.lastCall![0](["cadence://calendar/callback?state=expired&result=connected"]); });
+    await act(async () => { failCallback(new Error("Cadence rejected an invalid Calendar connection callback.")); });
+    expect(google.panelVersion).toBe(2);
+    expect(refresh.mock.calls.length).toBe(callsAfterOpen + 1);
+    expect(google.error).toBeNull();
+  });
+
+  it.each(["account", "range"] as const)("ignores a late Settings callback after a %s change", async (change) => {
+    const next = { ...snapshot, ...(change === "account" ? { accountId: "another-account" } : {}),
+      requestedRange: { ...snapshot.requestedRange, ...(change === "range" ? { endLocalDate: "2026-11-20" } : {}) } };
+    await act(() => root.render(<GoogleProbe value={snapshot} />));
+    let releaseOld!: (value: ReturnType<typeof result>) => void;
+    refresh.mockImplementationOnce(() => new Promise((resolve) => { releaseOld = resolve; }));
+    let manual!: ReturnType<NonNullable<DesktopGoogleCalendarHookResult["coordinator"]>["refreshEvents"]>;
+    await act(async () => { manual = google.coordinator!.refreshEvents(snapshot.requestedRange); await Promise.resolve(); });
+    let releaseNext!: (value: ReturnType<typeof result>) => void;
+    refresh.mockImplementationOnce(() => new Promise((resolve) => { releaseNext = resolve; }));
+    transport.connection.mockResolvedValue({ ...googleView, accountId: next.accountId });
+    await act(() => root.render(<GoogleProbe value={next} />));
+    await act(async () => { releaseOld(result(snapshot)); await manual; });
+    await act(async () => { releaseNext(result(next)); await Promise.resolve(); });
+    expect(google.snapshot).toEqual(next);
+  });
+
+  it("routes purpose=ai_mcp deep-link callbacks to aiCallbackMessage without overwriting Timeline callbackMessage", async () => {
+    vi.spyOn(DesktopAiCalendarConnection.prototype, "complete").mockResolvedValue({ result: "connected", connection: googleView });
+    const onAiChanged = vi.fn();
+    window.addEventListener("cadence:google-calendar-ai-changed", onAiChanged);
+    try {
+      await act(() => root.render(<GoogleProbe />));
+      await act(async () => {
+        deepLink.onOpenUrl.mock.lastCall![0](["cadence://calendar/callback?state=ai-state&result=connected&purpose=ai_mcp"]);
+      });
+      expect(google.aiCallbackMessage).toBe("Google Calendar for AI features is connected.");
+      expect(google.callbackMessage).toBeUndefined();
+      expect(onAiChanged).toHaveBeenCalledTimes(1);
+    } finally {
+      window.removeEventListener("cadence:google-calendar-ai-changed", onAiChanged);
+    }
   });
 });

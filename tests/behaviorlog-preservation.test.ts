@@ -1,14 +1,11 @@
 /* Parsed fixture edits intentionally create invalid schema shapes. */
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { createHash } from "node:crypto";
-import { spawnSync } from "node:child_process";
-import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { resolveBehaviorLogImportPreview } from "@cadence/core/resolvers/behaviorlog-import.resolver";
 import { withBehaviorLogPortability } from "@cadence/core/services/behaviorlog-preservation";
 import { portabilityFiles } from "./helpers/portability-fixture";
+import { runReferenceValidator } from "./helpers/behaviorlog-reference-validator";
 
 function files() { return structuredClone(portabilityFiles()); }
 function update(input: ReturnType<typeof files>, path: string, edit: (value: any) => void) {
@@ -123,15 +120,8 @@ describe("bounded BehaviorLog preservation", () => {
     expect(preview.warnings.some((issue) => issue.code === "portability_loss")).toBe(true);
     update(input, config, (value) => {for (const key of Object.keys(value)) delete value[key]; Object.assign(value, retained);});
     expect(resolveBehaviorLogImportPreview({files:input}).errors).toEqual([]);
-    const directory = await mkdtemp(path.join(tmpdir(), "cadence-sanitized-history-"));
-    try {
-      for (const file of input) {
-        const target = path.join(directory, file.path);
-        await mkdir(path.dirname(target), {recursive:true}); await writeFile(target, file.content);
-      }
-      const result = spawnSync(process.execPath, ["scripts/behaviorlog-conformance.mjs", directory], {encoding:"utf8"});
-      expect(result.status, result.stdout + result.stderr).toBe(0);
-    } finally {await rm(directory, {recursive:true,force:true});}
+    const result = await runReferenceValidator(input);
+    expect(result.status, result.stdout + result.stderr).toBe(0);
   });
   it("imports an interval schedule with its own anchor and keeps its Occurrence attached", () => {
     const input = files(); update(input, "data/schedules.jsonl", (value) => {value.recurrence = {type:"every_n_days",interval:2}; value.anchor_local_date = "2026-05-02";});

@@ -6,10 +6,12 @@ import { beforeAll, describe, expect, it } from "vitest";
 type SmokeScriptModule = {
   PUBLIC_DATA_API_RELATIONS: Array<{
     table: string;
-    ownerColumn: string;
+    ownerColumn: string | null;
     selectColumn?: string;
+    denied?: boolean;
   }>;
   PUBLIC_AUTHENTICATED_FUNCTIONS: string[];
+  SERVICE_ROLE_ONLY_FUNCTIONS: string[];
   buildSmokePassword: (runId: string) => string;
   buildSmokeUserEmail: (runId: string, slot: string) => string;
   cleanupTemporaryUsers: (
@@ -79,11 +81,59 @@ describe("Supabase RLS smoke script helpers", () => {
       "launch_rate_limits",
       "occurrence_time_sessions",
       "periods",
+      // Ticket 410 brought the registry up to date with the public schema.
+      "account_sync_apply_receipts",
+      "behavior_advisor_estimates",
+      "behavior_move_preferences",
+      "behavior_source_links",
+      "brief_alongside_asks",
+      "chat_actions",
+      "chat_confirms",
+      "chat_conversations",
+      "chat_messages",
+      "completion_place_labels",
+      "connector_completion_state",
+      "connector_connections",
+      "connector_preferences",
+      "daily_calendar_load",
+      "day_notes",
+      "google_calendar_agent_connections",
+      "google_calendar_agent_preferences",
+      "google_calendar_connections",
+      "google_calendar_preferences",
+      "longitudinal_calendar_reviews",
+      "move_conflicts",
+      "move_proposal_answers",
+      "move_proposals",
+      "note_shortcut_states",
+      "occurrence_move_reasons",
+      "occurrence_moves",
+      "occurrence_source_matches",
+      "opportunity_proposal_answers",
+      "opportunity_proposals",
+      "place_label_settings",
+      "place_markers",
+      "recorded_activities",
+      "travel_leave_reminder_settings",
+      "travel_leave_reminders",
+      "travel_place_cache",
+      "travel_route_global_quota",
+      "travel_route_owner_quota",
+      "travel_settings",
+      "travel_spend_global_day",
+      "travel_spend_owner_month",
+      "where_suggestion_dismissals",
     ]);
-    expect(smokeScript.PUBLIC_AUTHENTICATED_FUNCTIONS).toHaveLength(17);
+    // Only the two global quota tables have no owner, and the smoke expects them refused.
+    expect(smokeScript.PUBLIC_DATA_API_RELATIONS.filter(({ ownerColumn }) => ownerColumn === null).every(({ denied }) => denied)).toBe(true);
+    expect(smokeScript.PUBLIC_AUTHENTICATED_FUNCTIONS).toHaveLength(117);
+    expect(new Set(smokeScript.PUBLIC_AUTHENTICATED_FUNCTIONS).size).toBe(117);
     expect(smokeScript.PUBLIC_AUTHENTICATED_FUNCTIONS).toEqual(
-      expect.arrayContaining(["create_period", "create_period_if_absent", "update_period", "delete_period", "integration_apply_period_write"]),
+      expect.arrayContaining(["create_period", "create_period_if_absent", "update_period", "delete_period", "integration_apply_period_write",
+        "read_account_sync_snapshot", "apply_account_sync_plan", "read_account_sync_changes", "read_account_sync_digest"]),
     );
+    expect(smokeScript.PUBLIC_AUTHENTICATED_FUNCTIONS).not.toContain("purge_account_sync_tombstones");
+    expect(smokeScript.SERVICE_ROLE_ONLY_FUNCTIONS).toContain("purge_account_sync_tombstones");
   });
 
   it("creates behaviors through the history-aware RPC and expects direct updates to fail", () => {

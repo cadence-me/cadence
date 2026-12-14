@@ -5,6 +5,7 @@ import type {
   RecordedActivitySnapshotV1,
 } from "../types/recorded-activity";
 import { recordedActivitySnapshotScopeKey } from "./recorded-activity-validation";
+import { compareCodePoints } from "../text-order";
 
 // Ticket 238 client-safe recorded-activity rules shared by web, desktop, and the
 // Hevy service. This module has no network, storage, credential, or clock access.
@@ -106,6 +107,6 @@ export function projectRecordedActivityDay(input: Readonly<{
     .filter((activity) => Temporal.Instant.compare(Temporal.Instant.from(activity.startAt), dayEnd) < 0
       && Temporal.Instant.compare(Temporal.Instant.from(activity.endAt), dayStart) > 0)
     .map((activity) => ({ id: activity.id, startAt: activity.startAt, endAt: activity.endAt, durationSeconds: activity.duration.seconds }))
-    .sort((left, right) => Temporal.Instant.compare(Temporal.Instant.from(left.startAt), Temporal.Instant.from(right.startAt)) || left.id.localeCompare(right.id));
+    .sort((left, right) => Temporal.Instant.compare(Temporal.Instant.from(left.startAt), Temporal.Instant.from(right.startAt)) || compareCodePoints(left.id, right.id));
   return { localDate: input.localDate, state, fetchedAt: input.snapshot.fetchedAt, items };
 }

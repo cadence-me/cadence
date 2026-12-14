@@ -8,6 +8,14 @@ import {
 import { DesktopOnboardingGuide } from "../apps/desktop/src/onboarding-guide";
 import { LocalDatabaseSection } from "../apps/desktop/src/local-database-controls";
 import { ConnectorLibrary, ConnectorUnavailable, connectorUnavailableReason } from "@/components/settings/ConnectorLibrary";
+import { DesktopApp } from "../apps/desktop/src/desktop-app";
+import { parseBehaviorReviewHref } from "../apps/desktop/src/behaviors-screen";
+import { ReminderEditor } from "../components/behaviors/ReminderEditor";
+import { DesktopUpdateSection } from "../apps/desktop/src/desktop-update-panel";
+import type { DesktopUpdateState } from "../apps/desktop/src/desktop-updater";
+import { shouldRetryAccountSync, syncFailureStatus } from "../apps/desktop/src/sync-engine";
+import { desktopAccountSectionState, type DesktopAccountSectionInput } from "../apps/desktop/src/account/account-section-state";
+import { AccountConflictReview, AccountDisconnectPanel, AccountSyncPanel } from "../apps/desktop/src/account/account-panel";
 
 const complete: NativeSettingsCoverage = {
   status: "complete",
@@ -98,25 +106,13 @@ describe("native Settings coverage", () => {
   });
 
   it("describes SQLite as an offline working copy only in account mode", () => {
-    expect(settings({ accountConnected: true }).html).toContain("offline working copy");
-    expect(settings({ accountConnected: true }).html).toContain("Account changes synchronize");
+    const account = settings({ accountConnected: true }).html;
+    expect(account).toContain("offline working copy");
+    expect(account).toContain("Account changes synchronize");
+    // Ticket 305: Note shortcuts are on by default, with no control.
+    expect(account).not.toContain("Note shortcuts");
+    expect(account).not.toContain('id="note-shortcuts"');
     expect(settings({ accountConnected: false }).html).toContain("No cloud account");
-  });
-
-  it("renders the web groups and the Mac group in order (Ticket 302)", () => {
-    const { html } = settings();
-    const titles = [...html.matchAll(/<h2 id="settings-[a-z]+-title"[^>]*>([^<]+)<\/h2>/g)].map((match) => match[1]);
-    expect(titles).toEqual(["General", "Connections", "Planning", "Account and data", "This Mac"]);
-    expect(html.indexOf("Local profile")).toBeLessThan(html.indexOf(">Notifications</h3>"));
-    expect(html.indexOf(">Notifications</h3>")).toBeLessThan(html.indexOf('id="settings-connections"'));
-    expect(html.indexOf("Open Export")).toBeLessThan(html.indexOf("Show setup guide"));
-    expect(html.indexOf('id="settings-mac"')).toBeLessThan(html.indexOf("Show setup guide"));
-  });
-
-  it("shows no Note shortcuts control (Ticket 305: on by default)", () => {
-    const { html } = settings({ accountConnected: true });
-    expect(html).not.toContain("Note shortcuts");
-    expect(html).not.toContain('id="note-shortcuts"');
   });
 });
 
@@ -205,5 +201,234 @@ describe("desktop connector library (Ticket 238)", () => {
     expect(html).toContain("Recorded activity.");
     expect(html).not.toMatch(/<input[^>]*type="password"/);
     expect(html).not.toContain("Connect Outlook Calendar");
+  });
+});
+
+describe("desktop UI adapters", () => {
+  it("keeps unfinished screens visibly unavailable and exposes no cloud account actions", () => {
+    const html = renderToStaticMarkup(
+      <DesktopApp activeScreen="timeline" onNavigate={vi.fn()}>
+        <h1>Local Timeline</h1>
+      </DesktopApp>,
+    );
+    expect(html).toContain("Local Timeline");
+    expect(html).toContain("Local profile");
+    expect(html).toContain('aria-label="Export &amp; Import unavailable"');
+    expect(html).toContain('aria-label="Settings unavailable"');
+    expect(html.match(/disabled=""/g)).toHaveLength(4);
+    expect(html).not.toContain("Sign out");
+    expect(html).not.toContain("Google");
+  });
+
+  it("makes screens available only when their parent supplies availability", () => {
+    const html = renderToStaticMarkup(
+      <DesktopApp
+        activeScreen="settings"
+        onNavigate={vi.fn()}
+        availableScreens={["timeline", "behaviors", "export", "settings"]}
+      >
+        <h1>Local Settings</h1>
+      </DesktopApp>,
+    );
+    expect(html).not.toContain('disabled=""');
+    expect(html).toContain('aria-label="Settings"');
+  });
+
+  it("turns current behavior-review URLs into local selection data", () => {
+    expect(
+      parseBehaviorReviewHref(
+        "/behaviors?range=90&behavior=morning%20walk&day=2026-08-30",
+      ),
+    ).toEqual({
+      rangeDays: 90,
+      selectedBehaviorId: "morning walk",
+      selectedDayLocalDate: "2026-08-30",
+    });
+    expect(parseBehaviorReviewHref("/behaviors?range=invalid")).toEqual({
+      rangeDays: undefined,
+      selectedBehaviorId: undefined,
+      selectedDayLocalDate: undefined,
+    });
+    expect(() =>
+      parseBehaviorReviewHref("https://example.test/behaviors?range=30"),
+    ).toThrow("Unsupported desktop");
+  });
+
+  it.each([true, false])(
+    "preserves dormant email intent (%s) without an email control",
+    (emailReminderEnabled) => {
+      const html = renderToStaticMarkup(
+        <ReminderEditor
+          runtime="desktop"
+          browserReminderEnabled
+          emailReminderEnabled={emailReminderEnabled}
+          reminderOffsetMinutes={0}
+        />,
+      );
+      expect(html).toContain("Native reminders");
+      expect(html).toContain(
+        `type="hidden" name="email_reminder" value="${emailReminderEnabled ? "on" : ""}"`,
+      );
+      expect(html).not.toMatch(
+        /<input(?=[^>]*type="checkbox")(?=[^>]*name="email_reminder")[^>]*>/,
+      );
+      expect(html).not.toContain("Browser notifications");
+    },
+  );
+
+  it("leaves browser and email controls available in the default web runtime", () => {
+    const html = renderToStaticMarkup(
+      <ReminderEditor
+        browserReminderEnabled
+        emailReminderEnabled
+        reminderOffsetMinutes={0}
+      />,
+    );
+    expect(html).toContain("Browser notifications");
+    expect(html).toContain("Email reminder");
+    expect(html).toMatch(
+      /<input(?=[^>]*type="checkbox")(?=[^>]*name="email_reminder")[^>]*>/,
+    );
+  });
+});
+
+function markup(state: Partial<DesktopUpdateState>, restartBlocked = false, restartError?: string) {
+  return renderToStaticMarkup(<DesktopUpdateSection state={{ phase: "idle", automaticDownloads: true, ...state }}
+    onCheck={vi.fn()} onAutomaticDownloads={vi.fn()} onDownload={vi.fn()} onInstall={vi.fn()} onRetry={vi.fn()}
+    onRestart={vi.fn()} onDiscardAndRestart={vi.fn()} onCancelRestart={vi.fn()} restartBlocked={restartBlocked} restartError={restartError} />);
+}
+
+describe("desktop update actions", () => {
+  it("exposes only the next explicit install action after download", () => {
+    expect(markup({ phase: "available" })).toContain("Download update");
+    expect(markup({ phase: "available" })).not.toContain(">Install update<");
+    expect(markup({ phase: "downloaded", version: "0.2.0" })).toContain(">Install update<");
+    expect(markup({ phase: "downloaded" })).not.toContain(">Restart Cadence<");
+    expect(markup({ phase: "installed" })).toContain(">Restart Cadence<");
+  });
+  it("reports bounded progress and plain-text release notes", () => {
+    const html = markup({ phase: "downloading", version: "0.2.0", downloadedBytes: 150, totalBytes: 100, notes: "<script>alert(1)</script>" });
+    expect(html).toContain('value="100"');
+    expect(html).toContain('aria-label="Update download progress"');
+    expect(html).toContain("&lt;script&gt;");
+    expect(html).not.toContain("<script>");
+  });
+  it("requires explicit discard or continued editing for unsaved drafts", () => {
+    const html = markup({ phase: "installed" }, true);
+    expect(html).toContain("Discard changes and restart");
+    expect(html).toContain("Keep editing");
+  });
+  it("shows a refused restart beside the Restart button", () => {
+    const message = "Cadence is still saving or synchronizing. Try Restart again in a moment, or quit and reopen Cadence to finish the update.";
+    const html = markup({ phase: "installed" }, false, message);
+    expect(html).toContain(message);
+    expect(html.indexOf(message)).toBeGreaterThan(html.indexOf(">Restart Cadence<"));
+    expect(html).toContain('role="alert"');
+    expect(markup({ phase: "current" }, false, message)).not.toContain(message);
+  });
+  it.each(["category", "Behavior"])("recognizes the exact %s compatibility response", (kind) => {
+    const status = syncFailureStatus({ code: "22023", message: `Update Cadence before synchronizing ${kind} changes.` });
+    expect(status).toEqual({ state: "update_required", message: "Update required to synchronize" });
+    expect(shouldRetryAccountSync(status, 0)).toBe(false);
+  });
+  it("does not turn ordinary failures into update prompts", () => {
+    for (const error of [
+      { code: "22023", message: "Invalid input" },
+      { code: "42501", message: "Update Cadence before synchronizing Behavior changes." },
+      new TypeError("Network fetch failed"), { code: "401", message: "Unauthorized" },
+      { message: "Conflict" },
+    ]) expect(syncFailureStatus(error).state).not.toBe("update_required");
+  });
+});
+
+const linked = { status: "linked" as const, userId: "user-1", email: "a@example.test" };
+const input = (overrides: Partial<DesktopAccountSectionInput> = {}): DesktopAccountSectionInput => ({
+  known: true, account: { status: "local" }, configured: true, connected: false,
+  syncStatus: { state: "offline" }, conflictCount: 0, firstLinkPending: false, ...overrides,
+});
+const connected = (syncStatus: DesktopAccountSectionInput["syncStatus"]) => input({ account: linked, connected: true, syncStatus });
+
+describe("desktopAccountSectionState (Ticket 302)", () => {
+  it("checks until the saved session is read", () => {
+    expect(desktopAccountSectionState(input({ known: false }))).toEqual({ text: "Checking…", attention: false, on: false });
+  });
+
+  it("shows a local Mac as not linked, or unavailable when sign-in is not configured", () => {
+    expect(desktopAccountSectionState(input())).toEqual({ text: "Not linked", attention: false, on: false });
+    expect(desktopAccountSectionState(input({ configured: false }))).toEqual({ text: "Not in this version", attention: false, on: false });
+    expect(desktopAccountSectionState(input({ account: { status: "waiting" } }))).toEqual({ text: "Waiting for sign-in", attention: false, on: false });
+  });
+
+  it("needs action for a sign-in error and a waiting first-link choice", () => {
+    expect(desktopAccountSectionState(input({ account: { status: "error", message: "x" } })).attention).toBe(true);
+    expect(desktopAccountSectionState(input({ account: linked, firstLinkPending: true })))
+      .toEqual({ text: "Choose which data to use", attention: true, on: true });
+  });
+
+  it("needs action for sync conflicts, from the review or the sync status", () => {
+    expect(desktopAccountSectionState(input({ account: linked, connected: true, conflictCount: 2 })))
+      .toEqual({ text: "2 sync conflicts to review", attention: true, on: true });
+    expect(desktopAccountSectionState(input({ account: linked, conflictCount: 1 })))
+      .toEqual({ text: "1 sync conflict to review", attention: true, on: true });
+    expect(desktopAccountSectionState(connected({ state: "conflict", count: 3 })).text).toBe("3 sync conflicts to review");
+  });
+
+  it("maps synchronization states while linked", () => {
+    expect(desktopAccountSectionState(connected({ state: "current", completedAt: "2026-11-10T12:00:00Z" })))
+      .toEqual({ text: "Linked · Up to date", attention: false, on: true });
+    expect(desktopAccountSectionState(connected({ state: "offline" })).text).toBe("Linked · Offline");
+    expect(desktopAccountSectionState(connected({ state: "syncing" })).text).toBe("Linked · Syncing…");
+    expect(desktopAccountSectionState(connected({ state: "failed", message: "x" })))
+      .toEqual({ text: "Linked · Sync failed", attention: false, on: true });
+    expect(desktopAccountSectionState(connected({ state: "revoked" })))
+      .toEqual({ text: "Needs reconnection", attention: true, on: true });
+    expect(desktopAccountSectionState(connected({ state: "update_required", message: "x" })).attention).toBe(true);
+  });
+
+  it("checks while a linked session is still being connected", () => {
+    expect(desktopAccountSectionState(input({ account: linked })).text).toBe("Checking…");
+  });
+});
+
+describe("AccountSyncPanel", () => {
+  it.each([
+    [{ state: "offline" } as const, "Offline. Changes on this Mac sync when Cadence is back online."],
+    [{ state: "syncing" } as const, "Syncing…"],
+    [{ state: "current", completedAt: "2026-09-01T12:00:00Z" } as const, "Account data is current."],
+    [{ state: "failed", message: "Try again." } as const, "Try again."],
+    [{ state: "conflict", count: 2 } as const, "2 sync conflicts to review."],
+    [{ state: "revoked" } as const, "signed out of your Cadence account"],
+  ])("shows the %s state", (status, message) => {
+    const html = renderToStaticMarkup(<AccountSyncPanel status={status} busy={false} onSync={() => undefined} onReconnect={() => undefined} />);
+    expect(html).toMatch(new RegExp(message));
+  });
+
+  it("offers one explicit Sync now action", () => {
+    const html = renderToStaticMarkup(<AccountSyncPanel status={{ state: "current", completedAt: "2026-09-01T12:00:00Z" }} busy onSync={() => undefined} onReconnect={() => undefined} />);
+    expect(html).toContain("Sync now");
+    expect(html).toContain('disabled=""');
+  });
+
+  it("replaces manual sync with account reconnection after revocation", () => {
+    const html = renderToStaticMarkup(<AccountSyncPanel status={{ state: "revoked" }} busy={false} onSync={() => undefined} onReconnect={() => undefined} />);
+    expect(html).toContain("Reconnect account");
+    expect(html).not.toContain("Sync now");
+  });
+
+  it("does not retry a revoked session", () => {
+    expect(shouldRetryAccountSync({ state: "revoked" }, 0)).toBe(false);
+    expect(shouldRetryAccountSync({ state: "offline" }, 0)).toBe(true);
+    expect(shouldRetryAccountSync({ state: "failed", message: "Unavailable" }, 5)).toBe(false);
+  });
+
+  it("groups the two valid resolution actions and withholds invalid Keep both", () => {
+    const html = renderToStaticMarkup(<AccountConflictReview busy={false} conflicts={[{ kind: "behavior", id: "one", reason: "concurrent_update", baseline: { title: "Base" }, local: { title: "Mac" }, hosted: { title: "Account" } }]} onResolve={() => undefined} />);
+    expect(html).toContain("Use account version"); expect(html).toContain("Use this Mac version"); expect(html).not.toContain("Keep both");
+    expect(html.match(/name="conflict-behavior:one"/g)).toHaveLength(2);
+  });
+
+  it("requires typed confirmation before removing account data", () => {
+    const html = renderToStaticMarkup(<AccountDisconnectPanel busy={false} onDisconnect={() => undefined} />);
+    expect(html).toContain("Keep a local copy"); expect(html).toContain("Type REMOVE"); expect(html).toContain('disabled=""');
   });
 });

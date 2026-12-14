@@ -432,6 +432,11 @@ Core alignment rules:
 - `occurrences.jsonl` includes `current_status` as a snapshot only.
 - `status_events.jsonl` is the status-history source of truth.
 - Local analysis should use `local_date` plus an IANA `timezone`.
+- An Occurrence's `timezone` is the zone its `local_date` was computed in: the
+  zone of its configuration event, or, for an Occurrence with none (a legacy or
+  detached row), the zone in force when it was generated. A later timezone
+  change does not move a past Occurrence, so every bundle passes its own
+  restore preview (Ticket 399).
 - UTC timestamps are used for ordering events.
 - Required files are listed in `manifest.json` with SHA-256 hashes.
 - App-specific fields live under the `app.cadence` extension namespace.
@@ -875,7 +880,24 @@ Restore apply rules:
   writes instead of a long multi-call Supabase client workflow.
 - Apply preserves append-only status history by default. Status-history
   replacement remains a policy that must be present in the accepted preview
-  before local status events can be deleted.
+  before local status events can be deleted. When apply returns an existing
+  Occurrence to another status and the bundle supplies no status event for
+  that change, apply appends one (`reason_code = 'behaviorlog_restore'`,
+  `source_capture_method = 'imported'`) that revises the Occurrence's latest
+  stored event (Ticket 399).
+- An Occurrence that apply deletes is deleted once, inline Note included; its
+  Note is not also cleared as a separate write.
+- Without a definition event to replay, apply keeps the stored title and
+  description, a cleared description included.
+- Apply never splits a routine across zones: a replaced sub-behavior takes its
+  parent's timezone.
+- A backed-up time entry with no provenance mapping matches a stored entry of
+  the same Behavior by its values. A stored entry is matched at most once, and
+  an entry of the same schedule (same recurrence) wins, so schedules that share
+  a start time keep their own entries. When the one unmatched stored entry of a
+  routine parent is named by a shared time and the bundle has exactly one entry
+  to create for that Behavior, the backed-up time replaces that entry in place,
+  so shared times and followers keep naming an entry the parent has.
 - Apply replays standard definition events and safely mapped time sessions.
   Provenance mappings make both writes idempotent.
 - Apply restores categories by normalized display name, reminder settings from

@@ -17,10 +17,7 @@ describe("complete export and restore repository reads", () => {
     ["imported interventions", listImportedInterventions, interventionRow],
   ] as const)("reads every %s row across PostgREST pages", async (_label, read, makeRow) => {
     const rows = Array.from({ length: 1_001 }, (_, index) => makeRow(index));
-    const { supabase, ranges } = pagedSupabase([
-      rows.slice(0, 1_000),
-      rows.slice(1_000),
-    ]);
+    const { supabase, ranges } = pagedSupabase([rows.slice(0, 1_000), rows.slice(1_000)]);
 
     const result = await read(supabase as never, USER_ID);
 
@@ -34,28 +31,16 @@ describe("complete export and restore repository reads", () => {
   });
 
   it("reads and assembles every Behavior schedule row across PostgREST pages", async () => {
-    const behaviors = Array.from({ length: 1_001 }, (_, index) =>
-      behaviorRow(index),
-    );
-    const schedules = Array.from({ length: 1_001 }, (_, index) =>
-      scheduleRow(index),
-    );
+    const behaviors = Array.from({ length: 1_001 }, (_, index) => behaviorRow(index));
+    const schedules = Array.from({ length: 1_001 }, (_, index) => scheduleRow(index));
     const slots = Array.from({ length: 1_001 }, (_, index) => slotRow(index));
-    const { supabase, ranges } = tablePagedSupabase({
-      behaviors,
-      behavior_schedules: schedules,
-      behavior_schedule_slots: slots,
-    });
+    const { supabase, ranges } = tablePagedSupabase({ behaviors, behavior_schedules: schedules, behavior_schedule_slots: slots });
 
     const result = await listUserBehaviors(supabase as never, USER_ID);
 
     expect(result).toHaveLength(1_001);
-    expect(result.at(-1)?.schedules).toEqual([
-      expect.objectContaining({ id: "schedule-1000" }),
-    ]);
-    expect(result.at(-1)?.schedule_slots).toEqual([
-      expect.objectContaining({ id: "slot-1000" }),
-    ]);
+    expect(result.at(-1)?.schedules).toEqual([expect.objectContaining({ id: "schedule-1000" })]);
+    expect(result.at(-1)?.schedule_slots).toEqual([expect.objectContaining({ id: "slot-1000" })]);
     expect(ranges).toEqual(
       expect.arrayContaining([
         ["behaviors", 0, 999],
@@ -69,56 +54,29 @@ describe("complete export and restore repository reads", () => {
   });
 
   it("pages complete status-event results for an occurrence-ID filter", async () => {
-    const events = Array.from({ length: 1_001 }, (_, index) =>
-      statusEventRow(index),
-    );
-    const { supabase, ranges, builders } = pagedSupabase([
-      events.slice(0, 1_000),
-      events.slice(1_000),
-    ]);
+    const events = Array.from({ length: 1_001 }, (_, index) => statusEventRow(index));
+    const { supabase, ranges, builders } = pagedSupabase([events.slice(0, 1_000), events.slice(1_000)]);
     const occurrenceIds = [id("occurrence", 0)];
 
-    const result = await listOccurrenceStatusEventsByOccurrenceIds(
-      supabase as never,
-      USER_ID,
-      occurrenceIds,
-    );
+    const result = await listOccurrenceStatusEventsByOccurrenceIds(supabase as never, USER_ID, occurrenceIds);
 
     expect(result).toHaveLength(1_001);
     expect(ranges).toEqual([
       [0, 999],
       [1_000, 1_999],
     ]);
-    expect(builders[0]?.in).toHaveBeenCalledWith(
-      "occurrence_id",
-      occurrenceIds,
-    );
+    expect(builders[0]?.in).toHaveBeenCalledWith("occurrence_id", occurrenceIds);
   });
 
   it("bounds large status-event occurrence-ID filters before merging results", async () => {
-    const occurrenceIds = Array.from({ length: 101 }, (_, index) =>
-      id("occurrence", index),
-    );
-    const { supabase, builders } = pagedSupabase([
-      [statusEventRow(0)],
-      [statusEventRow(100)],
-    ]);
+    const occurrenceIds = Array.from({ length: 101 }, (_, index) => id("occurrence", index));
+    const { supabase, builders } = pagedSupabase([[statusEventRow(0)], [statusEventRow(100)]]);
 
-    const result = await listOccurrenceStatusEventsByOccurrenceIds(
-      supabase as never,
-      USER_ID,
-      occurrenceIds,
-    );
+    const result = await listOccurrenceStatusEventsByOccurrenceIds(supabase as never, USER_ID, occurrenceIds);
 
     expect(result).toHaveLength(2);
-    expect(builders[0]?.in).toHaveBeenCalledWith(
-      "occurrence_id",
-      occurrenceIds.slice(0, 100),
-    );
-    expect(builders[1]?.in).toHaveBeenCalledWith(
-      "occurrence_id",
-      occurrenceIds.slice(100),
-    );
+    expect(builders[0]?.in).toHaveBeenCalledWith("occurrence_id", occurrenceIds.slice(0, 100));
+    expect(builders[1]?.in).toHaveBeenCalledWith("occurrence_id", occurrenceIds.slice(100));
   });
 });
 
@@ -150,19 +108,8 @@ function tablePagedSupabase(tables: Record<string, unknown[]>) {
   return { supabase: { from }, ranges };
 }
 
-function queryBuilder(
-  resolveRange: (start: number, end: number) => Promise<{
-    data: unknown[];
-    error: null;
-  }>,
-) {
-  const builder = {
-    select: vi.fn(),
-    eq: vi.fn(),
-    in: vi.fn(),
-    order: vi.fn(),
-    range: vi.fn(resolveRange),
-  };
+function queryBuilder(resolveRange: (start: number, end: number) => Promise<{ data: unknown[]; error: null }>) {
+  const builder = { select: vi.fn(), eq: vi.fn(), in: vi.fn(), order: vi.fn(), range: vi.fn(resolveRange) };
 
   for (const method of ["select", "eq", "in", "order"] as const) {
     builder[method].mockReturnValue(builder);
@@ -172,39 +119,19 @@ function queryBuilder(
 }
 
 function behaviorRow(index: number) {
-  return {
-    id: rowId(index),
-    active: true,
-    scheduled_time: "08:00:00",
-    title: rowId(index),
-    category: null,
-  };
+  return { id: rowId(index), active: true, scheduled_time: "08:00:00", title: rowId(index), category: null };
 }
 
 function scheduleRow(index: number) {
-  return {
-    id: id("schedule", index),
-    behavior_id: rowId(index),
-    sort_order: 0,
-  };
+  return { id: id("schedule", index), behavior_id: rowId(index), sort_order: 0 };
 }
 
 function slotRow(index: number) {
-  return {
-    id: id("slot", index),
-    behavior_id: rowId(index),
-    behavior_schedule_id: id("schedule", index),
-    sort_order: 0,
-    start_time: "08:00:00",
-  };
+  return { id: id("slot", index), behavior_id: rowId(index), behavior_schedule_id: id("schedule", index), sort_order: 0, start_time: "08:00:00" };
 }
 
 function occurrenceRow(index: number) {
-  return {
-    id: rowId(index),
-    local_date: "2026-08-25",
-    scheduled_for: `2026-08-25T${String(index % 24).padStart(2, "0")}:00:00Z`,
-  };
+  return { id: rowId(index), local_date: "2026-08-25", scheduled_for: `2026-08-25T${String(index % 24).padStart(2, "0")}:00:00Z` };
 }
 
 function importedNoteRow(index: number) {
@@ -212,11 +139,7 @@ function importedNoteRow(index: number) {
 }
 
 function mappingRow(index: number) {
-  return {
-    id: rowId(index),
-    record_type: "occurrence",
-    external_id: rowId(index),
-  };
+  return { id: rowId(index), record_type: "occurrence", external_id: rowId(index) };
 }
 
 function interventionRow(index: number) {
@@ -224,11 +147,7 @@ function interventionRow(index: number) {
 }
 
 function statusEventRow(index: number) {
-  return {
-    id: rowId(index),
-    occurrence_id: id("occurrence", index),
-    recorded_at: "2026-08-25T00:00:00Z",
-  };
+  return { id: rowId(index), occurrence_id: id("occurrence", index), recorded_at: "2026-08-25T00:00:00Z" };
 }
 
 function rowId(index: number): string {

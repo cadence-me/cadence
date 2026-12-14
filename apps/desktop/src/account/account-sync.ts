@@ -1,94 +1,69 @@
-import { Temporal } from "@js-temporal/polyfill";
 import { invoke } from "@tauri-apps/api/core";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { ACCOUNT_SYNC_CONTRACT, ACCOUNT_SYNC_ENTITY_KINDS, ACCOUNT_SYNC_TIME_LIMIT_MS, accountSyncBaselineFingerprint, accountSyncFingerprint, resolveAccountSync, resolveReviewedAccountSync, type AccountSyncConflictDecision, type AccountSyncDayNoteCheckpoint, type AccountSyncEntity, type AccountSyncPlan, type AccountSyncSnapshot } from "@cadence/core/resolvers/account-sync.resolver";
-import { sha256 } from "@cadence/core/hash";
-import { travelHabitSyncJson } from "@cadence/core/services/travel-habits";
-import type { Json } from "@cadence/core/types/json";
-import type { PortabilitySnapshot } from "@cadence/core/types/portability-rows";
-import type { NoteShortcutState } from "@cadence/core/types/note-shortcut";
+import type { AccountSyncConflictDecision, AccountSyncPlan } from "@cadence/core/resolvers/account-sync.resolver";
+import * as runtime from "@cadence/local-runtime/account-sync";
+import type { AccountSyncReadOperations, AccountSyncInputs, SynchronizeAccountOptions } from "@cadence/local-runtime/account-sync";
+import type {
+  AccountStorePort, AccountHttpPort, AccountSyncContext, AccountSyncDeltaContext, AccountSyncDeltaStorePort, AccountSyncPorts, AccountSyncStoreCopies,
+  AccountSyncStoreKey, AccountSyncStoreLookup, Cancellation, DayNoteCheckpoint, LogPort,
+} from "@cadence/local-runtime/ports";
+import type { SyncJournalEntry, SyncJournalPort } from "@cadence/local-runtime/sync-journal";
+import type { SyncStatus } from "@cadence/local-runtime/sync-loop";
 import { localCommand } from "../local-store";
-import { runAccountSync, syncFailureStatus, type AccountSyncOperations, type SyncStatus } from "../sync-engine";
-import { canonicalJson } from "./canonical-json";
+import { macClock, macCrypto } from "../local-runtime-ports";
 
-type SyncContext = {
-  hostedUserId: string;
-  baselineFingerprint: string;
-  baselineJson: string;
-  outboxHighWater: number;
-  tombstones: { entityType: string; entityId: string; deletedAt: string; mutationId: string }[];
-  dayNoteCheckpoints?: DayNoteCheckpoint[];
-};
-type DayNoteCheckpoint = AccountSyncDayNoteCheckpoint & { idempotencyKey: string; resultFingerprint: string };
-export type HostedEnvelope = { schemaVersion: number; userId: string; fingerprint: string; entities: AccountSyncEntity[] };
-export type AccountSyncInputs = {
-  accountLinkId: string;
-  baseline: AccountSyncSnapshot;
-  local: AccountSyncSnapshot;
-  hosted: AccountSyncSnapshot;
-  baselineFingerprint: string;
-  hostedFingerprint: string;
-  outboxHighWater: number;
-  committedDayNoteCheckpoints?: readonly AccountSyncDayNoteCheckpoint[];
-  dayNoteCheckpointKeys?: string[];
-};
-export type AccountSyncReadOperations = {
-  readContext: () => Promise<SyncContext | null>;
-  readLocal: () => Promise<AccountSyncPortabilitySnapshot>;
-  readHosted: () => Promise<unknown>;
-};
-type HostedApplyResult = { fingerprint: string; snapshot: HostedEnvelope };
-// Ticket 320: read-only copies of hosted connector records, kept so the plan sees them unchanged.
-type ConnectorRecordRow = Readonly<Record<string, unknown> & { id: string }>;
-type AccountSyncPortabilitySnapshot = PortabilitySnapshot & {
-  noteShortcutStates?: NoteShortcutState[]; sourceLinks?: ConnectorRecordRow[]; sourceMatches?: ConnectorRecordRow[];
-  // Advisor Phase 2B: read-only per-day move records (contract 6).
-  occurrenceMoves?: ConnectorRecordRow[];
+// Ticket 408: the account sync round lives in the local runtime (`packages/local-runtime`). This
+// file builds Cadence for Mac's ports (Tauri `invoke` for the SQLite store, the Supabase client
+// for the account) and keeps the entry points the app and the simulator call.
+
+export {
+  lostReplyBaseline, normalizeAccountSyncBaseline, portabilityEntities, everyKindReachesThePlanner, localAccountSyncEntity, localProfileEntity,
+} from "@cadence/local-runtime/account-sync";
+export type { AccountSyncInputs, AccountSyncReadOperations, HostedEnvelope, SynchronizeAccountOptions } from "@cadence/local-runtime/account-sync";
+
+// Ticket 414: the Mac's store keeps the journal (`account_sync_journal`, SQLite migration 0034),
+// so an entry survives a quit or a crash and recovery finishes the local apply from it
+// (`durable: true`). The store deletes the entry when it records the result
+// (`auth_complete_account_sync`) and on Disconnect, which an account deleted elsewhere also runs.
+export const macSyncJournal: SyncJournalPort = {
+  durable: true,
+  read: async () => (await invoke<SyncJournalEntry | null>("auth_read_sync_journal")) ?? null,
+  write: async (entry) => { await invoke("auth_write_sync_journal", { entry }); },
+  clear: async (idempotencyKey) => { await invoke("auth_clear_sync_journal", { idempotencyKey }); },
+  // Nothing to drop here: Disconnect deletes the entry in the store, and a restart must keep it.
+  forget: () => undefined,
 };
 
-export async function readAccountSyncInputs(profileId: string, client: SupabaseClient, operations: Partial<AccountSyncReadOperations> = {}): Promise<AccountSyncInputs> {
-  const controller = new AbortController();
-  return deadline(readAccountSyncInputsWithin(profileId, client, operations, controller.signal), controller);
-}
+/** Kept for its callers (Disconnect, a deleted account, the simulator's restart); the store owns the entry now. */
+// eslint-disable-next-line @typescript-eslint/no-unused-vars -- the signature callers use.
+export function forgetPendingAccountSyncApply(_client: SupabaseClient) { macSyncJournal.forget(); }
 
-async function readAccountSyncInputsWithin(profileId: string, client: SupabaseClient, operations: Partial<AccountSyncReadOperations>, signal: AbortSignal): Promise<AccountSyncInputs> {
-  const readContext = operations.readContext ?? (() => invoke<SyncContext | null>("auth_account_sync_context"));
-  const context = await readContext();
-  if (!context) throw new Error("Finish linking the account before synchronizing.");
-  const [local, hostedValue] = await Promise.all([
-    (operations.readLocal ?? (() => localCommand("readImportSnapshot", { profileId })))(),
-    (operations.readHosted ?? (() => readHostedAccountSyncEnvelope(client, signal)))(),
-  ]);
-  const hosted = hostedEnvelope(hostedValue);
-  if (hosted.userId !== context.hostedUserId) throw new Error("The hosted snapshot belongs to another account.");
+// Ticket 410: the delta round's store commands (SQLite 0035, `src-tauri/src/sync_delta.rs`), one
+// transaction each. Arguments are camelCase, as Tauri maps them to the commands' snake_case.
+export const macSyncDeltaStore: AccountSyncDeltaStorePort = {
+  readSyncDeltaContext: async ({ profileId }) => (await invoke<AccountSyncDeltaContext | null>("auth_read_sync_delta_context", { profileId })) ?? null,
+  syncLookups: ({ profileId, lookups }) => invoke<{ answers: { lookup: AccountSyncStoreLookup; rows: AccountSyncStoreCopies[] }[] }>("auth_sync_lookups", { profileId, lookups }),
+  readSyncRows: ({ profileId, keys, sinceMark }) => invoke<{ logMark: number; rows: AccountSyncStoreCopies[]; newLogKeys: AccountSyncStoreKey[] }>("auth_read_sync_rows", { profileId, keys, sinceMark }),
+  applyAccountSyncDelta: async (input) => { await invoke("auth_apply_account_sync_delta", input); },
+  advanceSyncCursor: async (input) => { await invoke("auth_advance_sync_cursor", input); },
+  recordSyncLostReply: async (input) => { await invoke("auth_record_sync_lost_reply", input); },
+  readSyncBaselineHashes: ({ profileId }) => invoke("auth_read_sync_baseline_hashes", { profileId }),
+  appendSyncLog: async (input) => { await invoke("auth_append_sync_log", input); },
+  recordSyncCheck: async (input) => { await invoke("auth_record_sync_check", input); },
+};
+
+export function macAccountStore(): AccountStorePort {
   return {
-    accountLinkId: context.hostedUserId,
-    baseline: baselineSnapshot(context.baselineJson),
-    local: { entities: portabilityEntities(local) },
-    hosted: { fingerprint: hosted.fingerprint, entities: hosted.entities },
-    baselineFingerprint: context.baselineFingerprint,
-    hostedFingerprint: hosted.fingerprint,
-    outboxHighWater: context.outboxHighWater,
-    ...await dayNoteRecovery(client, hosted.userId, context.dayNoteCheckpoints ?? [], signal),
+    readAccountSyncContext: () => invoke<AccountSyncContext | null>("auth_account_sync_context"),
+    readImportSnapshot: (profileId) => localCommand("readImportSnapshot", { profileId }),
+    validateAccountSyncSnapshot: async (entities) => { await localCommand("validateAccountSyncSnapshot", { entities }); },
+    readDayNoteCheckpoints: (hostedUserId) => invoke<DayNoteCheckpoint[]>("auth_read_day_note_checkpoints", { hostedUserId }),
+    stageDayNoteCheckpoint: async (input) => { await invoke("auth_stage_day_note_checkpoint", input); },
+    applyAccountSync: async ({ profileId, writes }) => { await localCommand("applyAccountSync", { profileId, writes }); },
+    completeAccountSync: async (input) => { await invoke("auth_complete_account_sync", input); },
+    journal: macSyncJournal,
+    delta: macSyncDeltaStore,
   };
-}
-
-/** A checkpoint is written before the RPC. Only the hosted account's receipt proves it committed. */
-export async function dayNoteRecovery(client: SupabaseClient, hostedUserId: string, checkpoints?: DayNoteCheckpoint[], signal?: AbortSignal) {
-  const pending = checkpoints ?? await invoke<DayNoteCheckpoint[]>("auth_read_day_note_checkpoints", { hostedUserId });
-  const confirmed: { checkpoint: DayNoteCheckpoint; createdAt: string }[] = [];
-  for (const checkpoint of pending) {
-    let query = client.from("account_sync_apply_receipts").select("result_fingerprint, created_at")
-      .eq("user_id", hostedUserId).eq("idempotency_key", checkpoint.idempotencyKey);
-    if (signal) query = query.abortSignal(signal);
-    const { data, error } = await query.maybeSingle();
-    if (error) throw error;
-    if (!data) continue;
-    if (data.result_fingerprint !== checkpoint.resultFingerprint) throw new Error("The day note synchronization receipt does not match the saved plan.");
-    confirmed.push({ checkpoint, createdAt: data.created_at });
-  }
-  confirmed.sort((a, b) => Temporal.Instant.compare(a.createdAt, b.createdAt));
-  return { committedDayNoteCheckpoints: confirmed.map(({ checkpoint }) => checkpoint), dayNoteCheckpointKeys: pending.map(checkpoint => checkpoint.idempotencyKey) };
 }
 
 // Supabase drops a revoked session after its refresh fails, so the next request runs
@@ -98,200 +73,111 @@ function withSessionStatus<T extends object>(error: T, status: number): T {
   return status === 401 ? Object.assign(error, { status }) : error;
 }
 
-export async function readHostedAccountSyncEnvelope(client: SupabaseClient, signal?: AbortSignal): Promise<HostedEnvelope> {
-  if (!signal) {
-    const controller = new AbortController();
-    return deadline(readHostedAccountSyncEnvelope(client, controller.signal), controller);
-  }
-  let request = client.rpc("read_account_sync_snapshot", { contract: ACCOUNT_SYNC_CONTRACT });
-  request = request.abortSignal(signal);
-  const { data, error, status } = await request;
-  if (error) throw withSessionStatus(error, status);
-  const envelope = hostedEnvelope(data);
-  if (accountSyncFingerprint(envelope) !== envelope.fingerprint) throw new Error("The hosted account snapshot fingerprint is invalid.");
-  await localCommand("validateAccountSyncSnapshot", { entities: envelope.entities });
-  return envelope;
-}
-
-export async function planAccountSync(profileId: string, client: SupabaseClient, operations?: Partial<AccountSyncReadOperations>): Promise<{ inputs: AccountSyncInputs; plan: AccountSyncPlan }> {
+function abortSignal(cancellation: Cancellation): AbortSignal {
   const controller = new AbortController();
-  return deadline((async () => {
-    const inputs = await readAccountSyncInputsWithin(profileId, client, operations ?? {}, controller.signal);
-    if (accountSyncFingerprint(inputs.hosted) !== inputs.hostedFingerprint) throw new Error("The hosted account snapshot fingerprint is invalid.");
-    return { inputs, plan: resolveAccountSync(inputs) };
-  })(), controller);
+  cancellation.onCancel(() => controller.abort());
+  return controller.signal;
 }
 
-export async function applyHostedAccountSync(client: SupabaseClient, inputs: AccountSyncInputs, plan: AccountSyncPlan, attemptedAt = new Date().toISOString()): Promise<HostedApplyResult> {
-  if (plan.conflicts.length || !plan.idempotencyKey || !plan.fingerprints.merged) throw new Error("Account synchronization conflicts must be resolved before apply.");
-  if (plan.fingerprints.baseline !== accountSyncBaselineFingerprint(inputs.baseline) || plan.fingerprints.local !== accountSyncFingerprint(inputs.local) || plan.fingerprints.hosted !== inputs.hostedFingerprint) throw new Error("The account synchronization plan is stale.");
-  const rpcPlan = { writes: plan.hostedWrites, mergedFingerprint: plan.fingerprints.merged, conflicts: [] };
-  const syncPayload = { schemaVersion: 1, contract: ACCOUNT_SYNC_CONTRACT, idempotencyKey: plan.idempotencyKey, baselineFingerprint: plan.fingerprints.baseline,
-      localFingerprint: plan.fingerprints.local, hostedFingerprint: plan.fingerprints.hosted, planFingerprint: sha256(canonicalJson(rpcPlan)), plan: rpcPlan, attemptedAt };
-  if (plan.dayNoteCheckpoint) {
-    await invoke("auth_stage_day_note_checkpoint", { hostedUserId: inputs.accountLinkId, attemptedAt,
-      checkpoint: { idempotencyKey: plan.idempotencyKey, resultFingerprint: plan.fingerprints.merged, ...plan.dayNoteCheckpoint } });
-  }
-  const applied = await client.rpc("apply_account_sync_plan", { sync_payload: syncPayload });
-  if (applied.error) throw withSessionStatus(applied.error, applied.status);
-  const result = applied.data;
-  if (!isRecord(result) || result.status !== "applied" || typeof result.fingerprint !== "string") throw new Error("Hosted account synchronization returned an invalid result.");
-  const snapshot = hostedEnvelope(result.snapshot);
-  if (snapshot.fingerprint !== result.fingerprint || accountSyncFingerprint(snapshot) !== result.fingerprint) throw new Error("Hosted account synchronization returned an invalid fingerprint.");
-  return { fingerprint: result.fingerprint, snapshot };
-}
-
-export async function synchronizeAccount(profileId: string, client: SupabaseClient, now = () => new Date().toISOString()): Promise<SyncStatus> {
-  let inputs: AccountSyncInputs | null = null;
-  let planned: AccountSyncPlan | null = null;
-  let hosted: HostedApplyResult | null = null;
-  const operations: AccountSyncOperations = {
-    readInputs: async () => {
-      const result = await planAccountSync(profileId, client);
-      inputs = result.inputs;
-      planned = result.plan;
-      return result.inputs;
+/** The client is read only inside each call: building the ports touches nothing. */
+export function macAccountHttp(client: SupabaseClient): AccountHttpPort {
+  return {
+    async readAccountSyncSnapshot({ contract, cancellation }) {
+      const { data, error, status } = await client.rpc("read_account_sync_snapshot", { contract }).abortSignal(abortSignal(cancellation));
+      if (error) throw withSessionStatus(error, status);
+      return data;
     },
-    plan: () => {
-      if (!planned) throw new Error("The synchronization plan is unavailable.");
-      return planned;
+    async applyAccountSyncPlan(syncPayload) {
+      const applied = await client.rpc("apply_account_sync_plan", { sync_payload: syncPayload });
+      if (applied.error) throw withSessionStatus(applied.error, applied.status);
+      return applied.data;
     },
-    applyHosted: async (plan) => {
-      if (!inputs) throw new Error("The synchronization inputs are unavailable.");
-      hosted = await applyHostedAccountSync(client, inputs, plan, now());
-      return { fingerprint: hosted.fingerprint };
+    async readApplyReceipt({ userId, idempotencyKey, withCreatedAt, cancellation }) {
+      if (withCreatedAt) {
+        // The day-note receipt read, as before Ticket 408: its error is thrown as it came.
+        let query = client.from("account_sync_apply_receipts").select("result_fingerprint, created_at")
+          .eq("user_id", userId).eq("idempotency_key", idempotencyKey);
+        if (cancellation) query = query.abortSignal(abortSignal(cancellation));
+        const { data, error } = await query.maybeSingle();
+        if (error) throw error;
+        return data ?? null;
+      }
+      const { data, error, status } = await client.from("account_sync_apply_receipts").select("result_fingerprint")
+        .eq("user_id", userId).eq("idempotency_key", idempotencyKey).maybeSingle();
+      if (error) throw withSessionStatus(error, status);
+      return data ?? null;
     },
-    applyLocal: async (plan) => {
-      await localCommand("applyAccountSync", { profileId, writes: [...plan.localWrites] });
+    authErrorCode: async () => (await client.auth.getUser()).error?.code,
+    // Ticket 410: the change feed and the hosted digest (contract 15), with the snapshot read's
+    // cancellation and session handling. PostgREST's PGRST202 (no such function) reaches the
+    // runtime as it came, which then runs full.
+    async readChanges({ contract, epoch, after, maxRows, cancellation }) {
+      const { data, error, status } = await client.rpc("read_account_sync_changes", { p_contract: contract, p_epoch: epoch, p_after: after, ...(maxRows === undefined ? {} : { p_max_rows: maxRows }) })
+        .abortSignal(abortSignal(cancellation));
+      if (error) throw withSessionStatus(error, status);
+      return data;
     },
-    complete: async ({ plan, fingerprint, outboxHighWater, completedAt }) => {
-      if (!inputs || !hosted || !plan.idempotencyKey) throw new Error("The synchronization result is unavailable.");
-      await invoke("auth_complete_account_sync", {
-        hostedUserId: inputs.accountLinkId,
-        expectedBaselineFingerprint: inputs.baselineFingerprint,
-        idempotencyKey: plan.idempotencyKey,
-        baselineFingerprint: fingerprint,
-        baselineJson: JSON.stringify(hosted.snapshot),
-        dayNoteCheckpointKeys: inputs.dayNoteCheckpointKeys ?? [],
-        outboxHighWater,
-        completedAt,
-      });
+    async readDigest({ contract, cancellation }) {
+      const { data, error, status } = await client.rpc("read_account_sync_digest", { p_contract: contract }).abortSignal(abortSignal(cancellation));
+      if (error) throw withSessionStatus(error, status);
+      return data;
     },
-    now,
   };
-  return runAccountSync(operations);
 }
 
-export async function synchronizeReviewedAccount(profileId: string, client: SupabaseClient, reviewed: AccountSyncInputs,
+/** Ticket 410: how many automatic syncs ran as delta rounds and why the others ran full, since launch. Never shown to a person. */
+const roundTally = new Map<string, number>();
+export function accountSyncRoundTally(): ReadonlyMap<string, number> { return roundTally; }
+
+/**
+ * The runtime's log events. `account_sync_round` is counted; with CADENCE_SYNC_ROUND_LOG=1 in a
+ * test run (the sync simulator), every event is also written to the console. A build never prints.
+ */
+export const macAccountSyncLog: LogPort = {
+  info(event, detail) {
+    if (event === "account_sync_round") {
+      const key = detail?.mode === "delta" ? `delta:${String(detail.state)}` : `full:${String(detail?.reason)}`;
+      roundTally.set(key, (roundTally.get(key) ?? 0) + 1);
+    }
+    const env = import.meta.env as unknown as Record<string, unknown> | undefined;
+    if (env?.DEV && env.CADENCE_SYNC_ROUND_LOG === "1") console.info(`[account-sync] ${event} ${JSON.stringify(detail ?? {})}`);
+  },
+};
+
+/** Cadence for Mac's ports for one account client. */
+export function macAccountSyncPorts(client: SupabaseClient, now?: () => string): AccountSyncPorts {
+  return { store: macAccountStore(), http: macAccountHttp(client), clock: macClock(now), crypto: macCrypto, log: macAccountSyncLog };
+}
+
+export function readAccountSyncInputs(profileId: string, client: SupabaseClient, operations: Partial<AccountSyncReadOperations> = {}): Promise<AccountSyncInputs> {
+  return runtime.readAccountSyncInputs(macAccountSyncPorts(client), profileId, operations);
+}
+
+export function dayNoteRecovery(client: SupabaseClient, hostedUserId: string, checkpoints?: DayNoteCheckpoint[]) {
+  return runtime.dayNoteRecovery(macAccountSyncPorts(client), hostedUserId, checkpoints);
+}
+
+export function recoverLostAccountSyncApply(client: SupabaseClient, now: () => string = () => new Date().toISOString()): Promise<boolean> {
+  return runtime.recoverSyncJournal(macAccountSyncPorts(client, now));
+}
+
+export function readHostedAccountSyncEnvelope(client: SupabaseClient) {
+  return runtime.readHostedAccountSyncEnvelope(macAccountSyncPorts(client));
+}
+
+export function planAccountSync(profileId: string, client: SupabaseClient, operations?: Partial<AccountSyncReadOperations>) {
+  return runtime.planAccountSync(macAccountSyncPorts(client), profileId, operations);
+}
+
+export function applyHostedAccountSync(client: SupabaseClient, inputs: AccountSyncInputs, plan: AccountSyncPlan, attemptedAt = new Date().toISOString()) {
+  return runtime.applyHostedAccountSync(macAccountSyncPorts(client), inputs, plan, attemptedAt);
+}
+
+export function synchronizeAccount(profileId: string, client: SupabaseClient, now = () => new Date().toISOString(), options: SynchronizeAccountOptions = {}): Promise<SyncStatus> {
+  return runtime.synchronizeAccount(macAccountSyncPorts(client, now), profileId, options);
+}
+
+export function synchronizeReviewedAccount(profileId: string, client: SupabaseClient, reviewed: AccountSyncInputs,
   decisions: readonly AccountSyncConflictDecision[], now = () => new Date().toISOString()): Promise<SyncStatus> {
-  try {
-    const current = await readAccountSyncInputs(profileId, client);
-    const plan = resolveReviewedAccountSync({ ...current, reviewedFingerprints: {
-      baseline: accountSyncBaselineFingerprint(reviewed.baseline), local: accountSyncFingerprint(reviewed.local), hosted: reviewed.hostedFingerprint,
-    }, decisions });
-    const hosted = await applyHostedAccountSync(client, current, plan, now());
-    await localCommand("applyAccountSync", { profileId, writes: [...plan.localWrites] });
-    const completedAt = now();
-    await invoke("auth_complete_account_sync", { hostedUserId: current.accountLinkId, expectedBaselineFingerprint: current.baselineFingerprint,
-      idempotencyKey: plan.idempotencyKey, baselineFingerprint: hosted.fingerprint, baselineJson: JSON.stringify(hosted.snapshot),
-      dayNoteCheckpointKeys: current.dayNoteCheckpointKeys ?? [], outboxHighWater: current.outboxHighWater, completedAt });
-    return { state: "current", completedAt };
-  } catch (error) {
-    return syncFailureStatus(error);
-  }
-}
-
-export function portabilityEntities(snapshot: AccountSyncPortabilitySnapshot): AccountSyncEntity[] {
-  const travel = snapshot.travelSettings ?? {
-    enabled: false, baseLocationText: null, mode: null, navigationPreference: null,
-    routingConsentAt: null, onboardingCompletedAt: null, updatedAt: snapshot.profile.created_at,
-  };
-  const entities: AccountSyncEntity[] = [{ kind: "profile", id: "profile", value: {
-    timezone: snapshot.profile.timezone,
-    travel_enabled: travel.enabled,
-    base_location_text: travel.baseLocationText,
-    travel_mode: travel.mode,
-    navigation_preference: travel.navigationPreference,
-    routing_consent_at: travel.routingConsentAt,
-    onboarding_completed_at: travel.onboardingCompletedAt,
-    updated_at: travel.updatedAt,
-    ...travelHabitSyncJson(travel.habits),
-  } }];
-  add(entities, "category", snapshot.categories);
-  for (const graph of snapshot.graphs) {
-    add(entities, "behavior", [graph.behavior]);
-    add(entities, "schedule", graph.schedules);
-    add(entities, "schedule_slot", graph.slots);
-  }
-  add(entities, "definition_event", snapshot.definitionEvents);
-  add(entities, "configuration_event", snapshot.configurationEvents);
-  add(entities, "occurrence", snapshot.occurrences);
-  add(entities, "status_event", snapshot.statusEvents);
-  add(entities, "time_session", snapshot.timeSessions);
-  add(entities, "import_run", snapshot.importRuns);
-  add(entities, "mapping", snapshot.mappings);
-  add(entities, "imported_note", snapshot.importedNotes);
-  add(entities, "imported_intervention", snapshot.importedInterventions);
-  add(entities, "reminder_delivery", snapshot.reminderDeliveries ?? []);
-  add(entities, "note_shortcut_state", snapshot.noteShortcutStates ?? []);
-  add(entities, "place_label_settings", snapshot.placeLabelSettings ?? []);
-  add(entities, "place_marker", snapshot.placeMarkers ?? []);
-  add(entities, "completion_place_label", snapshot.completionPlaceLabels ?? []);
-  add(entities, "where_suggestion_dismissal", snapshot.whereSuggestionDismissals ?? []);
-  add(entities, "day_note", snapshot.dayNotes ?? []);
-  add(entities, "period", snapshot.periods ?? []);
-  add(entities, "behavior_source_link", snapshot.sourceLinks ?? []);
-  add(entities, "occurrence_source_match", snapshot.sourceMatches ?? []);
-  add(entities, "occurrence_move", snapshot.occurrenceMoves ?? []);
-  return entities;
-}
-
-export function normalizeAccountSyncBaseline(snapshot: AccountSyncSnapshot | AccountSyncPortabilitySnapshot): AccountSyncSnapshot {
-  return "entities" in snapshot ? { entities: snapshot.entities.map(entity) } : { entities: portabilityEntities(snapshot) };
-}
-
-function add(output: AccountSyncEntity[], kind: AccountSyncEntity["kind"], rows: readonly unknown[]) {
-  for (const row of rows) {
-    if (!isRecord(row) || typeof row.id !== "string") throw new Error(`The local ${kind} snapshot contains an invalid row.`);
-    const value = kind === "category" ? { description: null, ...row }
-      : kind === "note_shortcut_state" ? Object.fromEntries(Object.entries(row).filter(([key]) => key !== "user_id"))
-      : row;
-    output.push({ kind, id: row.id, value: json(value) });
-  }
-}
-
-function baselineSnapshot(value: string): AccountSyncSnapshot {
-  let parsed: unknown;
-  try { parsed = JSON.parse(value); } catch { throw new Error("The saved account baseline is invalid."); }
-  if (isRecord(parsed) && Array.isArray(parsed.entities)) return { fingerprint: typeof parsed.fingerprint === "string" ? parsed.fingerprint : undefined, entities: parsed.entities.map(entity) };
-  if (isPortabilitySnapshot(parsed)) return normalizeAccountSyncBaseline(parsed);
-  throw new Error("The saved account baseline is invalid.");
-}
-
-function hostedEnvelope(value: unknown): HostedEnvelope {
-  if (!isRecord(value) || value.schemaVersion !== 1 || typeof value.userId !== "string" || typeof value.fingerprint !== "string" || !/^[a-f0-9]{64}$/.test(value.fingerprint) || !Array.isArray(value.entities)) {
-    throw new Error("The hosted account snapshot is invalid.");
-  }
-  return { schemaVersion: 1, userId: value.userId, fingerprint: value.fingerprint, entities: value.entities.map(entity) };
-}
-
-function entity(value: unknown): AccountSyncEntity {
-  if (!isRecord(value) || typeof value.kind !== "string" || !ACCOUNT_SYNC_ENTITY_KINDS.includes(value.kind as AccountSyncEntity["kind"]) || typeof value.id !== "string" || !("value" in value)) throw new Error("The account snapshot contains an invalid entity.");
-  return { kind: value.kind as AccountSyncEntity["kind"], id: value.id, value: json(value.kind === "category" && isRecord(value.value) ? { description: null, ...value.value } : value.value) };
-}
-function isPortabilitySnapshot(value: unknown): value is PortabilitySnapshot {
-  return isRecord(value) && isRecord(value.profile) && typeof value.profile.timezone === "string" && Array.isArray(value.categories) && Array.isArray(value.graphs) && Array.isArray(value.occurrences);
-}
-function isRecord(value: unknown): value is Record<string, unknown> { return Boolean(value) && typeof value === "object" && !Array.isArray(value); }
-function deadline<T>(operation: Promise<T>, controller: AbortController): Promise<T> {
-  return new Promise((resolve, reject) => {
-    const timeout = globalThis.setTimeout(() => { controller.abort(); reject(new Error("The account synchronization attempt exceeded 30 seconds.")); }, ACCOUNT_SYNC_TIME_LIMIT_MS);
-    operation.then(resolve, reject).finally(() => globalThis.clearTimeout(timeout));
-  });
-}
-function json(value: unknown): Json {
-  if (value === null || typeof value === "string" || typeof value === "number" || typeof value === "boolean") return value;
-  if (Array.isArray(value)) return value.map(json);
-  if (isRecord(value)) return Object.fromEntries(Object.entries(value).filter(([, item]) => item !== undefined).map(([key, item]) => [key, json(item)]));
-  throw new Error("The account snapshot contains a non-JSON value.");
+  return runtime.synchronizeReviewedAccount(macAccountSyncPorts(client, now), profileId, reviewed, decisions);
 }

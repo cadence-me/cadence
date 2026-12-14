@@ -2,6 +2,14 @@
 -- Ticket 217: learned travel habits keep owner RLS, bounded canonical entries and a separate habit revision.
 begin;
 
+-- Ticket 405 raised the minimum writer contract to 14 and refuses reads below it. This
+-- fixture checks what older contracts read and write, so it lowers the minimum writer to 8
+-- and lets every contract read, for its own transaction (rolled back).
+create or replace function cadence_private.account_sync_min_writer_contract()
+returns integer language sql immutable set search_path = '' as $$ select 8 $$;
+create or replace function cadence_private.account_sync_readable_contract(contract integer)
+returns integer language sql stable set search_path = '' as $$ select contract $$;
+
 insert into auth.users (id, aud, role, email, raw_app_meta_data, raw_user_meta_data)
 select ('21700000-0000-4000-8000-' || lpad(i::text, 12, '0'))::uuid,
   'authenticated', 'authenticated', 'travel-habits-' || i || '@example.test',

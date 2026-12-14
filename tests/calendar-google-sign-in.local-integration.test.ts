@@ -1,10 +1,10 @@
-import { execFileSync, spawn } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { readCalendarOAuthConfig, sealCalendarSecret } from "../lib/services/google-calendar-oauth";
+import { applySetCookies, localSql, writeEvidence } from "./helpers/local-integration-harness";
 
 // Ticket 335 (D31.5): Google Calendar for accounts that do not sign in with Google,
 // against a running Cadence web server over HTTPS (`next dev --experimental-https`, so
@@ -63,14 +63,7 @@ class Browser {
     }
     const url = /^https?:/.test(path) ? path : new URL(path, appUrl).toString();
     const response = await fetch(url, { method, headers, body, redirect: "manual" });
-    for (const line of response.headers.getSetCookie()) {
-      const [pair, ...attributes] = line.split(";");
-      const [name, ...rest] = pair.split("=");
-      const value = rest.join("=");
-      const expired = attributes.some((a) => /max-age=0\b/i.test(a.trim())) || value === "";
-      if (expired) this.jar.delete(name.trim());
-      else this.jar.set(name.trim(), value);
-    }
+    applySetCookies(this.jar, response);
     return response;
   }
 
@@ -86,11 +79,7 @@ class Browser {
   }
 }
 
-function sql(statement: string): string {
-  return execFileSync("docker", ["exec", dbContainer, "psql", "-U", "postgres", "-tAc", statement], {
-    encoding: "utf8",
-  }).trim();
-}
+const sql = (statement: string) => localSql(statement, dbContainer);
 
 /** Runs statements in one held transaction in its own psql session; resolves when it ends. */
 function heldTransaction(statements: string): Promise<string> {
@@ -182,10 +171,7 @@ run("Google Calendar for accounts that do not sign in with Google (Ticket 335)",
 
   afterAll(async () => {
     for (const id of created) await admin.auth.admin.deleteUser(id).catch(() => undefined);
-    if (evidencePath) {
-      mkdirSync(evidencePath.replace(/\/[^/]+$/, ""), { recursive: true });
-      writeFileSync(evidencePath, `${JSON.stringify({ ranAt: new Date().toISOString(), evidence }, null, 2)}\n`);
-    }
+    writeEvidence(evidencePath, { ranAt: new Date().toISOString(), evidence });
   });
 
   it("an email account adds Google first, then continues into Calendar consent for that Google account", async () => {

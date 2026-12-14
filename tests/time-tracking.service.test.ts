@@ -10,15 +10,9 @@ import {
   listTimeSessionsForOccurrence,
   stopRunningTimeSession,
 } from "@/lib/db/timeSessions.repo";
-import {
-  resetOccurrenceTimeTracking,
-  startOccurrenceTimeTracking,
-  stopOccurrenceTimeTracking,
-} from "@/lib/services/time-tracking.service";
+import { resetOccurrenceTimeTracking, startOccurrenceTimeTracking, stopOccurrenceTimeTracking } from "@/lib/services/time-tracking.service";
 import { createClient } from "@/lib/supabase/server";
-import type {
-  BehaviorWithCategory,
-} from "@/lib/db/behaviors.repo";
+import type { BehaviorWithCategory } from "@/lib/db/behaviors.repo";
 import type { Occurrence, OccurrenceTimeSession } from "@/lib/types/database";
 
 vi.mock("@/lib/auth/current-user", () => ({ requireCurrentUserId: vi.fn() }));
@@ -49,9 +43,10 @@ describe("time tracking service", () => {
   });
 
   it("starts a current-local-day occurrence for an active behavior", async () => {
-    await expect(
-      startOccurrenceTimeTracking("occurrence-1", { now: NOW }),
-    ).resolves.toMatchObject({ changed: true, tracking: { recordedSeconds: 0 } });
+    await expect(startOccurrenceTimeTracking("occurrence-1", { now: NOW })).resolves.toMatchObject({
+      changed: true,
+      tracking: { recordedSeconds: 0 },
+    });
 
     expect(createRunningTimeSession).toHaveBeenCalledWith(SUPABASE, {
       user_id: "user-1",
@@ -62,69 +57,40 @@ describe("time tracking service", () => {
   });
 
   it("starts prior unresolved and same-day retained Needs decision occurrences", async () => {
-    vi.mocked(getOccurrenceById).mockResolvedValueOnce(
-      occurrence({ local_date: "2026-08-01" }),
-    );
-    await expect(
-      startOccurrenceTimeTracking("occurrence-1", { now: NOW }),
-    ).resolves.toMatchObject({ changed: true });
+    vi.mocked(getOccurrenceById).mockResolvedValueOnce(occurrence({ local_date: "2026-08-01" }));
+    await expect(startOccurrenceTimeTracking("occurrence-1", { now: NOW })).resolves.toMatchObject({ changed: true });
 
     vi.mocked(getOccurrenceById).mockResolvedValueOnce(
-      occurrence({
-        local_date: "2026-08-01",
-        status: "completed",
-        status_marked_at: "2026-08-02T14:00:00Z",
-      }),
+      occurrence({ local_date: "2026-08-01", status: "completed", status_marked_at: "2026-08-02T14:00:00Z" }),
     );
-    await expect(
-      startOccurrenceTimeTracking("occurrence-1", { now: NOW }),
-    ).resolves.toMatchObject({ changed: true });
+    await expect(startOccurrenceTimeTracking("occurrence-1", { now: NOW })).resolves.toMatchObject({ changed: true });
   });
 
   it("rejects future, archived, expired resolved, and missing occurrences before inserting", async () => {
-    const ineligibleMessage =
-      "Time tracking is available for active behaviors on today's Timeline or in Needs decision.";
+    const ineligibleMessage = "Time tracking is available for active behaviors on today's Timeline or in Needs decision.";
+
+    vi.mocked(getOccurrenceById).mockResolvedValueOnce(occurrence({ local_date: "2026-08-03" }));
+    await expect(startOccurrenceTimeTracking("occurrence-1", { now: NOW })).rejects.toThrow(ineligibleMessage);
 
     vi.mocked(getOccurrenceById).mockResolvedValueOnce(
-      occurrence({ local_date: "2026-08-03" }),
+      occurrence({ local_date: "2026-08-01", status: "completed", status_marked_at: "2026-08-01T14:00:00Z" }),
     );
-    await expect(startOccurrenceTimeTracking("occurrence-1", { now: NOW })).rejects.toThrow(
-      ineligibleMessage,
-    );
-
-    vi.mocked(getOccurrenceById).mockResolvedValueOnce(
-      occurrence({
-        local_date: "2026-08-01",
-        status: "completed",
-        status_marked_at: "2026-08-01T14:00:00Z",
-      }),
-    );
-    await expect(startOccurrenceTimeTracking("occurrence-1", { now: NOW })).rejects.toThrow(
-      ineligibleMessage,
-    );
+    await expect(startOccurrenceTimeTracking("occurrence-1", { now: NOW })).rejects.toThrow(ineligibleMessage);
 
     vi.mocked(getBehaviorById).mockResolvedValueOnce(behavior({ active: false }));
-    await expect(startOccurrenceTimeTracking("occurrence-1", { now: NOW })).rejects.toThrow(
-      ineligibleMessage,
-    );
+    await expect(startOccurrenceTimeTracking("occurrence-1", { now: NOW })).rejects.toThrow(ineligibleMessage);
 
     vi.mocked(getOccurrenceById).mockResolvedValueOnce(null);
-    await expect(startOccurrenceTimeTracking("other-user-occurrence", { now: NOW })).rejects.toThrow(
-      "This occurrence is no longer available.",
-    );
+    await expect(startOccurrenceTimeTracking("other-user-occurrence", { now: NOW })).rejects.toThrow("This occurrence is no longer available.");
     expect(createRunningTimeSession).toHaveBeenCalledTimes(0);
   });
 
   it("returns an existing running session after a duplicate start race", async () => {
     const running = session({ stopped_at: null });
     vi.mocked(createRunningTimeSession).mockResolvedValueOnce(null);
-    vi.mocked(listTimeSessionsForOccurrence)
-      .mockResolvedValueOnce([])
-      .mockResolvedValueOnce([running]);
+    vi.mocked(listTimeSessionsForOccurrence).mockResolvedValueOnce([]).mockResolvedValueOnce([running]);
 
-    await expect(
-      startOccurrenceTimeTracking("occurrence-1", { now: NOW }),
-    ).resolves.toMatchObject({
+    await expect(startOccurrenceTimeTracking("occurrence-1", { now: NOW })).resolves.toMatchObject({
       changed: false,
       tracking: { runningSession: { id: running.id } },
     });
@@ -136,9 +102,7 @@ describe("time tracking service", () => {
     vi.mocked(listTimeSessionsForOccurrence).mockResolvedValue([running]);
     vi.mocked(stopRunningTimeSession).mockResolvedValue(stopped);
 
-    await expect(
-      stopOccurrenceTimeTracking("occurrence-1", { now: NOW }),
-    ).resolves.toMatchObject({
+    await expect(stopOccurrenceTimeTracking("occurrence-1", { now: NOW })).resolves.toMatchObject({
       changed: true,
       tracking: { recordedSeconds: 1800, runningSession: null },
     });
@@ -155,26 +119,16 @@ describe("time tracking service", () => {
     const stopped = session({ stopped_at: "2026-08-02T14:10:00Z" });
     vi.mocked(listTimeSessionsForOccurrence).mockResolvedValue([stopped]);
 
-    await expect(
-      stopOccurrenceTimeTracking("occurrence-1", {
-        now: Temporal.Instant.from("2026-08-03T04:30:00Z"),
-      }),
-    ).resolves.toMatchObject({ changed: false, tracking: { runningSession: null } });
-
-    await expect(resetOccurrenceTimeTracking("occurrence-1")).resolves.toMatchObject({
+    await expect(stopOccurrenceTimeTracking("occurrence-1", { now: Temporal.Instant.from("2026-08-03T04:30:00Z") })).resolves.toMatchObject({
       changed: false,
-      tracking: { sessions: [] },
+      tracking: { runningSession: null },
     });
+
+    await expect(resetOccurrenceTimeTracking("occurrence-1")).resolves.toMatchObject({ changed: false, tracking: { sessions: [] } });
 
     vi.mocked(deleteTimeSessionsForOccurrence).mockResolvedValueOnce([stopped.id]);
-    await expect(resetOccurrenceTimeTracking("occurrence-1")).resolves.toMatchObject({
-      changed: true,
-      tracking: { sessions: [] },
-    });
-    expect(deleteTimeSessionsForOccurrence).toHaveBeenCalledWith(SUPABASE, {
-      userId: "user-1",
-      occurrenceId: "occurrence-1",
-    });
+    await expect(resetOccurrenceTimeTracking("occurrence-1")).resolves.toMatchObject({ changed: true, tracking: { sessions: [] } });
+    expect(deleteTimeSessionsForOccurrence).toHaveBeenCalledWith(SUPABASE, { userId: "user-1", occurrenceId: "occurrence-1" });
   });
 });
 
@@ -227,9 +181,7 @@ function behavior(overrides: Partial<BehaviorWithCategory> = {}): BehaviorWithCa
   };
 }
 
-function session(
-  overrides: Partial<OccurrenceTimeSession> = {},
-): OccurrenceTimeSession {
+function session(overrides: Partial<OccurrenceTimeSession> = {}): OccurrenceTimeSession {
   return {
     id: "session-1",
     user_id: "user-1",

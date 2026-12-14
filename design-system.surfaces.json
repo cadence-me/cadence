@@ -553,7 +553,7 @@
             "composite.external-event-preview",
             "composite.travel-weather-credit"
           ],
-          "notes": "Tickets 133\u2013137 wire the accepted Ticket 132 day-progress layout into both production clients. Synthetic DOM and resolver checks cover the shared implementation. Live Calendar, installed desktop, idle/minimized, and release acceptance remain pending in docs/qa/day-progress-release.md. Ticket 149 updates Calendar inspection and Timeline reload. See docs/qa/calendar-inspection-refresh.md. Tickets 162\u2013165 add shared travel controls and transient deterministic occupancy; release gates remain in docs/qa/travel-release.md. Ticket 218 adds the fixed weather margin, mode suggestion and Open-Meteo credit to shared travel timing."
+          "notes": "Tickets 133–137 wire the accepted Ticket 132 day-progress layout into both production clients. Synthetic DOM and resolver checks cover the shared implementation. Live Calendar, installed desktop, idle/minimized, and release acceptance remain pending in docs/qa/day-progress-release.md. Ticket 149 updates Calendar inspection and Timeline reload. See docs/qa/calendar-inspection-refresh.md. Tickets 162–165 add shared travel controls and transient deterministic occupancy; release gates remain in docs/qa/travel-release.md. Ticket 218 adds the fixed weather margin, mode suggestion and Open-Meteo credit to shared travel timing."
         },
         {
           "surfaceId": "marketing",
@@ -596,7 +596,7 @@
             "composite.external-event-preview",
             "composite.travel-weather-credit"
           ],
-          "notes": "Tickets 133\u2013137 wire the accepted Ticket 132 day-progress layout into both production clients. Synthetic DOM and resolver checks cover the shared implementation. Live Calendar, installed desktop, idle/minimized, and release acceptance remain pending in docs/qa/day-progress-release.md. Ticket 149 updates Calendar inspection and Timeline reload. See docs/qa/calendar-inspection-refresh.md. Tickets 162\u2013165 add shared travel controls and transient deterministic occupancy; release gates remain in docs/qa/travel-release.md. Ticket 218 adds the fixed weather margin, mode suggestion and Open-Meteo credit to shared travel timing."
+          "notes": "Tickets 133–137 wire the accepted Ticket 132 day-progress layout into both production clients. Synthetic DOM and resolver checks cover the shared implementation. Live Calendar, installed desktop, idle/minimized, and release acceptance remain pending in docs/qa/day-progress-release.md. Ticket 149 updates Calendar inspection and Timeline reload. See docs/qa/calendar-inspection-refresh.md. Tickets 162–165 add shared travel controls and transient deterministic occupancy; release gates remain in docs/qa/travel-release.md. Ticket 218 adds the fixed weather margin, mode suggestion and Open-Meteo credit to shared travel timing."
         },
         {
           "surfaceId": "mobile",
@@ -865,7 +865,7 @@
             "module.hevy-panel",
             "module.icloud-calendar-panel"
           ],
-          "notes": "Settings modules are fixture-backed in the bench with bench-only actions for mutable controls. Tickets 162\u2013165 add shared travel controls and transient deterministic occupancy; release gates remain in docs/qa/travel-release.md. Ticket 238 nests Google, Outlook, iCloud availability, and Hevy in ConnectorLibrary; each source fails separately."
+          "notes": "Settings modules are fixture-backed in the bench with bench-only actions for mutable controls. Tickets 162–165 add shared travel controls and transient deterministic occupancy; release gates remain in docs/qa/travel-release.md. Ticket 238 nests Google, Outlook, iCloud availability, and Hevy in ConnectorLibrary; each source fails separately."
         },
         {
           "surfaceId": "marketing",
@@ -891,7 +891,6 @@
             "apps/desktop/src/product.tsx",
             "apps/desktop/src/settings-bench.tsx",
             "apps/desktop/src/desktop-update-panel.tsx",
-            "tests/desktop-update-panel.test.tsx",
             "components/settings/GoogleCalendarPanel.tsx",
             "components/settings/TravelSettingsPanel.tsx",
             "components/settings/TravelHabitsSection.tsx",
@@ -915,7 +914,7 @@
             "module.hevy-panel",
             "module.icloud-calendar-panel"
           ],
-          "notes": "The local screen reuses timezone controls, reports native reminder coverage, exposes database controls, and presents the first account-link data choice. Automated account-choice and native protected-backup checks pass; live hosted first-link acceptance remains in progress. The settings fixture bench is apps/desktop/?bench=settings. Tickets 129 and 131 add verified recovery totals and explicit backup deletion, automatic-download controls, nonmodal update review, and draft-safe restart. Native release acceptance remains pending. Tickets 162\u2013165 add shared travel controls and transient deterministic occupancy; release gates remain in docs/qa/travel-release.md. Ticket 238 mounts ConnectorLibrary in linked-account mode; local mode shows each source as requiring a linked account. Per-source caches stay in calendar-cache.sqlite3; installed-native acceptance is unverified."
+          "notes": "The local screen reuses timezone controls, reports native reminder coverage, exposes database controls, and presents the first account-link data choice. Automated account-choice and native protected-backup checks pass; live hosted first-link acceptance remains in progress. The settings fixture bench is apps/desktop/?bench=settings. Tickets 129 and 131 add verified recovery totals and explicit backup deletion, automatic-download controls, nonmodal update review, and draft-safe restart. Native release acceptance remains pending. Tickets 162–165 add shared travel controls and transient deterministic occupancy; release gates remain in docs/qa/travel-release.md. Ticket 238 mounts ConnectorLibrary in linked-account mode; local mode shows each source as requiring a linked account. Per-source caches stay in calendar-cache.sqlite3; installed-native acceptance is unverified."
         },
         {
           "surfaceId": "mobile",
@@ -961,7 +960,7 @@
             "module.reminder-editor",
             "module.note-shortcut-controls"
           ],
-          "notes": "Current live behavior management modules are fixture-backed in the bench. Tickets 162\u2013165 add shared travel controls and transient deterministic occupancy; release gates remain in docs/qa/travel-release.md."
+          "notes": "Current live behavior management modules are fixture-backed in the bench. Tickets 162–165 add shared travel controls and transient deterministic occupancy; release gates remain in docs/qa/travel-release.md."
         },
         {
           "surfaceId": "marketing",
@@ -982,7 +981,7 @@
             "docs/qa/2026-08-30-desktop-native-boundary.md"
           ],
           "implementationIds": [],
-          "notes": "Desktop consumes this shared implementation. Actual native evidence is bounded in the QA record; remaining visual and interaction variants keep parity planned. Tickets 162\u2013165 add shared travel controls and transient deterministic occupancy; release gates remain in docs/qa/travel-release.md."
+          "notes": "Desktop consumes this shared implementation. Actual native evidence is bounded in the QA record; remaining visual and interaction variants keep parity planned. Tickets 162–165 add shared travel controls and transient deterministic occupancy; release gates remain in docs/qa/travel-release.md."
         },
         {
           "surfaceId": "mobile",

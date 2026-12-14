@@ -6,12 +6,17 @@ on:
       - .github/workflows/desktop-native.yml
       - .github/actions/setup/**
       - apps/desktop/src-tauri/**
+      - crates/**
+      - rust-toolchain.toml
       - apps/desktop/package.json
       - package.json
       - package-lock.json
       - public/icons/cadence-notification-icon.png
+      - scripts/desktop-release-acceptance.mjs
+      - scripts/desktop-release-acceptance.d.mts
       - scripts/test-device.mjs
       - scripts/test-device-ax/**
+      - tests/desktop-release-acceptance.test.ts
       - tests/test-device.test.ts
   push:
     branches:
@@ -20,12 +25,17 @@ on:
       - .github/workflows/desktop-native.yml
       - .github/actions/setup/**
       - apps/desktop/src-tauri/**
+      - crates/**
+      - rust-toolchain.toml
       - apps/desktop/package.json
       - package.json
       - package-lock.json
       - public/icons/cadence-notification-icon.png
+      - scripts/desktop-release-acceptance.mjs
+      - scripts/desktop-release-acceptance.d.mts
       - scripts/test-device.mjs
       - scripts/test-device-ax/**
+      - tests/desktop-release-acceptance.test.ts
       - tests/test-device.test.ts
   workflow_dispatch:
 
@@ -71,6 +81,8 @@ jobs:
       # runs npm ci only when a package manifest or the lockfile changed.
       - name: Set up Node.js and dependencies
         uses: ./.github/actions/setup
+      - name: Run desktop release acceptance tests
+        run: npx vitest run tests/desktop-release-acceptance.test.ts
       - name: Install release Rust toolchain
         run: rustup toolchain install "$CADENCE_RUST_TOOLCHAIN" --profile minimal --no-self-update --target aarch64-apple-darwin
       - name: Record native build environment
@@ -96,10 +108,12 @@ jobs:
           key: rust-build-${{ runner.os }}-${{ runner.arch }}-${{ env.CADENCE_RUST_TOOLCHAIN }}-${{ env.MACOSX_DEPLOYMENT_TARGET }}-${{ hashFiles('apps/desktop/src-tauri/Cargo.lock') }}
       - name: Build desktop frontend assets
         run: npm run desktop:build
+      # --workspace covers the desktop crate and the shared store crates under crates/
+      # (Ticket 407), including the migration-hash, no-Tauri and C ABI tests.
       - name: Check native application
-        run: cargo +"$CADENCE_RUST_TOOLCHAIN" check --locked --target aarch64-apple-darwin --manifest-path apps/desktop/src-tauri/Cargo.toml
+        run: cargo +"$CADENCE_RUST_TOOLCHAIN" check --locked --workspace --target aarch64-apple-darwin --manifest-path apps/desktop/src-tauri/Cargo.toml
       - name: Run native unit tests
-        run: cargo +"$CADENCE_RUST_TOOLCHAIN" test --locked --lib --target aarch64-apple-darwin --manifest-path apps/desktop/src-tauri/Cargo.toml
+        run: cargo +"$CADENCE_RUST_TOOLCHAIN" test --locked --workspace --lib --target aarch64-apple-darwin --manifest-path apps/desktop/src-tauri/Cargo.toml
       # Pull requests only read the cache. A push to main or a manual run saves
       # it once per key, so pull requests cannot fill the 10 GB cache quota.
       - name: Save the Rust build cache

@@ -1,0 +1,162 @@
+import { Temporal } from "@js-temporal/polyfill";
+import { describe, expect, it, vi } from "vitest";
+import { readHostedConfig } from "./helpers/sync-chaos/hosted";
+import { dailyBehavior, withScript } from "./helpers/sync-chaos/script";
+import { WebSurface } from "./helpers/sync-chaos/surfaces";
+import { errorMessage, World } from "./helpers/sync-chaos/world";
+import { loadLocalTimeline } from "../apps/desktop/src/local-timeline.service";
+
+vi.mock("@tauri-apps/api/core", async () => {
+  const { tauriBridge: bridge } = await import("./helpers/sync-chaos/tauri-bridge");
+  return { isTauri: () => true, invoke: (command: string, args?: Record<string, unknown>) => bridge.invoke(command, args) };
+});
+vi.mock("next/cache", () => ({ revalidatePath: vi.fn(), revalidateTag: vi.fn(), unstable_cache: (run: unknown) => run }));
+
+const config = process.env.CADENCE_SYNC_CHAOS === "1" ? readHostedConfig() : null;
+
+/** The message a person sees when an action fails, or "ok". */
+const outcome = async (run: () => Promise<unknown>) => { try { await run(); return "ok"; } catch (error) { return errorMessage(error); } };
+const zones = (rows: { title: string; active: boolean; timezone: string }[]) => rows.map((row) => [row.title, row.active, row.timezone]).sort();
+
+describe.skipIf(!config)("known sync bugs: timezone", () => {
+  // B1, fixed by Ticket 403: local generation (apps/desktop/src/local-generation.service.ts)
+  // takes Occurrence coverage from active Behaviors only, as the web does, so an archived
+  // Behavior's old timezone no longer makes the coverage zone "multiple".
+  it("changing the Mac timezone with an archived Behavior saves and the Mac keeps loading", async () => {
+    await withScript(config!, "tz-known-archived-local", "2026-12-01T15:00:00Z", async ({ world, macA, a }) => {
+      await a.createBehavior(dailyBehavior("Read", ["09:00"]));
+      const walk = await a.createBehavior(dailyBehavior("Walk", ["18:00"]));
+      await a.setActive(walk, false);
+      // The timezone saves, Read moves to Madrid, archived Walk keeps New York
+      // (docs/DESKTOP_DATA_MODEL.md), and the Timeline loads, also after a restart.
+      expect(await outcome(() => a.setTimezone("Europe/Madrid"))).toBe("ok");
+      expect((await a.profile()).timezone).toBe("Europe/Madrid");
+      expect(zones(await a.behaviors())).toEqual([["Read", true, "Europe/Madrid"], ["Walk", false, "America/New_York"]]);
+      await world.restart(macA);
+      world.use(macA);
+      expect(await outcome(() => loadLocalTimeline(7, world.now))).toBe("ok");
+    });
+  }, 60_000);
+
+  it("a web timezone change on an account with an archived Behavior keeps every Mac's Timeline loading", async () => {
+    await withScript(config!, "tz-known-archived-web", "2026-12-01T15:00:00Z", async ({ world, macA, macB, a, web, wait, sync }) => {
+      await a.createBehavior(dailyBehavior("Read", ["09:00"]));
+      await a.createBehavior(dailyBehavior("Walk", ["18:00"]));
+      expect((await sync(macA)).state).toBe("current");
+      wait({ minutes: 5 });
+      await web.setActive((await web.behaviors()).find((row) => row.title === "Walk")!, false);
+      await web.setTimezone("Europe/Madrid");
+      expect(await outcome(() => web.open())).toBe("ok");
+      wait({ minutes: 5 });
+      // Both Macs take the new timezone and load their Timeline.
+      for (const mac of [macA, macB]) {
+        expect((await sync(mac)).state).toBe("current");
+        world.use(mac);
+        expect(await outcome(() => loadLocalTimeline(7, world.now))).toBe("ok");
+      }
+    });
+  }, 60_000);
+
+  it("signing in on a new Mac to a web account that changed timezone with an archived Behavior loads the Mac", async () => {
+    const world = await World.create(config!, "tz-known-archived-link", Temporal.Instant.from("2026-12-01T15:00:00Z"));
+    try {
+      const web = new WebSurface(world);
+      await web.createBehavior(dailyBehavior("Read", ["09:00"]));
+      await web.createBehavior(dailyBehavior("Walk", ["18:00"]));
+      await web.setActive((await web.behaviors()).find((row) => row.title === "Walk")!, false);
+      await web.setTimezone("Europe/Madrid");
+      expect(zones(await web.behaviors())).toEqual([["Read", true, "Europe/Madrid"], ["Walk", false, "America/New_York"]]);
+      world.advance({ minutes: 5 });
+      const mac = world.macs[0]!;
+      // The first link hydrates the account and the Timeline loads.
+      await world.link(mac);
+      expect(mac.linked).toBe(true);
+      expect(world.trace.filter((entry) => entry.op === "refresh-after-link").map((entry) => entry.detail)).toEqual([]);
+      world.use(mac);
+      expect(await outcome(() => loadLocalTimeline(7, world.now))).toBe("ok");
+    } finally {
+      await world.destroy();
+    }
+  }, 60_000);
+
+  // Fixed by Ticket 405 (B11): the merge moves the Behavior the web added meanwhile to the
+  // Mac's new timezone, with its configuration event, and the sync completes.
+  it("a Mac timezone change saved before a Behavior added on the web reaches it moves that Behavior too", async () => {
+    await withScript(config!, "tz-rule", "2026-12-01T15:00:00Z", async ({ macA, a, web, wait, sync }) => {
+      await a.setTimezone("Europe/Madrid");
+      await web.createBehavior(dailyBehavior("Walk", ["18:00"]));
+      wait({ minutes: 5 });
+      expect(await sync(macA)).toMatchObject({ state: "current" });
+      expect((await web.profile()).timezone).toBe("Europe/Madrid");
+      expect(zones(await web.behaviors())).toEqual([["Walk", true, "Europe/Madrid"]]);
+      expect(zones(await a.behaviors())).toEqual([["Walk", true, "Europe/Madrid"]]);
+      expect(await sync(macA)).toMatchObject({ state: "current" });
+    });
+  }, 60_000);
+
+  it("a Behavior created on a Mac in the old timezone moves to the new one and that Mac's Timeline loads", async () => {
+    await withScript(config!, "tz-old-zone-create", "2026-12-01T15:00:00Z", async ({ world, macA, macB, a, b, web, wait, sync }) => {
+      await a.setTimezone("Europe/Madrid");
+      expect((await sync(macA)).state).toBe("current");
+      wait({ minutes: 5 });
+      // Mac B has not synced since, so it still holds New York.
+      await b.createBehavior(dailyBehavior("Walk", ["18:00"]));
+      expect((await sync(macB)).state).toBe("current");
+      // Fixed by Ticket 405 (B11): the merged Walk is in Madrid on every copy.
+      expect((await web.profile()).timezone).toBe("Europe/Madrid");
+      expect(zones(await web.behaviors())).toEqual([["Walk", true, "Europe/Madrid"]]);
+      world.use(macB);
+      expect(await outcome(() => loadLocalTimeline(7, world.now))).toBe("ok");
+    });
+  }, 60_000);
+
+  it("a Mac timezone change syncs once the account holds its future Occurrences", async () => {
+    await withScript(config!, "tz-known-lineage", "2026-12-01T15:00:00Z", async ({ world, macA, a, web, wait, sync }) => {
+      await a.createBehavior(dailyBehavior("Read", ["09:00"]));
+      expect((await sync(macA)).state).toBe("current");
+      wait({ minutes: 5 });
+      await a.setTimezone("Europe/Madrid");
+      wait({ minutes: 5 });
+      // The Mac re-times its future Unresolved Occurrences and stamps them with the new
+      // configuration event. apply_account_sync_plan updates scheduled_for and the lineage
+      // in one UPDATE, and the clear_occurrence_configuration_lineage trigger nulls the
+      // lineage. Fixed by Ticket 402 (B2): a lineage-only update then restores the current
+      // event the plan wrote, so the sync completes and the web shows Madrid.
+      expect(await sync(macA)).toMatchObject({ state: "current" });
+      await world.restart(macA);
+      wait({ hours: 1 });
+      expect(await sync(macA)).toMatchObject({ state: "current" });
+      expect((await web.profile()).timezone).toBe("Europe/Madrid");
+    });
+  }, 60_000);
+
+  // Ticket 399 (B12): after a westward change today's old-zone row is scheduled before the new
+  // zone's day starts. Web generation (lib/services/occurrence.service.ts) used to read existing
+  // Occurrences from the new zone's day start only, miss that row and plan a second one for the
+  // same day and time, so the change, every Timeline load and the reminder job failed with
+  // "Occurrence insert targets changed after planning." It now also reads rows on the
+  // window's local days, so the planner keeps today's row (already past, so it keeps its time,
+  // docs/DATETIME_STRATEGY.md) and plans later days in the new zone.
+  it("a westward timezone change on the web keeps today's row and later Timeline loads work", async () => {
+    await withScript(config!, "tz-known-web-west", "2026-12-01T09:00:00Z", async ({ web, wait }) => {
+      await web.setTimezone("Asia/Tokyo");
+      await web.createBehavior(dailyBehavior("Stretch", ["06:30"]));
+      await web.open();
+      wait({ hours: 3 });
+      // At 12:00Z it is 1 December in both zones. Today's 06:30 Tokyo row is scheduled for
+      // 30 November 21:30Z, before Madrid's day starts (23:00Z).
+      const [tokyo] = await web.occurrences("2026-12-01", "2026-12-01");
+      expect(Temporal.Instant.from(tokyo!.scheduled_for).equals(Temporal.Instant.from("2026-11-30T21:30:00Z"))).toBe(true);
+      expect(await outcome(() => web.setTimezone("Europe/Madrid"))).toBe("ok");
+      expect((await web.profile()).timezone).toBe("Europe/Madrid");
+      expect(await outcome(() => web.open())).toBe("ok");
+      const today = await web.occurrences("2026-12-01", "2026-12-01");
+      expect(today.map((row) => [row.id, Temporal.Instant.from(row.scheduled_for).toString()])).toEqual([[tokyo!.id, "2026-11-30T21:30:00Z"]]);
+      const tomorrow = await web.occurrences("2026-12-02", "2026-12-02");
+      expect(tomorrow.map((row) => Temporal.Instant.from(row.scheduled_for).toString())).toEqual(["2026-12-02T05:30:00Z"]);
+      wait({ hours: 24 * 7 });
+      expect(await outcome(() => web.open())).toBe("ok");
+      expect(await outcome(() => web.planReminders())).toBe("ok");
+    });
+  }, 60_000);
+});

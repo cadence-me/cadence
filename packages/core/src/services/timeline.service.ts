@@ -18,6 +18,7 @@ import { behaviorRunNotice, runFieldsFromStored } from "../resolvers/behavior-ru
 import type { BehaviorRunNotice } from "../types/timeline";
 import type { OpportunityAddedBy } from "../types/database";
 import { selectLeafOccurrences } from "../resolvers/analytics.resolver";
+import { compareCodePoints, compareDisplayText } from "../text-order";
 
 export function resolvePersistedTimeline(input: {
   behaviors: BehaviorGraphRecord[];
@@ -104,7 +105,7 @@ export function resolveBehaviorRunNotices(behaviors: readonly BehaviorGraphRecor
   return behaviors.flatMap((behavior) => {
     const notice = behaviorRunNotice(runFieldsFromStored(behavior), now);
     return notice ? [{ behaviorId: behavior.id, title: behavior.title, kind: notice.kind, backOn: notice.backOn, updatedAt: behavior.updated_at }] : [];
-  }).sort((left, right) => left.title.localeCompare(right.title) || left.behaviorId.localeCompare(right.behaviorId));
+  }).sort((left, right) => compareDisplayText(left.title, right.title) || compareCodePoints(left.behaviorId, right.behaviorId));
 }
 
 export function resolvePersistedTimelineOccurrence(input: {

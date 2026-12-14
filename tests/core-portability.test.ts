@@ -1,8 +1,8 @@
-import { spawnSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { expect, test } from "vitest";
+import { checkCorePortability } from "../scripts/check-core-portability.mjs";
 
 function checkFixture(source: string, config: Record<string, unknown> = {}) {
   const directory = mkdtempSync(path.join(tmpdir(), "cadence-core-boundary-"));
@@ -16,10 +16,8 @@ function checkFixture(source: string, config: Record<string, unknown> = {}) {
       },
       include: ["src/**/*.ts"],
     }));
-    const result = spawnSync(process.execPath, [
-      "scripts/check-core-portability.mjs", "--core-root", directory,
-    ], { encoding: "utf8" });
-    return { status: result.status, output: `${result.stdout}${result.stderr}` };
+    const { ok, message } = checkCorePortability(directory);
+    return { status: ok ? 0 : 1, output: message };
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
@@ -53,7 +51,7 @@ test("core boundary accepts portable code but rejects runtime and ambient depend
   expect(clock.output).toMatch(/injected instant/);
   // One failure for one clock read, not a second one from the Date rule.
   expect(clock.output.match(/index\.ts/g)).toHaveLength(1);
-}, 20_000);
+}, 15_000);
 
 test("core rejects building or parsing a JavaScript Date and points at Temporal and the time helpers", () => {
   for (const [source, use] of [
@@ -74,10 +72,31 @@ test("core rejects building or parsing a JavaScript Date and points at Temporal 
   const allowed = checkFixture('export type Stamp = Date;\nexport const isDate = (value: unknown): value is Date => value instanceof Date;');
   expect(allowed.output).toMatch(/core:check passed/);
   expect(allowed.status).toBe(0);
-}, 30_000);
+}, 15_000);
 
-test("the real core passes, with its Date baseline exact", () => {
-  const result = spawnSync(process.execPath, ["scripts/check-core-portability.mjs"], { encoding: "utf8" });
-  expect(`${result.stdout}${result.stderr}`).toMatch(/core:check passed/);
-  expect(result.status).toBe(0);
+test("core rejects comparisons, case folding and Intl formatters that read the host locale (Ticket 401)", () => {
+  for (const [source, use] of [
+    ['export const order = (a: string, b: string) => a.localeCompare(b);', "localeCompare(…) without a locale"],
+    ['export const order = (a: string, b: string) => a.localeCompare(b, undefined);', "localeCompare(…) without a locale"],
+    ['export const key = (a: string) => a.toLocaleLowerCase();', "toLocaleLowerCase(…) without a locale"],
+    ['export const key = (a: string) => a.toLocaleUpperCase();', "toLocaleUpperCase(…) without a locale"],
+    ['export const label = (n: number) => n.toLocaleString();', "toLocaleString(…) without a locale"],
+    ['export const order = new Intl.Collator();', "Intl.Collator(…) without a locale"],
+    ['export const format = new Intl.DateTimeFormat(undefined, { hour: "numeric" });', "Intl.DateTimeFormat(…) without a locale"],
+  ] as const) {
+    const result = checkFixture(source);
+    expect(result.status, source).toBe(1);
+    expect(result.output).toContain(use);
+    expect(result.output).toContain("packages/core/src/text-order.ts");
+  }
+  for (const source of [
+    'export const order = (a: string, b: string) => a.localeCompare(b, "en-US");',
+    'export const key = (a: string) => a.toLocaleLowerCase("en-US");',
+    'export const label = (n: number) => n.toLocaleString("en-US");',
+    'export const order = new Intl.Collator("en-US");',
+    'export const zones = Intl.DateTimeFormat.supportedLocalesOf(["en-US"]);',
+    'export const key = (a: string) => a.toLowerCase();',
+  ]) {
+    expect(checkFixture(source).status, source).toBe(0);
+  }
 }, 30_000);

@@ -30,6 +30,7 @@ import type {
 } from "../types/travel";
 import { TRAVEL_EVIDENCE_VERSION, TRAVEL_MODEL_PROJECTION_VERSION } from "../types/travel";
 import { resolveTravelWeather } from "./weather-margin.resolver";
+import { compareCodePoints } from "../text-order";
 
 const DEFAULT_MAX_DEVICE_AGE_SECONDS = 60;
 const DEFAULT_MAX_DEVICE_ACCURACY_METERS = 100;
@@ -55,7 +56,7 @@ export function resolveTravelPlan(input: TravelPlanningInput): TravelPlanningRes
     .sort((left, right) => Temporal.Instant.compare(
       instant(left.startAt, "Commitment start"),
       instant(right.startAt, "Commitment start"),
-    ) || left.ref.localeCompare(right.ref));
+    ) || compareCodePoints(left.ref, right.ref));
   validateCommitments(commitments);
   const futureCommitments = commitments.filter((commitment) =>
     Temporal.Instant.compare(instant(commitment.startAt, "Commitment start"), now) > 0
@@ -545,7 +546,7 @@ export function mergeTravelLastEstimates(
   const segments = [
     ...next.segments.filter((value) => !value.legId || !carriedIds.has(value.legId)),
     ...kept,
-  ].sort((left, right) => Temporal.Instant.compare(instant(left.startAt, "Occupied segment start"), instant(right.startAt, "Occupied segment start")) || left.id.localeCompare(right.id));
+  ].sort((left, right) => Temporal.Instant.compare(instant(left.startAt, "Occupied segment start"), instant(right.startAt, "Occupied segment start")) || compareCodePoints(left.id, right.id));
   const segmentById = new Map(segments.map((value) => [value.id, value]));
   const collisionIds = new Map<string, string[]>();
   const add = (candidateRef: string, ids: readonly string[]) => {
@@ -661,7 +662,7 @@ function resolveTravelModelProjection(
   // A fit is about an occurrence's scheduled start, so one already under way has no conclusion.
   const behaviors = [...new Map(candidates.filter((candidate) => candidate.kind === "behavior" &&
     Temporal.Instant.compare(instant(candidate.startAt, "Fit start"), now) > 0).map((candidate) => [candidate.ref, candidate])).values()]
-    .sort((left, right) => Temporal.Instant.compare(instant(left.startAt, "Fit start"), instant(right.startAt, "Fit start")) || left.ref.localeCompare(right.ref));
+    .sort((left, right) => Temporal.Instant.compare(instant(left.startAt, "Fit start"), instant(right.startAt, "Fit start")) || compareCodePoints(left.ref, right.ref));
   const fits = behaviors.map((candidate): TravelModelFit => {
     const ref = candidate.ref;
     const from = instant(candidate.startAt, "Fit start");
@@ -909,7 +910,7 @@ function resolveSegments(
     .sort((left, right) => Temporal.Instant.compare(
       instant(left.startAt, "Occupied segment start"),
       instant(right.startAt, "Occupied segment start"),
-    ) || left.id.localeCompare(right.id));
+    ) || compareCodePoints(left.id, right.id));
 }
 
 function mergeSegments(segments: TravelOccupiedSegment[]): TravelOccupiedSpan[] {

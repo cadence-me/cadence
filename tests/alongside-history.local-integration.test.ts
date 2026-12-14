@@ -123,9 +123,10 @@ function events(userId: string, behaviorId: string): StoredEvent[] {
   from public.behavior_configuration_events where behavior_id = ${literal(behaviorId)}::uuid`) as StoredEvent[]);
 }
 
+// The projection the read serves; reads below the writer floor (14) are refused (Ticket 405).
 function syncEntities(userId: string, contract: number, kind: string): Array<{ id: string; value: Record<string, unknown> }> {
   return asUser(userId, `select coalesce(jsonb_agg(entity), '[]'::jsonb)
-  from jsonb_array_elements(public.read_account_sync_snapshot(${contract}) -> 'entities') entity
+  from jsonb_array_elements(cadence_private.project_account_sync_snapshot(cadence_private.account_sync_snapshot(), ${contract}) -> 'entities') entity
   where entity ->> 'kind' = ${literal(kind)}`) as Array<{ id: string; value: Record<string, unknown> }>;
 }
 

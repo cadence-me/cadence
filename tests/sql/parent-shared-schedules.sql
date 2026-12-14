@@ -126,7 +126,9 @@ begin
       empty_item->'configuration_event_plan',empty_item->'schedule_graph');
     set constraints all immediate;
     raise exception 'A stale child schedule passed the shared-time check';
-  exception when serialization_failure then null;
+  -- A permanent conflict (P0001), never 40001, which PostgREST retries (Ticket 402, B29).
+  exception when raise_exception then
+    if sqlerrm <> 'A selected shared time changed before this child was saved.' then raise; end if;
   end;
   set constraints all immediate;
 
@@ -212,7 +214,9 @@ begin
       item->'configuration_event_plan',item->'schedule_graph');
     set constraints all immediate;
     raise exception 'The server accepted a child that follows a different set of days';
-  exception when serialization_failure then null;
+  -- A permanent conflict (P0001), never 40001, which PostgREST retries (Ticket 402, B29).
+  exception when raise_exception then
+    if sqlerrm <> 'A selected shared time changed before this child was saved.' then raise; end if;
   end;
 end;
 $interval$;

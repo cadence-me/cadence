@@ -15,6 +15,7 @@ import type {
   TimelineView,
   TimelineVisualTone,
 } from "../types/timeline";
+import { compareDisplayText } from "../text-order";
 
 export const TIMELINE_DEFAULT_FUTURE_DAYS = 7;
 export const TIMELINE_MAX_FUTURE_DAYS = 30;
@@ -204,7 +205,7 @@ function groupDayRows(
     ...occurrenceGroups.map((group): TimelineDayRow => ({ kind: "behavior", key: group.key, group })),
     ...parentGroups.map((group): TimelineDayRow => ({ kind: "parent", key: group.key, group })),
   ].sort((left, right) =>
-    compareInstants(rowStartsAt(left), rowStartsAt(right)) || left.group.title.localeCompare(right.group.title));
+    compareInstants(rowStartsAt(left), rowStartsAt(right)) || compareDisplayText(left.group.title, right.group.title));
 
   return { occurrenceGroups, parentGroups, rows };
 }
@@ -254,7 +255,7 @@ function groupOccurrencesByParentSlot(
       };
     })
     .sort((left, right) =>
-      compareInstants(left.scheduledFor, right.scheduledFor) || left.title.localeCompare(right.title));
+      compareInstants(left.scheduledFor, right.scheduledFor) || compareDisplayText(left.title, right.title));
 }
 
 function rowStartsAt(row: TimelineDayRow): string | undefined {
@@ -297,7 +298,7 @@ function groupOccurrencesByBehavior(
       const rightFirst = right.occurrences[0];
 
       if (!leftFirst || !rightFirst) {
-        return left.title.localeCompare(right.title);
+        return compareDisplayText(left.title, right.title);
       }
 
       return compareOccurrencesByScheduledTime(leftFirst, rightFirst);
@@ -450,7 +451,7 @@ function compareOccurrencesByScheduledTime(
     return instantComparison;
   }
 
-  return left.title.localeCompare(right.title);
+  return compareDisplayText(left.title, right.title);
 }
 
 function compareLocalDate(left: string, right: string): number {

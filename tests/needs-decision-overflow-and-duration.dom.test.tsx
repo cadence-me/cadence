@@ -22,19 +22,11 @@ import type {
   TimelineView,
 } from "@/lib/types/timeline";
 
-vi.mock("next/navigation", () => ({
-  useRouter: () => ({
-    refresh: vi.fn(),
-  }),
-}));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 
 const idleOccurrence: OccurrenceFormAction = async (state) => state;
 const idleTime: TimeTrackingFormAction = async (state) => state;
-const saveDuration: DefaultDurationFormAction = async () => ({
-  status: "success",
-  message: "Default duration saved.",
-  minutes: 30,
-});
+const saveDuration: DefaultDurationFormAction = async () => ({ status: "success", message: "Default duration saved.", minutes: 30 });
 
 let container: HTMLDivElement;
 let root: Root;
@@ -116,7 +108,7 @@ function makeTimeline(includeSibling = false): TimelineView {
     scheduledFor: subStep.scheduledFor,
     scheduledTimeLabel: subStep.scheduledTimeLabel,
     children,
-    rollup: resolveParentSlotRollup(children.map(child => child.status)),
+    rollup: resolveParentSlotRollup(children.map((child) => child.status)),
     visualTone: "needs_decision",
     showDecisionActions: true,
     isVisibleInNeedsDecision: true,
@@ -165,26 +157,14 @@ function makeTimeline(includeSibling = false): TimelineView {
           occurrences: [readBook, ...children],
           unresolvedOccurrenceCount: 1 + children.length,
           occurrenceGroups: [
-            {
-              key: "group-read",
-              behaviorId: readBook.behaviorId,
-              title: readBook.title,
-              occurrences: [readBook],
-              isGroupedStack: false,
-            },
+            { key: "group-read", behaviorId: readBook.behaviorId, title: readBook.title, occurrences: [readBook], isGroupedStack: false },
           ],
           parentGroups: [parentGroup],
           rows: [
             {
               kind: "behavior",
               key: "group-read",
-              group: {
-                key: "group-read",
-                behaviorId: readBook.behaviorId,
-                title: readBook.title,
-                occurrences: [readBook],
-                isGroupedStack: false,
-              },
+              group: { key: "group-read", behaviorId: readBook.behaviorId, title: readBook.title, occurrences: [readBook], isGroupedStack: false },
             },
             { kind: "parent", key: parentGroup.key, group: parentGroup },
           ],
@@ -230,9 +210,7 @@ describe("Needs decision horizontal containment and Duration parity", () => {
       ),
     );
 
-    const openButton = container.querySelector<HTMLButtonElement>(
-      'button[aria-haspopup="dialog"]',
-    )!;
+    const openButton = container.querySelector<HTMLButtonElement>('button[aria-haspopup="dialog"]')!;
     await act(async () => openButton.click());
 
     const dialog = container.querySelector<HTMLElement>("[data-needs-decision-dialog]");
@@ -246,28 +224,20 @@ describe("Needs decision horizontal containment and Duration parity", () => {
     const dayList = scrollArea?.firstElementChild as HTMLElement | null;
     expect(dayList?.className).toContain("grid-cols-1");
 
-    const daySection = dialog?.querySelector<HTMLElement>(
-      'section[aria-labelledby="needs-2026-11-25-title"]',
-    );
+    const daySection = dialog?.querySelector<HTMLElement>('section[aria-labelledby="needs-2026-11-25-title"]');
     expect(daySection?.className).toContain("min-w-0");
 
     // Duration estimates and inline editor are rendered inside Needs decision rows.
     const readRow = dialog?.querySelector<HTMLElement>('article[data-occurrence-id="occ-1"]');
-    expect(readRow?.querySelector('[aria-label="Duration"]')?.textContent).toContain(
-      "About 30m 0s · Estimated from description",
-    );
+    expect(readRow?.querySelector('[aria-label="Duration"]')?.textContent).toContain("About 30m 0s · Estimated from description");
     expect(readRow?.textContent).toContain("Set intended duration");
 
     // Expand the routine inside Needs decision and verify child rows also render Duration.
-    const routineToggle = dialog!.querySelector<HTMLButtonElement>(
-      '[data-parent-slot-key] button[aria-expanded="false"]',
-    );
+    const routineToggle = dialog!.querySelector<HTMLButtonElement>('[data-parent-slot-key] button[aria-expanded="false"]');
     expect(routineToggle).toBeTruthy();
     await act(async () => routineToggle!.click());
     const subRow = dialog?.querySelector<HTMLElement>('article[data-occurrence-id="occ-sub"]');
-    expect(subRow?.querySelector('[aria-label="Duration"]')?.textContent).toContain(
-      "Usually 10m 0s · Based on 4 tracked completions",
-    );
+    expect(subRow?.querySelector('[aria-label="Duration"]')?.textContent).toContain("Usually 10m 0s · Based on 4 tracked completions");
   });
 
   it("renders duration estimates and inline duration action inside desktop TimelineScreen Needs decision", async () => {
@@ -290,22 +260,16 @@ describe("Needs decision horizontal containment and Duration parity", () => {
       ),
     );
 
-    const openButton = container.querySelector<HTMLButtonElement>(
-      'button[aria-haspopup="dialog"]',
-    )!;
+    const openButton = container.querySelector<HTMLButtonElement>('button[aria-haspopup="dialog"]')!;
     await act(async () => openButton.click());
 
     const dialog = container.querySelector<HTMLElement>("[data-needs-decision-dialog]");
     const readRow = dialog?.querySelector<HTMLElement>('article[data-occurrence-id="occ-1"]');
-    expect(readRow?.querySelector('[aria-label="Duration"]')?.textContent).toContain(
-      "About 30m 0s · Estimated from description",
-    );
+    expect(readRow?.querySelector('[aria-label="Duration"]')?.textContent).toContain("About 30m 0s · Estimated from description");
     expect(readRow?.textContent).toContain("Set intended duration");
     const child = dialog?.querySelector<HTMLElement>('article[data-occurrence-id="occ-sub"]');
     expect(child?.textContent).toContain("Part of Evening routine");
-    expect(child?.querySelector('[aria-label="Duration"]')?.textContent).toContain(
-      "Usually 10m 0s · Based on 4 tracked completions",
-    );
+    expect(child?.querySelector('[aria-label="Duration"]')?.textContent).toContain("Usually 10m 0s · Based on 4 tracked completions");
     expect(dialog?.querySelector("[data-parent-slot-key]")).toBeNull();
   });
 
@@ -328,9 +292,7 @@ describe("Needs decision horizontal containment and Duration parity", () => {
     const spans = [...summary.querySelectorAll("span")];
     expect(details.className).toContain("min-w-0");
     expect(details.className).toContain("max-w-full");
-    expect(summary.className).toContain("flex");
-    expect(summary.className).toContain("max-w-full");
-    expect(summary.className).toContain("min-w-0");
+    for (const text of ["flex", "max-w-full", "min-w-0"]) expect(summary.className).toContain(text);
     expect(spans[0]?.className).toContain("shrink-0");
     expect(spans[0]?.className).toContain("whitespace-nowrap");
     expect(spans[1]?.className).toContain("truncate");
@@ -357,13 +319,10 @@ describe("Needs decision horizontal containment and Duration parity", () => {
     expect(summary.className).toContain("pr-28");
     expect(summary.className).not.toContain("pr-56");
 
-    const globalsCss = fs.readFileSync(
-      path.join(process.cwd(), "app/globals.css"),
-      "utf8",
-    );
-    expect(globalsCss).toContain("[data-needs-decision-dialog]");
-    expect(globalsCss).toContain(".timeline-occurrence-row:not([data-parent-marks])");
-    expect(globalsCss).toContain("padding-right: 7rem;");
+    const globalsCss = fs.readFileSync(path.join(process.cwd(), "app/globals.css"), "utf8");
+    for (const text of [
+      "[data-needs-decision-dialog]", ".timeline-occurrence-row:not([data-parent-marks])", "padding-right: 7rem;",
+    ]) expect(globalsCss).toContain(text);
   });
 
   it("shows unknown duration fallback in TimelineGroup when durationEstimates map is provided without an entry", async () => {
@@ -403,11 +362,7 @@ describe("Needs decision horizontal containment and Duration parity", () => {
             in: (_column: string, values: string[]) => {
               batches.push(values);
               return Promise.resolve({
-                data: values.slice(0, 1).map((behavior_id) => ({
-                  behavior_id,
-                  input_hash: "hash",
-                  duration_minutes: 15,
-                })),
+                data: values.slice(0, 1).map((behavior_id) => ({ behavior_id, input_hash: "hash", duration_minutes: 15 })),
                 error: null,
               });
             },

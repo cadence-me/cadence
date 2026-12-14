@@ -31,40 +31,25 @@ import { createOAuthDriver, parseMcpBody } from './oauth-driver.mjs';
 import { AcceptanceError, PRODUCTION, createKeychainSessionStore, createMemorySessionStore, createSessionManager } from './test-account-sessions.mjs';
 import { createRest, revokeCaptured } from '../mcp-acceptance-cleanup.mjs';
 import { qaPublishableKey } from './qa-config.mjs';
+import registry from './registry.generated.json' with { type: 'json' };
 
-// Mirrors INTEGRATION_OPERATIONS in packages/core/src/integration/operations.ts
-// (tools/list order); tests/acceptance-protocol.test.mjs keeps them equal.
+// Tool names, scopes and versions come from the registry through the manifest that
+// `npm run codegen` writes (scripts/codegen/mcp-contract.generator.mjs); `npm run
+// codegen:check` fails when it is stale.
 /** The contract that adds the person's alongside setting (Ticket 364). */
-export const ALONGSIDE_CONTRACT_VERSION = '1.9.0';
-export const REGISTRY_TOOLS = Object.freeze([
-  'get_account_context', 'list_behaviors', 'get_behavior', 'list_categories', 'get_timeline', 'list_occurrences',
-  'get_occurrence', 'list_day_notes', 'list_periods', 'get_adherence_summary', 'search', 'fetch',
-  'set_occurrence_status', 'set_parent_occurrence_status', 'update_occurrence_note', 'move_occurrence_for_day',
-  'revert_occurrence_move', 'update_day_note', 'create_period', 'update_period', 'end_period',
-  'add_opportunity_occurrence', 'remove_opportunity_occurrence',
-  'create_behavior', 'update_behavior', 'archive_behavior', 'restore_behavior',
-  'end_behavior', 'pause_behavior', 'resume_behavior',
-]);
+export const ALONGSIDE_CONTRACT_VERSION = registry.alongsideContractVersion;
+/** INTEGRATION_OPERATIONS in tools/list order. */
+export const REGISTRY_TOOLS = Object.freeze(registry.operations.map((operation) => operation.name));
 // Ticket 376: tools the MCP transport lists after the registry while CADENCE_MCP_APPS is
 // on. They are outside the contract registry. A server reports the flag by declaring the
-// MCP Apps extension in its capabilities; tests/acceptance-protocol.test.mjs keeps these
-// names equal to lib/mcp.
-export const MCP_APPS_EXTENSION = 'io.modelcontextprotocol/ui';
-export const TRANSPORT_TOOLS = Object.freeze(['show_day']);
+// MCP Apps extension in its capabilities.
+export const MCP_APPS_EXTENSION = registry.transport.extension;
+export const TRANSPORT_TOOLS = Object.freeze([...registry.transport.tools]);
 /** The exact tools/list inventory: the registry, plus the transport tools only when the server reports MCP Apps. */
 export const expectedTools = (reportsApps) => (reportsApps === true ? [...REGISTRY_TOOLS, ...TRANSPORT_TOOLS] : [...REGISTRY_TOOLS]);
-export const WRITE_SCOPE = Object.freeze({
-  set_occurrence_status: 'cadence.occurrences.write', set_parent_occurrence_status: 'cadence.occurrences.write',
-  update_occurrence_note: 'cadence.occurrences.write',
-  move_occurrence_for_day: 'cadence.occurrences.write', revert_occurrence_move: 'cadence.occurrences.write',
-  update_day_note: 'cadence.occurrences.write',
-  create_period: 'cadence.occurrences.write', update_period: 'cadence.occurrences.write', end_period: 'cadence.occurrences.write',
-  add_opportunity_occurrence: 'cadence.occurrences.write', remove_opportunity_occurrence: 'cadence.occurrences.write',
-  create_behavior: 'cadence.behaviors.write', update_behavior: 'cadence.behaviors.write',
-  archive_behavior: 'cadence.behaviors.write', restore_behavior: 'cadence.behaviors.write',
-  end_behavior: 'cadence.behaviors.write', pause_behavior: 'cadence.behaviors.write', resume_behavior: 'cadence.behaviors.write',
-});
-export const READ_TOOLS = Object.freeze(REGISTRY_TOOLS.filter((name) => !WRITE_SCOPE[name]));
+/** The consent scope of each write tool. */
+export const WRITE_SCOPE = Object.freeze(Object.fromEntries(registry.operations.filter((operation) => operation.access === 'write').map((operation) => [operation.name, operation.scope])));
+export const READ_TOOLS = Object.freeze(registry.operations.filter((operation) => operation.access === 'read').map((operation) => operation.name));
 export const SCENARIOS = Object.freeze(['preflight', 'behaviors-a', 'read-a', 'full-a', 'isolation-b', 'ratelimit-a', 'cleanup-a', 'cleanup-grants']);
 export const LOCAL_ISSUER = 'https://127.0.0.1:4440';
 export const LOCAL_CALLBACK_PORT = 4449;
@@ -289,7 +274,7 @@ export async function runProtocolSuite({
       behavior_id: created.id, expected_revision: created.revision, title: `${behaviorTitle} updated`, idempotency_key: key('update'),
     });
     check('update-applied', updated?.changed === true && updated?.behavior?.title === `${behaviorTitle} updated`);
-    // Contract 1.9.0 (Ticket 364) is served only while CADENCE_ALONGSIDE is on; 1.8.0 never names the field.
+    // The alongside edition (Ticket 364) is served only while CADENCE_ALONGSIDE is on; the published contract never names the field.
     if (context?.contract_version === ALONGSIDE_CONTRACT_VERSION) {
       check('alongside-unanswered-on-create', created.alongside === null, String(created.alongside));
       const answered = await expectOk(session, check, 'update_behavior', {
@@ -299,7 +284,7 @@ export async function runProtocolSuite({
       const read = await expectOk(session, check, 'get_behavior', { behavior_id: created.id }, 'get-alongside');
       check('alongside-read-back', read?.behavior?.alongside === true);
     } else {
-      check('alongside-absent-before-1.9.0', created && !Object.hasOwn(created, 'alongside'));
+      check(`alongside-absent-before-${ALONGSIDE_CONTRACT_VERSION}`, created && !Object.hasOwn(created, 'alongside'));
     }
     const archived = await expectOk(session, check, 'archive_behavior', { behavior_id: created.id, idempotency_key: key('archive-1') });
     check('archive-applied', archived?.behavior?.state === 'archived');

@@ -1,16 +1,18 @@
 mod auth;
 mod calendar_cache;
 mod chatgpt;
+mod command_ledger;
 mod files;
 mod local_store;
 mod location;
 mod notifications;
 mod storage;
+mod sync_delta;
 mod updates;
 
 #[cfg(feature = "contract-harness")]
 pub fn run_local_store_contract(path: &std::path::Path) -> Result<(), String> {
-    local_store::run_contract(path)
+    cadence_local_store::run_contract(path)
 }
 
 use rusqlite::Connection;
@@ -76,6 +78,20 @@ pub fn run() {
             auth::auth_stage_day_note_checkpoint,
             auth::auth_complete_account_sync,
             auth::auth_begin_first_link,
+            auth::auth_write_sync_journal,
+            auth::auth_read_sync_journal,
+            auth::auth_clear_sync_journal,
+            sync_delta::auth_read_sync_delta_context,
+            sync_delta::auth_sync_lookups,
+            sync_delta::auth_read_sync_rows,
+            sync_delta::auth_apply_account_sync_delta,
+            sync_delta::auth_advance_sync_cursor,
+            sync_delta::auth_record_sync_lost_reply,
+            sync_delta::auth_read_sync_baseline_hashes,
+            sync_delta::auth_append_sync_log,
+            sync_delta::auth_record_sync_check,
+            command_ledger::occurrence_command_read,
+            command_ledger::occurrence_command_record,
             chatgpt::chatgpt_status,
             chatgpt::chatgpt_connect,
             chatgpt::chatgpt_cancel_connect,

@@ -18,50 +18,31 @@ const mocks = vi.hoisted(() => ({
   updateBehaviorWithAtomicScheduleGraph: vi.fn(),
 }));
 
-vi.mock("@/lib/supabase/server", () => ({
-  createClient: mocks.createClient,
-}));
+vi.mock("@/lib/supabase/server", () => ({ createClient: mocks.createClient }));
 
-vi.mock("@/lib/auth/current-user", () => ({
-  requireCurrentUserId: mocks.requireCurrentUserId,
-}));
+vi.mock("@/lib/auth/current-user", () => ({ requireCurrentUserId: mocks.requireCurrentUserId }));
 
 vi.mock("@/lib/db/behaviors.repo", async (importOriginal) => {
   const original = await importOriginal<object>();
 
-  return {
-    ...original,
-    getBehaviorById: mocks.getBehaviorById,
-    listUserBehaviors: mocks.listUserBehaviors,
-  };
+  return { ...original, getBehaviorById: mocks.getBehaviorById, listUserBehaviors: mocks.listUserBehaviors };
 });
 
 vi.mock("@/lib/db/behaviorDefinitionEvents.repo", async (importOriginal) => {
   const original = await importOriginal<object>();
 
-  return {
-    ...original,
-    updateBehaviorWithAtomicScheduleGraph:
-      mocks.updateBehaviorWithAtomicScheduleGraph,
-  };
+  return { ...original, updateBehaviorWithAtomicScheduleGraph: mocks.updateBehaviorWithAtomicScheduleGraph };
 });
 
 vi.mock("@/lib/cache/stable-user-data.cache", async (importOriginal) => {
   const original = await importOriginal<object>();
 
-  return {
-    ...original,
-    readCachedProfileTimezone: mocks.readCachedProfileTimezone,
-  };
+  return { ...original, readCachedProfileTimezone: mocks.readCachedProfileTimezone };
 });
 
-vi.mock("@/lib/services/occurrence.service", () => ({
-  syncUserOccurrencesAndReminders: mocks.syncUserOccurrencesAndReminders,
-}));
+vi.mock("@/lib/services/occurrence.service", () => ({ syncUserOccurrencesAndReminders: mocks.syncUserOccurrencesAndReminders }));
 
-vi.mock("@/lib/monitoring/privacy-safe-events", () => ({
-  reportMonitoringError: mocks.reportMonitoringError,
-}));
+vi.mock("@/lib/monitoring/privacy-safe-events", () => ({ reportMonitoringError: mocks.reportMonitoringError }));
 
 describe("behavior lifecycle reminder synchronization", () => {
   beforeEach(() => {
@@ -74,107 +55,64 @@ describe("behavior lifecycle reminder synchronization", () => {
   });
 
   it("cancels pending reminder coverage immediately after archiving", async () => {
-    const archivedBehavior = storedBehavior({
-      active: false,
-      archived_at: "2026-07-22T12:00:00Z",
-    });
-    mocks.updateBehaviorWithAtomicScheduleGraph.mockResolvedValue(
-      archivedBehavior,
-    );
+    const archivedBehavior = storedBehavior({ active: false, archived_at: "2026-07-22T12:00:00Z" });
+    mocks.updateBehaviorWithAtomicScheduleGraph.mockResolvedValue(archivedBehavior);
     mocks.listUserBehaviors.mockResolvedValue([archivedBehavior]);
-    const { archiveBehaviorFromFormData } = await import(
-      "@/lib/services/behavior.service"
-    );
+    const { archiveBehaviorFromFormData } = await import("@/lib/services/behavior.service");
 
     await archiveBehaviorFromFormData(behaviorForm());
 
-    expect(mocks.syncUserOccurrencesAndReminders).toHaveBeenCalledWith(
-      SUPABASE,
-      USER_ID,
-      {
-        behaviors: [archivedBehavior],
-        timezone: "America/New_York",
-      },
-    );
+    expect(mocks.syncUserOccurrencesAndReminders).toHaveBeenCalledWith(SUPABASE, USER_ID, {
+      behaviors: [archivedBehavior],
+      timezone: "America/New_York",
+    });
   });
 
   it("replans reminder coverage immediately after restoring", async () => {
     const restoredBehavior = storedBehavior({ active: true, archived_at: null });
-    mocks.updateBehaviorWithAtomicScheduleGraph.mockResolvedValue(
-      restoredBehavior,
-    );
+    mocks.updateBehaviorWithAtomicScheduleGraph.mockResolvedValue(restoredBehavior);
     mocks.listUserBehaviors.mockResolvedValue([restoredBehavior]);
-    const { restoreBehaviorFromFormData } = await import(
-      "@/lib/services/behavior.service"
-    );
+    const { restoreBehaviorFromFormData } = await import("@/lib/services/behavior.service");
 
     await restoreBehaviorFromFormData(behaviorForm());
 
-    expect(mocks.syncUserOccurrencesAndReminders).toHaveBeenCalledWith(
-      SUPABASE,
-      USER_ID,
-      {
-        behaviors: [restoredBehavior],
-        timezone: "America/New_York",
-      },
-    );
+    expect(mocks.syncUserOccurrencesAndReminders).toHaveBeenCalledWith(SUPABASE, USER_ID, {
+      behaviors: [restoredBehavior],
+      timezone: "America/New_York",
+    });
   });
 
   it.each([
     ["archive", "archiveBehaviorFromFormData"],
     ["restore", "restoreBehaviorFromFormData"],
-  ] as const)(
-    "rolls back the %s lifecycle transaction when the atomic write fails",
-    async (_operation, methodName) => {
-      mocks.updateBehaviorWithAtomicScheduleGraph.mockRejectedValueOnce(
-        new Error("Atomic behavior and stale-marker write failed."),
-      );
-      const behaviorService = await import("@/lib/services/behavior.service");
+  ] as const)("rolls back the %s lifecycle transaction when the atomic write fails", async (_operation, methodName) => {
+    mocks.updateBehaviorWithAtomicScheduleGraph.mockRejectedValueOnce(new Error("Atomic behavior and stale-marker write failed."));
+    const behaviorService = await import("@/lib/services/behavior.service");
 
-      await expect(
-        behaviorService[methodName](behaviorForm()),
-      ).rejects.toThrow("Atomic behavior and stale-marker write failed.");
-      // One read before the write finds sub-behaviors; no post-write read follows a failure.
-      expect(mocks.listUserBehaviors).toHaveBeenCalledTimes(1);
-      expect(mocks.syncUserOccurrencesAndReminders).not.toHaveBeenCalled();
-    },
-  );
+    await expect(behaviorService[methodName](behaviorForm())).rejects.toThrow("Atomic behavior and stale-marker write failed.");
+    // One read before the write finds sub-behaviors; no post-write read follows a failure.
+    expect(mocks.listUserBehaviors).toHaveBeenCalledTimes(1);
+    expect(mocks.syncUserOccurrencesAndReminders).not.toHaveBeenCalled();
+  });
 
   it("does not commit when stale marking and immediate repair are both unavailable", async () => {
-    const transactionFailure = new Error(
-      "Atomic behavior and stale-marker write failed.",
-    );
-    mocks.updateBehaviorWithAtomicScheduleGraph.mockRejectedValueOnce(
-      transactionFailure,
-    );
-    mocks.syncUserOccurrencesAndReminders.mockRejectedValueOnce(
-      new Error("Immediate repair failed."),
-    );
-    const { archiveBehaviorFromFormData } = await import(
-      "@/lib/services/behavior.service"
-    );
+    const transactionFailure = new Error("Atomic behavior and stale-marker write failed.");
+    mocks.updateBehaviorWithAtomicScheduleGraph.mockRejectedValueOnce(transactionFailure);
+    mocks.syncUserOccurrencesAndReminders.mockRejectedValueOnce(new Error("Immediate repair failed."));
+    const { archiveBehaviorFromFormData } = await import("@/lib/services/behavior.service");
 
-    await expect(
-      archiveBehaviorFromFormData(behaviorForm()),
-    ).rejects.toBe(transactionFailure);
+    await expect(archiveBehaviorFromFormData(behaviorForm())).rejects.toBe(transactionFailure);
     expect(mocks.updateBehaviorWithAtomicScheduleGraph).toHaveBeenCalledOnce();
     expect(mocks.syncUserOccurrencesAndReminders).not.toHaveBeenCalled();
   });
 
   it("preserves the behavior graph while atomically archiving and marking stale", async () => {
     const existingBehavior = storedBehavior();
-    const archivedBehavior = storedBehavior({
-      active: false,
-      archived_at: "2026-07-22T12:00:00Z",
-    });
+    const archivedBehavior = storedBehavior({ active: false, archived_at: "2026-07-22T12:00:00Z" });
     mocks.getBehaviorById.mockResolvedValue(existingBehavior);
-    mocks.updateBehaviorWithAtomicScheduleGraph.mockResolvedValue(
-      archivedBehavior,
-    );
+    mocks.updateBehaviorWithAtomicScheduleGraph.mockResolvedValue(archivedBehavior);
     mocks.listUserBehaviors.mockResolvedValue([archivedBehavior]);
-    const { archiveBehaviorFromFormData } = await import(
-      "@/lib/services/behavior.service"
-    );
+    const { archiveBehaviorFromFormData } = await import("@/lib/services/behavior.service");
 
     await archiveBehaviorFromFormData(behaviorForm());
 
@@ -182,19 +120,9 @@ describe("behavior lifecycle reminder synchronization", () => {
       SUPABASE,
       expect.objectContaining({
         behaviorId: BEHAVIOR_ID,
-        behavior: expect.objectContaining({
-          title: "Drink water",
-          active: false,
-          archived_at: expect.any(String),
-        }),
-        expectedDefinition: {
-          title: "Drink water",
-          description: null,
-        },
-        expectedNormalizedDefinition: {
-          title: "Drink water",
-          description: null,
-        },
+        behavior: expect.objectContaining({ title: "Drink water", active: false, archived_at: expect.any(String) }),
+        expectedDefinition: { title: "Drink water", description: null },
+        expectedNormalizedDefinition: { title: "Drink water", description: null },
         expectedScheduleGraph: storedScheduleGraphMutation(),
         expectedUpdatedAt: "2026-07-01T12:00:00Z",
         definitionEventPlan: null,
@@ -204,144 +132,79 @@ describe("behavior lifecycle reminder synchronization", () => {
   });
 
   it("uses the authoritative profile timezone when it differs from the behavior timezone", async () => {
-    const archivedBehavior = storedBehavior({
-      active: false,
-      archived_at: "2026-07-22T12:00:00Z",
-      timezone: "America/Los_Angeles",
-    });
-    mocks.updateBehaviorWithAtomicScheduleGraph.mockResolvedValue(
-      archivedBehavior,
-    );
+    const archivedBehavior = storedBehavior({ active: false, archived_at: "2026-07-22T12:00:00Z", timezone: "America/Los_Angeles" });
+    mocks.updateBehaviorWithAtomicScheduleGraph.mockResolvedValue(archivedBehavior);
     mocks.listUserBehaviors.mockResolvedValue([archivedBehavior]);
     mocks.readCachedProfileTimezone.mockResolvedValue("Europe/Paris");
-    const { archiveBehaviorFromFormData } = await import(
-      "@/lib/services/behavior.service"
-    );
+    const { archiveBehaviorFromFormData } = await import("@/lib/services/behavior.service");
 
     await archiveBehaviorFromFormData(behaviorForm());
 
-    expect(mocks.syncUserOccurrencesAndReminders).toHaveBeenCalledWith(
-      SUPABASE,
-      USER_ID,
-      {
-        behaviors: [archivedBehavior],
-        timezone: "Europe/Paris",
-      },
-    );
+    expect(mocks.syncUserOccurrencesAndReminders).toHaveBeenCalledWith(SUPABASE, USER_ID, {
+      behaviors: [archivedBehavior],
+      timezone: "Europe/Paris",
+    });
   });
 
   it("leaves the atomic stale marker for background repair when the profile timezone is absent", async () => {
-    const restoredBehavior = storedBehavior({
-      timezone: "America/Los_Angeles",
-    });
-    mocks.getBehaviorById.mockResolvedValue(
-      storedBehavior({ timezone: "America/Los_Angeles" }),
-    );
-    mocks.updateBehaviorWithAtomicScheduleGraph.mockResolvedValue(
-      restoredBehavior,
-    );
+    const restoredBehavior = storedBehavior({ timezone: "America/Los_Angeles" });
+    mocks.getBehaviorById.mockResolvedValue(storedBehavior({ timezone: "America/Los_Angeles" }));
+    mocks.updateBehaviorWithAtomicScheduleGraph.mockResolvedValue(restoredBehavior);
     mocks.listUserBehaviors.mockResolvedValue([restoredBehavior]);
     mocks.readCachedProfileTimezone.mockResolvedValue(null);
-    const { restoreBehaviorFromFormData } = await import(
-      "@/lib/services/behavior.service"
-    );
+    const { restoreBehaviorFromFormData } = await import("@/lib/services/behavior.service");
 
     await restoreBehaviorFromFormData(behaviorForm());
 
     expect(mocks.updateBehaviorWithAtomicScheduleGraph).toHaveBeenCalledOnce();
     expect(mocks.listUserBehaviors).toHaveBeenCalledTimes(1);
     expect(mocks.syncUserOccurrencesAndReminders).not.toHaveBeenCalled();
-    expect(mocks.reportMonitoringError).toHaveBeenCalledWith(
-      "behavior_graph_profile_timezone_missing",
-      expect.any(Error),
-      { operation: "restore" },
-    );
+    expect(mocks.reportMonitoringError).toHaveBeenCalledWith("behavior_graph_profile_timezone_missing", expect.any(Error), { operation: "restore" });
   });
 
   it("leaves the atomic stale marker for background repair when the profile timezone read fails", async () => {
     const failure = new Error("Profile lookup failed.");
-    const archivedBehavior = storedBehavior({
-      active: false,
-      archived_at: "2026-07-22T12:00:00Z",
-      timezone: "America/Los_Angeles",
-    });
-    mocks.updateBehaviorWithAtomicScheduleGraph.mockResolvedValue(
-      archivedBehavior,
-    );
+    const archivedBehavior = storedBehavior({ active: false, archived_at: "2026-07-22T12:00:00Z", timezone: "America/Los_Angeles" });
+    mocks.updateBehaviorWithAtomicScheduleGraph.mockResolvedValue(archivedBehavior);
     mocks.readCachedProfileTimezone.mockRejectedValueOnce(failure);
-    const { archiveBehaviorFromFormData } = await import(
-      "@/lib/services/behavior.service"
-    );
+    const { archiveBehaviorFromFormData } = await import("@/lib/services/behavior.service");
 
-    await expect(
-      archiveBehaviorFromFormData(behaviorForm()),
-    ).resolves.toBeUndefined();
+    await expect(archiveBehaviorFromFormData(behaviorForm())).resolves.toBeUndefined();
 
     expect(mocks.updateBehaviorWithAtomicScheduleGraph).toHaveBeenCalledOnce();
     expect(mocks.listUserBehaviors).toHaveBeenCalledTimes(1);
     expect(mocks.syncUserOccurrencesAndReminders).not.toHaveBeenCalled();
-    expect(mocks.reportMonitoringError).toHaveBeenCalledWith(
-      "behavior_graph_profile_timezone_read_failed",
-      failure,
-      { operation: "archive" },
-    );
+    expect(mocks.reportMonitoringError).toHaveBeenCalledWith("behavior_graph_profile_timezone_read_failed", failure, { operation: "archive" });
   });
 
   it.each([
     ["archive", "archiveBehaviorFromFormData", false],
     ["restore", "restoreBehaviorFromFormData", true],
-  ] as const)(
-    "keeps a committed %s successful when post-write graph repair fails",
-    async (operation, methodName, active) => {
-      const failure = new Error("reminder repair failed");
-      mocks.updateBehaviorWithAtomicScheduleGraph.mockResolvedValue(
-        storedBehavior({
-          active,
-          archived_at: active ? null : "2026-07-22T12:00:00Z",
-        }),
-      );
-      mocks.listUserBehaviors.mockResolvedValue([storedBehavior({ active })]);
-      mocks.syncUserOccurrencesAndReminders.mockRejectedValueOnce(failure);
-      const behaviorService = await import("@/lib/services/behavior.service");
+  ] as const)("keeps a committed %s successful when post-write graph repair fails", async (operation, methodName, active) => {
+    const failure = new Error("reminder repair failed");
+    mocks.updateBehaviorWithAtomicScheduleGraph.mockResolvedValue(storedBehavior({ active, archived_at: active ? null : "2026-07-22T12:00:00Z" }));
+    mocks.listUserBehaviors.mockResolvedValue([storedBehavior({ active })]);
+    mocks.syncUserOccurrencesAndReminders.mockRejectedValueOnce(failure);
+    const behaviorService = await import("@/lib/services/behavior.service");
 
-      await expect(
-        behaviorService[methodName](behaviorForm()),
-      ).resolves.toBeUndefined();
-      expect(
-        mocks.updateBehaviorWithAtomicScheduleGraph.mock.invocationCallOrder[0],
-      ).toBeLessThan(
-        mocks.syncUserOccurrencesAndReminders.mock.invocationCallOrder[0]!,
-      );
-      expect(mocks.reportMonitoringError).toHaveBeenCalledWith(
-        "behavior_graph_post_write_sync_failed",
-        failure,
-        { operation },
-      );
-    },
-  );
+    await expect(behaviorService[methodName](behaviorForm())).resolves.toBeUndefined();
+    expect(mocks.updateBehaviorWithAtomicScheduleGraph.mock.invocationCallOrder[0]).toBeLessThan(
+      mocks.syncUserOccurrencesAndReminders.mock.invocationCallOrder[0]!,
+    );
+    expect(mocks.reportMonitoringError).toHaveBeenCalledWith("behavior_graph_post_write_sync_failed", failure, { operation });
+  });
 
   it("does not let monitoring failure overturn a committed archive", async () => {
-    const archivedBehavior = storedBehavior({
-      active: false,
-      archived_at: "2026-07-22T12:00:00Z",
-    });
-    mocks.updateBehaviorWithAtomicScheduleGraph.mockResolvedValue(
-      archivedBehavior,
-    );
+    const archivedBehavior = storedBehavior({ active: false, archived_at: "2026-07-22T12:00:00Z" });
+    mocks.updateBehaviorWithAtomicScheduleGraph.mockResolvedValue(archivedBehavior);
     mocks.listUserBehaviors.mockResolvedValue([archivedBehavior]);
-    mocks.syncUserOccurrencesAndReminders.mockRejectedValueOnce(
-      new Error("Immediate repair failed."),
-    );
+    mocks.syncUserOccurrencesAndReminders.mockRejectedValueOnce(new Error("Immediate repair failed."));
     mocks.reportMonitoringError.mockImplementationOnce(() => {
       throw new Error("Monitoring transport failed.");
     });
-    const { archiveBehaviorFromFormData } = await import(
-      "@/lib/services/behavior.service"
-    );
+    const { archiveBehaviorFromFormData } = await import("@/lib/services/behavior.service");
 
-    await expect(
-      archiveBehaviorFromFormData(behaviorForm()),
-    ).resolves.toBeUndefined();
+    await expect(archiveBehaviorFromFormData(behaviorForm())).resolves.toBeUndefined();
     expect(mocks.updateBehaviorWithAtomicScheduleGraph).toHaveBeenCalledOnce();
   });
 
@@ -349,8 +212,7 @@ describe("behavior lifecycle reminder synchronization", () => {
     const archived = storedBehavior({
       active: false,
       archived_at: "2026-06-30T12:00:00Z",
-      archive_notes: [{ id: ARCHIVE_NOTE_ID, archived_at: "2026-06-30T12:00:00Z",
-        note: "Old", updated_at: "2026-06-30T12:00:00Z" }],
+      archive_notes: [{ id: ARCHIVE_NOTE_ID, archived_at: "2026-06-30T12:00:00Z", note: "Old", updated_at: "2026-06-30T12:00:00Z" }],
     });
     mocks.getBehaviorById.mockResolvedValue(archived);
     mocks.updateBehaviorWithAtomicScheduleGraph.mockResolvedValue(archived);
@@ -359,13 +221,16 @@ describe("behavior lifecycle reminder synchronization", () => {
     form.set("archive_note", "  Updated  ");
     const { updateBehaviorArchiveNoteFromFormData } = await import("@/lib/services/behavior.service");
     await updateBehaviorArchiveNoteFromFormData(form);
-    expect(mocks.updateBehaviorWithAtomicScheduleGraph).toHaveBeenCalledWith(SUPABASE, expect.objectContaining({
-      behaviorId: BEHAVIOR_ID,
-      expectedUpdatedAt: "2026-07-01T12:00:00Z",
-      definitionEventPlan: null,
-      configurationEventPlan: null,
-      behavior: expect.objectContaining({ archive_notes: [expect.objectContaining({ id: ARCHIVE_NOTE_ID, note: "Updated" })] }),
-    }));
+    expect(mocks.updateBehaviorWithAtomicScheduleGraph).toHaveBeenCalledWith(
+      SUPABASE,
+      expect.objectContaining({
+        behaviorId: BEHAVIOR_ID,
+        expectedUpdatedAt: "2026-07-01T12:00:00Z",
+        definitionEventPlan: null,
+        configurationEventPlan: null,
+        behavior: expect.objectContaining({ archive_notes: [expect.objectContaining({ id: ARCHIVE_NOTE_ID, note: "Updated" })] }),
+      }),
+    );
     expect(mocks.syncUserOccurrencesAndReminders).not.toHaveBeenCalled();
   });
 });
@@ -434,16 +299,7 @@ function storedScheduleGraphMutation() {
       id: SCHEDULE_ID,
       recurrence_rule: { frequency: "daily", interval: 1 },
       sort_order: 0,
-      slots: [
-        {
-          id: SCHEDULE_SLOT_ID,
-          kind: "exact",
-          preset: null,
-          start_time: "09:00:00",
-          end_time: null,
-          sort_order: 0,
-        },
-      ],
+      slots: [{ id: SCHEDULE_SLOT_ID, kind: "exact", preset: null, start_time: "09:00:00", end_time: null, sort_order: 0 }],
     },
   ];
 }

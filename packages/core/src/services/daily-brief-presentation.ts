@@ -1,6 +1,7 @@
 import type { BriefingReference } from "./briefing-references";
 import type { BriefingPlanOption } from "../types/briefing-plan";
 import type { DailyBriefing } from "../types/daily-brief";
+import { compareDisplayText } from "../text-order";
 
 export function formatBriefingTime(value: string, timezone: string): string {
   const date = new Date(value);
@@ -65,7 +66,7 @@ function nameAt(text: string, index: number, name: string): boolean {
 export function briefingBehaviorNames(titles: readonly string[], texts: readonly string[]): string[] {
   const unique = [...new Set(titles.map((title) => title.trim()).filter(Boolean))];
   const found = new Set(texts.flatMap((text) => briefingTextSegments(text, unique).filter((segment) => segment.behavior).map((segment) => segment.text)));
-  return [...found].sort((left, right) => right.length - left.length || left.localeCompare(right));
+  return [...found].sort((left, right) => right.length - left.length || compareDisplayText(left, right));
 }
 
 /** Splits text so known Behavior names can be highlighted. Longer names win over names they contain. */

@@ -1,0 +1,139 @@
+{
+  "description": "Ticket 410 (docs/plans/2026-12-10-incremental-delta-sync.md §5.6): each entity's row hash, sha256 of the canonical JSON of { kind, id, value without updated_at }. accountSyncRowHash (packages/core) and cadence_private.account_sync_row_hash (tests/sql/account-sync-delta-smoke.sql) must both reproduce every hash. Entities are already in normalized form, so the database computes the same term without the resolver's normalization.",
+  "vectors": [
+    {
+      "entity": {
+        "kind": "category",
+        "id": "6f1c1e9a-1f53-4f43-9d8c-0a4b1c2d3e4f",
+        "value": {
+          "id": "6f1c1e9a-1f53-4f43-9d8c-0a4b1c2d3e4f",
+          "name": "Salud 💪 – café",
+          "description": null,
+          "sort_order": 3,
+          "created_at": "2026-12-01T08:00:00.000000Z",
+          "updated_at": "2026-12-02T09:30:00.123456Z"
+        }
+      },
+      "hash": "516d689c6b4b87d1f2e02cd5d158d691fde51857884e10976de948f314dbbaa6"
+    },
+    {
+      "entity": {
+        "kind": "configuration_event",
+        "id": "0b9c2f14-5d3e-4c1a-8b2f-1e2d3c4b5a69",
+        "value": {
+          "id": "0b9c2f14-5d3e-4c1a-8b2f-1e2d3c4b5a69",
+          "behavior_id": "3a7d9e21-4b6c-4f8a-9e1d-2c3b4a596877",
+          "event_kind": "schedule_changed",
+          "changed_fields": [
+            "scheduled_time",
+            "reminder_offset_minutes"
+          ],
+          "previous_configuration": {
+            "reminder_offset_minutes": -15,
+            "schedules": [
+              {
+                "recurrence_rule": "FREQ=WEEKLY;BYDAY=MO,WE",
+                "slots": [
+                  {
+                    "start_time": "07:30:00",
+                    "kind": "exact"
+                  }
+                ]
+              }
+            ],
+            "weight": 2.5
+          },
+          "next_configuration": {
+            "reminder_offset_minutes": 0,
+            "schedules": [],
+            "flags": {
+              "a": true,
+              "b": false,
+              "c": null
+            }
+          },
+          "recorded_at": "2026-12-03T10:00:00.000001Z",
+          "effective_at": "2026-12-03T10:00:00.000001Z",
+          "effective_local_date": "2026-12-03",
+          "timezone": "Europe/Madrid",
+          "source": "user",
+          "reason_code": null,
+          "created_at": "2026-12-03T10:00:00.000001Z"
+        }
+      },
+      "hash": "b1f396ea95c13d5144606c1fdab6a493cd33d725e374dc140ed7ab6d46ad9a48"
+    },
+    {
+      "entity": {
+        "kind": "day_note",
+        "id": "9e8d7c6b-5a49-4382-a716-151413121110",
+        "value": {
+          "id": "9e8d7c6b-5a49-4382-a716-151413121110",
+          "local_date": "2026-12-04",
+          "note": "Line 1\nLine \"2\" \\ end\tñandú 日本",
+          "revision": 7,
+          "created_at": "2026-12-04T06:00:00.000000Z",
+          "updated_at": "2026-12-04T23:59:59.999999Z"
+        }
+      },
+      "hash": "ca9669521c8b84d16973dbf1cec80a881d942927b8ba7a86ce15c3a179efe4c8"
+    },
+    {
+      "entity": {
+        "kind": "status_event",
+        "id": "1d2c3b4a-5968-4776-8584-939291908f8e",
+        "value": {
+          "id": "1d2c3b4a-5968-4776-8584-939291908f8e",
+          "occurrence_id": "aa11bb22-cc33-4d44-8e55-ff6677889900",
+          "behavior_id": "3a7d9e21-4b6c-4f8a-9e1d-2c3b4a596877",
+          "revises_event_id": null,
+          "previous_status": "unresolved",
+          "status": "completed",
+          "status_semantics": "explicit_user_mark",
+          "source_capture_method": "manual_tap",
+          "source_confidence": "high",
+          "reason_code": null,
+          "local_date": "2026-12-05",
+          "timezone": "Asia/Tokyo",
+          "recorded_at": "2026-12-05T01:02:03.456789Z",
+          "effective_at": "2026-12-05T01:00:00.000000Z",
+          "created_at": "2026-12-05T01:02:03.456789Z"
+        }
+      },
+      "hash": "cda71d63eecd30209329bb896ac3cbc29b505a3c0051086accca6edfd776898c"
+    },
+    {
+      "entity": {
+        "kind": "place_marker",
+        "id": "home",
+        "value": {
+          "id": "home",
+          "place_key": "AbCdEfGhIjKlMnOpQrStUvWxYz0123456789-_AbCdE",
+          "latitude_e6": -33868820,
+          "longitude_e6": 151209290,
+          "accuracy_meters": 35,
+          "rule_version": "place-label-rules@1",
+          "recorded_at": "2026-12-06T12:00:00.000000Z"
+        }
+      },
+      "hash": "b21aa964b7afa32c839104a89f660e77839b0d057ae1ff5cd383539ba86c1e83"
+    },
+    {
+      "entity": {
+        "kind": "period",
+        "id": "5c4b3a29-1807-4f6e-9d5c-4b3a29180706",
+        "value": {
+          "id": "5c4b3a29-1807-4f6e-9d5c-4b3a29180706",
+          "label": "Viaje / Trip",
+          "start_on": "2026-12-20",
+          "end_on": null,
+          "note": null,
+          "revision": 1,
+          "created_at": "2026-12-07T00:00:00.000000Z",
+          "updated_at": "2026-12-07T00:00:00.000000Z"
+        }
+      },
+      "hash": "cdbd6338262e31c53d71a6ae139cff9230add40ab365f10f11405ac2b6da2f5f"
+    }
+  ]
+}

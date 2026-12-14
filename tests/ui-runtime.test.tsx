@@ -5,19 +5,13 @@ import { describe, expect, it, vi } from "vitest";
 import { WebRuntimeProvider } from "../components/layout/WebRuntimeProvider";
 
 const { routerRefresh } = vi.hoisted(() => ({ routerRefresh: vi.fn() }));
-vi.mock("next/navigation", () => ({
-  useRouter: () => ({ refresh: routerRefresh }),
-}));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: routerRefresh }) }));
 
 describe("UI refresh runtime", () => {
   it("keeps web links as Next links with the same destination and accessible name", () => {
     const html = renderToStaticMarkup(
       <WebRuntimeProvider>
-        <RuntimeLink
-          href="/behaviors?range=30"
-          scroll={false}
-          aria-label="Last 30 days"
-        >
+        <RuntimeLink href="/behaviors?range=30" scroll={false} aria-label="Last 30 days">
           30 days
         </RuntimeLink>
       </WebRuntimeProvider>,
@@ -72,8 +66,6 @@ describe("UI refresh runtime", () => {
       useRefresh();
       return null;
     }
-    expect(() => renderToStaticMarkup(<Probe />)).toThrow(
-      "requires a RefreshProvider",
-    );
+    expect(() => renderToStaticMarkup(<Probe />)).toThrow("requires a RefreshProvider");
   });
 });

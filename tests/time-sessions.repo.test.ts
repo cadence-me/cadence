@@ -20,18 +20,7 @@ const order = vi.fn();
 const range = vi.fn();
 const is = vi.fn();
 const maybeSingle = vi.fn();
-const builder = {
-  select,
-  insert,
-  update,
-  delete: remove,
-  eq,
-  in: inFilter,
-  order,
-  range,
-  is,
-  maybeSingle,
-};
+const builder = { select, insert, update, delete: remove, eq, in: inFilter, order, range, is, maybeSingle };
 const supabase = { rpc, from: vi.fn(() => builder) };
 const repositorySupabase = supabase as never;
 
@@ -58,17 +47,10 @@ describe("time sessions repository", () => {
     const sessions = [session(1)];
     mockIdRpcPages([{ data: sessions, error: null }]);
 
-    await expect(
-      listTimeSessionsByOccurrenceIds(repositorySupabase, {
-        userId: "user-1",
-        occurrenceIds,
-      }),
-    ).resolves.toEqual(sessions);
+    await expect(listTimeSessionsByOccurrenceIds(repositorySupabase, { userId: "user-1", occurrenceIds })).resolves.toEqual(sessions);
 
     expect(rpc).toHaveBeenCalledOnce();
-    expect(rpc).toHaveBeenCalledWith("list_my_occurrence_time_sessions", {
-      occurrence_ids: occurrenceIds,
-    });
+    expect(rpc).toHaveBeenCalledWith("list_my_occurrence_time_sessions", { occurrence_ids: occurrenceIds });
     expect(supabase.from).not.toHaveBeenCalled();
   });
 
@@ -82,32 +64,21 @@ describe("time sessions repository", () => {
       error: null,
     });
 
-    await expect(
-      listOccurrenceIdsWithTimeSessions(repositorySupabase, {
-        userId: "user-1",
-        occurrenceIds: [uuid(101), uuid(102)],
-      }),
-    ).resolves.toEqual([uuid(101), uuid(102)]);
+    await expect(listOccurrenceIdsWithTimeSessions(repositorySupabase, { userId: "user-1", occurrenceIds: [uuid(101), uuid(102)] })).resolves.toEqual(
+      [uuid(101), uuid(102)],
+    );
 
     expect(supabase.from).toHaveBeenCalledWith("occurrence_time_sessions");
     expect(select).toHaveBeenCalledWith("id, occurrence_id");
     expect(eq).toHaveBeenCalledWith("user_id", "user-1");
-    expect(inFilter).toHaveBeenCalledWith("occurrence_id", [
-      uuid(101),
-      uuid(102),
-    ]);
+    expect(inFilter).toHaveBeenCalledWith("occurrence_id", [uuid(101), uuid(102)]);
     expect(order).toHaveBeenCalledWith("id", { ascending: true });
     expect(range).toHaveBeenCalledWith(0, 999);
     expect(rpc).not.toHaveBeenCalled();
   });
 
   it("does not query time-session presence for an empty occurrence set", async () => {
-    await expect(
-      listOccurrenceIdsWithTimeSessions(repositorySupabase, {
-        userId: "user-1",
-        occurrenceIds: [],
-      }),
-    ).resolves.toEqual([]);
+    await expect(listOccurrenceIdsWithTimeSessions(repositorySupabase, { userId: "user-1", occurrenceIds: [] })).resolves.toEqual([]);
 
     expect(supabase.from).not.toHaveBeenCalled();
     expect(rpc).not.toHaveBeenCalled();
@@ -118,53 +89,27 @@ describe("time sessions repository", () => {
     let batch: string[] = [];
     inFilter.mockImplementation((_column: string, ids: string[]) => {
       // PostgREST reflects its request URL in response headers; keep below 8 KiB.
-      const url = new URL(
-        "https://example.supabase.co/rest/v1/occurrence_time_sessions",
-      );
+      const url = new URL("https://example.supabase.co/rest/v1/occurrence_time_sessions");
       url.searchParams.set("occurrence_id", `in.(${ids.join(",")})`);
       expect(url.href.length).toBeLessThan(8_192);
       batch = ids;
       return builder;
     });
-    range.mockImplementation(async () => ({
-      data: batch.map((id) => ({ id, occurrence_id: id })),
-      error: null,
-    }));
+    range.mockImplementation(async () => ({ data: batch.map((id) => ({ id, occurrence_id: id })), error: null }));
 
-    await expect(
-      listOccurrenceIdsWithTimeSessions(repositorySupabase, {
-        userId: "user-1",
-        occurrenceIds,
-      }),
-    ).resolves.toEqual(occurrenceIds);
-    expect(inFilter.mock.calls.flatMap(([, ids]) => ids)).toEqual(
-      occurrenceIds,
-    );
-    expect(eq.mock.calls).toEqual(
-      inFilter.mock.calls.map(() => ["user_id", "user-1"]),
-    );
+    await expect(listOccurrenceIdsWithTimeSessions(repositorySupabase, { userId: "user-1", occurrenceIds })).resolves.toEqual(occurrenceIds);
+    expect(inFilter.mock.calls.flatMap(([, ids]) => ids)).toEqual(occurrenceIds);
+    expect(eq.mock.calls).toEqual(inFilter.mock.calls.map(() => ["user_id", "user-1"]));
   });
 
   it("paginates time-session presence so later occurrence IDs are not truncated", async () => {
     range
-      .mockResolvedValueOnce({
-        data: Array.from({ length: 1_000 }, (_, index) => ({
-          id: uuid(index + 1),
-          occurrence_id: uuid(101),
-        })),
-        error: null,
-      })
-      .mockResolvedValueOnce({
-        data: [{ id: uuid(1_001), occurrence_id: uuid(102) }],
-        error: null,
-      });
+      .mockResolvedValueOnce({ data: Array.from({ length: 1_000 }, (_, index) => ({ id: uuid(index + 1), occurrence_id: uuid(101) })), error: null })
+      .mockResolvedValueOnce({ data: [{ id: uuid(1_001), occurrence_id: uuid(102) }], error: null });
 
-    await expect(
-      listOccurrenceIdsWithTimeSessions(repositorySupabase, {
-        userId: "user-1",
-        occurrenceIds: [uuid(101), uuid(102)],
-      }),
-    ).resolves.toEqual([uuid(101), uuid(102)]);
+    await expect(listOccurrenceIdsWithTimeSessions(repositorySupabase, { userId: "user-1", occurrenceIds: [uuid(101), uuid(102)] })).resolves.toEqual(
+      [uuid(101), uuid(102)],
+    );
 
     expect(range).toHaveBeenNthCalledWith(1, 0, 999);
     expect(range).toHaveBeenNthCalledWith(2, 1_000, 1_999);
@@ -173,21 +118,11 @@ describe("time sessions repository", () => {
   it("normalizes duplicate IDs and performs no request for empty input", async () => {
     mockIdRpcPages([{ data: [], error: null }]);
 
-    await listTimeSessionsByOccurrenceIds(repositorySupabase, {
-      userId: "user-1",
-      occurrenceIds: [uuid(1), uuid(1), uuid(2)],
-    });
-    expect(rpc).toHaveBeenCalledWith("list_my_occurrence_time_sessions", {
-      occurrence_ids: [uuid(1), uuid(2)],
-    });
+    await listTimeSessionsByOccurrenceIds(repositorySupabase, { userId: "user-1", occurrenceIds: [uuid(1), uuid(1), uuid(2)] });
+    expect(rpc).toHaveBeenCalledWith("list_my_occurrence_time_sessions", { occurrence_ids: [uuid(1), uuid(2)] });
 
     vi.clearAllMocks();
-    await expect(
-      listTimeSessionsByOccurrenceIds(repositorySupabase, {
-        userId: "user-1",
-        occurrenceIds: [],
-      }),
-    ).resolves.toEqual([]);
+    await expect(listTimeSessionsByOccurrenceIds(repositorySupabase, { userId: "user-1", occurrenceIds: [] })).resolves.toEqual([]);
     expect(rpc).not.toHaveBeenCalled();
   });
 
@@ -195,45 +130,30 @@ describe("time sessions repository", () => {
     const occurrenceIds = uuidList(2_001);
     const firstRequest = deferredResponse();
     const secondRequest = deferredResponse();
-    const range = vi
-      .fn()
-      .mockReturnValueOnce(firstRequest.promise)
-      .mockReturnValueOnce(secondRequest.promise);
+    const range = vi.fn().mockReturnValueOnce(firstRequest.promise).mockReturnValueOnce(secondRequest.promise);
     rpc.mockImplementation(() => ({ range }));
 
-    const read = listTimeSessionsByOccurrenceIds(repositorySupabase, {
-      userId: "user-1",
-      occurrenceIds,
-    });
+    const read = listTimeSessionsByOccurrenceIds(repositorySupabase, { userId: "user-1", occurrenceIds });
 
     expect(rpc).toHaveBeenCalledTimes(1);
-    expect(rpc).toHaveBeenNthCalledWith(1, "list_my_occurrence_time_sessions", {
-      occurrence_ids: occurrenceIds.slice(0, 2_000),
-    });
+    expect(rpc).toHaveBeenNthCalledWith(1, "list_my_occurrence_time_sessions", { occurrence_ids: occurrenceIds.slice(0, 2_000) });
 
     firstRequest.resolve({ data: [session(2)], error: null });
     await vi.waitFor(() => expect(rpc).toHaveBeenCalledTimes(2));
-    expect(rpc).toHaveBeenNthCalledWith(2, "list_my_occurrence_time_sessions", {
-      occurrence_ids: occurrenceIds.slice(2_000),
-    });
+    expect(rpc).toHaveBeenNthCalledWith(2, "list_my_occurrence_time_sessions", { occurrence_ids: occurrenceIds.slice(2_000) });
 
     secondRequest.resolve({ data: [session(1)], error: null });
     await expect(read).resolves.toEqual([session(1), session(2)]);
   });
 
   it("continues an exact 1,000-row arbitrary-ID response and deduplicates pages", async () => {
-    const firstPage = Array.from({ length: 1_000 }, (_, index) =>
-      session(index + 1),
-    );
+    const firstPage = Array.from({ length: 1_000 }, (_, index) => session(index + 1));
     mockIdRpcPages([
       { data: firstPage, error: null },
       { data: [firstPage[999], session(1_001)], error: null },
     ]);
 
-    const result = await listTimeSessionsByOccurrenceIds(repositorySupabase, {
-      userId: "user-1",
-      occurrenceIds: [uuid(1)],
-    });
+    const result = await listTimeSessionsByOccurrenceIds(repositorySupabase, { userId: "user-1", occurrenceIds: [uuid(1)] });
 
     expect(rpc).toHaveBeenCalledTimes(2);
     expect(result).toHaveLength(1_001);
@@ -241,20 +161,15 @@ describe("time sessions repository", () => {
   });
 
   it("rejects a repeated full arbitrary-ID response page", async () => {
-    const fullPage = Array.from({ length: 1_000 }, (_, index) =>
-      session(index + 1),
-    );
+    const fullPage = Array.from({ length: 1_000 }, (_, index) => session(index + 1));
     mockIdRpcPages([
       { data: fullPage, error: null },
       { data: fullPage, error: null },
     ]);
 
-    await expect(
-      listTimeSessionsByOccurrenceIds(repositorySupabase, {
-        userId: "user-1",
-        occurrenceIds: [uuid(1)],
-      }),
-    ).rejects.toThrow("Time-session ID pagination did not advance.");
+    await expect(listTimeSessionsByOccurrenceIds(repositorySupabase, { userId: "user-1", occurrenceIds: [uuid(1)] })).rejects.toThrow(
+      "Time-session ID pagination did not advance.",
+    );
     expect(rpc).toHaveBeenCalledTimes(2);
   });
 
@@ -264,12 +179,9 @@ describe("time sessions repository", () => {
       { data: null, error: { message: "rpc failed" } },
     ]);
 
-    await expect(
-      listTimeSessionsByOccurrenceIds(repositorySupabase, {
-        userId: "user-1",
-        occurrenceIds: [uuid(1)],
-      }),
-    ).rejects.toMatchObject({ message: "rpc failed" });
+    await expect(listTimeSessionsByOccurrenceIds(repositorySupabase, { userId: "user-1", occurrenceIds: [uuid(1)] })).rejects.toMatchObject({
+      message: "rpc failed",
+    });
   });
 
   it("logs only privacy-safe arbitrary-ID transport counts", async () => {
@@ -277,10 +189,7 @@ describe("time sessions repository", () => {
     const log = vi.spyOn(console, "info").mockImplementation(() => undefined);
     mockIdRpcPages([{ data: [session(1)], error: null }]);
 
-    await listTimeSessionsByOccurrenceIds(repositorySupabase, {
-      userId: "private-user-id",
-      occurrenceIds: [uuid(1)],
-    });
+    await listTimeSessionsByOccurrenceIds(repositorySupabase, { userId: "private-user-id", occurrenceIds: [uuid(1)] });
 
     const event = JSON.parse(String(log.mock.calls.at(-1)?.[0]));
     expect(event).toMatchObject({
@@ -319,13 +228,9 @@ describe("time sessions repository", () => {
   });
 
   it("normalizes the all-time start and follows exact history pages with one high-water", async () => {
-    const firstPage = Array.from({ length: 1_000 }, (_, index) =>
-      session(index + 1),
-    );
+    const firstPage = Array.from({ length: 1_000 }, (_, index) => session(index + 1));
     const finalPage = [session(1_001)];
-    rpc
-      .mockResolvedValueOnce({ data: firstPage, error: null })
-      .mockResolvedValueOnce({ data: finalPage, error: null });
+    rpc.mockResolvedValueOnce({ data: firstPage, error: null }).mockResolvedValueOnce({ data: finalPage, error: null });
 
     const result = await listTimeSessionHistory(repositorySupabase, {
       userId: "user-1",
@@ -349,12 +254,8 @@ describe("time sessions repository", () => {
   });
 
   it("rejects a later history error and a non-advancing full-page cursor", async () => {
-    const fullPage = Array.from({ length: 1_000 }, (_, index) =>
-      session(index + 1),
-    );
-    rpc
-      .mockResolvedValueOnce({ data: fullPage, error: null })
-      .mockResolvedValueOnce({ data: null, error: { message: "page failed" } });
+    const fullPage = Array.from({ length: 1_000 }, (_, index) => session(index + 1));
+    rpc.mockResolvedValueOnce({ data: fullPage, error: null }).mockResolvedValueOnce({ data: null, error: { message: "page failed" } });
 
     const input = {
       userId: "user-1",
@@ -363,29 +264,17 @@ describe("time sessions repository", () => {
       includeArchived: true,
       throughStartedAt: "2026-08-08T16:00:00Z",
     };
-    await expect(
-      listTimeSessionHistory(repositorySupabase, input),
-    ).rejects.toMatchObject({ message: "page failed" });
+    await expect(listTimeSessionHistory(repositorySupabase, input)).rejects.toMatchObject({ message: "page failed" });
 
     vi.clearAllMocks();
-    rpc
-      .mockResolvedValueOnce({ data: fullPage, error: null })
-      .mockResolvedValueOnce({ data: fullPage, error: null });
-    await expect(
-      listTimeSessionHistory(repositorySupabase, input),
-    ).rejects.toThrow("did not advance");
+    rpc.mockResolvedValueOnce({ data: fullPage, error: null }).mockResolvedValueOnce({ data: fullPage, error: null });
+    await expect(listTimeSessionHistory(repositorySupabase, input)).rejects.toThrow("did not advance");
   });
 
   it("rejects a lexicographically regressing full history page", async () => {
-    const laterPage = Array.from({ length: 1_000 }, (_, index) =>
-      session(index + 1_001),
-    );
-    const earlierPage = Array.from({ length: 1_000 }, (_, index) =>
-      session(index + 1),
-    );
-    rpc
-      .mockResolvedValueOnce({ data: laterPage, error: null })
-      .mockResolvedValueOnce({ data: earlierPage, error: null });
+    const laterPage = Array.from({ length: 1_000 }, (_, index) => session(index + 1_001));
+    const earlierPage = Array.from({ length: 1_000 }, (_, index) => session(index + 1));
+    rpc.mockResolvedValueOnce({ data: laterPage, error: null }).mockResolvedValueOnce({ data: earlierPage, error: null });
 
     await expect(
       listTimeSessionHistory(repositorySupabase, {
@@ -400,10 +289,7 @@ describe("time sessions repository", () => {
   });
 
   it("turns the running-session uniqueness race into a service-readable no-op", async () => {
-    maybeSingle.mockResolvedValue({
-      data: null,
-      error: { code: "23505", message: "duplicate" },
-    });
+    maybeSingle.mockResolvedValue({ data: null, error: { code: "23505", message: "duplicate" } });
 
     await expect(
       createRunningTimeSession(repositorySupabase, {
@@ -432,19 +318,14 @@ describe("time sessions repository", () => {
     expect(is).toHaveBeenCalledWith("stopped_at", null);
 
     select.mockResolvedValue({ data: [{ id: "session-1" }], error: null });
-    await expect(
-      deleteTimeSessionsForOccurrence(repositorySupabase, {
-        userId: "user-1",
-        occurrenceId: "occurrence-1",
-      }),
-    ).resolves.toEqual(["session-1"]);
+    await expect(deleteTimeSessionsForOccurrence(repositorySupabase, { userId: "user-1", occurrenceId: "occurrence-1" })).resolves.toEqual([
+      "session-1",
+    ]);
     expect(remove).toHaveBeenCalledOnce();
   });
 });
 
-function mockIdRpcPages(
-  responses: Array<{ data: unknown[] | null; error: unknown }>,
-): void {
+function mockIdRpcPages(responses: Array<{ data: unknown[] | null; error: unknown }>): void {
   for (const response of responses) {
     rpc.mockReturnValueOnce({ range: vi.fn().mockResolvedValue(response) });
   }

@@ -23,17 +23,12 @@ describe("login interaction controls", () => {
 
     const html = await renderLogin({ next: "/settings" });
 
-    expect(html).toContain("Continue with Google");
-    expect(html).toContain('href="/auth/google?next=%2Fsettings"');
-    expect(html).toContain('width="1em"');
-    expect(html).toContain('height="1em"');
-    expect(html).toContain('stroke-width="1.5"');
+    for (const text of [
+      "Continue with Google", 'href="/auth/google?next=%2Fsettings"', 'width="1em"', 'height="1em"', 'stroke-width="1.5"',
+    ]) expect(html).toContain(text);
     expect(html).not.toContain("Google sign-in only.");
     expect(html).not.toContain("Cadence never sees or stores a password.");
-    expect(html).toContain('href="/terms"');
-    expect(html).toContain('href="/privacy"');
-    expect(html).toContain('href="/trust"');
-    expect(html).toContain("How Cadence works →");
+    for (const text of ['href="/terms"', 'href="/privacy"', 'href="/trust"', "How Cadence works →"]) expect(html).toContain(text);
   });
 
   it("keeps the pre-Ticket-331 sign-in markup with every new flag off", async () => {
@@ -62,9 +57,7 @@ describe("login interaction controls", () => {
 
     expect(html).toContain('href="/auth/sign-in/apple?next=%2Fsettings"');
     expect(html).not.toContain("apple-sign-in-action");
-    expect(html.indexOf("Continue with Google")).toBeLessThan(
-      html.indexOf("Continue with Apple"),
-    );
+    expect(html.indexOf("Continue with Google")).toBeLessThan(html.indexOf("Continue with Apple"));
   });
 
   it("adds Continue with email after Google when the email flag is on (Ticket 332)", async () => {
@@ -73,47 +66,29 @@ describe("login interaction controls", () => {
     const html = await renderLogin({ next: "/settings" });
 
     expect(html).toContain('href="/auth/sign-in/email?next=%2Fsettings"');
-    expect(html.indexOf("Continue with Google")).toBeLessThan(
-      html.indexOf("Continue with email"),
-    );
+    expect(html.indexOf("Continue with Google")).toBeLessThan(html.indexOf("Continue with email"));
   });
 
   it("lists every method it is given, in order, each with its own start link", () => {
-    const html = renderToStaticMarkup(
-      <SignInMethods methods={SIGN_IN_METHODS} nextPath="/settings" />,
-    );
+    const html = renderToStaticMarkup(<SignInMethods methods={SIGN_IN_METHODS} nextPath="/settings" />);
 
     expect(html.match(/<li>/g)).toHaveLength(SIGN_IN_METHODS.length);
-    expect(html.indexOf("Continue with Google")).toBeLessThan(
-      html.indexOf("Continue with Apple"),
-    );
-    expect(html.indexOf("Continue with Apple")).toBeLessThan(
-      html.indexOf("Continue with email"),
-    );
-    expect(html).toContain('href="/auth/google?next=%2Fsettings"');
-    expect(html).toContain('href="/auth/sign-in/apple?next=%2Fsettings"');
-    expect(html).toContain('href="/auth/sign-in/email?next=%2Fsettings"');
+    expect(html.indexOf("Continue with Google")).toBeLessThan(html.indexOf("Continue with Apple"));
+    expect(html.indexOf("Continue with Apple")).toBeLessThan(html.indexOf("Continue with email"));
+    for (const text of [
+      'href="/auth/google?next=%2Fsettings"', 'href="/auth/sign-in/apple?next=%2Fsettings"', 'href="/auth/sign-in/email?next=%2Fsettings"',
+    ]) expect(html).toContain(text);
   });
 
   it("renders nothing when no method is enabled", () => {
-    expect(
-      renderToStaticMarkup(<SignInMethods methods={[]} nextPath="/" />),
-    ).toBe("");
+    expect(renderToStaticMarkup(<SignInMethods methods={[]} nextPath="/" />)).toBe("");
   });
 
   it("names no provider in a sign-in error", () => {
-    for (const code of [
-      "missing_auth_code",
-      "auth_callback_failed",
-      "oauth_start_failed",
-      "sign_in_method_unavailable",
-      "anything_else",
-    ]) {
+    for (const code of ["missing_auth_code", "auth_callback_failed", "oauth_start_failed", "sign_in_method_unavailable", "anything_else"]) {
       expect(getAuthErrorMessage(code)).not.toMatch(/Google|Apple|OAuth/i);
     }
-    expect(getAuthErrorMessage("sign_in_method_unavailable")).toBe(
-      "That sign-in method is not available. Choose another.",
-    );
+    expect(getAuthErrorMessage("sign_in_method_unavailable")).toBe("That sign-in method is not available. Choose another.");
   });
 
   it("renders the temporary-user interaction only when its local QA gate is enabled", async () => {
@@ -128,9 +103,7 @@ describe("login interaction controls", () => {
 });
 
 async function renderLogin(searchParams: { next: string }) {
-  return renderToStaticMarkup(
-    await LoginPage({ searchParams: Promise.resolve(searchParams) }),
-  );
+  return renderToStaticMarkup(await LoginPage({ searchParams: Promise.resolve(searchParams) }));
 }
 
 function stubConfiguredSupabase() {

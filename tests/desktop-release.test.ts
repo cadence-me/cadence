@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { createReleaseBuildEnvironment, createReleaseOverlay, validateReleaseConfiguration, validateSigningEnvironment, decodeUpdaterPublicKey,
   createPreviewBuildEnvironment, createPreviewOverlay, validatePreviewConfiguration, validatePreviewBuildEnvironment,
   createDevBuildEnvironment, createDevOverlay, validateDevConfiguration, validateDevBuildEnvironment, compareVersions,
@@ -111,21 +111,32 @@ describe("desktop release preparation", () => {
       { CI: "false", TAURI_BUNDLER_DMG_IGNORE_CI: "true", CADENCE_LEGACY_KEYCHAIN_QA: "1", PATH: "/release/tools" },
     ]);
   });
-  it.each([".env.production", ".env.local"])("keeps the published plan switch off when %s enables it", (filename) => {
+  it.concurrent.each([".env.production", ".env.local"])("keeps the published plan switch off when %s enables it", async (filename) => {
     const directory = mkdtempSync(join(tmpdir(), "cadence-plan-release-"));
     try {
       writeFileSync(join(directory, filename), "VITE_CADENCE_CHATGPT_PLAN=1\n");
-      const effectiveSwitch = (environment: Record<string, string | undefined>) => {
-        const result = spawnSync(process.execPath, ["--input-type=module", "--eval",
-          'import { loadEnv } from "vite"; process.stdout.write(JSON.stringify(loadEnv("production", process.argv[1], "VITE_").VITE_CADENCE_CHATGPT_PLAN));', directory],
-        { env: { NODE_ENV: "production", ...environment }, encoding: "utf8" });
-        expect(result.status, result.stderr).toBe(0);
-        return JSON.parse(result.stdout);
-      };
+      const environments = [{}, createReleaseBuildEnvironment({}), createDevBuildEnvironment({ VITE_CADENCE_CHATGPT_PLAN: "1" })];
+      // One child reads each caller environment in turn, as Vite sees it in a build started with exactly that environment.
+      const result = await new Promise<{ status: number | null; stdout: string; stderr: string }>((resolve, reject) => {
+        const child = spawn(process.execPath, ["--input-type=module", "--eval", `import { loadEnv } from "vite";
+const values = JSON.parse(process.argv[2]).map((environment) => {
+  for (const name of Object.keys(process.env)) delete process.env[name];
+  Object.assign(process.env, { NODE_ENV: "production", ...environment });
+  return loadEnv("production", process.argv[1], "VITE_").VITE_CADENCE_CHATGPT_PLAN;
+});
+process.stdout.write(JSON.stringify(values));`, directory, JSON.stringify(environments)], { env: { NODE_ENV: "production" } });
+        let stdout = "", stderr = "";
+        child.stdout.setEncoding("utf8").on("data", (chunk) => { stdout += chunk; });
+        child.stderr.setEncoding("utf8").on("data", (chunk) => { stderr += chunk; });
+        child.on("error", reject);
+        child.on("close", (status) => resolve({ status, stdout, stderr }));
+      });
+      expect(result.status, result.stderr).toBe(0);
+      const [unpinned, release, dev] = JSON.parse(result.stdout);
       // Exercise Vite's actual precedence, including a file that would activate an unpinned build.
-      expect(effectiveSwitch({})).toBe("1");
-      expect(effectiveSwitch(createReleaseBuildEnvironment({}))).toBe("");
-      expect(effectiveSwitch(createDevBuildEnvironment({ VITE_CADENCE_CHATGPT_PLAN: "1" }))).toBe("1");
+      expect(unpinned).toBe("1");
+      expect(release).toBe("");
+      expect(dev).toBe("1");
     } finally { rmSync(directory, { recursive: true, force: true }); }
   });
   it("uses the final identity without mutating active native configuration or copying signing secrets", () => {

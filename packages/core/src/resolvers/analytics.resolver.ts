@@ -31,6 +31,7 @@ import {
   formatRecordedDuration,
   resolveOccurrenceTimeTracking,
 } from "./time-tracking.resolver";
+import { compareDisplayText } from "../text-order";
 
 export const ANALYTICS_RANGE_OPTIONS: AnalyticsRangeDays[] = [7, 30, 90];
 export const ANALYTICS_DEFAULT_RANGE_DAYS: AnalyticsRangeDays = 30;
@@ -312,7 +313,7 @@ function resolveBehaviorSummaries(input: {
         ),
       };
     })
-    .sort((left, right) => left.title.localeCompare(right.title));
+    .sort((left, right) => compareDisplayText(left.title, right.title));
 }
 
 function resolveParentSummaries(input: {
@@ -359,7 +360,7 @@ function resolveParentSummaries(input: {
         ),
       };
     })
-    .sort((left, right) => left.title.localeCompare(right.title));
+    .sort((left, right) => compareDisplayText(left.title, right.title));
 }
 
 function countParentSlots(
@@ -478,7 +479,7 @@ function resolveCategorySummaries(
         ...countOpportunityOccurrences(categoryOccurrences),
       };
     })
-    .sort((left, right) => left.categoryName.localeCompare(right.categoryName));
+    .sort((left, right) => compareDisplayText(left.categoryName, right.categoryName));
 }
 
 function resolveSelectedBehaviorDay(input: {
@@ -886,7 +887,7 @@ function compareOccurrences(
     return instantComparison;
   }
 
-  return left.behaviorTitle.localeCompare(right.behaviorTitle);
+  return compareDisplayText(left.behaviorTitle, right.behaviorTitle);
 }
 
 function isAnalyticsRangeDays(value: number): value is AnalyticsRangeDays {

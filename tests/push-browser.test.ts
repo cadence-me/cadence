@@ -1,70 +1,63 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
-  getBrowserPushSupport,
-  readCurrentBrowserPushEndpoint,
-  readBrowserPushSubscriptionStatus,
-  registerBrowserPushSubscription,
-  requestNotificationPermission,
-  urlBase64ToUint8Array,
+  getBrowserPushSupport, readCurrentBrowserPushEndpoint, readBrowserPushSubscriptionStatus, registerBrowserPushSubscription,
+  requestNotificationPermission, urlBase64ToUint8Array,
 } from "../lib/push/browser";
 
-const originalNotification = globalThis.Notification;
-const originalNavigator = globalThis.navigator;
-const originalWindow = globalThis.window;
-const originalFetch = globalThis.fetch;
+const GLOBALS = ["Notification", "navigator", "window", "fetch"] as const;
+const originals = Object.fromEntries(GLOBALS.map((name) => [name, globalThis[name]]));
+const defineGlobal = (name: string, value: unknown) => Object.defineProperty(globalThis, name, { configurable: true, value });
+const ENDPOINT = "https://push.example.com/subscription";
+const PRIOR = "https://push.example.com/prior-account";
+const REISSUED = "https://push.example.com/reissued-endpoint";
+
+/** A PushSubscription double whose keys are `<prefix>public-key` / `<prefix>auth-key`. */
+const subscription = (endpoint: string, prefix = "", unsubscribe = vi.fn()) => ({
+  endpoint, unsubscribe, toJSON: () => ({ endpoint, keys: { p256dh: `${prefix}public-key`, auth: `${prefix}auth-key` } }),
+});
+/** The ownership check (PUT) answers `saved`; the save (POST) answers `post`. */
+const ownershipFetch = (saved: boolean, post: Record<string, unknown> = { ok: true }) => vi.fn(async (_url: string, init?: RequestInit) =>
+  init?.method === "PUT" ? { ok: true, json: vi.fn().mockResolvedValue({ ok: true, saved }) } : post);
+
+function mockSupportedBrowser(input: {
+  permission: NotificationPermission;
+  getRegistration: () => Promise<unknown>;
+  register?: (url: string) => Promise<unknown>;
+  ready?: Promise<unknown>;
+}) {
+  defineGlobal("Notification", { permission: input.permission });
+  defineGlobal("window", { Notification: {}, PushManager: function PushManager() {} });
+  defineGlobal("navigator", { serviceWorker: { getRegistration: input.getRegistration, register: input.register, ready: input.ready } });
+}
+/** A granted browser whose registered service worker is ready with `pushManager`. */
+const mockReadyBrowser = (pushManager: unknown, fetch: unknown, register = vi.fn().mockResolvedValue({})) => {
+  mockSupportedBrowser({ permission: "granted", getRegistration: vi.fn(), register, ready: Promise.resolve({ pushManager }) });
+  defineGlobal("fetch", fetch);
+};
+/** A granted browser whose existing registration holds `subscription`. */
+const mockRegisteredBrowser = (current: unknown, fetch?: unknown) => {
+  const getSubscription = vi.fn().mockResolvedValue(current);
+  const getRegistration = vi.fn().mockResolvedValue({ pushManager: { getSubscription } });
+  mockSupportedBrowser({ permission: "granted", getRegistration });
+  if (fetch) defineGlobal("fetch", fetch);
+  return { getRegistration, getSubscription };
+};
 
 describe("browser push helpers", () => {
   afterEach(() => {
-    if (originalNotification === undefined) {
-      Reflect.deleteProperty(globalThis, "Notification");
-    } else {
-      Object.defineProperty(globalThis, "Notification", {
-        configurable: true,
-        value: originalNotification,
-      });
-    }
-
-    if (originalNavigator === undefined) {
-      Reflect.deleteProperty(globalThis, "navigator");
-    } else {
-      Object.defineProperty(globalThis, "navigator", {
-        configurable: true,
-        value: originalNavigator,
-      });
-    }
-
-    if (originalWindow === undefined) {
-      Reflect.deleteProperty(globalThis, "window");
-    } else {
-      Object.defineProperty(globalThis, "window", {
-        configurable: true,
-        value: originalWindow,
-      });
-    }
-
-    if (originalFetch === undefined) {
-      Reflect.deleteProperty(globalThis, "fetch");
-    } else {
-      Object.defineProperty(globalThis, "fetch", {
-        configurable: true,
-        value: originalFetch,
-      });
+    for (const name of GLOBALS) {
+      if (originals[name] === undefined) Reflect.deleteProperty(globalThis, name);
+      else defineGlobal(name, originals[name]);
     }
   });
 
   it("detects missing public VAPID configuration before browser support checks", () => {
-    expect(getBrowserPushSupport(" ")).toEqual({
-      supported: false,
-      reason: "missing_public_key",
-    });
+    expect(getBrowserPushSupport(" ")).toEqual({ supported: false, reason: "missing_public_key" });
   });
 
   it("reports notification support as unavailable outside the browser", () => {
-    expect(getBrowserPushSupport("public-key")).toEqual({
-      supported: false,
-      reason: "notifications_unavailable",
-    });
+    expect(getBrowserPushSupport("public-key")).toEqual({ supported: false, reason: "notifications_unavailable" });
   });
 
   it("converts base64url VAPID keys into bytes", () => {
@@ -74,526 +67,114 @@ describe("browser push helpers", () => {
 
   it("returns the browser permission result from the request prompt", async () => {
     const requestPermission = vi.fn().mockResolvedValue("default");
-
-    Object.defineProperty(globalThis, "Notification", {
-      configurable: true,
-      value: {
-        requestPermission,
-      },
-    });
-
+    defineGlobal("Notification", { requestPermission });
     await expect(requestNotificationPermission()).resolves.toBe("default");
     expect(requestPermission).toHaveBeenCalledTimes(1);
   });
 
   it("reads a saved browser push subscription without creating a new one", async () => {
-    const unsubscribe = vi.fn();
-    const getSubscription = vi.fn().mockResolvedValue({
-      endpoint: "https://push.example.com/subscription",
-      unsubscribe,
-      toJSON: () => ({
-        endpoint: "https://push.example.com/subscription",
-        keys: {
-          p256dh: "public-key",
-          auth: "auth-key",
-        },
-      }),
-    });
-    const getRegistration = vi.fn().mockResolvedValue({
-      pushManager: {
-        getSubscription,
-      },
-    });
-    const fetch = vi.fn().mockResolvedValue({
-      ok: true,
-      json: vi.fn().mockResolvedValue({
-        ok: true,
-        saved: true,
-      }),
-    });
-
-    mockSupportedBrowser({
-      permission: "granted",
-      getRegistration,
-    });
-    Object.defineProperty(globalThis, "fetch", {
-      configurable: true,
-      value: fetch,
-    });
-
-    await expect(
-      readBrowserPushSubscriptionStatus("public-key"),
-    ).resolves.toBe("saved");
+    const current = subscription(ENDPOINT);
+    const fetch = vi.fn().mockResolvedValue({ ok: true, json: vi.fn().mockResolvedValue({ ok: true, saved: true }) });
+    const { getRegistration, getSubscription } = mockRegisteredBrowser(current, fetch);
+    await expect(readBrowserPushSubscriptionStatus("public-key")).resolves.toBe("saved");
     expect(getRegistration).toHaveBeenCalledTimes(1);
     expect(getSubscription).toHaveBeenCalledTimes(1);
-    expect(fetch).toHaveBeenCalledWith(
-      "/api/push/subscribe",
-      expect.objectContaining({
-        method: "PUT",
-        body: JSON.stringify({
-          endpoint: "https://push.example.com/subscription",
-          keys: {
-            p256dh: "public-key",
-            auth: "auth-key",
-          },
-        }),
-      }),
-    );
-    expect(unsubscribe).not.toHaveBeenCalled();
+    expect(fetch).toHaveBeenCalledWith("/api/push/subscribe", expect.objectContaining({
+      method: "PUT", body: JSON.stringify({ endpoint: ENDPOINT, keys: { p256dh: "public-key", auth: "auth-key" } }),
+    }));
+    expect(current.unsubscribe).not.toHaveBeenCalled();
   });
 
   it("reads an existing pre-change subscription endpoint for sign-out", async () => {
-    const getRegistration = vi.fn().mockResolvedValue({
-      pushManager: {
-        getSubscription: vi.fn().mockResolvedValue({
-          endpoint: "https://push.example.com/pre-change-device",
-        }),
-      },
-    });
-
-    mockSupportedBrowser({ permission: "granted", getRegistration });
-
-    await expect(readCurrentBrowserPushEndpoint()).resolves.toBe(
-      "https://push.example.com/pre-change-device",
-    );
+    mockRegisteredBrowser({ endpoint: "https://push.example.com/pre-change-device" });
+    await expect(readCurrentBrowserPushEndpoint()).resolves.toBe("https://push.example.com/pre-change-device");
   });
 
   it("revokes a browser subscription that belongs to a different account", async () => {
-    const unsubscribe = vi.fn().mockResolvedValue(true);
-    const getSubscription = vi.fn().mockResolvedValue({
-      endpoint: "https://push.example.com/prior-account",
-      unsubscribe,
-      toJSON: () => ({
-        endpoint: "https://push.example.com/prior-account",
-        keys: {
-          p256dh: "prior-public-key",
-          auth: "prior-auth-key",
-        },
-      }),
-    });
-    const fetch = vi.fn().mockResolvedValue({
-      ok: true,
-      json: vi.fn().mockResolvedValue({
-        ok: true,
-        saved: false,
-      }),
-    });
-
-    mockSupportedBrowser({
-      permission: "granted",
-      getRegistration: vi.fn().mockResolvedValue({
-        pushManager: {
-          getSubscription,
-        },
-      }),
-    });
-    Object.defineProperty(globalThis, "fetch", {
-      configurable: true,
-      value: fetch,
-    });
-
-    await expect(
-      readBrowserPushSubscriptionStatus("public-key"),
-    ).resolves.toBe("missing");
-    expect(unsubscribe).toHaveBeenCalledTimes(1);
+    const current = subscription(PRIOR, "prior-", vi.fn().mockResolvedValue(true));
+    mockRegisteredBrowser(current, vi.fn().mockResolvedValue({ ok: true, json: vi.fn().mockResolvedValue({ ok: true, saved: false }) }));
+    await expect(readBrowserPushSubscriptionStatus("public-key")).resolves.toBe("missing");
+    expect(current.unsubscribe).toHaveBeenCalledTimes(1);
   });
 
   it("does not report enabled when persisted ownership cannot be verified", async () => {
-    const unsubscribe = vi.fn();
-    const getSubscription = vi.fn().mockResolvedValue({
-      endpoint: "https://push.example.com/subscription",
-      unsubscribe,
-      toJSON: () => ({
-        endpoint: "https://push.example.com/subscription",
-        keys: {
-          p256dh: "public-key",
-          auth: "auth-key",
-        },
-      }),
-    });
-    const fetch = vi.fn().mockResolvedValue({
-      ok: false,
-    });
-
-    mockSupportedBrowser({
-      permission: "granted",
-      getRegistration: vi.fn().mockResolvedValue({
-        pushManager: {
-          getSubscription,
-        },
-      }),
-    });
-    Object.defineProperty(globalThis, "fetch", {
-      configurable: true,
-      value: fetch,
-    });
-
-    await expect(
-      readBrowserPushSubscriptionStatus("public-key"),
-    ).resolves.toBe("missing");
-    expect(unsubscribe).not.toHaveBeenCalled();
+    const current = subscription(ENDPOINT);
+    mockRegisteredBrowser(current, vi.fn().mockResolvedValue({ ok: false }));
+    await expect(readBrowserPushSubscriptionStatus("public-key")).resolves.toBe("missing");
+    expect(current.unsubscribe).not.toHaveBeenCalled();
   });
 
   it("treats granted permission without a current subscription as missing", async () => {
-    const getSubscription = vi.fn().mockResolvedValue(null);
-    const getRegistration = vi.fn().mockResolvedValue({
-      pushManager: {
-        getSubscription,
-      },
-    });
-
-    mockSupportedBrowser({
-      permission: "granted",
-      getRegistration,
-    });
-
-    await expect(
-      readBrowserPushSubscriptionStatus("public-key"),
-    ).resolves.toBe("missing");
+    mockRegisteredBrowser(null);
+    await expect(readBrowserPushSubscriptionStatus("public-key")).resolves.toBe("missing");
   });
 
   it("waits for an active service worker before creating a subscription", async () => {
     const inactiveGetSubscription = vi.fn();
-    const register = vi.fn().mockResolvedValue({
-      pushManager: {
-        getSubscription: inactiveGetSubscription,
-      },
-    });
+    const register = vi.fn().mockResolvedValue({ pushManager: { getSubscription: inactiveGetSubscription } });
     const getSubscription = vi.fn().mockResolvedValue(null);
-    const subscribe = vi.fn().mockResolvedValue({
-      toJSON: () => ({
-        endpoint: "https://push.example.com/subscription",
-        keys: {
-          p256dh: "public-key",
-          auth: "auth-key",
-        },
-      }),
-    });
+    const subscribe = vi.fn().mockResolvedValue({ toJSON: subscription(ENDPOINT).toJSON });
     const fetch = vi.fn().mockResolvedValue({ ok: true });
-
-    mockSupportedBrowser({
-      permission: "granted",
-      getRegistration: vi.fn(),
-      register,
-      ready: Promise.resolve({
-        pushManager: {
-          getSubscription,
-          subscribe,
-        },
-      }),
-    });
-    Object.defineProperty(globalThis, "fetch", {
-      configurable: true,
-      value: fetch,
-    });
+    mockReadyBrowser({ getSubscription, subscribe }, fetch, register);
 
     await registerBrowserPushSubscription("AQID");
-
     expect(register).toHaveBeenCalledWith("/push-service-worker.js");
     expect(inactiveGetSubscription).not.toHaveBeenCalled();
     expect(getSubscription).toHaveBeenCalledTimes(1);
-    expect(subscribe).toHaveBeenCalledWith({
-      userVisibleOnly: true,
-      applicationServerKey: expect.any(Uint8Array),
-    });
-    expect(fetch).toHaveBeenCalledWith(
-      "/api/push/subscribe",
-      expect.objectContaining({
-        method: "POST",
-      }),
-    );
+    expect(subscribe).toHaveBeenCalledWith({ userVisibleOnly: true, applicationServerKey: expect.any(Uint8Array) });
+    expect(fetch).toHaveBeenCalledWith("/api/push/subscribe", expect.objectContaining({ method: "POST" }));
   });
 
   it("replaces stale browser state before saving for the current account", async () => {
-    const unsubscribeStale = vi.fn().mockResolvedValue(true);
-    const existingSubscription = {
-      endpoint: "https://push.example.com/prior-account",
-      unsubscribe: unsubscribeStale,
-      toJSON: () => ({
-        endpoint: "https://push.example.com/prior-account",
-        keys: {
-          p256dh: "prior-public-key",
-          auth: "prior-auth-key",
-        },
-      }),
-    };
-    const unsubscribeFresh = vi.fn();
-    const freshSubscription = {
-      endpoint: "https://push.example.com/current-account",
-      unsubscribe: unsubscribeFresh,
-      toJSON: () => ({
-        endpoint: "https://push.example.com/current-account",
-        keys: {
-          p256dh: "current-public-key",
-          auth: "current-auth-key",
-        },
-      }),
-    };
-    const getSubscription = vi.fn().mockResolvedValue(existingSubscription);
-    const subscribe = vi.fn().mockResolvedValue(freshSubscription);
-    const fetch = vi.fn(async (_url: string, init?: RequestInit) => {
-      if (init?.method === "PUT") {
-        return {
-          ok: true,
-          json: vi.fn().mockResolvedValue({ ok: true, saved: false }),
-        };
-      }
-
-      return { ok: true };
-    });
-
-    mockSupportedBrowser({
-      permission: "granted",
-      getRegistration: vi.fn(),
-      register: vi.fn().mockResolvedValue({}),
-      ready: Promise.resolve({
-        pushManager: {
-          getSubscription,
-          subscribe,
-        },
-      }),
-    });
-    Object.defineProperty(globalThis, "fetch", {
-      configurable: true,
-      value: fetch,
-    });
+    const stale = subscription(PRIOR, "prior-", vi.fn().mockResolvedValue(true));
+    const fresh = subscription("https://push.example.com/current-account", "current-");
+    const subscribe = vi.fn().mockResolvedValue(fresh);
+    const fetch = ownershipFetch(false);
+    mockReadyBrowser({ getSubscription: vi.fn().mockResolvedValue(stale), subscribe }, fetch);
 
     await registerBrowserPushSubscription("AQID");
-
-    expect(unsubscribeStale).toHaveBeenCalledTimes(1);
+    expect(stale.unsubscribe).toHaveBeenCalledTimes(1);
     expect(subscribe).toHaveBeenCalledTimes(1);
-    expect(fetch).toHaveBeenLastCalledWith(
-      "/api/push/subscribe",
-      expect.objectContaining({
-        method: "POST",
-        body: JSON.stringify(freshSubscription.toJSON()),
-      }),
-    );
-    expect(unsubscribeFresh).not.toHaveBeenCalled();
+    expect(fetch).toHaveBeenLastCalledWith("/api/push/subscribe", expect.objectContaining({ method: "POST", body: JSON.stringify(fresh.toJSON()) }));
+    expect(fresh.unsubscribe).not.toHaveBeenCalled();
   });
 
   it("stops safely when the previous account subscription cannot be removed", async () => {
-    const unsubscribe = vi.fn().mockResolvedValue(false);
     const subscribe = vi.fn();
-    const fetch = vi.fn().mockResolvedValue({
-      ok: true,
-      json: vi.fn().mockResolvedValue({ ok: true, saved: false }),
-    });
+    const fetch = vi.fn().mockResolvedValue({ ok: true, json: vi.fn().mockResolvedValue({ ok: true, saved: false }) });
+    mockReadyBrowser({ getSubscription: vi.fn().mockResolvedValue(subscription(PRIOR, "prior-", vi.fn().mockResolvedValue(false))), subscribe }, fetch);
 
-    mockSupportedBrowser({
-      permission: "granted",
-      getRegistration: vi.fn(),
-      register: vi.fn().mockResolvedValue({}),
-      ready: Promise.resolve({
-        pushManager: {
-          getSubscription: vi.fn().mockResolvedValue({
-            endpoint: "https://push.example.com/prior-account",
-            unsubscribe,
-            toJSON: () => ({
-              endpoint: "https://push.example.com/prior-account",
-              keys: {
-                p256dh: "prior-public-key",
-                auth: "prior-auth-key",
-              },
-            }),
-          }),
-          subscribe,
-        },
-      }),
-    });
-    Object.defineProperty(globalThis, "fetch", {
-      configurable: true,
-      value: fetch,
-    });
-
-    await expect(registerBrowserPushSubscription("AQID")).rejects.toThrow(
-      "Browser notification setup could not replace the previous account subscription.",
-    );
+    await expect(registerBrowserPushSubscription("AQID")).rejects.toThrow("Browser notification setup could not replace the previous account subscription.");
     expect(subscribe).not.toHaveBeenCalled();
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 
-  it("removes a fresh subscription when a reissued endpoint collides with the prior active owner", async () => {
-    const unsubscribeStale = vi.fn().mockResolvedValue(true);
-    const unsubscribeFresh = vi.fn().mockResolvedValue(true);
-    const endpoint = "https://push.example.com/reissued-endpoint";
-    const fetch = vi.fn(async (_url: string, init?: RequestInit) => {
-      if (init?.method === "PUT") {
-        return {
-          ok: true,
-          json: vi.fn().mockResolvedValue({ ok: true, saved: false }),
-        };
-      }
+  it.each([
+    ["removes a fresh subscription when a reissued endpoint collides with the prior active owner", { ok: false, status: 500 }, "fresh-"],
+    ["lets a second account reuse an endpoint after sign-out deactivates the prior row", { ok: true }, "current-"],
+  ] as const)("%s", async (_name, post, prefix) => {
+    const prior = subscription(REISSUED, "prior-", vi.fn().mockResolvedValue(true));
+    const fresh = subscription(REISSUED, prefix, post.ok ? vi.fn() : vi.fn().mockResolvedValue(true));
+    const fetch = ownershipFetch(false, post);
+    mockReadyBrowser({ getSubscription: vi.fn().mockResolvedValue(prior), subscribe: vi.fn().mockResolvedValue(fresh) }, fetch);
 
-      return {
-        ok: false,
-        status: 500,
-      };
-    });
-
-    mockSupportedBrowser({
-      permission: "granted",
-      getRegistration: vi.fn(),
-      register: vi.fn().mockResolvedValue({}),
-      ready: Promise.resolve({
-        pushManager: {
-          getSubscription: vi.fn().mockResolvedValue({
-            endpoint,
-            unsubscribe: unsubscribeStale,
-            toJSON: () => ({
-              endpoint,
-              keys: {
-                p256dh: "prior-public-key",
-                auth: "prior-auth-key",
-              },
-            }),
-          }),
-          subscribe: vi.fn().mockResolvedValue({
-            endpoint,
-            unsubscribe: unsubscribeFresh,
-            toJSON: () => ({
-              endpoint,
-              keys: {
-                p256dh: "fresh-public-key",
-                auth: "fresh-auth-key",
-              },
-            }),
-          }),
-        },
-      }),
-    });
-    Object.defineProperty(globalThis, "fetch", {
-      configurable: true,
-      value: fetch,
-    });
-
-    await expect(registerBrowserPushSubscription("AQID")).rejects.toThrow(
-      "Browser notification setup could not be saved.",
-    );
-    expect(unsubscribeStale).toHaveBeenCalledTimes(1);
-    expect(unsubscribeFresh).toHaveBeenCalledTimes(1);
-    expect(fetch).toHaveBeenCalledTimes(2);
-  });
-
-  it("lets a second account reuse an endpoint after sign-out deactivates the prior row", async () => {
-    const endpoint = "https://push.example.com/reissued-endpoint";
-    const unsubscribePrior = vi.fn().mockResolvedValue(true);
-    const unsubscribeCurrent = vi.fn();
-    const fetch = vi.fn(async (_url: string, init?: RequestInit) => {
-      if (init?.method === "PUT") {
-        return {
-          ok: true,
-          json: vi.fn().mockResolvedValue({ ok: true, saved: false }),
-        };
-      }
-
-      return { ok: true };
-    });
-
-    mockSupportedBrowser({
-      permission: "granted",
-      getRegistration: vi.fn(),
-      register: vi.fn().mockResolvedValue({}),
-      ready: Promise.resolve({
-        pushManager: {
-          getSubscription: vi.fn().mockResolvedValue({
-            endpoint,
-            unsubscribe: unsubscribePrior,
-            toJSON: () => ({
-              endpoint,
-              keys: { p256dh: "prior-public-key", auth: "prior-auth-key" },
-            }),
-          }),
-          subscribe: vi.fn().mockResolvedValue({
-            endpoint,
-            unsubscribe: unsubscribeCurrent,
-            toJSON: () => ({
-              endpoint,
-              keys: { p256dh: "current-public-key", auth: "current-auth-key" },
-            }),
-          }),
-        },
-      }),
-    });
-    Object.defineProperty(globalThis, "fetch", {
-      configurable: true,
-      value: fetch,
-    });
-
-    await expect(registerBrowserPushSubscription("AQID")).resolves.toBeUndefined();
-    expect(unsubscribePrior).toHaveBeenCalledOnce();
-    expect(unsubscribeCurrent).not.toHaveBeenCalled();
-    expect(fetch).toHaveBeenLastCalledWith(
-      "/api/push/subscribe",
-      expect.objectContaining({ method: "POST" }),
-    );
+    if (post.ok) {
+      await expect(registerBrowserPushSubscription("AQID")).resolves.toBeUndefined();
+      expect(prior.unsubscribe).toHaveBeenCalledOnce();
+      expect(fresh.unsubscribe).not.toHaveBeenCalled();
+      expect(fetch).toHaveBeenLastCalledWith("/api/push/subscribe", expect.objectContaining({ method: "POST" }));
+    } else {
+      await expect(registerBrowserPushSubscription("AQID")).rejects.toThrow("Browser notification setup could not be saved.");
+      expect(prior.unsubscribe).toHaveBeenCalledTimes(1);
+      expect(fresh.unsubscribe).toHaveBeenCalledTimes(1);
+      expect(fetch).toHaveBeenCalledTimes(2);
+    }
   });
 
   it("removes a newly created browser subscription when persistence fails", async () => {
-    const unsubscribe = vi.fn().mockResolvedValue(true);
-    const subscribe = vi.fn().mockResolvedValue({
-      endpoint: "https://push.example.com/subscription",
-      unsubscribe,
-      toJSON: () => ({
-        endpoint: "https://push.example.com/subscription",
-        keys: {
-          p256dh: "public-key",
-          auth: "auth-key",
-        },
-      }),
-    });
-    const fetch = vi.fn().mockResolvedValue({ ok: false });
-
-    mockSupportedBrowser({
-      permission: "granted",
-      getRegistration: vi.fn(),
-      register: vi.fn().mockResolvedValue({}),
-      ready: Promise.resolve({
-        pushManager: {
-          getSubscription: vi.fn().mockResolvedValue(null),
-          subscribe,
-        },
-      }),
-    });
-    Object.defineProperty(globalThis, "fetch", {
-      configurable: true,
-      value: fetch,
-    });
-
-    await expect(registerBrowserPushSubscription("AQID")).rejects.toThrow(
-      "Browser notification setup could not be saved.",
-    );
-    expect(unsubscribe).toHaveBeenCalledTimes(1);
+    const created = subscription(ENDPOINT, "", vi.fn().mockResolvedValue(true));
+    mockReadyBrowser({ getSubscription: vi.fn().mockResolvedValue(null), subscribe: vi.fn().mockResolvedValue(created) }, vi.fn().mockResolvedValue({ ok: false }));
+    await expect(registerBrowserPushSubscription("AQID")).rejects.toThrow("Browser notification setup could not be saved.");
+    expect(created.unsubscribe).toHaveBeenCalledTimes(1);
   });
 });
-
-function mockSupportedBrowser(input: {
-  permission: NotificationPermission;
-  getRegistration: () => Promise<unknown>;
-  register?: (url: string) => Promise<unknown>;
-  ready?: Promise<unknown>;
-}) {
-  Object.defineProperty(globalThis, "Notification", {
-    configurable: true,
-    value: {
-      permission: input.permission,
-    },
-  });
-  Object.defineProperty(globalThis, "window", {
-    configurable: true,
-    value: {
-      Notification: {},
-      PushManager: function PushManager() {},
-    },
-  });
-  Object.defineProperty(globalThis, "navigator", {
-    configurable: true,
-    value: {
-      serviceWorker: {
-        getRegistration: input.getRegistration,
-        register: input.register,
-        ready: input.ready,
-      },
-    },
-  });
-}

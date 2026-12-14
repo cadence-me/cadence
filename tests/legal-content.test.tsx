@@ -13,10 +13,9 @@ describe("trust and legal UI content", () => {
   it("renders sparse public legal routes without adding product drift language", () => {
     const html = renderToStaticMarkup(<LegalPageContent pageKey="trust" />);
 
-    expect(html).toContain("Data boundaries");
-    expect(html).toContain("Public source and license");
-    expect(html).toContain("Limits of verification");
-    expect(html).toContain("Row Level Security scopes user-owned records");
+    for (const text of [
+      "Data boundaries", "Public source and license", "Limits of verification", "Row Level Security scopes user-owned records",
+    ]) expect(html).toContain(text);
     expect(html).toContain(
       "Cadence does not send an export to an AI provider",
     );
@@ -24,21 +23,15 @@ describe("trust and legal UI content", () => {
     expect(html).toContain("Cadence does not use Google user data to train AI models");
     expect(html).not.toContain("does not send exported behavior data to an AI provider");
     expect(html).toContain("under the repository&#x27;s MIT license");
-    expect(html).not.toContain("Manual truth");
-    expect(html).not.toContain("dashboard");
-    expect(html).not.toContain("missed status");
-    expect(html).not.toContain("expected to stay scoped");
+    for (const text of ["Manual truth", "dashboard", "missed status", "expected to stay scoped"]) expect(html).not.toContain(text);
   });
 
   it("links the legal pages together", () => {
     const html = renderToStaticMarkup(<LegalPageContent pageKey="privacy" />);
 
-    expect(html).toContain('href="/terms"');
-    expect(html).toContain('href="/privacy"');
-    expect(html).toContain('href="/trust"');
-    expect(html).toContain('href="https://cadence-me.com"');
-    expect(html).toContain("Cadence overview");
-    expect(html).toContain("delete their account in Settings");
+    for (const text of [
+      'href="/terms"', 'href="/privacy"', 'href="/trust"', 'href="https://cadence-me.com"', "Cadence overview", "delete their account in Settings",
+    ]) expect(html).toContain(text);
   });
 
   it("renders Privacy with processor, retention and separate connector disclosures", () => {
@@ -47,35 +40,24 @@ describe("trust and legal UI content", () => {
     expect(html).toContain("November 25, 2026");
     expect(html).not.toContain("draft");
     expect(html).not.toContain("not legally approved");
-    expect(html).toContain("Cadence service providers and purposes");
-    expect(html).toContain("Microsoft 365");
-    expect(html).toContain("Privacy, support, and dispute correspondence");
-    expect(html).toContain("Cadence retention periods");
-    expect(html).toContain("<table");
-    expect(html).toContain('<th scope="col"');
-    expect(html).toContain("Vercel Pro runtime logs: 1 day");
-    expect(html).toContain("Supabase Pro API and database logs: 7 days");
-    expect(html).toContain("Browser-push payloads");
-    expect(html).toContain("24-hour TTL");
-    expect(html).toContain("deleted within 30 days after account termination");
-    expect(html).toContain("Microsoft 365 mailbox retention is configured");
-    expect(html).toContain("privacy@identityscaffolding.com");
-    expect(html).toContain("California disclosures");
-    expect(html).toContain("only for people age 18 or older");
+    for (const text of [
+      "Cadence service providers and purposes", "Microsoft 365", "Privacy, support, and dispute correspondence", "Cadence retention periods",
+      "<table", '<th scope="col"', "Vercel Pro runtime logs: 1 day", "Supabase Pro API and database logs: 7 days", "Browser-push payloads",
+      "24-hour TTL", "deleted within 30 days after account termination", "Microsoft 365 mailbox retention is configured",
+      "privacy@identityscaffolding.com", "California disclosures", "only for people age 18 or older",
+    ]) expect(html).toContain(text);
     expect(html).not.toContain("does not send behavior data to an AI provider");
-    expect(html).toContain("Optional Daily Brief");
-    expect(html).toContain("each need a separate Daily Brief choice");
-    expect(html).toContain("Hevy requires Hevy Pro");
-    expect(html).toContain("Accounts above 500 workouts");
-    expect(html).toContain("not an atomic snapshot");
-    expect(html).toContain("Apple does not limit this app-specific password to Calendar");
-    expect(html).toContain("does not revoke Outlook, iCloud or Hevy access");
-    expect(html).toContain("separate Microsoft consent with Calendars.Read.");
-    expect(html).toContain("Cadence requests only event titles, times, timezone, availability, response, and calendar names");
+    for (const text of [
+      "Optional Daily Brief", "each need a separate Daily Brief choice", "Hevy requires Hevy Pro", "Accounts above 500 workouts",
+      "not an atomic snapshot", "Apple does not limit this app-specific password to Calendar", "does not revoke Outlook, iCloud or Hevy access",
+      "separate Microsoft consent with Calendars.Read.",
+      "Cadence requests only event titles, times, timezone, availability, response, and calendar names",
+    ]) expect(html).toContain(text);
     expect(html).not.toContain("Calendars.ReadBasic");
-    expect(html).toContain("Local checks do not establish public availability");
-    expect(html).toContain("retains no production prompt or briefing history");
-    expect(html).toContain("outside the tracking database, exports, synchronization and user-created backups");
+    for (const text of [
+      "Local checks do not establish public availability", "retains no production prompt or briefing history",
+      "outside the tracking database, exports, synchronization and user-created backups",
+    ]) expect(html).toContain(text);
     expect(html).not.toContain("Provider settings and published capabilities were verified");
     expect(html).toContain("Limited Use requirements");
     expect(html).toContain(
@@ -89,10 +71,9 @@ describe("trust and legal UI content", () => {
     const privacy = JSON.stringify(LEGAL_PAGES.privacy);
     const terms = JSON.stringify(LEGAL_PAGES.terms);
     for (const copy of [privacy, terms]) {
-      expect(copy).toContain("Exports and connected AI clients");
-      expect(copy).toContain("Optional Daily Brief");
-      expect(copy).toContain("Calendar data");
-      expect(copy).toContain("never shared through MCP");
+      for (const text of [
+        "Exports and connected AI clients", "Optional Daily Brief", "Calendar data", "never shared through MCP",
+      ]) expect(copy).toContain(text);
       expect(copy).not.toContain("does not send behavior data to an AI provider");
     }
     for (const disclosure of [
@@ -127,10 +108,11 @@ describe("trust and legal UI content", () => {
       "Limited Use requirements",
     ]) expect(copy).toContain(disclosure);
     const daily = LEGAL_PAGES.privacy.sections.find(({ title }) => title === "Optional Daily Brief")?.paragraphs.join(" ") ?? "";
-    expect(daily).toContain("Daily Brief and Advisor Chat read Google Calendar only through the AI features MCP connection (calendarmcp.googleapis.com)");
-    expect(daily).toContain("deterministic fit or conflict conclusions and free windows to the model");
-    expect(daily).toContain("without sending raw Google Maps durations to the model");
-    expect(daily).toContain("derived conversation summaries expire after 30 days");
+    for (const text of [
+      "Daily Brief and Advisor Chat read Google Calendar only through the AI features MCP connection (calendarmcp.googleapis.com)",
+      "deterministic fit or conflict conclusions and free windows to the model", "without sending raw Google Maps durations to the model",
+      "derived conversation summaries expire after 30 days",
+    ]) expect(daily).toContain(text);
     const processors = LEGAL_PAGES.privacy.sections.find(({ title }) => title === "Processors")?.table?.rows ?? [];
     expect(processors.find(([label]) => label === "Google Cloud Model Armor")?.join(" ")).toContain("payload logging disabled");
     expect(processors.filter(([label]) => label === "OpenAI")).toHaveLength(1);
@@ -186,10 +168,9 @@ describe("trust and legal UI content", () => {
   it("renders the approved Terms with the settled legal facts", () => {
     const html = renderToStaticMarkup(<LegalPageContent pageKey="terms" />);
 
-    expect(html).toContain("Identity Scaffolding LLC");
-    expect(html).toContain("30 N Gould St Ste R, Sheridan, WY 82801");
-    expect(html).toContain("General-purpose recordkeeping");
-    expect(html).toContain("Source license and other rights");
+    for (const text of [
+      "Identity Scaffolding LLC", "30 N Gould St Ste R, Sheridan, WY 82801", "General-purpose recordkeeping", "Source license and other rights",
+    ]) expect(html).toContain(text);
     expect(html).toContain(
       "repository license governs only material within its stated scope",
     );
@@ -205,8 +186,6 @@ describe("trust and legal UI content", () => {
   it("renders each public account-information destination from Settings", () => {
     const html = renderToStaticMarkup(<TrustAndLegalPanel />);
 
-    expect(html).toContain('href="/trust"');
-    expect(html).toContain('href="/privacy"');
-    expect(html).toContain('href="/terms"');
+    for (const text of ['href="/trust"', 'href="/privacy"', 'href="/terms"']) expect(html).toContain(text);
   });
 });

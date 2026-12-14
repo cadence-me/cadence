@@ -10,6 +10,7 @@ import type {
   AdviceRule,
   AdviceSignalInput,
 } from "../types/advice-cards";
+import { compareCodePoints } from "../text-order";
 
 /**
  * Advice matcher (advisor plan, Phase 4 workstream 4A).
@@ -83,8 +84,8 @@ export function matchAdviceCards(input: MatchAdviceCardsInput): AdviceMatch[] {
 
   return [...best.values()].sort((a, b) =>
     b.score - a.score
-    || a.card.id.localeCompare(b.card.id)
-    || (a.behaviorId ?? "").localeCompare(b.behaviorId ?? ""));
+    || compareCodePoints(a.card.id, b.card.id)
+    || compareCodePoints(a.behaviorId ?? "", b.behaviorId ?? ""));
 }
 
 function audienceFits(card: AdviceCard, account: AdviceAccountFacts): boolean {

@@ -1,14 +1,11 @@
 import { createHash } from "node:crypto";
-import { spawnSync } from "node:child_process";
-import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import path from "node:path";
 
 import { describe, expect, it } from "vitest";
 import { resolveBehaviorLogImportPreview } from "@cadence/core/resolvers/behaviorlog-import.resolver";
 import { readBehaviorLogDayNoteReviews } from "@cadence/core/resolvers/behaviorlog-day-note.resolver";
 
 import { EXPORT_TODAY, cadenceExtension, exportBundle, exportBytes, period, reviews } from "./helpers/period-portability-fixture";
+import { runReferenceValidator } from "./helpers/behaviorlog-reference-validator";
 
 /**
  * Ticket 373: Full JSON and BehaviorLog carry Periods. An account without Periods
@@ -125,18 +122,8 @@ describe("Period export (Ticket 373)", () => {
     const manifest = JSON.parse(files.find((file) => file.path === "manifest.json")!.content) as { files: { path: string; sha256: string }[] };
     const reviewFile = files.find((file) => file.path === "data/reviews.jsonl")!;
     expect(manifest.files.find((file) => file.path === reviewFile.path)!.sha256).toBe(createHash("sha256").update(reviewFile.content).digest("hex"));
-    const root = await mkdtemp(path.join(tmpdir(), "cadence-periods-"));
-    const bundlePath = path.join(root, "cadence.behaviorlog");
-    try {
-      for (const file of files) {
-        await mkdir(path.dirname(path.join(bundlePath, file.path)), { recursive: true });
-        await writeFile(path.join(bundlePath, file.path), file.content, "utf8");
-      }
-      const result = spawnSync(process.execPath, ["scripts/behaviorlog-conformance.mjs", bundlePath], { cwd: process.cwd(), encoding: "utf8" });
-      expect(result.status, result.stderr || result.stdout).toBe(0);
-      expect(result.stdout).toContain("BehaviorLog bundle valid:");
-    } finally {
-      await rm(root, { recursive: true, force: true });
-    }
+    const result = await runReferenceValidator(files);
+    expect(result.status, result.stderr || result.stdout).toBe(0);
+    expect(result.stdout).toContain("BehaviorLog bundle valid:");
   });
 });

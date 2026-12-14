@@ -22,7 +22,8 @@ How to use it:
 Coverage: the length rules from Ticket 366 and the rules beside them, the Daily Brief's
 day-note rules from Ticket 367, the Period rules from Tickets 368 to 371, the Daily Brief
 analysis thresholds, coach signals, schedule-change proposals, the free-time rule for a
-move, travel timing and leave reminders, and connector completion matching. The sets in
+move, travel timing and leave reminders, connector completion matching, the recent
+sign-in bound, and the account sync round limits from Ticket 410. The sets in
 "Not yet listed" still live only in code.
 
 ## Behavior length
@@ -82,7 +83,7 @@ the lengths (`docs/DATA_MODEL.md`, "Periods").
 
 | ID | Rule | Value | Where | Decided | What to look at |
 |---|---|---|---|---|---|
-| PER-01 | Periods one account can hold, for every writer | 500 | `PERIOD_LIMITS.perAccount`; trigger `periods_enforce_account_cap` in `supabase/migrations/20261126130000_periods.sql` (since `20261128120000`, an account sync edit of a Period the account already holds is not counted as a new one); on Cadence for Mac `MAX_PER_PROFILE` in `apps/desktop/src-tauri/src/local_store/period.rs` | Periods plan (D35), section 1 | The Period count per account; whether anyone comes near 500 |
+| PER-01 | Periods one account can hold, for every writer | 500 | `PERIOD_LIMITS.perAccount`; trigger `periods_enforce_account_cap` in `supabase/migrations/20261126130000_periods.sql` (since `20261128120000`, an account sync edit of a Period the account already holds is not counted as a new one); on Cadence for Mac `MAX_PER_PROFILE` in `crates/cadence-local-store/src/period.rs` | Periods plan (D35), section 1 | The Period count per account; whether anyone comes near 500 |
 | PER-02 | Label length | 1 to 60 characters, one line | `PERIOD_LIMITS.labelCharacters`, `normalizePeriodLabel`; check `periods_label_valid` | Periods plan (D35), section 1 | Labels at or near 60 characters |
 | PER-03 | Note length | 2,000 characters, as for a day note | `PERIOD_LIMITS.noteCharacters`, `normalizePeriodNote`; check `periods_note_valid` | Periods plan (D35), section 1 | Notes at or near the limit |
 | PER-04 | "End today" applies | first day today or earlier, and ongoing or last day after today | `resolvePeriodEndState` | Periods plan (D35), section 1 | Periods whose last day was later edited by hand to an earlier date |
@@ -229,6 +230,34 @@ Which recorded activity can complete an Occurrence (D28).
 | CON-01 | Shortest Hevy activity that can match | 5 minutes | `RECORDED_ACTIVITY_MIN_MATCH_SECONDS.hevy`, `packages/core/src/types/recorded-activity.ts` | D28.8, owner | Workouts under 5 minutes; workouts of 5 to 10 minutes that completed an Occurrence |
 | CON-02 | Selector keys on one activity | at most 32 | `RECORDED_ACTIVITY_MAX_SELECTOR_KEYS` | Implementation default | Activities that reach 32 |
 | CON-03 | Days of recorded activity one read covers | today and the 30 local days before it | `RECORDED_ACTIVITY_MAX_RANGE_DAYS` | Implementation default | Workouts older than 30 days with an Unresolved Occurrence on their day |
+
+## Account changes that need a recent sign-in
+
+How old a person's newest sign-in may be before Cadence asks them to sign in again.
+
+| ID | Rule | Value | Where | Decided | What to look at |
+|---|---|---|---|---|---|
+| AUTH-01 | Newest sign-in allowed for adding, removing or changing a sign-in method, and for deleting the account through `POST /api/account/delete` | at most 15 minutes old, and not more than 60 seconds in the future | `RECENT_SIGN_IN_SECONDS` in `lib/auth/account-sign-in-methods.ts`; `ACCOUNT_DELETION_RECENT_SIGN_IN_SECONDS` and `CLOCK_SKEW_SECONDS` in `packages/core/src/resolvers/account-deletion.resolver.ts` | Coordinator decision, November 13, 2026 (Ticket 334); Ticket 404 reuses it; the owner can change it | `reauth_required` answers that follow a sign-in a little over 15 minutes old |
+
+## Account sync rounds
+
+When an account sync round reads only what changed since the device's last sync, and when it
+runs a full round instead (D40, Ticket 410, `docs/plans/2026-12-10-incremental-delta-sync.md`).
+Rows whose "Where" says "local runtime" take effect with Ticket 410 part C; until then the
+Mac runs full rounds.
+
+| ID | Rule | Value | Where | Decided | What to look at |
+|---|---|---|---|---|---|
+| SYNC-01 | Tombstone retention before a cursor needs a full resync | 90 days | `purge_account_sync_tombstones` in `supabase/migrations/20261213120000_account_sync_change_index.sql` (called daily by `runAccountSyncMaintenance`, `lib/services/account-sync-maintenance.service.ts`) | D40 | Full rounds that follow a `resync_required` delta read after a device was offline |
+| SYNC-02 | Delta rows read before a device falls back to full | 20,000 rows or 16 MiB | `ACCOUNT_SYNC_DELTA_MAX_ROWS` and `ACCOUNT_SYNC_DELTA_MAX_BYTES` in `packages/local-runtime/src/account-sync-delta.ts` (reason `hosted_delta_large`) | D40 | Full rounds that a large catch-up caused |
+| SYNC-03 | Local change keys before a device falls back to full | 20,000 | `LOG_KEYS_LIMIT` in `crates/cadence-local-store/src/delta.rs` (`auth_read_sync_delta_context` sends no key list above it); `ACCOUNT_SYNC_LOG_KEYS_LIMIT` in `packages/local-runtime/src/account-sync-delta.ts` (reason `local_change_large`) | D40 | Full rounds after long offline editing on the Mac |
+| SYNC-04 | Working-set share of the baseline above which a full round runs | 50% | `ACCOUNT_SYNC_WORKING_SET_MAX_SHARE` in `packages/core/src/resolvers/account-sync-working-set.resolver.ts` (the planner returns `full`, reason `working_set_large`, which `packages/local-runtime/src/account-sync-delta.ts` turns into a full round) | D40 | Rounds that closed above the share; the median share of delta rounds |
+| SYNC-05 | Delta page size (default and maximum) | 2,000 and 5,000 rows | `read_account_sync_changes` in `supabase/migrations/20261213130000_account_sync_delta_contract_15.sql` | D40 | Pages per delta round |
+| SYNC-06 | Largest single transaction a delta page carries | 10,000 rows | `read_account_sync_changes` (a larger transaction, or a page over 16 MiB, answers `too_large`, which the runtime turns into a full round) | D40 | Full rounds that a large import or restore caused |
+| SYNC-07 | Hosted digest audit and local log audit cadence | 24 h (or a stored time in the future) | `ACCOUNT_SYNC_AUDIT_INTERVAL_MS` and `accountSyncAuditDue` in `packages/local-runtime/src/account-sync-delta.ts` | D40 | Audit mismatches, each of which ran one full round |
+| SYNC-08 | Delta replans after "The hosted account changed during synchronization." before a full round | 1 | `ACCOUNT_SYNC_DELTA_REPLANS` in `packages/local-runtime/src/account-sync-delta.ts` (reason `head_moved_twice`) | D40 | Full rounds that a busy web session caused |
+| SYNC-09 | Merge-induced spine expansions before a full round | 1 | `ACCOUNT_SYNC_SPINE_EXPANSIONS` in `packages/local-runtime/src/account-sync-delta.ts` (`accountSyncMergeSpineCheck` in `packages/core/src/resolvers/account-sync.resolver.ts` reports the expansion) | D40 | Full rounds with reason `merge_induced_spine_change` |
+| SYNC-10 | Row reads at r that may still grow W before a full round | 3 | `ACCOUNT_SYNC_ROW_READS` in `packages/local-runtime/src/account-sync-delta.ts` (§4.5; reason `closure_moving`) | D40 | Full rounds that local edits during a round caused |
 
 ## Not yet listed
 

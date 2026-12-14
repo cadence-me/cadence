@@ -1,5 +1,14 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
+const mocks = vi.hoisted(() => ({ authenticate: vi.fn() }));
+vi.mock("@/lib/services/google-calendar-request", () => ({
+  calendarPreflight: vi.fn(),
+  authenticateCalendarRequest: mocks.authenticate,
+  calendarResponse: (_request: Request, body: unknown, status = 200) => Response.json(body, { status }),
+}));
+
+import { GET, POST } from "@/app/api/travel/routes/route";
+import { projectTravelRouteDisplay } from "@/lib/services/travel-display.service";
 import { parseTravelRouteRefreshRequest } from "@/lib/services/travel-route-request";
 
 describe("travel route request", () => {
@@ -74,5 +83,67 @@ describe("travel route trips (Ticket 267)", () => {
       Array.from({ length: 11 }, (_, index) => ({ role: "outbound", originRef: null, destinationRef: `s${index}` }))]) {
       expect(() => parseTravelRouteRefreshRequest({ ...day, trips }), JSON.stringify(trips).slice(0, 60)).toThrow("Travel trip");
     }
+  });
+});
+
+describe("travel routes route", () => {
+  afterEach(() => { vi.unstubAllEnvs(); vi.clearAllMocks(); });
+
+  it("rejects before it reads request locations when clearance is disabled", async () => {
+    mocks.authenticate.mockResolvedValue({ user: { id: "owner" } });
+    const response = await POST(new Request("http://localhost/api/travel/routes", { method: "POST", body: "ignored" }));
+    await expect(response.json()).resolves.toMatchObject({ error: "provider_clearance_required", accountId: "owner" });
+    expect(response.status).toBe(503);
+  });
+
+  it("requires the runtime Vercel OIDC header for hosted configuration", async () => {
+    mocks.authenticate.mockResolvedValue({ user: { id: "owner" } });
+    const env = {
+      CADENCE_TRAVEL_PROVIDER_CLEARANCE: "approved",
+      CADENCE_TRAVEL_GOOGLE_AUTH_MODE: "workload_identity",
+      GOOGLE_CLOUD_PROJECT_ID: "habit-tracker-498717",
+      GOOGLE_CLOUD_WORKLOAD_IDENTITY_PROVIDER: "//iam.googleapis.com/projects/646154863146/locations/global/workloadIdentityPools/vercel-cadence/providers/cadence-production",
+      GOOGLE_CLOUD_TRAVEL_SERVICE_ACCOUNT_EMAIL: "cadence-travel@habit-tracker-498717.iam.gserviceaccount.com",
+      CADENCE_TRAVEL_VERCEL_OIDC_ISSUER: "https://oidc.vercel.com/emis-projects-4c886aeb",
+      CADENCE_TRAVEL_VERCEL_OIDC_AUDIENCE: "https://vercel.com/emis-projects-4c886aeb",
+      CADENCE_TRAVEL_VERCEL_OIDC_SUBJECT: "owner:emis-projects-4c886aeb:project:cadence:environment:production",
+      CADENCE_TRAVEL_VERCEL_OIDC_OWNER_ID: "team_BxWfRYU1gqrl6Ba6t7Vm3wp1",
+      CADENCE_TRAVEL_VERCEL_OIDC_PROJECT_ID: "prj_9tZKRXZ6IdT56ZLKVSmoJH5AAYhs",
+      CADENCE_TRAVEL_VERCEL_OIDC_ENVIRONMENT: "production",
+    };
+    for (const [name, value] of Object.entries(env)) vi.stubEnv(name, value);
+    const missing = await GET(new Request("http://localhost/api/travel/routes"));
+    await expect(missing.json()).resolves.toMatchObject({ configured: false });
+    const present = await GET(new Request("http://localhost/api/travel/routes", { headers: { "x-vercel-oidc-token": "request-token" } }));
+    await expect(present.json()).resolves.toMatchObject({ configured: true });
+  });
+});
+
+describe("travel route display projection", () => {
+  const leg = (durationSeconds: number, arrivalAt: string, warnings: string[]) => ({
+    state: "current" as const, reason: null,
+    estimate: { durationSeconds, departureAt: "2026-09-22T12:00:00Z", arrivalAt, warnings, fallback: false, attribution: "Google Maps", observedAt: "2026-09-22T12:00:00Z", expiresAt: "2026-09-22T12:05:00Z" },
+    leg: {
+      id: "leg", role: "outbound" as const, journeyRef: "journey", originCommitmentRef: null, destinationCommitmentRef: "event", mode: "walking" as const, readyAt: "2026-09-22T12:00:00Z",
+      provenance: { originRef: "device", originSource: "device" as const, originRevision: "one", destinationRef: "event", destinationSource: "calendar" as const, destinationRevision: "two", grantRevision: "three" },
+    },
+  });
+  const released = { version: "1.0" as const, journeyRef: "journey", segments: [], occupiedSpans: [], collisions: [], completeTrip: false, finalAvailabilityAt: null };
+
+  it("removes route request coordinates and place IDs", () => {
+    const result = projectTravelRouteDisplay({ ...released, modelProjection: null, legs: [leg(60, "2026-09-22T12:01:00Z", [])] });
+    expect(JSON.stringify(result)).not.toContain("latitude");
+    expect(JSON.stringify(result)).not.toContain("placeId");
+  });
+
+  it("adds only new fields, so a released Mac build reads the response unchanged", () => {
+    const late = leg(1800, "2026-09-22T12:30:00Z", ["Estimated arrival is after the planned arrival time."]);
+    const unknownLegs = [{ role: "return" as const, originCommitmentRef: "event", destinationCommitmentRef: null, reason: "return_base_missing" as const }];
+    const result = projectTravelRouteDisplay({ ...released, modelProjection: null, unknownLegs, legs: [{ ...late, late: true }] });
+    expect(result).toEqual({ ...released, unknownLegs, legs: [{ ...late, late: true }] });
+    // Every field the released client reads keeps its shape and meaning; the state set is unchanged.
+    expect(result.version).toBe("1.0");
+    expect(result.legs[0]).toMatchObject(late);
+    expect(projectTravelRouteDisplay({ ...released, modelProjection: null, legs: [] }).unknownLegs).toEqual([]);
   });
 });

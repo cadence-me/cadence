@@ -1,27 +1,30 @@
 // @vitest-environment jsdom
 import { act } from "react";
-import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { DailyBriefSettings } from "@cadence/core/types/daily-brief";
 import type { ExternalEventSnapshotV1 } from "@cadence/core/types/external-event";
 
+import { DailyBriefSettingsPanel } from "@/components/briefing/DailyBriefSettingsPanel";
 import { GoogleCalendarPanel } from "@/components/settings/GoogleCalendarPanel";
+import { calendarCallbackMessage } from "@/components/settings/WebGoogleCalendarPanel";
 import { SETTINGS_SAVED, SETTINGS_SAVING, SETTINGS_UNDONE } from "@/components/settings/settings-result";
-import type { CalendarConnectionView, CalendarListEntry, CalendarPreferences } from "@/lib/types/google-calendar";
-import type { GoogleCalendarCoordinator } from "@/lib/ui/google-calendar";
+import { DEFAULT_CALENDAR_PREFERENCES, type CalendarConnectionView, type CalendarListEntry, type CalendarPreferences } from "@/lib/types/google-calendar";
+import type { DailyBriefClient } from "@/lib/ui/daily-brief";
+import type { GoogleCalendarAiConnectionView, GoogleCalendarCoordinator } from "@/lib/ui/google-calendar";
+import { googleCalendarDualSectionState, settingsSectionLoad } from "@/lib/ui/settings-sections";
+import { createDomMount, findButton, flush, type DomMount } from "./helpers/dom-test-harness";
 
+let view: DomMount;
 let container: HTMLDivElement;
-let root: Root;
+const root = { render: (node: React.ReactNode) => view.root.render(node) };
 
 beforeEach(() => {
-  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
-  container = document.createElement("div");
-  document.body.append(container);
-  root = createRoot(container);
+  view = createDomMount();
+  container = view.container;
 });
 
 afterEach(async () => {
-  await act(() => root.unmount());
-  container.remove();
+  await view.unmount();
   vi.restoreAllMocks();
 });
 
@@ -35,6 +38,11 @@ async function render(coordinator: GoogleCalendarCoordinator) {
   await vi.waitFor(() => expect(container.textContent).toContain("Work"));
 }
 
+async function renderAsync(element: React.ReactElement) {
+  await view.render(element);
+  await flush();
+}
+
 function checkbox(label: string) {
   const element = [...container.querySelectorAll("label")].find((node) => node.textContent?.includes(label))?.querySelector<HTMLInputElement>("input");
   if (!element) throw new Error(`Missing checkbox: ${label}`);
@@ -42,7 +50,7 @@ function checkbox(label: string) {
 }
 
 function button(label: string) {
-  const element = [...container.querySelectorAll("button")].find((node) => node.textContent?.trim() === label);
+  const element = findButton(container, label);
   if (!element) throw new Error(`Missing button: ${label}`);
   return element;
 }
@@ -288,5 +296,291 @@ describe("GoogleCalendarPanel", () => {
     await act(() => button("Reconnect Google Calendar").click());
     await vi.waitFor(() => expect(container.textContent).toContain("Google Calendar could not start connecting. Try again."));
     expect(container.textContent).not.toContain("raw OAuth provider detail");
+  });
+});
+
+describe("GoogleCalendarPanel autosave", () => {
+  it("persists a calendar setting changed during the previous save's calendar reload", async () => {
+    let stored = DEFAULT_CALENDAR_PREFERENCES;
+    const current = (): CalendarConnectionView => ({ accountId: "account", status: "connected", generation: 1, selectionRevision: 1, preferences: stored });
+    const listCalendars = vi.fn<GoogleCalendarCoordinator["listCalendars"]>().mockResolvedValue([]);
+    const adapter: GoogleCalendarCoordinator = {
+      getConnection: async () => current(), listCalendars,
+      savePreferences: async (preferences: CalendarPreferences) => { stored = preferences; return current(); },
+      beginConnect: vi.fn(), refreshEvents: vi.fn(), disconnect: vi.fn(),
+    };
+    await view.render(<GoogleCalendarPanel coordinator={adapter} refreshRange={{ startLocalDate: "2026-05-01", endLocalDate: "2026-05-08" }} />);
+    const reload = Promise.withResolvers<readonly []>();
+    listCalendars.mockImplementationOnce(() => reload.promise);
+    await act(async () => checkbox("Show Google Calendar events").click());
+    expect(stored.visible).toBe(false);
+    expect(listCalendars).toHaveBeenCalledTimes(2);
+    await act(async () => checkbox("Show all-day Google Calendar events").click());
+    await act(async () => reload.resolve([]));
+    expect(stored).toMatchObject({ visible: false, showAllDay: false });
+  });
+});
+
+describe("web Calendar callback messages", () => {
+  it("maps callback codes to fixed guidance and drops unrecognized callback text", () => {
+    expect(calendarCallbackMessage("same_account_required")).toContain("same Google account");
+    expect(calendarCallbackMessage("consent_denied")).toContain("permission was not granted");
+    expect(calendarCallbackMessage("reconnect_required")).toContain("Reconnect");
+    expect(calendarCallbackMessage("provider raw error")).toBeUndefined();
+  });
+});
+
+const RANGE = { startLocalDate: "2026-11-25", endLocalDate: "2026-12-02", timezone: "America/New_York" } as const;
+
+const CALENDARS: readonly CalendarListEntry[] = [
+  { id: "primary", name: "Primary", timezone: "America/New_York", primary: true, selected: true, accessRole: "owner" },
+  { id: "work", name: "Work", timezone: "America/New_York", primary: false, selected: false, accessRole: "writer" },
+];
+
+function makeView(
+  status: CalendarConnectionView["status"],
+  selectedCalendarIds: string[] = [],
+  extra: Partial<GoogleCalendarAiConnectionView> = {},
+): GoogleCalendarAiConnectionView {
+  return {
+    accountId: "user-1",
+    status,
+    generation: 1,
+    selectionRevision: 1,
+    preferences: { selectedCalendarIds, hiddenCalendarIds: [], visible: true, showAllDay: true },
+    ...extra,
+  };
+}
+
+function makeDualCoordinator(options: Readonly<{
+  timeline: CalendarConnectionView;
+  ai: GoogleCalendarAiConnectionView;
+  syncResult?: Readonly<{ view: CalendarConnectionView; hiddenCalendarsSkipped: number }>;
+}>): GoogleCalendarCoordinator {
+  return {
+    getConnection: vi.fn(async () => options.timeline),
+    beginConnect: vi.fn(async () => {}),
+    listCalendars: vi.fn(async () => CALENDARS),
+    savePreferences: vi.fn(async (preferences) => ({ ...options.timeline, preferences })),
+    refreshEvents: vi.fn(async () => { throw new Error("unused"); }),
+    disconnect: vi.fn(async () => ({ view: makeView("disconnected"), revocationFailed: false })),
+    ai: {
+      getConnection: vi.fn(async () => options.ai),
+      beginConnect: vi.fn(async () => {}),
+      listCalendars: vi.fn(async () => CALENDARS),
+      savePreferences: vi.fn(async (preferences) => ({ ...options.ai, preferences })),
+      syncFromTimeline: vi.fn(async () => options.syncResult ?? {
+        view: makeView("connected", options.timeline.preferences.selectedCalendarIds),
+        hiddenCalendarsSkipped: 0,
+      }),
+      disconnect: vi.fn(async () => ({ view: makeView("disconnected"), revocationFailed: false })),
+    },
+  };
+}
+
+describe("googleCalendarDualSectionState (Q6 status pills)", () => {
+  it("reports Not connected, Timeline only, AI only, Timeline & AI, and Needs reconnection", () => {
+    const disc = settingsSectionLoad(makeView("disconnected"), false);
+    const conn = settingsSectionLoad(makeView("connected", ["primary"]), false);
+    const reconn = settingsSectionLoad(makeView("reconnect_required"), false);
+
+    expect(googleCalendarDualSectionState(disc, disc)).toEqual({ text: "Not connected", on: false, attention: false });
+    expect(googleCalendarDualSectionState(conn, disc)).toEqual({ text: "Timeline only", on: true, attention: false });
+    expect(googleCalendarDualSectionState(disc, conn)).toEqual({ text: "AI only", on: true, attention: false });
+    expect(googleCalendarDualSectionState(conn, conn)).toEqual({ text: "Timeline & AI", on: true, attention: false });
+    expect(googleCalendarDualSectionState(conn, reconn)).toEqual({ text: "Needs reconnection", on: true, attention: true });
+    expect(googleCalendarDualSectionState(reconn, disc)).toEqual({ text: "Needs reconnection", on: true, attention: true });
+  });
+});
+
+describe("GoogleCalendarPanel dual-grant UX (Q3, Q4, Q6)", () => {
+  it("renders collapsed AI pills picker with simple checkboxes only (no Visible on Timeline)", async () => {
+    const coordinator = makeDualCoordinator({
+      timeline: makeView("connected", ["primary"]),
+      ai: makeView("connected", ["primary"]),
+    });
+
+    await renderAsync(<GoogleCalendarPanel coordinator={coordinator} refreshRange={RANGE} />);
+
+    const aiPicker = container.querySelector<HTMLElement>("[data-testid='ai-calendar-picker']")!;
+    expect(aiPicker).toBeTruthy();
+    expect(aiPicker.textContent).toContain("Primary");
+    expect(aiPicker.querySelectorAll("input[type='checkbox']")).toHaveLength(0);
+
+    const toggleBtn = Array.from(aiPicker.querySelectorAll("button")).find((b) => b.textContent === "Change calendars")!;
+    await act(async () => { toggleBtn.click(); });
+
+    expect(aiPicker.querySelectorAll("input[type='checkbox']")).toHaveLength(2);
+    expect(aiPicker.textContent).not.toMatch(/Visible on Timeline/i);
+  });
+
+  it("shows one-time hidden-calendar seeding note when aiHiddenSkipped > 0", async () => {
+    const coordinator = makeDualCoordinator({
+      timeline: makeView("connected", ["primary"]),
+      ai: makeView("connected", ["primary"]),
+    });
+
+    await renderAsync(<GoogleCalendarPanel coordinator={coordinator} refreshRange={RANGE} aiHiddenSkipped={2} />);
+
+    const note = container.querySelector<HTMLElement>("[data-testid='google-calendar-hidden-skipped-note']")!;
+    expect(note).toBeTruthy();
+    expect(note.textContent).toContain("2 hidden Google calendars could not be copied automatically.");
+  });
+
+  it("shows quiet drift hint and one-click Sync to AI when Timeline and AI selections differ", async () => {
+    const coordinator = makeDualCoordinator({
+      timeline: makeView("connected", ["primary", "work"]),
+      ai: makeView("connected", ["primary"]),
+    });
+
+    await renderAsync(<GoogleCalendarPanel coordinator={coordinator} refreshRange={RANGE} />);
+
+    const hint = container.querySelector<HTMLElement>("[data-testid='google-calendar-drift-hint']")!;
+    expect(hint).toBeTruthy();
+    expect(hint.textContent).toContain("AI features use a separate selection (1 calendar).");
+
+    const syncBtn = Array.from(hint.querySelectorAll("button")).find((b) => b.textContent === "Sync to AI")!;
+    await act(async () => { syncBtn.click(); });
+    expect(coordinator.ai?.syncFromTimeline).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows chained Step 2 prompt when Timeline just connected and AI is enabled", async () => {
+    const coordinator = makeDualCoordinator({
+      timeline: makeView("connected", ["primary"]),
+      ai: makeView("disconnected"),
+    });
+
+    await renderAsync(
+      <GoogleCalendarPanel
+        coordinator={coordinator}
+        refreshRange={RANGE}
+        callbackMessage="Google Calendar connected. Choose the calendars Cadence can show."
+        aiEnabled
+      />,
+    );
+
+    const step2 = container.querySelector<HTMLElement>("[data-testid='google-calendar-step2-prompt']")!;
+    expect(step2).toBeTruthy();
+    expect(step2.textContent).toMatch(/Step 2/i);
+    expect(Array.from(step2.querySelectorAll("button")).some((b) => b.textContent === "Connect Google Calendar for AI")).toBe(true);
+  });
+
+  it("shows exact affectedChatCount warning on AI disconnect confirmation (Q4)", async () => {
+    const coordinator = makeDualCoordinator({
+      timeline: makeView("connected", ["primary"]),
+      ai: makeView("connected", ["primary"], { affectedChatCount: 3 }),
+    });
+
+    await renderAsync(<GoogleCalendarPanel coordinator={coordinator} refreshRange={RANGE} />);
+
+    const disconnectBtn = Array.from(container.querySelectorAll("button")).find((b) => b.textContent === "Disconnect Google Calendar for AI")!;
+    await act(async () => { disconnectBtn.click(); });
+
+    expect(container.textContent).toContain(
+      "Disconnecting removes 3 conversations that used Google Calendar and clears Undo for changes made in them; your completed schedule changes stay.",
+    );
+  });
+});
+
+describe("DailyBriefSettingsPanel dual-grant & longitudinal review UX (Q2, Q6)", () => {
+  function makeSettings(overrides: Partial<DailyBriefSettings> = {}): DailyBriefSettings {
+    return {
+      accountRef: "acct-1",
+      available: true,
+      enabled: true,
+      useConnectedSources: true,
+      excludedSources: { googleCalendar: false, outlookCalendar: false, icloudCalendar: false, hevy: false },
+      sourceStatus: { googleCalendar: "not_connected", outlookCalendar: "not_connected", icloudCalendar: "not_connected", hevy: "not_connected" },
+      includeCalendar: false,
+      includeNotes: true,
+      includeReminderHistory: true,
+      revision: 1,
+      localDate: "2026-11-25",
+      timezone: "America/New_York",
+      ai: { approved: true, tipsEnabled: true, chatEnabled: true },
+      timelineGoogleCalendarConnected: true,
+      longitudinalCalendarReviewEnabled: false,
+      longitudinalCalendarReviewCadence: "weekly",
+      ...overrides,
+    };
+  }
+
+  it("shows compact inline Connect Google Calendar for AI shortcut only when Timeline connected and AI not", async () => {
+    const onConnect = vi.fn();
+    const client: DailyBriefClient = {
+      preferences: vi.fn(async () => makeSettings()),
+      updatePreferences: vi.fn(async () => makeSettings()),
+      requestBrief: vi.fn(async () => ({ state: "already_attempted" as const })),
+    };
+
+    await renderAsync(<DailyBriefSettingsPanel client={client} onConnectGoogleCalendarAi={onConnect} />);
+
+    const shortcut = container.querySelector<HTMLElement>("[data-testid='ai-connect-google-calendar-shortcut']")!;
+    expect(shortcut).toBeTruthy();
+    const btn = Array.from(shortcut.querySelectorAll("button")).find((b) => b.textContent === "Connect Google Calendar for AI")!;
+    await act(async () => { btn.click(); });
+    expect(onConnect).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows Manage in Connected sources link under Choose sources and hides shortcut when AI is connected", async () => {
+    const client: DailyBriefClient = {
+      preferences: vi.fn(async () => makeSettings({
+        sourceStatus: { googleCalendar: "ready", outlookCalendar: "not_connected", icloudCalendar: "not_connected", hevy: "not_connected" },
+      })),
+      updatePreferences: vi.fn(async () => makeSettings()),
+      requestBrief: vi.fn(async () => ({ state: "already_attempted" as const })),
+    };
+
+    await renderAsync(<DailyBriefSettingsPanel client={client} />);
+
+    expect(container.querySelector("[data-testid='ai-connect-google-calendar-shortcut']")).toBeNull();
+    const manageLink = Array.from(container.querySelectorAll("a")).find((a) => a.textContent === "Manage in Connected sources")!;
+    expect(manageLink).toBeTruthy();
+    expect(manageLink.getAttribute("href")).toBe("#connector-google_calendar");
+  });
+
+  it("renders longitudinal calendar-load review opt-in toggle and saves cadence", async () => {
+    const updatePreferences = vi.fn(async () => makeSettings({ longitudinalCalendarReviewEnabled: true, longitudinalCalendarReviewCadence: "weekly" }));
+    const client: DailyBriefClient = {
+      preferences: vi.fn(async () => makeSettings()),
+      updatePreferences,
+      requestBrief: vi.fn(async () => ({ state: "already_attempted" as const })),
+    };
+
+    await renderAsync(<DailyBriefSettingsPanel client={client} />);
+
+    const section = container.querySelector<HTMLElement>("[data-testid='longitudinal-calendar-review-section']")!;
+    const toggle = section.querySelector<HTMLInputElement>("input[type='checkbox']")!;
+    expect(toggle.checked).toBe(false);
+
+    await act(async () => { toggle.click(); });
+    expect(updatePreferences).toHaveBeenCalledWith(expect.objectContaining({
+      longitudinalCalendarReviewEnabled: true,
+      longitudinalCalendarReviewCadence: "weekly",
+    }));
+  });
+
+  it("refreshes immediately when cadence:google-calendar-ai-changed fires", async () => {
+    const preferences = vi.fn()
+      .mockResolvedValueOnce(makeSettings())
+      .mockResolvedValueOnce(makeSettings({
+        sourceStatus: { googleCalendar: "ready", outlookCalendar: "not_connected", icloudCalendar: "not_connected", hevy: "not_connected" },
+      }));
+    const client: DailyBriefClient = {
+      preferences,
+      updatePreferences: vi.fn(async () => makeSettings()),
+      requestBrief: vi.fn(async () => ({ state: "already_attempted" as const })),
+    };
+
+    await renderAsync(<DailyBriefSettingsPanel client={client} />);
+    expect(container.querySelector("[data-testid='ai-connect-google-calendar-shortcut']")).toBeTruthy();
+
+    await act(async () => {
+      window.dispatchEvent(new Event("cadence:google-calendar-ai-changed"));
+      await Promise.resolve();
+    });
+
+    expect(preferences).toHaveBeenCalledTimes(2);
+    expect(container.querySelector("[data-testid='ai-connect-google-calendar-shortcut']")).toBeNull();
   });
 });

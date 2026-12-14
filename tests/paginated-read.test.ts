@@ -5,10 +5,7 @@ import { readAllPostgrestRows } from "@/lib/db/paginated-read";
 describe("readAllPostgrestRows", () => {
   it("reads fixed-size pages until a short final page and preserves query order", async () => {
     const ranges: Array<[number, number]> = [];
-    const pages = [
-      response([row("a"), row("b")]),
-      response([row("c")]),
-    ];
+    const pages = [response([row("a"), row("b")]), response([row("c")])];
 
     const rows = await readAllPostgrestRows({
       label: "test rows",
@@ -70,10 +67,7 @@ describe("readAllPostgrestRows", () => {
 
   it("rejects duplicate page behavior as non-advancing", async () => {
     const fullPage = [row("a"), row("b")];
-    const range = vi
-      .fn()
-      .mockResolvedValueOnce(response(fullPage))
-      .mockResolvedValueOnce(response(fullPage));
+    const range = vi.fn().mockResolvedValueOnce(response(fullPage)).mockResolvedValueOnce(response(fullPage));
 
     await expect(
       readAllPostgrestRows<{ id: string }>({
@@ -83,9 +77,7 @@ describe("readAllPostgrestRows", () => {
         getRowKey: (value) => value.id,
         createQuery: () => ({ range }),
       }),
-    ).rejects.toThrow(
-      "Test rows pagination did not advance because a duplicate row was returned.",
-    );
+    ).rejects.toThrow("Test rows pagination did not advance because a duplicate row was returned.");
   });
 
   it("throws clearly when another page would exceed the absolute ceiling", async () => {
@@ -102,9 +94,7 @@ describe("readAllPostgrestRows", () => {
         getRowKey: (value) => value.id,
         createQuery: () => ({ range }),
       }),
-    ).rejects.toThrow(
-      "Restore graph rows exceed Cadence's absolute read ceiling of 2 rows.",
-    );
+    ).rejects.toThrow("Restore graph rows exceed Cadence's absolute read ceiling of 2 rows.");
   });
 });
 

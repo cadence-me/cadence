@@ -40,6 +40,7 @@ import type { OccurrenceStatus } from "../types/database";
 import { behaviorLogScheduleIdentity, collectBehaviorLogPortability } from "../services/behaviorlog-preservation";
 import { parseArchiveNotes } from "./archive-note.resolver";
 import type { Json } from "../types/json";
+import { compareCodePoints, comparePinnedEnglishOrder } from "../text-order";
 
 const BEHAVIORLOG_FORMAT = "behaviorlog.bundle";
 const BEHAVIORLOG_SUPPORTED_SCHEMA_VERSIONS = [
@@ -2192,9 +2193,7 @@ function limitRunningTimeSessions(
 
   for (const sessions of runningByOccurrence.values()) {
     sessions.sort((left, right) =>
-      `${left.startedAtUtc}:${left.externalId}`.localeCompare(
-        `${right.startedAtUtc}:${right.externalId}`,
-      ),
+      compareCodePoints(`${left.startedAtUtc}:${left.externalId}`, `${right.startedAtUtc}:${right.externalId}`),
     );
 
     for (const session of sessions.slice(1)) {
@@ -4759,7 +4758,7 @@ export function createBehaviorLogImportBundleFingerprint(
 ): string {
   return sha256(
     [...files]
-      .sort((left, right) => left.path.localeCompare(right.path))
+      .sort((left, right) => comparePinnedEnglishOrder(left.path, right.path))
       .map((file) => [file.path, sha256(file.content), ""].join("\0"))
       .join(""),
   );
@@ -4914,7 +4913,7 @@ function countInterventionsBy<T>(
 
   return [...counts.entries()]
     .map(([value, count]) => ({ value, count }))
-    .sort((left, right) => String(left.value).localeCompare(String(right.value)));
+    .sort((left, right) => compareCodePoints(String(left.value), String(right.value)));
 }
 
 function summarizeDayGroups(
@@ -4970,13 +4969,13 @@ function summarizeDayGroups(
   }
 
   return [...groups.values()].sort((left, right) => {
-    const dateComparison = left.localDate.localeCompare(right.localDate);
+    const dateComparison = compareCodePoints(left.localDate, right.localDate);
 
     if (dateComparison !== 0) {
       return dateComparison;
     }
 
-    return left.timezone.localeCompare(right.timezone);
+    return compareCodePoints(left.timezone, right.timezone);
   });
 }
 
@@ -6071,7 +6070,7 @@ function compareStatusEventPlans(
     return recordedComparison;
   }
 
-  return left.externalId.localeCompare(right.externalId);
+  return compareCodePoints(left.externalId, right.externalId);
 }
 
 function behaviorIdentity(title: string, category: string | null): string {

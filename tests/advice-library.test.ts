@@ -1,9 +1,18 @@
+import fs from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 import document from "@/packages/core/src/data/advice-library.json";
+import referenceDocument from "@/packages/core/src/data/briefing-references.json";
 import { ADVICE_CARDS, ADVICE_SOURCES, adviceSourceFor, fillQuipSeed, parseAdviceLibrary, quipSeedsFor } from "@cadence/core/services/advice-library";
-import { BRIEFING_REFERENCES } from "@cadence/core/services/briefing-references";
-import { ADVICE_SIGNAL_FACTS, ADVICE_SIGNAL_KINDS_V1, ADVICE_SIGNAL_KINDS_V2 } from "@cadence/core/types/advice-cards";
+import { BRIEFING_REFERENCES, BRIEFING_REFERENCE_VERSION, parseBriefingReferenceCatalog, selectBriefingReferences } from "@cadence/core/services/briefing-references";
+import { ADVICE_SIGNAL_FACTS, ADVICE_SIGNAL_KINDS_V1, ADVICE_SIGNAL_KINDS_V2, type AdviceAccountFacts, type AdviceCard, type AdviceSignalInput } from "@cadence/core/types/advice-cards";
+import { matchAdviceCards } from "@cadence/core/resolvers/advice-matcher.resolver";
+import { advisorTipLink } from "@cadence/core/types/advisor-tips";
+import type { TipHistory, TipToWrite } from "@/lib/db/advisor-tips.repo";
+import { chooseTipMatches, visitAdvisorTips, withOffers, type TipSetup, type TipVisitPort } from "@/lib/services/advisor-tips-job.service";
+import { advisorLinkAction, behaviorEditHref, parseBehaviorEditTarget } from "@/lib/ui/advisor";
+import { searchAdviceCards } from "@/lib/services/chat/chat-advice";
 
 // Advisor plan Phase 4, workstream 4A: the card schema, its validator and the shipped content.
 
@@ -222,5 +231,190 @@ describe("card offers (one-tap changes)", () => {
       expect(card.quip_seeds.some((seed) => seed.includes("?")), card.id).toBe(false);
       expect(card.revision, card.id).toBeGreaterThanOrEqual(1);
     }
+  });
+});
+
+describe("briefing references", () => {
+  it("uses the editable reference document and rejects ambiguous or malformed catalog edits", () => {
+    expect(parseBriefingReferenceCatalog(referenceDocument)).toEqual({ version: BRIEFING_REFERENCE_VERSION, references: BRIEFING_REFERENCES });
+    const source = referenceDocument.references[0];
+    for (const change of [{ kind: "proof" }, { status: "published" }, { reviewedAt: "2026-02-30" },
+      { url: "javascript:alert(1)" }, { revision: "" }, { limitations: "" }, { prompt: "unrecognized field" }]) {
+      expect(() => parseBriefingReferenceCatalog({ ...referenceDocument, references: [{ ...source, ...change }] })).toThrow("invalid_reference_catalog");
+    }
+    expect(() => parseBriefingReferenceCatalog({ ...referenceDocument, references: [source, source] })).toThrow("invalid_reference_catalog");
+    expect(() => parseBriefingReferenceCatalog({ ...referenceDocument, version: "" })).toThrow("invalid_reference_catalog");
+    expect(() => parseBriefingReferenceCatalog({ ...referenceDocument, references: null })).toThrow("invalid_reference_catalog");
+  });
+
+  it("bounds curated references and reports missing, withdrawn, unsuitable and oversized sources", () => {
+    const source = BRIEFING_REFERENCES[0];
+    expect(selectBriefingReferences([]).included).toEqual([]);
+    expect(selectBriefingReferences([source.id]).included).toEqual([source]);
+    expect(selectBriefingReferences(["missing"]).omissions[0].reason).toBe("missing");
+    for (const [change, reason] of [[{status: "withdrawn"}, "withdrawn"], [{url: "javascript:alert(1)"}, "unsuitable"], [{summary: "x".repeat(8193)}, "byte_limit"]] as const) {
+      expect(selectBriefingReferences([source.id], [{...source, ...change}]).omissions[0].reason).toBe(reason);
+    }
+    expect(() => selectBriefingReferences(["1", "2", "3", "4", "5"])).toThrow();
+    expect(() => selectBriefingReferences([source.id, source.id])).toThrow();
+  });
+});
+
+// Advisor plan Phase 5 (5A): chat's search_advice reads only reviewed cards.
+describe("search_advice", () => {
+  const reviewed = (card: AdviceCard): AdviceCard => ({ ...card, status: "active", reviewer: "owner", reviewed_at: "2026-11-20T00:00:00Z" });
+  // Any library card works: the query is its own advice sentence.
+  const plan = ADVICE_CARDS[0];
+  const query = plan.advice;
+
+  it("finds a reviewed card by its words and returns its finding and source", () => {
+    const result = searchAdviceCards(query, [reviewed(plan)]);
+    expect(result.cards).toHaveLength(1);
+    expect(result.cards[0]).toMatchObject({ id: plan.id, advice: plan.advice, finding: plan.evidence.claim, action: plan.action });
+    expect(result.note).toBeUndefined();
+  });
+
+  it("never returns a card the owner has not reviewed", () => {
+    expect(searchAdviceCards(query, [{ ...plan, status: "draft", reviewer: null, reviewed_at: null }]).cards).toEqual([]);
+    expect(searchAdviceCards(query, [{ ...reviewed(plan), status: "withdrawn" }]).cards).toEqual([]);
+  });
+
+  it("says there is no research when nothing matches", () => {
+    const result = searchAdviceCards("intermittent fasting ketones", ADVICE_CARDS.map(reviewed));
+    expect(result.cards).toEqual([]);
+    expect(result.note).toMatch(/no research/);
+    expect(searchAdviceCards("the and", ADVICE_CARDS.map(reviewed)).cards).toEqual([]);
+  });
+
+  it("returns at most three cards, best match first", () => {
+    const result = searchAdviceCards(ADVICE_CARDS.slice(0, 4).map((card) => card.advice).join(" "), ADVICE_CARDS.map(reviewed));
+    expect(result.cards.length).toBeLessThanOrEqual(3);
+    expect(result.cards.length).toBeGreaterThan(0);
+  });
+});
+
+// Ticket 385 (D37): the alongside advice card was reviewed and activated by the owner
+// (2026-11-28), with migration 20261126240000 allowing link_target 'alongside'.
+
+const CARD_ID = "do-it-during-something-else";
+const TODAY = "2026-11-25";
+const shipped = ADVICE_CARDS.find((card) => card.id === CARD_ID)!;
+const draftCopy: AdviceCard = { ...shipped, status: "draft", reviewer: null, reviewed_at: null };
+
+const ACCOUNT: AdviceAccountFacts = {
+  account_age_days: 60, active_behaviors: 2, behaviors_with_window: 0, behaviors_with_set_time: 2,
+  behaviors_without_length: 0, behaviors_without_place: 0, morning_items: 2, afternoon_items: 0, evening_items: 0,
+  max_items_same_hour: 1, behaviors_created_last_14_days: 0,
+};
+
+// The rows coach-signals version 4 writes (coach-signals-v2.resolver.ts, setupGaps).
+const OPEN: AdviceSignalInput = { id: "11", kind: "setup_gaps", behaviorId: "b-stretch", facts: { missing_length: false, missing_place: false, alongside_unanswered: true } };
+const ANSWERED: AdviceSignalInput = { id: "12", kind: "setup_gaps", behaviorId: "b-gym", facts: { missing_length: true, missing_place: false, alongside_unanswered: false } };
+const VERSION_3: AdviceSignalInput = { id: "13", kind: "setup_gaps", behaviorId: "b-read", facts: { missing_length: true, missing_place: true } };
+const ACCOUNT_ROW: AdviceSignalInput = { id: "14", kind: "setup_gaps", behaviorId: null, facts: { active_behaviors: 3, without_length: 0, without_place: 0, without_alongside_answer: 1 } };
+
+const SETUP: TipSetup = {
+  behaviors: [
+    { id: "b-gym", createdAt: "2026-08-01T10:00:00Z", timezone: "UTC", active: true, hasLength: true, hasPlace: true, alongsideQuestionOpen: false },
+    { id: "b-stretch", createdAt: "2026-08-01T10:00:00Z", timezone: "UTC", active: true, hasLength: true, hasPlace: true, alongsideQuestionOpen: true },
+  ],
+  occurrences: [],
+  titles: new Map([["b-gym", "Gym"], ["b-stretch", "Stretch"]]),
+};
+const NO_HISTORY: TipHistory = { tips: [], suppressedCardIds: [] };
+const SETTING = { model: "openai/gpt-5.6-luna", reasoning: "low", maxOutputTokens: 1000, timeoutMs: 20_000 } as const;
+
+/** A tip run with no model budget, so the cards' own lines are written. */
+function tipPort(): { port: TipVisitPort; written: TipToWrite[] } {
+  const written: TipToWrite[] = [];
+  const port: TipVisitPort = {
+    startRun: async () => ({ runId: "run-1", localDate: TODAY }),
+    settings: async () => ({ tipsOn: true, notesAllowed: false, reminderHistoryAllowed: true }),
+    signals: async () => [OPEN, ACCOUNT_ROW],
+    setup: async () => SETUP,
+    history: async () => NO_HISTORY,
+    notes: async () => [],
+    reserve: async () => ({ allowed: false }),
+    settle: async () => undefined,
+    generate: async () => ({ tips: [] }),
+    async write(_runId, tips) { written.push(...tips); return tips.length; },
+    storeContent: async () => undefined,
+    finishRun: async () => undefined,
+  };
+  return { port, written };
+}
+
+describe("the alongside advice card as shipped", () => {
+  it("is an active, owner-reviewed card", () => {
+    expect(parseAdviceLibrary(document).cards.find((card) => card.id === CARD_ID)).toEqual(shipped);
+    expect(shipped).toMatchObject({ status: "active", reviewer: "Emi", reviewed_at: "2026-11-28", revision: 1, audience: "any_account" });
+    expect(shipped.offer).toEqual({ kind: "open", target: "alongside" });
+    expect(shipped.applies_when).toEqual([{ signal: "setup_gaps", scope: "behavior", facts: [{ fact: "alongside_unanswered", op: "eq", value: true }] }]);
+  });
+
+  it("rests on Milkman, Minson and Volpp (2014) with the ticket's quote, word for word", () => {
+    const source = ADVICE_SOURCES.find((entry) => entry.id === shipped.evidence.source_id)!;
+    expect(source).toMatchObject({ doi: "10.1287/mnsc.2013.1784", url: "https://doi.org/10.1287/mnsc.2013.1784", year: 2014, kind: "randomized_trial" });
+    expect(shipped.evidence).toMatchObject({ kind: "randomized_trial", strength: "limited", locator: "Abstract" });
+    const ticket = fs.readFileSync(path.resolve(__dirname, "../docs/TICKETS.md"), "utf8");
+    const section = ticket.slice(ticket.indexOf("## Ticket 385:"), ticket.indexOf("## Ticket 386:"));
+    expect(section).toContain(`verbatim: "${shipped.evidence.quote}"`);
+  });
+
+  it("cannot be marked active without a reviewer and a review date", () => {
+    const raw = structuredClone(document) as { cards: Record<string, unknown>[] };
+    const card = raw.cards.find((entry) => entry.id === CARD_ID)!;
+    card.status = "active";
+    card.reviewer = null;
+    card.reviewed_at = null;
+    expect(() => parseAdviceLibrary(raw)).toThrow(`card ${CARD_ID} is active without a review`);
+  });
+
+  it("never matches when marked as a draft", () => {
+    const matches = matchAdviceCards({ cards: [draftCopy], signals: [OPEN, ACCOUNT_ROW], account: ACCOUNT, today: TODAY });
+    expect(matches.map((match) => match.card.id)).not.toContain(CARD_ID);
+  });
+
+  it("produces a tip row with link_target 'alongside' when active, and none when draft", async () => {
+    const activeRun = tipPort();
+    await visitAdvisorTips(activeRun.port, { setting: SETTING, maxPerDay: 3 });
+    expect(activeRun.written.find((tip) => tip.cardId === CARD_ID)).toMatchObject({ behaviorId: "b-stretch", linkTarget: "alongside", linkBehaviorId: "b-stretch" });
+
+    const draftRun = tipPort();
+    await visitAdvisorTips(draftRun.port, { setting: SETTING, maxPerDay: 3, cards: ADVICE_CARDS.map((card) => card.id === CARD_ID ? draftCopy : card) });
+    expect(draftRun.written.map((tip) => tip.cardId)).not.toContain(CARD_ID);
+    expect(draftRun.written.map((tip) => tip.linkTarget)).not.toContain("alongside");
+  });
+});
+
+describe("the alongside advice card matching and linking", () => {
+  it("matches only a Behavior whose alongside question is open", () => {
+    const matches = matchAdviceCards({ cards: [shipped], signals: [OPEN, ANSWERED, VERSION_3, ACCOUNT_ROW], account: ACCOUNT, today: TODAY });
+    expect(matches.map((match) => [match.card.id, match.behaviorId])).toEqual([[CARD_ID, "b-stretch"]]);
+    expect(matches[0]!.factIds).toEqual(["setup_gaps:b-stretch:alongside_unanswered"]);
+    expect(matchAdviceCards({ cards: [shipped], signals: [ANSWERED, VERSION_3, ACCOUNT_ROW], account: ACCOUNT, today: TODAY })).toEqual([]);
+  });
+
+  it("fills its lines with the Behavior's title", () => {
+    for (const seed of quipSeedsFor(shipped, "b-stretch")) {
+      expect(fillQuipSeed(seed, { behavior: "Stretch", facts: OPEN.facts })).toMatch(/^.*Stretch.*\.$/);
+    }
+  });
+
+  it("links to the Behavior's alongside control", async () => {
+    const { chosen } = chooseTipMatches({ localDate: TODAY, signals: [OPEN], setup: SETUP, history: NO_HISTORY, cards: [shipped], statuses: ["active"], maxPerDay: 3 });
+    const tip: TipToWrite = { text: "A line.", cardId: CARD_ID, cardRevision: 1, behaviorId: "b-stretch", factIds: [], factValues: {}, source: "seed" };
+    const [withLink] = await withOffers({}, { runId: "r", localDate: TODAY, tips: [tip], matches: chosen, setup: SETUP, cards: [shipped] });
+    expect(withLink).toMatchObject({ proposalId: null, linkTarget: "alongside", linkBehaviorId: "b-stretch" });
+    // An account-wide tip with this target picks the Behavior whose question is open.
+    const [accountWide] = await withOffers({}, { runId: "r", localDate: TODAY, tips: [{ ...tip, behaviorId: null }], matches: [], setup: SETUP, cards: [shipped] });
+    expect(accountWide).toMatchObject({ linkTarget: "alongside", linkBehaviorId: "b-stretch" });
+
+    const link = advisorTipLink("alongside", "0e385000-0000-4000-8000-000000000010");
+    const action = advisorLinkAction(link);
+    expect(action).toEqual({ kind: "behavior", target: { behaviorId: "0e385000-0000-4000-8000-000000000010", field: "alongside" } });
+    const href = behaviorEditHref(action.kind === "behavior" ? action.target : null);
+    expect(href).toBe("/behaviors?edit=0e385000-0000-4000-8000-000000000010&field=alongside");
+    expect(parseBehaviorEditTarget("0e385000-0000-4000-8000-000000000010", "alongside")).toEqual({ behaviorId: "0e385000-0000-4000-8000-000000000010", field: "alongside" });
   });
 });

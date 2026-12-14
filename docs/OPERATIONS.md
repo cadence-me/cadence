@@ -76,6 +76,63 @@ downloads; authorized reruns passed. Both requested token scopes reached
 
 ## Standard verification
 
+### Local self-verification (Ticket 396)
+
+Use these to check your own work end to end on this machine. Each one prints `--help`, and
+every failure names its fix. Exit codes: 0 ok, 1 a check failed, 2 a usage or environment problem.
+
+```bash
+npm run local -- up        # start or repair the local stack (loopback, ES256 key, migrations, seeded accounts)
+npm run local -- status    # one screen; exit 0 when healthy
+npm run local -- exec -- npm run smoke:rls:local   # any command with the proven local environment
+npm run local -- psql -c 'select 1'                # psql inside the database container
+npm run local -- rehearse  # CI's database gate here, about 75 s (resets the shared local database)
+npm run local:see -- /timeline [--mobile] [--script f.mjs] [--keep]   # signed-in render: png, text, aria, report.json
+npm run local:mcp -- smoke [--via route]           # every MCP tool on the working tree, real OAuth, validated
+```
+
+- The stack is shared by every worktree on the machine. `up`, `reset`, `seed` and `rehearse`
+  take a machine-wide lock. Per-worktree output goes to `.local/cadence-local/`. Shared
+  state (stack workdir, signing key, proxy socket, lock) goes to
+  `${XDG_STATE_HOME:-~/.local/state}/cadence-local/`.
+- The app environment is built from key names only. Every key in `.env*` or `.env.example`
+  is blank unless the local stack sets it, and `npm run local -- env` proves this through
+  `@next/env`. No hosted or provider value reaches a child process.
+- Seeded accounts are `cadence-local-<slug>@example.invalid`: `main` for pages, `mcp` for MCP,
+  and any slug made with `npm run local -- seed --account <slug> [--fresh]`.
+- `seed --scenario` picks the data: `history` (default, ten days), `empty`, or one of the
+  year fixtures of the delta sync benchmark (Ticket 410, design §1.1). `year` holds a year of
+  history in about 17,700 synced entities (20 Behaviors, 24 times, about 7,800 Occurrences,
+  5,500 status events, 3,800 reminders, 400 time sessions, 62 day notes; about 15 s).
+  `year-2x-history` holds two years (about 33,500 entities, 25 s); `year-2x-behaviors` holds
+  twice the Behaviors with a weekly description edit on each (about 41,000 entities, 45 s).
+  Every row goes through the product writers or ordinary service-role SQL, so the change
+  index sees it and no `account_sync_force_resync` is needed. The seed report prints the
+  entity count by kind.
+- The delta sync benchmark (`tests/account-sync-delta.bench.ts`) runs on this stack and a
+  debug build of the store's contract binary
+  (`npm run desktop:cargo -- build --manifest-path apps/desktop/src-tauri/Cargo.toml --features contract-harness --bin local-store-contract`).
+  It reseeds `delta-bench`, `delta-bench-2y` and `delta-bench-wide` first and writes its
+  tables to `.local/account-sync-delta-bench/`:
+
+  ```bash
+  npm run -s local -- exec -- npx vitest bench --run --project "isolated (bench)" tests/account-sync-delta.bench.ts
+  npm run -s local -- exec -- npx vitest bench --run --config tests/helpers/account-sync-delta-bench/vitest.jitless.config.ts
+  ```
+
+  The second line is the no-JIT run (the iPhone has no JIT): a forked worker with
+  `--jitless`, because vite needs WebAssembly and `--jitless` removes it; the bench then
+  sends HTTP through `node:http`, since Node's `fetch` needs WebAssembly too.
+
+  `CADENCE_DELTA_BENCH_FIXTURES=year,year-2x-history,year-2x-behaviors` picks fixtures,
+  `CADENCE_DELTA_BENCH_DAYS` (5) sets the one-day rounds, `CADENCE_DELTA_BENCH_CATCHUP`
+  (`year`, or `none`) the fixtures that also run the 35-day catch-up,
+  `CADENCE_DELTA_BENCH_RESEED=0` skips the reseed, and `CADENCE_DELTA_BENCH_STRICT=1` fails
+  the run on a missed target. Without the local stack or the binary it is skipped. It
+  is not part of `npm run verify`.
+- The app clock cannot be pinned, so "today" in the rendered Timeline and in MCP results is
+  the real date.
+
 ### Disposable local Supabase rehearsal
 
 `.github/workflows/supabase-rehearsal.yml` runs on relevant pull requests and
@@ -503,9 +560,9 @@ in order:
   which `vitest related` cannot find: `tests/scheduled-for-drift.test.ts`,
   `tests/developer-docs.test.ts`, `tests/acceptance-watch.test.mjs`,
   `tests/integration-contract.test.ts`, `tests/desktop-parity.test.ts`,
-  `tests/interaction-registry-labels.test.ts`,
-  `tests/rls-policy-registry.test.ts` and five `tests/governance-*.test.ts` files
-  (the list is `GOVERNANCE_TESTS` in the hook);
+  and four `tests/governance-*.test.ts` files (`governance-service-role-boundary`
+  also checks public environment variable names; the list is `GOVERNANCE_TESTS`
+  in the hook);
 - `npx vitest related --run` for the `.ts`, `.tsx` and `.mjs` files changed
   between `git merge-base HEAD origin/main` and `HEAD`. It excludes
   `.local/**`, `.claude/**` and `tests/acceptance-web-client/**`, as
@@ -559,7 +616,7 @@ Branch protection on `main` also blocks a merge while the PR has an open code-sc
 alert or an unresolved review thread, even when `verify` passes. Fix the alert
 and resolve the threads before merging (seen on PR #210, November 11, 2026).
 
-Tests: `tests/git-freshness.test.ts`, `tests/git-freshness-hooks-archive.test.ts`
+Tests: `tests/git-freshness.test.ts` (including hooks and STATUS archive checks)
 and `tests/pre-push-hook.test.ts` run the real hooks and command against
 throwaway repositories. The pre-push tests put stub `npm`, `npx` and `node`
 commands on `PATH`.
@@ -1354,6 +1411,55 @@ token), `apple_sign_in_token_not_kept` (connector key unset), `apple_sign_in_tok
 `account_deletion_apple_revocation_failed` (with `reason`: `not_configured`,
 `unreadable_token`, `provider_refused` or `provider_unavailable`).
 
+**Account deletion API (Ticket 404).** `POST /api/account/delete` lets a signed-in native
+client (Cadence for Mac, the future iPhone app) delete the account through the same service
+as Settings on the web. Bearer token only, native-origin CORS as on the Calendar routes. Body
+(at most 8 KB): `{"confirmation":"DELETE","appleAuthorizationCode"?:"…","appleClientId"?:"…"}`. The token's newest
+sign-in (`amr`) must be at most 15 minutes old, as for changing sign-in methods. Order: the
+service role confirms the user, the Sequenzy subscriber is deleted by external ID (the account
+ID; `DELETE /api/v1/subscribers/external`; 404 counts as done; any other failure stops with the
+account unchanged), the Auth user is deleted, then Google Calendar and Apple are revoked, best
+effort. For an Apple account with no kept refresh token, a fresh authorization code is
+exchanged at Apple after the deletion succeeds and its refresh token revoked at once, so a
+failed deletion leaves no new Apple token behind; the code's `sub` must be one of the
+account's Apple identities. A code is bound to the client it was issued to: with no
+`appleClientId` it is exchanged with the Services ID (the web flow the Mac uses), and a native
+app sends its bundle ID, which must equal `APPLE_SIGN_IN_NATIVE_CLIENT_ID` (or the Services
+ID); any other value gives `apple: "failed"`. Answers (JSON, `no-store`): `200 {"result":"deleted","apple":
+"not_apple"|"revoked"|"no_token"|"failed","emailSubscriber":"deleted"|"not_found"|"not_configured"}`;
+`200 {"result":"already_deleted"}` for a genuine, unexpired token whose account is gone (a
+retry after a lost reply, or another device; once the token expires the answer is `401
+unauthenticated`, and signing in again shows the account is gone); `400 confirmation_required|invalid_request`; `401
+unauthenticated`; `403 reauth_required`; `429 rate_limited` (5 failed bearer checks a minute per
+address, 5 attempts per 10 minutes per account; in memory per instance); `503
+unavailable|deletion_failed` (account unchanged). Kill switch: `CADENCE_DISABLE_ACCOUNT_DELETION_API=1`
+(503 after authentication; Settings on the web is unaffected). Monitoring events, none with a
+token, code, address or Apple ID: `account_deletion_api_completed` (`result`, `apple`,
+`email_subscriber`), `account_deletion_api_failed`, `account_deletion_email_subscriber_failed`
+(`status`). Since Ticket 404 Settings on the web also deletes the Sequenzy subscriber first.
+
+**Sign in with Apple server-to-server notifications (Ticket 404).** `POST
+/api/auth/apple-notifications` is off (404) unless `APPLE_SIGN_IN_NOTIFICATION_AUDIENCES` lists
+the client IDs Apple signs for (the Services ID, later the iPhone bundle ID). Register the URL
+in the Apple Developer portal under the primary App ID's Sign in with Apple configuration (an
+owner step; not done). Apple posts `{"payload":"<JWT>"}`; Cadence verifies the RS256 signature
+against `https://appleid.apple.com/auth/keys` (cached an hour, refetched for an unknown key at
+most once a minute), the issuer, the audience, `exp` and an age of at most an hour, before it
+reads the event. `consent-revoked` and `account-delete` forget the kept Apple refresh token;
+the Apple sign-in method and the account stay (open question in Ticket 404). `email-disabled`
+and `email-enabled` record nothing. A notification without a `jti` is refused (400). A
+forgetting event goes to `apple_sign_in_receive_notification`, which records a receipt keyed
+by a digest of the `jti` and, on the first delivery only, deletes the kept tokens of that
+Apple subject on every account, in one transaction. A replay answers the same 200 and acts no
+further, so a replayed `consent-revoked` cannot forget a token kept by a later sign-in. A
+verified notification is reported as `apple_notification_received` with `event_type` and
+`action` (`forgotten`, `replayed` or `ignored`); `forgotten` does not say whether any row
+existed. The migration `20261210174800_apple_sign_in_notification_receipts.sql` awaits the
+owner's approval to push to the hosted database; until it is pushed a forgetting event fails
+at the database and answers 503, and Apple retries. Do not set
+`APPLE_SIGN_IN_NOTIFICATION_AUDIENCES` in production before that migration is pushed. Other events: `apple_notification_rejected` (`reason`), `apple_notification_unavailable`
+(503, so Apple may send it again). 20 rejected payloads a minute per address answer 429.
+
 **Client-secret rotation (every 5 months).** Apple rejects a client secret after its
 `exp`, at most 15,777,000 seconds (about 182 days) after it was made. Rotate 30 days before
 that. `STATUS.md` "Open work" holds the dated row with the current secret's expiry. The
@@ -1661,8 +1767,72 @@ account-information surfaces, login, and authenticated app. Its contract is
 
 Update the registry whenever a user-facing interaction is added, removed,
 renamed, moved to another route, gated differently, or given a materially
-different side effect or test-coverage posture. New interactive UI source files
-must also be added to the registry's `source_inventory`.
+different side effect or test-coverage posture.
+
+Every file with a control (a counted element such as `<button>`, or a counted
+handler such as `onClick`) is cited by an interaction's `implementation` list, or
+listed in `source_exclusions` with a reason (developer benches and fixtures).
+
+`interaction-markers.lock.json` lists every control, one line each, with an empty
+line between files. It is generated: never edit it by hand. After adding,
+removing or changing a control:
+
+1. Run `npm run codegen`. It rewrites the lock and prints, per file, the controls
+   added or removed and the interactions that cite the file.
+2. Re-read those interactions' text (name, triggers, effects, platforms) and
+   correct it when the change alters what they say.
+3. Commit the lock with the source change.
+
+`npm run codegen:check` and `npm run interactions:check` fail on a stale lock and
+print the same per-file message. To resolve a merge conflict in the lock, merge
+the sources, then run `npm run codegen`.
+
+An implemented desktop record (`platforms.desktop`) must cite the `apps/desktop`
+files whose imports, directly or through other files, reach the control: at
+least one interactive file of the top-level `implementation`, and every shared
+file the desktop record cites. To find the file, follow the imports from
+`apps/desktop/src/main.tsx` through `apps/desktop/src/product.tsx` to the screen
+that renders or wires the control. A type-only import (`import type`, or a list
+whose every name is marked `type`) does not count: the compiler erases it, so it
+renders nothing. Drop a shared file from the desktop record when the Mac does not
+render it.
+
+When the Mac control lives only in an `apps/desktop` file (for example the
+account row in `desktop-app.tsx`), add that file to the top-level
+`implementation` too, and only then. Know the limit: a file cited in both lists
+witnesses itself, so the check confirms only that the file exists and holds
+controls. It cannot catch a wrong citation there. Read the file and find the
+control before you cite it. `tests/desktop-parity.test.ts` records this limit as
+a known pass. There is no exception list. If no
+`apps/desktop` file reaches the control, the desktop claim is wrong: do not cite
+an unrelated file and do not change the status; report the evidence to the
+owner.
+
+### Naming the interaction in source (`data-interaction`)
+
+A control may name its interaction:
+`<button type="button" data-interaction="INT-EXPORT-009" onClick={copy}>`. It is
+optional, and no product file uses it today. Opt a file in when the owner asks,
+or when the file holds controls for several interactions and a reviewer must
+know which interaction each control belongs to. Leave a file out when it is a
+`.astro` template (the check rejects the attribute there) or is listed in
+`source_exclusions`. On an HTML element the attribute renders into the page,
+so anyone who views the page source can read it.
+
+To opt a file in:
+
+1. Put `data-interaction` on every control in the file, on the element itself
+   (it is not inherited from an ancestor). The value is a string literal of one
+   or more `INT-<DOMAIN>-NNN` ids separated by spaces.
+2. Make sure each named interaction cites the file in its `implementation` list.
+3. Run `npm run codegen` and commit the lock. The file's lines gain the ids, for
+   example `components/export/PromptCopyAction.tsx button[onClick]@INT-EXPORT-009`.
+
+The opt-in covers the whole file. Once one control carries an id, a control
+without one fails the check, so every later control in that file must name its
+interaction. Removing a named control, or changing its kind or its id, changes
+the lock. To opt a file out, remove the attribute from every control and run
+`npm run codegen`.
 
 Run:
 
@@ -1670,8 +1840,9 @@ Run:
 npm run interactions:check
 ```
 
-The interaction validator is also invoked from `npm run agents:check`, so new
-interactive source files cannot silently bypass the inventory.
+`interactions:check` imports TypeScript, so run it after `npm ci`. The interaction
+validator is also invoked from `npm run agents:check`, so new interactive source
+files cannot silently bypass the catalog.
 
 ## Public Trust evidence contract
 
@@ -2180,6 +2351,52 @@ also `true`. Leave it unset in Production until the marketing site overhaul (Tic
 Details: `docs/MCP_INTEGRATION.md`, section 17, and `docs/MCP_CONTRACT.md`, "MCP Apps
 trial".
 
+## iPhone push and associated domains (Ticket 409)
+
+Server pieces for the future iPhone app (`docs/IOS_PLAN.md`). All are off: no variable
+below is set anywhere, and nothing in the web or Mac app calls them. Default: off.
+Server-only. No migration.
+
+- **Associated domains.** `/.well-known/apple-app-site-association` returns 404 until
+  `APPLE_IOS_TEAM_ID` (10 characters, for example `HK26VT477G`) and
+  `APPLE_IOS_BUNDLE_ID` (`app.cadence.ios`) are both set and well formed. Then it returns
+  `application/json`, cacheable for an hour, with `applinks` for the emailed sign-in link
+  (`/login/confirm` with a `token_hash`) and `webcredentials` for the app ID
+  `<Team ID>.<bundle ID>`. The route is outside the `proxy.ts` matcher, so it needs no
+  session and never redirects. Changing the Team ID (an Organization Team ID later) is a
+  variable change and a redeploy. Apple's CDN can take up to a day to pick up a change.
+- **Live Activity pushes.** `lib/services/apns-live-activity.service.ts` sends start,
+  update and end pushes through an injected HTTP/2 transport. It also needs
+  `APPLE_APNS_KEY_ID`, `APPLE_APNS_PRIVATE_KEY` (the `.p8` file's contents; escaped `\n`
+  line breaks are accepted) and `APPLE_APNS_ENVIRONMENT` (`sandbox` or `production`).
+  With any of them blank or malformed it returns `not_configured` and sends nothing.
+  The token registration validator is in `lib/services/apns-live-activity.types.ts`;
+  no table or route stores registrations yet.
+- **The `.p8` key.** The owner creates it in the Apple Developer account at iPhone
+  activation; agents never create, request or download it. It is read from the
+  environment on each send, never logged, written to disk or returned in a result.
+  Never put the `.p8` file in the repository (`.gitignore` excludes `*.p8`).
+  - Agent runs on the Mac and on the Linux server: the owner saves the key's contents in
+    the **Cadence Agents** 1Password vault as an API Credential item `apns-auth-key`,
+    key in the `credential` field. A run receives it for one child process only:
+
+    ```bash
+    npm run agent:secret -- --caller ticket-409 \
+      --env APPLE_APNS_PRIVATE_KEY=apns-auth-key \
+      -- <command>
+    ```
+
+    The wrapper reads the service-account token from the macOS Keychain on the Mac and
+    from the mode-0600 token file under `~/.config/cadence-agent/` on Linux
+    (`docs/qa/agent-secrets.md`, "Linux / dev server setup"). Check the item without
+    reading it: `npm run agent:secret -- --check --env APPLE_APNS_PRIVATE_KEY=apns-auth-key`.
+  - Hosted: the owner sets the five variables in the application project as sensitive
+    values (`docs/VERCEL_WORKFLOW.md`, "Environment Variables"). Agents do not.
+- **Generated Swift tokens.** `node scripts/generate-ios-tokens.mjs --out
+  <path>/CadenceTokens.swift` writes design tokens from `packages/ui/tokens.css`;
+  `--check <path>` exits 1 when that file is stale. No generated Swift file is committed.
+- **Rollback.** Unset the variables and redeploy.
+
 ## Desktop implementation and release gates
 
 Tickets 107–114 implement the macOS track in `docs/DESKTOP_BUILD.md`. Ticket 115
@@ -2202,6 +2419,28 @@ npm run desktop:typecheck
 npm run desktop:native:test
 npm run desktop:native:build
 ```
+
+`desktop:native:test` and `desktop:contract:test` run cargo through
+`scripts/desktop-cargo.mjs` (Ticket 400). On macOS, and on Linux with cargo and the
+Tauri libraries (`webkit2gtk-4.1`, `javascriptcoregtk-4.1`, `libsoup-3.0`), that is
+the host's own cargo, unchanged. On any other Linux host it runs the same cargo command
+in the Docker image `cadence-native-dependency-audit:1.100.1` (Rust 1.100.1 plus those
+libraries) as the calling user, with no sudo: the repository is mounted at its own
+path, so output lands in the usual `apps/desktop/src-tauri/target`, and cargo's registry
+is cached in `~/.cache/cadence-desktop-cargo`. If the image is missing the script prints
+the command that builds it from `scripts/desktop-cargo.Dockerfile`.
+`CADENCE_DESKTOP_CARGO=native|container` forces a mode. Any other cargo command for the
+crate: `npm run desktop:cargo -- test --lib` (the manifest is added).
+
+The manifest is the root of a Cargo workspace (Ticket 407) that also holds
+`crates/cadence-local-store` (the local SQLite store, no Tauri) and
+`crates/cadence-local-store-ffi` (its C ABI). `desktop:native:test` passes
+`--workspace`; for one crate, `npm run desktop:cargo -- test -p cadence-local-store`.
+`npm run desktop:cargo -- tree -p cadence-local-store` must print no `tauri` package;
+a native test enforces it. `rust-toolchain.toml` pins Rust 1.100.1 for every crate.
+The non-macOS build links because `src/auth.rs` replaces the Keychain and browser functions with ones
+that fail; the app itself ships only for macOS. Native code, Keychain and WKWebView
+behaviour can only be verified on a Mac.
 
 `desktop:build` verifies frontend output. `desktop:native:build` produces
 an ad hoc signed development app with a bound bundle identity; it does not
@@ -2259,12 +2498,77 @@ npm run desktop:contract:test
 SUPABASE_TELEMETRY_DISABLED=1 CADENCE_SUPABASE_CONTRACT=1 npx vitest run tests/behavior-store-supabase.contract.test.ts
 ```
 
+On Linux without `tzdata-legacy`, `desktop:contract:test` runs vitest through
+`scripts/legacy-zoneinfo.mjs`, which points `TZDIR` at `.local/zoneinfo`, a copy of the
+system zoneinfo with every link from its `tzdata.zi` (for example `Asia/Calcutta`). When
+the system already has those names, nothing changes.
+
 The Supabase contract accepts only the isolated local API on port 55321. It
 captures local CLI credentials internally, uses ordinary sessions for domain
 operations, and limits admin access to synthetic account setup and cleanup.
 It compares shared Behavior and portability plans with the production SQL
 adapter. Never point it at hosted data. Do not accept request timeouts as proof
 of rollback: deterministic stale writes must return application conflicts.
+
+### Multi-device sync chaos simulator (Ticket 395)
+
+`tests/sync-chaos.sim.test.ts` runs two real `local-store-contract` SQLite stores
+(Mac A and Mac B) and the web services against one account on a local Supabase
+stack with every migration applied. Each seed plays seven simulated days of
+random edits, offline periods, timezone changes, routine and slot edits, time
+tracking, Hevy completions, BehaviorLog restores, crashes and failed requests,
+then lets both Macs synchronize until they settle. A seed passes when nothing
+stalled or deadlocked, no foreign-key, unknown-field, casing or constraint error
+appeared, and both Macs and Postgres hold the same rows. Files named
+`*.sim.test.ts` (the simulator and the `tests/sync-known-bugs.*.sim.test.ts`
+repros) are excluded from `npm run test` unless `CADENCE_SYNC_CHAOS=1`.
+
+1. Start a local stack with every migration applied whose API accepts HS256 tokens
+   signed with its `JWT_SECRET` (the simulator mints its own sessions). The
+   `npm run local` stack does not serve the simulator: it signs with a generated ES256
+   key and rejects those tokens. Start a second copy of the default configuration with
+   its own `project_id` and ports in a copied `config.toml`, behind a copy of
+   `scripts/supabase-docker-proxy.mjs` that names that project. Every published binding
+   must show `127.0.0.1`. Never reset or stop a stack another session uses.
+2. Build the contract binary: `npm run desktop:cargo -- build --features
+   contract-harness --bin local-store-contract`. On Linux without the Tauri libraries
+   this builds in Docker (see "Desktop commands" above); it lands in
+   `apps/desktop/src-tauri/target/debug/local-store-contract`.
+3. Export, without printing them, `CADENCE_SYNC_CHAOS=1`,
+   `CADENCE_LOCAL_SUPABASE_URL` (`API_URL` from `supabase status -o env` in that
+   stack's workdir, loopback only), `CADENCE_LOCAL_SUPABASE_SERVICE_KEY`
+   (`SERVICE_ROLE_KEY`), `CADENCE_LOCAL_SUPABASE_PUBLISHABLE_KEY` (`PUBLISHABLE_KEY`),
+   `CADENCE_LOCAL_SUPABASE_JWT_SECRET` (`JWT_SECRET`) and, for Hevy completions,
+   `CADENCE_LOCAL_SUPABASE_DB_CONTAINER` (the stack's `supabase_db_…` container).
+   Keeping them in a mode-0600 file outside the repository and loading it with
+   `set -a; . <file>; set +a` is the simplest way. `CADENCE_SQLITE_CONTRACT_BINARY`
+   overrides the binary path. `npm run sync:chaos` refuses to start, naming what is
+   missing, when a stack variable is absent.
+   Node stores `Asia/Kolkata` as `Asia/Calcutta`, a backward-compatible name that macOS
+   ships and Linux keeps in `tzdata-legacy`. When the system zoneinfo lacks it,
+   `sync:chaos` points `TZDIR` at `.local/zoneinfo` (built by
+   `scripts/legacy-zoneinfo.mjs`, no sudo). A replay through `npx vitest` needs
+   `node scripts/legacy-zoneinfo.mjs -- npx vitest …` for the same effect.
+4. Run `npm run sync:chaos` (seeds 0–499 in 6 shards, about an hour) or
+   `npm run sync:chaos -- --seeds 0-47 --shards 4`. It prints the failures grouped
+   by signature and writes `summary.jsonl` and one trace per failing seed under
+   `.local/sync-chaos/`. It exits 0 only when every seed ran and converged; it lists
+   seeds that wrote no result, which means a shard crashed or was stopped. A seed
+   whose request the server never answers within 20 s ends there as a stall. Replay one seed with
+   `CADENCE_SYNC_CHAOS_SEEDS=17 CADENCE_SYNC_CHAOS_TRACE=all CADENCE_SYNC_CHAOS_OUT=<dir> node scripts/legacy-zoneinfo.mjs -- npx vitest run tests/sync-chaos.sim.test.ts`;
+   `CADENCE_SYNC_CHAOS_TODAY=<date>` pins the day a campaign ran.
+
+On Linux, after the stack is up and its variables are in a file, the whole sequence is:
+
+```bash
+npm run desktop:cargo -- build --features contract-harness --bin local-store-contract
+set -a; . ~/.config/cadence/sync-chaos.env; set +a   # your file; values never printed
+CADENCE_SYNC_CHAOS=1 npm run sync:chaos -- --seeds 0-3 --shards 2
+```
+
+Each seed creates and deletes its own synthetic user. The simulator never resets
+the database. The `tests/sync-known-bugs.*` files pin each defect the simulator
+found, at its current faulty outcome; a fix changes the test it fixes.
 
 Before broad extraction, verify persistent SQLite writes, atomic rollback,
 native scheduling/cancellation, notification activation, and restart behavior.
@@ -2677,7 +2981,7 @@ Open **Glossary: statuses and settings** for searchable contract definitions.
 `docs/ontology/briefing-workbench.json` gives each term a stable ID, its owning code
 symbols and related terms. Definitions explain runtime contracts; they do not replace
 the types, validators or resolvers. Preserve term IDs when wording changes. Update
-the ontology with contract changes; `tests/briefing-ontology.test.ts` checks coverage
+the ontology with contract changes; `tests/briefing-pipeline.test.ts` checks coverage
 and trace targets. A glossary fragment such as `#briefing-term-config.tone` opens
 the definition directly.
 
@@ -2688,7 +2992,7 @@ installed. These are repository documents, separate from browser drafts. Editing
 ordinary review and deployment for hosted promotion. Reference edits must retain
 unique IDs, valid dates, HTTPS sources, provenance and limitations. Bump the entry
 revision and catalog version. Reference kinds and statuses are validated on import.
-After editing, run `npm run test -- tests/briefing-config.test.ts tests/briefing-references.test.ts tests/briefing-ontology.test.ts`,
+After editing, run `npm run test -- tests/briefing-config.test.ts tests/advice-library.test.ts tests/briefing-pipeline.test.ts`,
 then reload the workbench. Viewing documents never captures account context or
 generates a comparison. Original-source links open only when explicitly clicked.
 
@@ -2901,6 +3205,12 @@ freshness. `oauth_maintenance_failed` and `oauth_maintenance_timed_out` contain
 no exception payloads or success counts and do not advance freshness. Check
 successful-run age within 26 hours; stale or failing maintenance holds activation
 and requires operator attention. Automated alerts are not implemented.
+
+The same daily route purges account sync change-index tombstones older than 90 days
+(Ticket 410). `account_sync_maintenance_completed` records `tombstones_deleted`;
+`account_sync_maintenance_failed` and `account_sync_maintenance_timed_out` carry no detail.
+Until the owner pushes the Ticket 410 migrations, the purge function is missing on the hosted
+database and each run reports `account_sync_maintenance_skipped` (`reason: not_installed`).
 
 Healthy daily runs physically delete expired rows within roughly one extra day;
 failures extend retention. Expired credentials already fail validation. Backup

@@ -1,192 +1,15 @@
-import { createHash } from "node:crypto";
-
-import { Temporal } from "@js-temporal/polyfill";
 import { describe, expect, it } from "vitest";
 
-import {
-  resolveBehaviorLogImportMergePreview,
-  resolveBehaviorLogImportPreview,
-} from "../lib/resolvers/behaviorlog-import.resolver";
-import { resolveExportBundle } from "../lib/resolvers/export.resolver";
+import { resolveBehaviorLogImportMergePreview, resolveBehaviorLogImportPreview } from "../lib/resolvers/behaviorlog-import.resolver";
 import { resolveBehaviorLogRestorePreview } from "../lib/resolvers/behaviorlog-restore.resolver";
 import { buildRestorePayload, restoredOccurrenceOrigin } from "@cadence/core/services/behaviorlog-restore-plan";
 import type { BehaviorLogExistingRecords } from "@cadence/core/types/behaviorlog-import";
 import { previewBehaviorLogImportFromZip } from "../lib/services/behaviorlog-import.service";
 import { createStoredZip } from "../lib/services/zip";
-import type { BehaviorLogFile } from "../lib/types/export";
-import type {
-  ExportBehaviorConfigurationEventInput,
-  ExportBehaviorInput,
-  ExportCategoryInput,
-  ExportOccurrenceInput,
-  ExportReminderDeliveryInput,
-  ExportStatusEventInput,
-  ExportTimeSessionInput,
-} from "../lib/types/export";
+import type { ExportBehaviorConfigurationEventInput, ExportOccurrenceInput } from "../lib/types/export";
 import { DEFAULT_TIMEZONE } from "../lib/types/recurrence";
-
-const NOW = Temporal.Instant.from("2026-06-08T16:00:00Z");
-
-const categories: ExportCategoryInput[] = [
-  {
-    id: "category-grooming",
-    name: "Grooming",
-    sortOrder: 1,
-  },
-];
-
-function behavior(
-  overrides: Partial<ExportBehaviorInput> = {},
-): ExportBehaviorInput {
-  return {
-    id: "behavior-brush",
-    categoryId: "category-grooming",
-    categoryName: "Grooming",
-    title: "Brush teeth",
-    description: "Night brushing",
-    recurrenceRule: {
-      frequency: "daily",
-      interval: 1,
-    },
-    scheduledTime: "22:00",
-    scheduleSlots: [
-      {
-        id: "slot-brush",
-        kind: "exact",
-        preset: null,
-        startTime: "22:00",
-        endTime: null,
-        sortOrder: 0,
-        label: "10:00 PM",
-      },
-    ],
-    timezone: DEFAULT_TIMEZONE,
-    browserReminderEnabled: true,
-    emailReminderEnabled: false,
-    reminderOffsetMinutes: 0,
-    active: true,
-    archivedAt: null,
-    createdAt: "2026-05-01T12:00:00Z",
-    updatedAt: "2026-05-01T12:00:00Z",
-    ...overrides,
-  };
-}
-
-function occurrence(
-  overrides: Partial<ExportOccurrenceInput> = {},
-): ExportOccurrenceInput {
-  return {
-    id: "occurrence-1",
-    behaviorId: "behavior-brush",
-    behaviorScheduleSlotId: "slot-brush",
-    scheduledFor: "2026-06-08T13:00:00Z",
-    scheduledTimeLabel: "9:00 AM",
-    scheduleKind: "exact",
-    schedulePreset: null,
-    scheduleStartTime: "09:00",
-    scheduleEndTime: null,
-    localDate: "2026-06-08",
-    status: "not_completed",
-    completedAt: null,
-    statusMarkedAt: "2026-06-08T14:10:00Z",
-    note: "Skipped before work.",
-    createdAt: "2026-06-08T12:00:00Z",
-    updatedAt: "2026-06-08T14:10:00Z",
-    ...overrides,
-  };
-}
-
-function statusEvents(
-  overrides: Partial<ExportStatusEventInput>[] = [],
-): ExportStatusEventInput[] {
-  const events: ExportStatusEventInput[] = [
-    {
-      id: "event-1",
-      occurrenceId: "occurrence-1",
-      behaviorId: "behavior-brush",
-      previousStatus: "unresolved",
-      status: "completed",
-      statusSemantics: "explicit_user_mark",
-      recordedAt: "2026-06-08T13:05:00Z",
-      effectiveAt: "2026-06-08T13:05:00Z",
-      localDate: "2026-06-08",
-      timezone: DEFAULT_TIMEZONE,
-      sourceCaptureMethod: "manual_tap",
-      sourceConfidence: "high",
-      revisesEventId: null,
-      reasonCode: null,
-    },
-    {
-      id: "event-2",
-      occurrenceId: "occurrence-1",
-      behaviorId: "behavior-brush",
-      previousStatus: "completed",
-      status: "not_completed",
-      statusSemantics: "explicit_user_correction",
-      recordedAt: "2026-06-08T14:10:00Z",
-      effectiveAt: "2026-06-08T14:10:00Z",
-      localDate: "2026-06-08",
-      timezone: DEFAULT_TIMEZONE,
-      sourceCaptureMethod: "manual_tap",
-      sourceConfidence: "medium",
-      revisesEventId: "event-1",
-      reasonCode: "user_correction",
-    },
-  ];
-
-  return events.map((event, index) => ({
-    ...event,
-    ...overrides[index],
-  }));
-}
-
-function reminderDelivery(
-  overrides: Partial<ExportReminderDeliveryInput> = {},
-): ExportReminderDeliveryInput {
-  return {
-    id: "delivery-1",
-    occurrenceId: "occurrence-1",
-    channel: "email",
-    scheduledSendAt: "2026-06-08T12:45:00Z",
-    sentAt: "2026-06-08T12:46:00Z",
-    status: "sent",
-    error: null,
-    processingStartedAt: "2026-06-08T12:45:01Z",
-    createdAt: "2026-06-08T12:00:00Z",
-    updatedAt: "2026-06-08T12:46:00Z",
-    ...overrides,
-  };
-}
-
-function bundleFiles(input: {
-  behaviors?: ExportBehaviorInput[];
-  behaviorConfigurationEvents?: ExportBehaviorConfigurationEventInput[];
-  occurrences?: ExportOccurrenceInput[];
-  statusEvents?: ExportStatusEventInput[];
-  reminderDeliveries?: ExportReminderDeliveryInput[];
-  timeSessions?: ExportTimeSessionInput[];
-  includeArchived?: boolean;
-} = {}): BehaviorLogFile[] {
-  return resolveExportBundle({
-    profile: {
-      timezone: DEFAULT_TIMEZONE,
-      subjectId: "subject_test",
-    },
-    categories,
-    behaviors: input.behaviors ?? [behavior()],
-    behaviorConfigurationEvents: input.behaviorConfigurationEvents,
-    occurrences: input.occurrences ?? [occurrence()],
-    statusEvents: input.statusEvents ?? statusEvents(),
-    reminderDeliveries: input.reminderDeliveries,
-    timeSessions: input.timeSessions,
-    now: NOW,
-    timezone: DEFAULT_TIMEZONE,
-    range: "30",
-    includeArchived: input.includeArchived,
-    includeNotes: true,
-    includeTimeTracking: Boolean(input.timeSessions),
-  }).behaviorLog.files;
-}
+import { parseJsonl, removeManifestEntry, replaceFileContent, replaceJsonlRecords, sha256 } from "./helpers/behaviorlog-bundle-builder";
+import { behavior, bundleFiles, occurrence, reminderDelivery, statusEvents } from "./helpers/export-input-fixture";
 
 function historicalSelfExport() {
   const morning = { id: "slot-brush", kind: "exact" as const, preset: null,
@@ -272,468 +95,162 @@ describe("historical schedule merge identity", () => {
   });
 });
 
+/** Matches an array that holds an object with each of the given fields. */
+const including = (...entries: Record<string, unknown>[]) => expect.arrayContaining(entries.map((entry) => expect.objectContaining(entry)));
+const openSession = { id: "session-1", occurrenceId: "occurrence-1", behaviorId: "behavior-brush", startedAt: "2026-06-08T13:00:00Z", stoppedAt: null };
+const cadenceExtension = (record: Record<string, unknown>) => (record.extensions as Record<string, Record<string, unknown>>)["app.cadence"];
+const fileContent = (files: ReturnType<typeof bundleFiles>, path: string) => files.find((file) => file.path === path)?.content ?? "";
+
 describe("resolveBehaviorLogImportPreview", () => {
   it("round-trips Cadence archive history and rejects malformed extension entries", () => {
-    const archiveNotes = [{
-      id: "11111111-1111-4111-8111-111111111111",
-      archivedAt: "2026-06-01T12:00:00Z",
-      note: "Paused while traveling.",
-      updatedAt: "2026-06-01T12:00:00Z",
-    }];
-    const files = bundleFiles({ includeArchived: true, behaviors: [behavior({
-      archiveNotes,
-      defaultDurationMinutes: 45,
-      endOn: "2026-05-31",
-      autoArchivedAt: "2026-06-01T12:00:00Z",
-      active: false,
-      archivedAt: "2026-06-01T12:00:00Z",
-    })] });
+    const archiveNotes = [{ id: "11111111-1111-4111-8111-111111111111", archivedAt: "2026-06-01T12:00:00Z", note: "Paused while traveling.", updatedAt: "2026-06-01T12:00:00Z" }];
+    const files = bundleFiles({ includeArchived: true, behaviors: [behavior({ archiveNotes, defaultDurationMinutes: 45, endOn: "2026-05-31",
+      autoArchivedAt: "2026-06-01T12:00:00Z", active: false, archivedAt: "2026-06-01T12:00:00Z" })] });
     const preview = resolveBehaviorLogImportPreview({ files });
 
     expect(preview.valid).toBe(true);
     expect(preview.plan.behaviors[0].cadenceArchiveNotes).toEqual(archiveNotes);
-    expect(preview.plan.behaviors[0]).toMatchObject({
-      expectedDurationMinutes: 45,
-      cadenceRun: { endOn: "2026-05-31", endTime: null, pauseFromOn: null, pauseFromTime: null, pauseBackOn: null },
-      cadenceAutoArchivedAt: "2026-06-01T12:00:00Z",
-    });
+    expect(preview.plan.behaviors[0]).toMatchObject({ expectedDurationMinutes: 45,
+      cadenceRun: { endOn: "2026-05-31", endTime: null, pauseFromOn: null, pauseFromTime: null, pauseBackOn: null }, cadenceAutoArchivedAt: "2026-06-01T12:00:00Z" });
 
-    const invalid = replaceJsonlRecords(files, "data/behaviors.jsonl", (records) =>
-      records.map((record) => ({
-        ...record,
-        extensions: { "app.cadence": { ...(record.extensions as Record<string, Record<string, unknown>>)["app.cadence"], archive_notes: [{ ...archiveNotes[0], id: "not-a-uuid" }] } },
-      })),
-    );
-    expect(resolveBehaviorLogImportPreview({ files: invalid }).errors).toEqual(
-      expect.arrayContaining([expect.objectContaining({ code: "cadence_archive_notes_invalid" })]),
-    );
+    const invalid = replaceJsonlRecords(files, "data/behaviors.jsonl", (records) => records.map((record) => ({ ...record,
+      extensions: { "app.cadence": { ...cadenceExtension(record), archive_notes: [{ ...archiveNotes[0], id: "not-a-uuid" }] } } })));
+    expect(resolveBehaviorLogImportPreview({ files: invalid }).errors).toEqual(including({ code: "cadence_archive_notes_invalid" }));
 
-    const invalidFields = replaceJsonlRecords(files, "data/behaviors.jsonl", (records) =>
-      records.map((record) => ({
-        ...record,
-        archived_at_utc: null,
-        expected_duration_minutes: 0,
-        extensions: {
-          "app.cadence": {
-            ...(record.extensions as Record<string, Record<string, unknown>>)["app.cadence"],
-            end_on: "2026-02-30",
-          },
-        },
-      })),
-    );
-    expect(resolveBehaviorLogImportPreview({ files: invalidFields }).errors).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ code: "behavior_expected_duration_invalid" }),
-        expect.objectContaining({ code: "cadence_end_on_invalid" }),
-        expect.objectContaining({ code: "cadence_auto_archived_at_without_archive" }),
-      ]),
-    );
+    const invalidFields = replaceJsonlRecords(files, "data/behaviors.jsonl", (records) => records.map((record) => ({ ...record,
+      archived_at_utc: null, expected_duration_minutes: 0, extensions: { "app.cadence": { ...cadenceExtension(record), end_on: "2026-02-30" } } })));
+    expect(resolveBehaviorLogImportPreview({ files: invalidFields }).errors).toEqual(including(
+      { code: "behavior_expected_duration_invalid" }, { code: "cadence_end_on_invalid" }, { code: "cadence_auto_archived_at_without_archive" }));
   });
 
   it("round-trips an arbitrary range as a custom range slot", () => {
-    const preview = resolveBehaviorLogImportPreview({
-      files: bundleFiles({
-        behaviors: [
-          behavior({
-            scheduleSlots: [
-              {
-                id: "slot-brush",
-                kind: "range",
-                preset: null,
-                startTime: "07:15",
-                endTime: "09:40",
-                sortOrder: 0,
-                label: "7:15–9:40 AM",
-              },
-            ],
-          }),
-        ],
-        occurrences: [
-          occurrence({
-            scheduleKind: "range",
-            scheduleStartTime: "07:15",
-            scheduleEndTime: "09:40",
-          }),
-        ],
-      }),
-    });
+    const preview = resolveBehaviorLogImportPreview({ files: bundleFiles({
+      behaviors: [behavior({ scheduleSlots: [{ id: "slot-brush", kind: "range", preset: null, startTime: "07:15", endTime: "09:40", sortOrder: 0, label: "7:15–9:40 AM" }] })],
+      occurrences: [occurrence({ scheduleKind: "range", scheduleStartTime: "07:15", scheduleEndTime: "09:40" })],
+    }) });
 
     expect(preview.valid).toBe(true);
-    expect(preview.plan.schedules).toEqual([
-      expect.objectContaining({
-        cadenceScheduleKind: "range",
-        cadenceSchedulePreset: null,
-        windowStartLocal: "07:15",
-        windowEndLocal: "09:40",
-      }),
-    ]);
+    expect(preview.plan.schedules).toEqual([expect.objectContaining({ cadenceScheduleKind: "range", cadenceSchedulePreset: null, windowStartLocal: "07:15", windowEndLocal: "09:40" })]);
   });
 
   it("plans canonical time sessions for replay", () => {
-    const preview = resolveBehaviorLogImportPreview({
-      files: bundleFiles({
-        timeSessions: [
-          {
-            id: "session-1",
-            occurrenceId: "occurrence-1",
-            behaviorId: "behavior-brush",
-            startedAt: "2026-06-08T13:00:00Z",
-            stoppedAt: null,
-          },
-        ],
-      }),
-    });
+    const preview = resolveBehaviorLogImportPreview({ files: bundleFiles({ timeSessions: [openSession] }) });
 
     expect(preview.valid).toBe(true);
-    expect(preview.plan.timeSessions).toEqual([
-      expect.objectContaining({
-        action: "create",
-        externalId: "session-1",
-        occurrenceExternalId: "occurrence-1",
-        behaviorExternalId: "behavior-brush",
-        startedAtUtc: "2026-06-08T13:00:00Z",
-        stoppedAtUtc: null,
-      }),
-    ]);
+    expect(preview.plan.timeSessions).toEqual([expect.objectContaining({ action: "create", externalId: "session-1", occurrenceExternalId: "occurrence-1",
+      behaviorExternalId: "behavior-brush", startedAtUtc: "2026-06-08T13:00:00Z", stoppedAtUtc: null })]);
     expect(preview.summary.timeSessionCount).toBe(1);
   });
 
   it("rejects an altered canonical timing file through its manifest hash", () => {
-    const files = replaceFileContent(
-      bundleFiles({
-        timeSessions: [
-          {
-            id: "session-1",
-            occurrenceId: "occurrence-1",
-            behaviorId: "behavior-brush",
-            startedAt: "2026-06-08T13:00:00Z",
-            stoppedAt: null,
-          },
-        ],
-      }),
-      "data/time_sessions.jsonl",
-      '{"record_type":"occurrence_time_session"}',
-      { updateManifestHash: false },
-    );
+    const files = replaceFileContent(bundleFiles({ timeSessions: [openSession] }), "data/time_sessions.jsonl",
+      '{"record_type":"occurrence_time_session"}', { updateManifestHash: false });
     const preview = resolveBehaviorLogImportPreview({ files });
 
     expect(preview.valid).toBe(false);
-    expect(preview.errors).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ code: "manifest_hash_mismatch" }),
-        expect.objectContaining({ code: "record_type_invalid" }),
-      ]),
-    );
+    expect(preview.errors).toEqual(including({ code: "manifest_hash_mismatch" }, { code: "record_type_invalid" }));
   });
 
   it("warns when a canonical timing file is absent from the manifest", () => {
-    const files = removeManifestEntry(
-      bundleFiles({
-        timeSessions: [
-          {
-            id: "session-1",
-            occurrenceId: "occurrence-1",
-            behaviorId: "behavior-brush",
-            startedAt: "2026-06-08T13:00:00Z",
-            stoppedAt: null,
-          },
-        ],
-      }),
-      "data/time_sessions.jsonl",
-    );
+    const files = removeManifestEntry(bundleFiles({ timeSessions: [openSession] }), "data/time_sessions.jsonl");
     const preview = resolveBehaviorLogImportPreview({ files });
 
     expect(preview.valid).toBe(true);
-    expect(preview.warnings).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          code: "file_not_listed",
-          file: "data/time_sessions.jsonl",
-        }),
-      ]),
-    );
+    expect(preview.warnings).toEqual(including({ code: "file_not_listed", file: "data/time_sessions.jsonl" }));
   });
 
   it("validates and plans a dry-run from an exported BehaviorLog zip", () => {
-    const zip = createStoredZip(bundleFiles());
-    const preview = previewBehaviorLogImportFromZip({ zip });
+    const preview = previewBehaviorLogImportFromZip({ zip: createStoredZip(bundleFiles()) });
 
     expect(preview.valid).toBe(true);
-    expect(preview.summary).toMatchObject({
-      schemaVersion: "0.3.0-draft",
-      behaviorCount: 1,
-      scheduleCount: 1,
-      occurrenceCount: 1,
-      statusEventCount: 2,
-      noteCount: 1,
-      errorCount: 0,
-      conflictCount: 0,
-    });
-    expect(preview.plan.occurrences[0]).toMatchObject({
-      externalId: "occurrence-1",
-      currentStatus: "not_completed",
-      localDate: "2026-06-08",
-      timezone: DEFAULT_TIMEZONE,
-      action: "create",
-    });
-    expect(preview.plan.statusEvents[1]).toMatchObject({
-      externalId: "event-2",
-      status: "not_completed",
-      statusSemantics: "explicit_user_correction",
-      sourceCaptureMethod: "manual_tap",
-      sourceConfidence: "medium",
-      revisesEventId: "event-1",
-      reasonCode: "user_correction",
-    });
-    expect(preview.summary.dayGroups).toEqual([
-      {
-        localDate: "2026-06-08",
-        timezone: DEFAULT_TIMEZONE,
-        occurrenceCount: 1,
-        statusEventCount: 2,
-        noteCount: 1,
-        conflictCount: 0,
-      },
-    ]);
+    expect(preview.summary).toMatchObject({ schemaVersion: "0.3.0-draft", behaviorCount: 1, scheduleCount: 1, occurrenceCount: 1,
+      statusEventCount: 2, noteCount: 1, errorCount: 0, conflictCount: 0 });
+    expect(preview.plan.occurrences[0]).toMatchObject({ externalId: "occurrence-1", currentStatus: "not_completed", localDate: "2026-06-08",
+      timezone: DEFAULT_TIMEZONE, action: "create" });
+    expect(preview.plan.statusEvents[1]).toMatchObject({ externalId: "event-2", status: "not_completed", statusSemantics: "explicit_user_correction",
+      sourceCaptureMethod: "manual_tap", sourceConfidence: "medium", revisesEventId: "event-1", reasonCode: "user_correction" });
+    expect(preview.summary.dayGroups).toEqual([{ localDate: "2026-06-08", timezone: DEFAULT_TIMEZONE, occurrenceCount: 1, statusEventCount: 2, noteCount: 1, conflictCount: 0 }]);
   });
 
   it("reports manifest hash mismatches and actionable JSONL parse rows", () => {
-    const files = replaceFileContent(
-      bundleFiles(),
-      "data/status_events.jsonl",
-      '{"record_type":"status_event"',
-      { updateManifestHash: false },
-    );
+    const files = replaceFileContent(bundleFiles(), "data/status_events.jsonl", '{"record_type":"status_event"', { updateManifestHash: false });
     const preview = resolveBehaviorLogImportPreview({ files });
 
     expect(preview.valid).toBe(false);
-    expect(preview.errors).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          code: "manifest_hash_mismatch",
-          path: "data/status_events.jsonl",
-        }),
-        expect.objectContaining({
-          code: "jsonl_parse_error",
-          file: "data/status_events.jsonl",
-          row: 1,
-        }),
-      ]),
-    );
+    expect(preview.errors).toEqual(including({ code: "manifest_hash_mismatch", path: "data/status_events.jsonl" },
+      { code: "jsonl_parse_error", file: "data/status_events.jsonl", row: 1 }));
   });
 
   it("detects likely local conflicts without mutating the import records", () => {
-    const preview = resolveBehaviorLogImportPreview({
-      files: bundleFiles(),
-      existing: {
-        behaviors: [
-          {
-            id: "local-behavior",
-            title: "Brush teeth",
-            category: "hygiene",
-          },
-        ],
-        occurrences: [
-          {
-            id: "local-occurrence",
-            behaviorId: "local-behavior",
-            behaviorTitle: "Brush teeth",
-            scheduledForUtc: "2026-06-08T13:00:00Z",
-            localDate: "2026-06-08",
-            timezone: DEFAULT_TIMEZONE,
-            status: "completed",
-          },
-        ],
-        statusEvents: [
-          {
-            id: "local-event",
-            occurrenceId: "occurrence-1",
-            behaviorId: "behavior-brush",
-            recordedAtUtc: "2026-06-08T13:05:00Z",
-            status: "completed",
-          },
-        ],
-      },
-    });
+    const preview = resolveBehaviorLogImportPreview({ files: bundleFiles(), existing: {
+      behaviors: [{ id: "local-behavior", title: "Brush teeth", category: "hygiene" }],
+      occurrences: [{ id: "local-occurrence", behaviorId: "local-behavior", behaviorTitle: "Brush teeth", scheduledForUtc: "2026-06-08T13:00:00Z",
+        localDate: "2026-06-08", timezone: DEFAULT_TIMEZONE, status: "completed" }],
+      statusEvents: [{ id: "local-event", occurrenceId: "occurrence-1", behaviorId: "behavior-brush", recordedAtUtc: "2026-06-08T13:05:00Z", status: "completed" }],
+    } });
 
     expect(preview.valid).toBe(true);
     expect(preview.conflicts.map((conflict) => conflict.code)).toEqual(
-      expect.arrayContaining([
-        "likely_existing_behavior",
-        "likely_existing_occurrence",
-        "likely_existing_status_event",
-      ]),
-    );
-    expect(preview.plan.behaviors[0]).toMatchObject({
-      action: "skip",
-      skipReasons: ["likely_existing_behavior"],
-    });
-    expect(preview.plan.occurrences[0].skipReasons).toEqual(
-      expect.arrayContaining([
-        "parent_behavior_skipped",
-        "likely_existing_occurrence",
-      ]),
-    );
-    expect(preview.plan.statusEvents[0].skipReasons).toEqual(
-      expect.arrayContaining([
-        "parent_occurrence_skipped",
-        "likely_existing_status_event",
-      ]),
-    );
+      expect.arrayContaining(["likely_existing_behavior", "likely_existing_occurrence", "likely_existing_status_event"]));
+    expect(preview.plan.behaviors[0]).toMatchObject({ action: "skip", skipReasons: ["likely_existing_behavior"] });
+    expect(preview.plan.occurrences[0].skipReasons).toEqual(expect.arrayContaining(["parent_behavior_skipped", "likely_existing_occurrence"]));
+    expect(preview.plan.statusEvents[0].skipReasons).toEqual(expect.arrayContaining(["parent_occurrence_skipped", "likely_existing_status_event"]));
   });
 
   it("treats current_status as a snapshot instead of synthesizing history", () => {
-    const files = replaceFileContent(
-      bundleFiles({
-        occurrences: [
-          occurrence({
-            status: "completed",
-            completedAt: "2026-06-08T13:05:00Z",
-            statusMarkedAt: "2026-06-08T13:05:00Z",
-          }),
-        ],
-        statusEvents: [],
-      }),
-      "data/status_events.jsonl",
-      "",
-    );
+    const files = replaceFileContent(bundleFiles({ statusEvents: [],
+      occurrences: [occurrence({ status: "completed", completedAt: "2026-06-08T13:05:00Z", statusMarkedAt: "2026-06-08T13:05:00Z" })] }),
+    "data/status_events.jsonl", "");
     const preview = resolveBehaviorLogImportPreview({ files });
 
     expect(preview.valid).toBe(true);
     expect(preview.summary.statusEventCount).toBe(0);
-    expect(preview.plan.occurrences[0]).toMatchObject({
-      currentStatus: "completed",
-      action: "create",
-    });
-    expect(preview.warnings).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          code: "resolved_snapshot_without_history",
-          file: "data/occurrences.jsonl",
-        }),
-      ]),
-    );
+    expect(preview.plan.occurrences[0]).toMatchObject({ currentStatus: "completed", action: "create" });
+    expect(preview.warnings).toEqual(including({ code: "resolved_snapshot_without_history", file: "data/occurrences.jsonl" }));
   });
 
   it("previews optional intervention profile records during dry-run import", () => {
-    const files = bundleFiles({
-      reminderDeliveries: [reminderDelivery()],
-    });
+    const files = bundleFiles({ reminderDeliveries: [reminderDelivery()] });
     const preview = resolveBehaviorLogImportPreview({ files });
-    const manifest = JSON.parse(
-      files.find((file) => file.path === "manifest.json")?.content ?? "{}",
-    );
-    const interventionFile = files.find(
-      (file) => file.path === "data/interventions.jsonl",
-    );
-    const interventionEntry = manifest.files.find(
-      (entry: Record<string, unknown>) =>
-        entry.path === "data/interventions.jsonl",
-    );
+    const manifest = JSON.parse(fileContent(files, "manifest.json") || "{}");
+    const interventionFile = files.find((file) => file.path === "data/interventions.jsonl");
+    const interventionEntry = manifest.files.find((entry: Record<string, unknown>) => entry.path === "data/interventions.jsonl");
 
     expect(interventionFile).toBeDefined();
-    expect(interventionEntry).toMatchObject({
-      required: false,
-      sha256: sha256(interventionFile?.content ?? ""),
-    });
+    expect(interventionEntry).toMatchObject({ required: false, sha256: sha256(interventionFile?.content ?? "") });
     expect(preview.valid).toBe(true);
-    expect(preview.summary).toMatchObject({
-      behaviorCount: 1,
-      scheduleCount: 1,
-      occurrenceCount: 1,
-      statusEventCount: 2,
-      noteCount: 1,
-      interventionCount: 1,
-      interventionPreviewOnlyCount: 1,
-      interventionStoredCount: 1,
-      interventionSensitiveFieldDropCount: 0,
-      interventionRedactedFieldCount: 0,
-      errorCount: 0,
-    });
-    expect(preview.plan.interventions[0]).toMatchObject({
-      action: "preview_only",
-      previewOnly: true,
-      externalId: "delivery-1",
-      behaviorExternalId: "behavior-brush",
-      occurrenceExternalId: "occurrence-1",
-      channel: "email",
-      deliveryStatus: "sent",
-    });
+    expect(preview.summary).toMatchObject({ behaviorCount: 1, scheduleCount: 1, occurrenceCount: 1, statusEventCount: 2, noteCount: 1,
+      interventionCount: 1, interventionPreviewOnlyCount: 1, interventionStoredCount: 1, interventionSensitiveFieldDropCount: 0,
+      interventionRedactedFieldCount: 0, errorCount: 0 });
+    expect(preview.plan.interventions[0]).toMatchObject({ action: "preview_only", previewOnly: true, externalId: "delivery-1",
+      behaviorExternalId: "behavior-brush", occurrenceExternalId: "occurrence-1", channel: "email", deliveryStatus: "sent" });
   });
 
   it("rejects unsupported top-level fields in core records", () => {
-    const files = replaceJsonlRecords(
-      bundleFiles(),
-      "data/behaviors.jsonl",
-      (records) =>
-        records.map((record) => ({
-          ...record,
-          unknown_top_level_field: true,
-        })),
-    );
+    const files = replaceJsonlRecords(bundleFiles(), "data/behaviors.jsonl", (records) => records.map((record) => ({ ...record, unknown_top_level_field: true })));
     const preview = resolveBehaviorLogImportPreview({ files });
 
     expect(preview.valid).toBe(false);
     expect(preview.summary.unsupportedFieldCount).toBe(1);
-    expect(preview.errors).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          code: "unsupported_top_level_field",
-          file: "data/behaviors.jsonl",
-          row: 1,
-        }),
-      ]),
-    );
-    expect(preview.unsupportedFields).toEqual([
-      expect.objectContaining({
-        file: "data/behaviors.jsonl",
-        row: 1,
-        fields: ["unknown_top_level_field"],
-      }),
-    ]);
+    expect(preview.errors).toEqual(including({ code: "unsupported_top_level_field", file: "data/behaviors.jsonl", row: 1 }));
+    expect(preview.unsupportedFields).toEqual([expect.objectContaining({ file: "data/behaviors.jsonl", row: 1, fields: ["unknown_top_level_field"] })]);
   });
 
   it("skips intervention rules that schedule after an occurrence", () => {
-    const files = replaceJsonlRecords(
-      bundleFiles(),
-      "data/intervention_rules.jsonl",
-      (records) =>
-        records.map((record) => ({
-          ...record,
-          offset_minutes: 15,
-        })),
-    );
+    const files = replaceJsonlRecords(bundleFiles(), "data/intervention_rules.jsonl", (records) => records.map((record) => ({ ...record, offset_minutes: 15 })));
     const preview = resolveBehaviorLogImportPreview({ files });
 
     expect(preview.valid).toBe(true);
     expect(preview.plan.interventionRules).toHaveLength(2);
-    expect(preview.plan.interventionRules).toEqual(expect.arrayContaining([
-      expect.objectContaining({
-        action: "skip",
-        offsetMinutes: 15,
-        skipReasons: ["positive_offset_after_occurrence"],
-      }),
-    ]));
-    expect(preview.warnings).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          code: "intervention_rule_positive_offset_unmappable",
-          file: "data/intervention_rules.jsonl",
-        }),
-      ]),
-    );
+    expect(preview.plan.interventionRules).toEqual(including({ action: "skip", offsetMinutes: 15, skipReasons: ["positive_offset_after_occurrence"] }));
+    expect(preview.warnings).toEqual(including({ code: "intervention_rule_positive_offset_unmappable", file: "data/intervention_rules.jsonl" }));
   });
 
   it("distinguishes absent intervention rules from a present empty file", () => {
     const files = bundleFiles();
     const absent = resolveBehaviorLogImportPreview({
-      files: removeManifestEntry(files, "data/intervention_rules.jsonl").filter(
-        (file) => file.path !== "data/intervention_rules.jsonl",
-      ),
-    });
-    const empty = resolveBehaviorLogImportPreview({
-      files: replaceFileContent(files, "data/intervention_rules.jsonl", ""),
-    });
+      files: removeManifestEntry(files, "data/intervention_rules.jsonl").filter((file) => file.path !== "data/intervention_rules.jsonl") });
+    const empty = resolveBehaviorLogImportPreview({ files: replaceFileContent(files, "data/intervention_rules.jsonl", "") });
 
     expect(absent.valid).toBe(true);
     expect(absent.plan.interventionRules).toBeUndefined();
@@ -743,153 +260,30 @@ describe("resolveBehaviorLogImportPreview", () => {
 
   it("creates stable preview bindings and changes them when bundle or local data changes", () => {
     const files = bundleFiles();
-    const base = resolveBehaviorLogImportMergePreview({
-      files,
-      existing: { mappings: [] },
-    });
-    const reordered = resolveBehaviorLogImportMergePreview({
-      files: [...files].reverse(),
-      existing: { mappings: [] },
-    });
-    const alteredBundle = resolveBehaviorLogImportMergePreview({
-      files: replaceFileContent(
-        files,
-        "data/behaviors.jsonl",
-        JSON.stringify({
-          ...parseJsonl(
-            files.find((file) => file.path === "data/behaviors.jsonl")
-              ?.content ?? "",
-          )[0],
-          description: "Changed after preview.",
-        }),
-      ),
-      existing: { mappings: [] },
-    });
-    const changedLocalData = resolveBehaviorLogImportMergePreview({
-      files,
-      existing: {
-        mappings: [
-          {
-            recordType: "behavior",
-            externalId: "behavior-brush",
-            localId: "local-behavior",
-          },
-        ],
-      },
-    });
+    const merge = (bundle: typeof files, mappings: NonNullable<BehaviorLogExistingRecords["mappings"]> = []) =>
+      resolveBehaviorLogImportMergePreview({ files: bundle, existing: { mappings } });
+    const base = merge(files);
+    const reordered = merge([...files].reverse());
+    const alteredBundle = merge(replaceFileContent(files, "data/behaviors.jsonl",
+      JSON.stringify({ ...parseJsonl(fileContent(files, "data/behaviors.jsonl"))[0], description: "Changed after preview." })));
+    const changedLocalData = merge(files, [{ recordType: "behavior", externalId: "behavior-brush", localId: "local-behavior" }]);
 
-    expect(reordered).toMatchObject({
-      bundleFingerprint: base.bundleFingerprint,
-      localDataFingerprint: base.localDataFingerprint,
-      previewFingerprint: base.previewFingerprint,
-    });
+    expect(reordered).toMatchObject({ bundleFingerprint: base.bundleFingerprint, localDataFingerprint: base.localDataFingerprint, previewFingerprint: base.previewFingerprint });
     expect(alteredBundle.bundleFingerprint).not.toBe(base.bundleFingerprint);
     expect(alteredBundle.previewFingerprint).not.toBe(base.previewFingerprint);
     expect(changedLocalData.bundleFingerprint).toBe(base.bundleFingerprint);
-    expect(changedLocalData.localDataFingerprint).not.toBe(
-      base.localDataFingerprint,
-    );
-    expect(changedLocalData.previewFingerprint).not.toBe(
-      base.previewFingerprint,
-    );
+    expect(changedLocalData.localDataFingerprint).not.toBe(base.localDataFingerprint);
+    expect(changedLocalData.previewFingerprint).not.toBe(base.previewFingerprint);
   });
 });
 
-function replaceJsonlRecords(
-  files: BehaviorLogFile[],
-  path: string,
-  update: (records: Array<Record<string, unknown>>) => Array<Record<string, unknown>>,
-): BehaviorLogFile[] {
-  const file = files.find((entry) => entry.path === path);
-  const records = parseJsonl(file?.content ?? "");
-
-  return replaceFileContent(
-    files,
-    path,
-    update(records)
-      .map((record) => JSON.stringify(record))
-      .join("\n"),
-  );
-}
-
-function replaceFileContent(
-  files: BehaviorLogFile[],
-  path: string,
-  content: string,
-  options: { updateManifestHash?: boolean } = {},
-): BehaviorLogFile[] {
-  const cloned = files.map((file) => ({ ...file }));
-  const target = cloned.find((file) => file.path === path);
-
-  if (!target) {
-    throw new Error(`Missing fixture file ${path}.`);
-  }
-
-  target.content = content;
-
-  if (options.updateManifestHash === false) {
-    return cloned;
-  }
-
-  const manifestFile = cloned.find((file) => file.path === "manifest.json");
-
-  if (!manifestFile) {
-    throw new Error("Missing fixture manifest.");
-  }
-
-  const manifest = JSON.parse(manifestFile.content);
-  manifest.files = manifest.files.map((entry: Record<string, unknown>) =>
-    entry.path === path ? { ...entry, sha256: sha256(content) } : entry,
-  );
-  manifestFile.content = JSON.stringify(manifest, null, 2);
-
-  return cloned;
-}
-
-function removeManifestEntry(
-  files: BehaviorLogFile[],
-  path: string,
-): BehaviorLogFile[] {
-  return files.map((file) => {
-    if (file.path !== "manifest.json") {
-      return { ...file };
-    }
-
-    const manifest = JSON.parse(file.content);
-    manifest.files = manifest.files.filter(
-      (entry: Record<string, unknown>) => entry.path !== path,
-    );
-
-    return { ...file, content: JSON.stringify(manifest, null, 2) };
-  });
-}
-
-function parseJsonl(content: string): Array<Record<string, unknown>> {
-  return content
-    .split("\n")
-    .filter((line) => line.length > 0)
-    .map((line) => JSON.parse(line));
-}
-
-function sha256(content: string): string {
-  return createHash("sha256").update(content, "utf8").digest("hex");
-}
+const walk = behavior({ id: "behavior-walk", title: "Walk", recurrenceRule: null, scheduledTime: null, schedules: [], scheduleSlots: [], isOpportunity: true });
+const addedWalk = (extra: Partial<ExportOccurrenceInput> = {}) => occurrence({ id: "occurrence-walk", behaviorId: "behavior-walk",
+  behaviorScheduleSlotId: null, status: "unresolved", completedAt: null, statusMarkedAt: null, note: null, ...extra });
 
 describe("BehaviorLog round trip for Behaviors of Opportunity", () => {
-  const walk = behavior({
-    id: "behavior-walk", title: "Walk", recurrenceRule: null, scheduledTime: null,
-    schedules: [], scheduleSlots: [], isOpportunity: true,
-  });
-  const addedWalk = occurrence({
-    id: "occurrence-walk", behaviorId: "behavior-walk", behaviorScheduleSlotId: null,
-    status: "unresolved", completedAt: null, statusMarkedAt: null, note: null,
-    origin: "opportunity", addedBy: "chat",
-  });
-  const files = () => bundleFiles({
-    behaviors: [behavior(), walk],
-    occurrences: [occurrence({ origin: "scheduled", addedBy: null }), addedWalk],
-    statusEvents: statusEvents(),
-  });
+  const files = () => bundleFiles({ behaviors: [behavior(), walk], statusEvents: statusEvents(),
+    occurrences: [occurrence({ origin: "scheduled", addedBy: null }), addedWalk({ origin: "opportunity", addedBy: "chat" })] });
 
   it("exports the flag, no schedule, and the Occurrence provenance", () => {
     const read = (path: string) => files().find((file) => file.path === path)!.content.trim().split("\n").map((line) => JSON.parse(line));
@@ -922,14 +316,6 @@ describe("BehaviorLog round trip for Behaviors of Opportunity", () => {
 });
 
 describe("BehaviorLog restore payload for Behaviors of Opportunity", () => {
-  const walk = behavior({
-    id: "behavior-walk", title: "Walk", recurrenceRule: null, scheduledTime: null,
-    schedules: [], scheduleSlots: [], isOpportunity: true,
-  });
-  const addedWalk = (extra: Partial<ExportOccurrenceInput> = {}) => occurrence({
-    id: "occurrence-walk", behaviorId: "behavior-walk", behaviorScheduleSlotId: null,
-    status: "unresolved", completedAt: null, statusMarkedAt: null, note: null, ...extra,
-  });
   const payloadFor = (occurrences: ExportOccurrenceInput[], existing: BehaviorLogExistingRecords = {}) => {
     const importPreview = resolveBehaviorLogImportPreview({ files: bundleFiles({ behaviors: [walk], occurrences, statusEvents: [] }) });
     const preview = resolveBehaviorLogRestorePreview({ importPreview, existing });

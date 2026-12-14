@@ -26,12 +26,7 @@ const BASE_OCCURRENCE: ReminderResolverOccurrence = {
 
 describe("resolveReminderDeliveries", () => {
   it("generates a browser delivery when browser reminders are enabled", () => {
-    expect(
-      resolveReminderDeliveries({
-        behavior: BASE_BEHAVIOR,
-        occurrence: BASE_OCCURRENCE,
-      }),
-    ).toEqual([
+    expect(resolveReminderDeliveries({ behavior: BASE_BEHAVIOR, occurrence: BASE_OCCURRENCE })).toEqual([
       {
         userId: "user-1",
         occurrenceId: "occurrence-1",
@@ -45,22 +40,14 @@ describe("resolveReminderDeliveries", () => {
   it("generates email only when email reminders are enabled", () => {
     expect(
       resolveReminderDeliveries({
-        behavior: {
-          ...BASE_BEHAVIOR,
-          browserReminderEnabled: false,
-          emailReminderEnabled: false,
-        },
+        behavior: { ...BASE_BEHAVIOR, browserReminderEnabled: false, emailReminderEnabled: false },
         occurrence: BASE_OCCURRENCE,
       }),
     ).toEqual([]);
 
     expect(
       resolveReminderDeliveries({
-        behavior: {
-          ...BASE_BEHAVIOR,
-          browserReminderEnabled: false,
-          emailReminderEnabled: true,
-        },
+        behavior: { ...BASE_BEHAVIOR, browserReminderEnabled: false, emailReminderEnabled: true },
         occurrence: BASE_OCCURRENCE,
       }),
     ).toEqual([
@@ -77,11 +64,7 @@ describe("resolveReminderDeliveries", () => {
   it("applies the reminder offset to every generated channel", () => {
     expect(
       resolveReminderDeliveries({
-        behavior: {
-          ...BASE_BEHAVIOR,
-          emailReminderEnabled: true,
-          reminderOffsetMinutes: 60,
-        },
+        behavior: { ...BASE_BEHAVIOR, emailReminderEnabled: true, reminderOffsetMinutes: 60 },
         occurrence: BASE_OCCURRENCE,
       }),
     ).toEqual([
@@ -104,47 +87,27 @@ describe("resolveReminderDeliveries", () => {
 
   it("does not generate deliveries for resolved occurrences", () => {
     expect(
-      resolveReminderDeliveries({
-        behavior: BASE_BEHAVIOR,
-        occurrence: {
-          ...BASE_OCCURRENCE,
-          status: "completed",
-        },
-      }),
+      resolveReminderDeliveries({ behavior: BASE_BEHAVIOR, occurrence: { ...BASE_OCCURRENCE, status: "completed" } }),
     ).toEqual([]);
   });
 
   it("rejects cross-user reminder planning", () => {
     expect(() =>
-      resolveReminderDeliveries({
-        behavior: BASE_BEHAVIOR,
-        occurrence: {
-          ...BASE_OCCURRENCE,
-          userId: "user-2",
-        },
-      }),
+      resolveReminderDeliveries({ behavior: BASE_BEHAVIOR, occurrence: { ...BASE_OCCURRENCE, userId: "user-2" } }),
     ).toThrow("same user");
   });
 });
 
 describe("resolveReminderDeliveryCancellation", () => {
   it("keeps pending reminders for unresolved occurrences", () => {
-    expect(
-      resolveReminderDeliveryCancellation({
-        occurrence: { status: "unresolved" },
-      }),
-    ).toEqual({
+    expect(resolveReminderDeliveryCancellation({ occurrence: { status: "unresolved" } })).toEqual({
       cancelPending: false,
       reason: null,
     });
   });
 
   it("cancels pending reminders when an occurrence is resolved", () => {
-    expect(
-      resolveReminderDeliveryCancellation({
-        occurrence: { status: "not_completed" },
-      }),
-    ).toEqual({
+    expect(resolveReminderDeliveryCancellation({ occurrence: { status: "not_completed" } })).toEqual({
       cancelPending: true,
       reason: "occurrence_resolved",
     });
@@ -242,11 +205,7 @@ describe("resolveReminderDeliveryReconciliation", () => {
           },
         ],
       }),
-    ).toEqual({
-      create: [],
-      reactivateIds: [],
-      cancelIds: [],
-    });
+    ).toEqual({ create: [], reactivateIds: [], cancelIds: [] });
   });
 
   it("repairs only future coverage while preserving due pending rows", () => {

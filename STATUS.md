@@ -48,6 +48,7 @@ Check the cited entry before acting on a row.
 
 | Ticket or area | State | Next action or blocker | Source |
 | --- | --- | --- | --- |
+| Ticket 395: sync chaos simulator | Complete; 39 bugs found. The pre-iOS foundation program is fixing 38 of them (all but B39): Tickets 399, 402, 403, 405, 406 and 412 are done. On `main` at `9a8471df` the simulator converged on 499 of 500 seeds with no divergence (56 before the program); the one failure, seed 183, was the local gateway returning an invalid response, and that seed converges when run alone. Ticket 409 (iPhone repository hygiene, token generator, AASA and APNs stubs) is complete and stays off until its environment variables are set. Ticket 407 (the Mac's store as a shared Rust crate with a C interface) is complete. Ticket 408 (local runtime package, sync journal, command contract) and Ticket 414 (its Rust half: a durable sync journal and command ledger, desktop SQLite schema 34) are complete. With 407-409 merged, `main` at `38838cf` converged on 100 of 100 seeds and passed `desktop:contract:test`; after Ticket 414, `main` at `eae135b` converged on 100 of 100 seeds again. Ticket 410 (incremental delta sync, D40, contract 15, SQLite 0035) is `in_progress` since December 13, 2026: design `docs/plans/2026-12-10-incremental-delta-sync.md` reviewed; Parts A (hosted change index, delta read and apply, contract 15; two hosted migrations awaiting the owner's push) B (the Mac's change log, baseline rows and delta store commands, desktop SQLite schema 35) and C (delta rounds in the local runtime and on the Mac) are complete; a chaos seed exposed a contract-15 apply bug, fixed by hosted migration `20261213140000` (with it, `main` converged on 100 of 100 seeds); Part D's benchmark half is complete (the `year` fixture: the one-day delta takes 0.77 s with JIT and 1.4 s without; on twice the Behaviors it grows past the 20% limit, which Part E addresses by narrowing R0); the simulator half and Part E are next | The owner confirms or overturns the B8 rule Ticket 412 took (the account's copy is kept, the other copy's history moves onto it, disagreements are reviewed; no decision recorded), and approves pushing migrations `20261210165213_hosted_account_sync_fixes.sql` (after the two read-only queries in Ticket 402) and `20261210180833_account_sync_time_session_deletes.sql` (only once the contract 14 Mac build is released) | TICKETS; `docs/qa/2026-12-09-sync-chaos-simulator.md` |
 | Ticket 392 | In review (PR #487) | Owner decides the merge | TICKETS |
 | Ticket 390 | Complete | Dependency audit fixes verified | TICKETS |
 | Tickets 383–386: alongside follow-ups after the audit (D37) | 383 (web + Mac, SQLite schema 30, account sync contract 11), 384, 385 (`do-it-during-something-else` reviewed and active, 2026-11-28) and 386 complete in PR #407; hosted migrations `20261126200000`–`20261126260000` pushed November 28, 2026; PR #407 merged November 28, 2026 | Finish Ticket 365 acceptance | TICKETS, Tickets 383–386; DECISIONS, 2026-11-25 (D37) |
@@ -105,92 +106,18 @@ Check the cited entry before acting on a row.
 
 ## Recent entries
 
-## Agent instruction audit and ablation — December 3, 2026
+## Ticket 410 Part D (benchmark) complete: a one-year fixture and the delta benchmark — December 13, 2026
 
-Ticket 392, in review (PR #487). `AGENTS.md` shrank from 49,047 to 3,143 bytes after a pre-registered ablation found no score
-difference between the full, domain-only and minimal files (18 runs, all 20 of 20). New
-checks replace the prose: `npm run verify`, `migrations:check`, `changes:check` and the
-`tests/governance-*` tests. Four guidance docs are deleted; `docs/ARCHITECTURE_MAP.md` stays by owner decision. Evidence:
-`docs/qa/2026-12-03-instruction-ablation/RESULTS.md`. Open: turn the "edits that must happen
-together" lists (new MCP tool, sync contract bump, SQLite migration) into tests.
+Pre-iOS foundation program. `npm run local -- seed --scenario year` builds a one-year account (17,731 entities) through the product writers, with two doubled variants. `tests/account-sync-delta.bench.ts` times full rounds, one-day deltas, a 35-day catch-up and the first round after a link, with JIT and without. On `year` the one-day delta meets its targets (0.77 s with JIT, 1.4 s without, no read or reply above 93 KB) after a small working-set fix for moved slots. On the fixture with twice the Behaviors the one-day delta grows ×4.8 because R0 holds every Behavior's history; Part E narrows R0 as design §4.2 prescribes. Departures from the design are rows D2-1 to D2-8 in its §12.
 
-## Ticket 391 parent schedules released on web and Mac — December 1, 2026
+## Ticket 410 Part C complete: the Mac's automatic sync reads only what changed — December 13, 2026
 
-Vercel deployed merge commit `2be35a42` from PR #480. Supabase applied all seven migrations
-through `20261130211055`. The production readback verified the schedule guards, sync contract
-13 and row-level security. All 25 checks passed on the merge commit.
+Pre-iOS foundation program. The local runtime's automatic sync now runs a delta round: it recovers the journal first, reads the hosted changes since the device's cursor, plans on the working set with the unchanged resolver, applies only those rows and completes locally. Any doubt runs today's full round in the same call (the fallbacks of design §5.5, each counted). Journal entries are version 2; the hosted digest audit and the local log audit run daily. Full rounds and first link now keep the baseline rows and cursor. Nothing a person sees changes, and until the owner pushes the hosted migrations every round stays full. Departures from the design are rows PC1–PC17 in its §12.
 
-Cadence for Mac 0.1.20 reached the stable and preview feeds and the public download.
-The 0.1.19 updater preserved all 78 Behaviors, 284 Occurrences and 219 reminder deliveries
-on the test Mac. [Release packet](docs/qa/2026-12-01-desktop-0.1.20-release-packet.md)
+## Ticket 410 Part B complete: the Mac's store keeps a change log and baseline rows for delta rounds (desktop SQLite schema 35) — December 13, 2026
 
-## Early completion prompt and weighted proposals — November 30, 2026
+Pre-iOS foundation program. SQLite migration 0035 rebuilds `account_sync_baselines` keeping every row, and adds `account_sync_baseline_rows` and `sync_local_changes`, whose triggers record the key of every write to a synced table while the store is linked. New store commands (reachable from the Mac's Tauri commands, the contract harness and the C interface) read the change context, answer the working-set lookups, apply a delta round in one transaction and compact the log by key. Today's runtime is unchanged and still runs a full round every time; Part C calls the new commands. A schema-34 database upgrades in place. Departures from the design are rows B1–B11 in its §12.
 
-Early `done_at` prompt (60 min), persisted **Just now**, `completion_time_shift` signal + cards, and `20261202051349_completion_time_shift_proposals.sql`. Web + Mac; messaging none.
+## Ticket 410 Part A complete: the hosted database keeps a change index and answers delta reads (contract 15) — December 13, 2026
 
-## Ticket 390 dependency audit review — November 30, 2026
-
-Fable verified the locks and logs. Dagger, hosted rehearsal and 190 macOS tests passed. See `dependency-audit/README.md`.
-
-## Ticket 350 complete: cadence-me transfer and merge queue — November 29, 2026
-
-- **Transfer:** Created free org `cadence-me` (`362776812`), refreshed archive (`f747947`, 116/116 verified), transferred repo (ID `1261353608`), installed Vercel & Codex Apps, re-linked both Vercel projects (Ready builds verified), and confirmed 6/6 desktop redirect feeds/assets.
-- **Links & Trust:** Updated `origin` and `TRUST_PAGES_ORIGIN`, merged PR #365 (`e5d52635`, `P-105`), rotated expired `VERCEL_TOKEN` (expires Feb 27, 2027), raised `MAX_ROUTES` to 160 (PR #464, `1671c3cb`), and passed two Production publications (`46325912729`, `46326163993`, 94 → 96 snapshots).
-- **Merge queue:** Enabled on `main` (`MQ_kwDOSy66iM4ABdl1`, `MERGE`, `verify`); PR #467 (`a502f72b`) merged via queue (`merge_group` 120 s, enqueue→merge 164 s). Record: `docs/qa/2026-11-29-ticket-350-org-transfer-and-merge-queue.md`.
-
-Platform impact: Ticket 350 table. Messaging impact: `P-105`.
-
-## Account sync fix: Occurrences generated for a removed schedule slot — November 28, 2026
-
-- **Found** during Ticket 374's installed check. The owner's Mac last synchronized on
-  November 22. At launch it generated Occurrences for a schedule slot the account had
-  since removed, and every sync failed with "references missing schedule_slot".
-- **Fix:** the merge drops such an Occurrence when it is new since the baseline,
-  scheduled, Unresolved, without a Note, and no row points to it
-  (`packages/core/src/resolvers/account-sync.resolver.ts`; `docs/DESKTOP_BUILD.md`,
-  "Generated Occurrences of a removed schedule slot"). Tests in
-  `tests/account-sync.resolver.test.ts`.
-- **Verified installed:** dev-signed `0.1.19-dev.3` from this fix synchronized on the
-  owner's Mac at 23:06Z with 0 writes pending; `0.1.19-dev.2` from `main` failed each try.
-- **Not fixed:** published Cadence for Mac `0.1.19` and earlier keep the defect until the
-  next Mac release. The mirror case (the Mac removed the slot, the web generated) still
-  stops, because hosted Occurrences carry reminder rows.
-
-Platform impact: desktop implemented, next Mac release; web, marketing and future mobile
-not applicable (the web does not run this merge). Messaging impact: none.
-
-## MCP Apps: more views before submission; Tickets 388 and 389 filed (D38) — November 28, 2026
-
-- **Decision D38:** views after "Cadence day" move ahead of the directory submissions,
-  and ChatGPT desktop joins the hosts that must pass acceptance.
-- **Ticket 388 (not started):** discovery. It ranks the candidate views, marks which come
-  before submission and splits one ticket per view. It builds nothing.
-- **Ticket 389 (not started):** day view polish from the host runs: a saved confirmation
-  and an edit affordance for notes, and the read-only notice in VS Code.
-- **Ticket 382:** no longer waits for the first view's release; it waits for Ticket 388.
-- Docs only. Platform impact and messaging impact are in each ticket.
-
-## Cadence for Mac 0.1.19 published; Alongside live on web and Mac — November 28, 2026
-
-- **Published (06:51–06:54Z):** versioned assets, `desktop-stable/latest.json`, atomic
-  `Cadence_aarch64.dmg` swap, and `desktop-preview/latest.json` on the owner's instruction after
-  Ticket 374 (`17768afa`) cleared `INT-PERIOD-001`–`004` desktop parity.
-- **Included:** Alongside Behaviors and guessed Where (`CADENCE_ALONGSIDE=on` live in Production
-  web; `VITE_CADENCE_ALONGSIDE=1` enabled in published Mac builds; schema 29–30, contracts 10–11;
-  Ticket 385 card `do-it-during-something-else` active), Periods on Mac (Ticket 374, schema 31,
-  contract 12), and Tracked-time length (Ticket 366).
-- **Checks:** `release.mjs check`, `build` (Apple notarization `03d4df93-7da2-45af-83e8-8ddbc8aa88c5`,
-  stapled), standalone `verify` (14 checks), Minisign verification (`version:0.1.19`), real-updater
-  upgrade on `test-mac` (`0.1.19-dev.1` → `0.1.19`, schema 30 → 31, integrity `ok`, 0 FK errors,
-  0 pending writes, launch sync at `06:53:06Z`), public readback of all 7 URLs, quarantined
-  public DMG Gatekeeper + `syspolicy_check distribution`, plus Ticket 365 Production web,
-  `test-mac`, and Production MCP Tier 0 + Tier 1 (`claude-code`, `anthropic-api`, `openai-api`
-  3/3 pass) acceptance.
-- **Evidence:** `docs/qa/2026-11-28-desktop-0.1.19-release-packet.md` and
-  `docs/qa/2026-11-28-alongside-production-acceptance.md`; user guide updated in
-  `docs/user-guide/behaviors-and-review.md` and `docs/user-guide/timeline.md`.
-
-Platform impact: web live in Production (`CADENCE_ALONGSIDE=on`); desktop published (`0.1.19` on
-`desktop-stable` and `desktop-preview` feeds, version-free `Cadence_aarch64.dmg`); marketing
-download link points at `Cadence_aarch64.dmg` (messaging pass `P-093`, `P-103`); future mobile
-deferred. Messaging impact: P-093, P-103.
+Pre-iOS foundation program. Two new hosted migrations, `20261213120000_account_sync_change_index.sql` and `20261213130000_account_sync_delta_contract_15.sql`, give every synced write a sequence number at commit, add `read_account_sync_changes`, `read_account_sync_digest` and a delta mode of `apply_account_sync_plan`, and move the account sync contract to 15 (writer floor 14). The pure working-set planner in `packages/core` plans a delta round that equals the full plan on random histories. The daily maintenance purges tombstones older than 90 days (SYNC-01). Nothing reaches people yet: the migrations wait for the owner's push, together with `20261210180833`, in the order of design §6, and the Mac uses delta rounds only after Part C. Departures from the design are rows I1–I17 in its §12.

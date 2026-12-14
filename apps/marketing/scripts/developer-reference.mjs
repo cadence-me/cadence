@@ -1,7 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { runnerImport } from "vite";
 
 const cell = (value) => String(value).replaceAll("\\", "\\\\").replaceAll("|", "\\|").replaceAll("\n", " ");
 const json = (value) => `\n\`\`\`json\n${JSON.stringify(value, null, 2)}\n\`\`\`\n`;
@@ -47,15 +45,18 @@ export function table(schema) {
   const alternatives = schema.anyOf?.flatMap((branch) => branch.required ?? []);
   return rows.length ? ["Required means required within the containing object. Variant fields apply only to that variant; children of nullable values apply when non-null. Unknown fields are rejected.", "", "| Field | Required | Type | Meaning and constraints |", "|---|---|---|---|", ...rows, ...(alternatives?.length ? ["", `Provide at least one of: ${alternatives.map(code).join(", ")}.`] : [])].join("\n") : "No fields. Send an empty object.";
 }
-async function main() {
-  const root = fileURLToPath(new URL("../../..", import.meta.url));
-  const output = new URL("../src/data/developer-reference.json", import.meta.url);
-  const { module: contract } = await runnerImport("./packages/core/src/integration/index.ts", { root, configFile: false });
+/**
+ * The developer reference JSON (apps/marketing/src/data/developer-reference.json) for a
+ * loaded contract (the namespace of packages/core/src/integration/index.ts).
+ * `readFixture(name)` returns the parsed fixture of one tool. The codegen generator
+ * scripts/codegen/mcp-contract.generator.mjs calls this; it throws when an example is invalid.
+ */
+export function buildDeveloperReference(contract, readFixture) {
   const reference = contract.renderIntegrationContractReference();
   const section = (heading, next) => reference.split(`## ${heading}\n`)[1].split(`## ${next}\n`)[0].trim();
   const tools = contract.INTEGRATION_OPERATION_NAMES.map((name) => {
     const operation = contract.INTEGRATION_OPERATIONS[name];
-    const fixture = JSON.parse(readFileSync(`${root}/tests/fixtures/integration/operations/${name}.json`, "utf8"));
+    const fixture = readFixture(name);
     const input = fixture.valid_inputs[0].value;
     const result = fixture.valid_outputs[0].value;
     assert(contract.validateOperationInput(name, input).ok, `${name}: invalid example input`);
@@ -73,14 +74,25 @@ async function main() {
     assert(Buffer.byteLength(markdown) <= 100000, `${name}: documentation exceeds 100 KB`);
     return { slug: `tools/${name}`, title: name, description: operation.title + ": inputs, outputs, permissions, examples, and errors.", markdown };
   });
-  const generated = JSON.stringify({ generatedFrom: "packages/core/src/integration/ and tests/fixtures/integration/operations/", version: contract.INTEGRATION_CONTRACT_VERSION, tools, errors: section("Error catalog", "Limits"), limits: section("Limits", "Data included and excluded"), data: section("Data included and excluded", "Versioning"), versioning: section("Versioning", "Tool reference") }, null, 2) + "\n";
-  if (process.argv.includes("--write")) {
-    writeFileSync(output, generated);
-    console.log(`Generated ${tools.length} developer tool references.`);
-  } else {
-    assert.equal(readFileSync(output, "utf8"), generated, "Developer reference drifted. Run npm run developers:check -- --write");
-    console.log(`Developer reference matches all ${tools.length} tools; examples validate.`);
-  }
+  return JSON.stringify({ generatedFrom: "packages/core/src/integration/ and tests/fixtures/integration/operations/", version: contract.INTEGRATION_CONTRACT_VERSION, tools, errors: section("Error catalog", "Limits"), limits: section("Limits", "Data included and excluded"), data: section("Data included and excluded", "Versioning"), versioning: section("Versioning", "Tool reference") }, null, 2) + "\n";
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) await main();
+// `npm run developers:check` (marketing:check, the Dagger marketing check) and
+// `npm run developers:check -- --write` run the one codegen generator that owns this
+// file, so they check and write exactly what `npm run codegen:check` and `npm run codegen` do.
+async function main() {
+  const { runCodegen } = await import("../../../scripts/codegen.mjs");
+  const root = fileURLToPath(new URL("../../..", import.meta.url));
+  const result = await runCodegen({ root, check: !process.argv.includes("--write"), only: "mcp-contract" });
+  if (result.stdout) console.log(result.stdout);
+  if (result.stderr) console.error(result.stderr);
+  process.exitCode = result.exitCode;
+}
+
+// No top-level await: the generator imports this module back while main() runs.
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  main().catch((error) => {
+    console.error(error);
+    process.exitCode = 1;
+  });
+}

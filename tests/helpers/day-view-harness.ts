@@ -1,6 +1,8 @@
 // Runs the SHIPPED "Cadence day" bundle (lib/mcp/apps/day-view-html.ts) in a jsdom window
 // with no network: jsdom loads no subresource, and every network API is replaced by a
 // recorder. The mock host stands where an AI client's frame would be.
+import { Script } from "node:vm";
+
 import { JSDOM } from "jsdom";
 
 import { DAY_VIEW_HTML } from "@/lib/mcp/apps/day-view-html";
@@ -32,6 +34,12 @@ export function inlineScript(html: string = DAY_VIEW_HTML): string {
   return match[1]!;
 }
 
+const SHORT_TIMER_MS = 50;
+
+// Parse and compile the bundle once per test file, not once per mount.
+let compiled: Script | null = null;
+const compiledScript = () => (compiled ??= new Script(inlineScript(), { filename: "day-view-bundle.js" }));
+
 export async function mountDayView(options: Omit<MockHostOptions, "post">): Promise<MountedDayView> {
   const dom = new JSDOM(DAY_VIEW_HTML, { runScripts: "outside-only", pretendToBeVisual: true, url: "https://view.invalid/" });
   const window = dom.window;
@@ -58,6 +66,29 @@ export async function mountDayView(options: Omit<MockHostOptions, "post">): Prom
   };
   globals.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
 
+  // Track the window's short timers (React's scheduler and the host's message hops) so `settle`
+  // returns as soon as the view is idle instead of sleeping a fixed time. Longer timers, such as
+  // a rate limit's wait, are left alone: a settled view may still hold them.
+  const pending = new Set<number>();
+  const realSetTimeout = window.setTimeout.bind(window);
+  const realClearTimeout = window.clearTimeout.bind(window);
+  globals.setTimeout = (callback: (...args: unknown[]) => void, ms = 0, ...args: unknown[]) => {
+    if (ms > SHORT_TIMER_MS) return realSetTimeout(callback, ms, ...args);
+    const id: number = realSetTimeout(() => {
+      pending.delete(id);
+      callback(...args);
+    }, ms);
+    pending.add(id);
+    return id;
+  };
+  globals.clearTimeout = (id: number) => {
+    pending.delete(id);
+    realClearTimeout(id);
+  };
+  // Preact runs effects after a paint: a frame here is the next timer turn, not jsdom's 16ms clock.
+  globals.requestAnimationFrame = (callback: (time: number) => void) => (globals.setTimeout as typeof window.setTimeout)(() => callback(window.performance.now()), 0);
+  globals.cancelAnimationFrame = globals.clearTimeout;
+
   // The host frame: the view posts to `window.parent`, and accepts only messages whose source is that parent.
   const parent = { postMessage: (message: unknown) => { window.setTimeout(() => host.receive(message), 0); } };
   Object.defineProperty(window, "parent", { value: parent, configurable: true });
@@ -70,16 +101,22 @@ export async function mountDayView(options: Omit<MockHostOptions, "post">): Prom
     },
   });
 
-  window.eval(inlineScript());
+  compiledScript().runInContext(dom.getInternalVMContext());
 
+  const timedOut = (label: string) => new Error(`Timed out waiting for ${label}. Errors: ${errors.join(" | ") || "none"}`);
+  // Idle means no short timer pending across two consecutive event-loop turns.
   const settle = async () => {
-    for (let turn = 0; turn < 12; turn += 1) await new Promise((resolve) => setTimeout(resolve, 2));
+    const started = Date.now();
+    for (let quiet = 0; quiet < 2; quiet = pending.size === 0 ? quiet + 1 : 0) {
+      if (Date.now() - started > 4000) throw timedOut("the view to settle");
+      await new Promise((resolve) => setImmediate(resolve));
+    }
   };
   const waitFor = async (check: () => boolean, label: string) => {
     const started = Date.now();
     while (!check()) {
-      if (Date.now() - started > 4000) throw new Error(`Timed out waiting for ${label}. Errors: ${errors.join(" | ") || "none"}`);
-      await new Promise((resolve) => setTimeout(resolve, 5));
+      if (Date.now() - started > 4000) throw timedOut(label);
+      await new Promise((resolve) => setTimeout(resolve, 1));
     }
   };
   const main = () => window.document.querySelector("main") as HTMLElement;
