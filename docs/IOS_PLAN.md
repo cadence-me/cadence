@@ -6,7 +6,7 @@ Covers the iPhone app, the Apple Watch app and the Mac App Store listing.
   ticket or ticket number exists. `docs/PRODUCT_SPEC.md` lists the native mobile app under
   "Out of scope"; it and Mac App Store work stay out of scope until the owner activates
   the track.
-- **Synced through:** `ade1bb87` (`origin/main`, December 12, 2026).
+- **Synced through:** `13a6f97f` (`origin/main`, December 14, 2026).
 - **Refresh schedule:** Every other day via `.claude/skills/ios-plan-sync/SKILL.md`
   (Claude Opus 5.5 High).
 
@@ -21,7 +21,7 @@ or deploys, and use plan-local `IOS-` step IDs (not real ticket numbers).
 
 | Module | What it covers |
 |---|---|
-| [01-port-map.md](ios-plan/01-port-map.md) | 1:1 mobile-web screen and flow port map (all 5 tabs, Onboarding/Login, every web feature through Dec 12, 2026), SwiftUI idioms, iPhone width sizing, standing port rules and co-development transition |
+| [01-port-map.md](ios-plan/01-port-map.md) | 1:1 mobile-web screen and flow port map (all 5 tabs, Onboarding/Login, every web feature through Dec 14, 2026), SwiftUI idioms, iPhone width sizing, standing port rules and co-development transition |
 | [02-iphone-native.md](ios-plan/02-iphone-native.md) | Pre-packaged v1.0 iPhone-only features: active-timer & default-on upcoming Live Activities (with Completed/Not Completed + Routine card), full Siri/Shortcuts/Spotlight, Widgets & Controls (Mac sharing off), Notifications & When-In-Use Location, plus the Future iPhone-Specific Roadmap |
 | [03-apple-watch.md](ios-plan/03-apple-watch.md) | What Watch gets automatically in v1.0 (mirrored notifications, Live Activities, iPhone Controls) and the v1.1 dedicated Watch app (Today, Needs decision, offline Completed/Not Completed, Timer, **voice-dictated quick Notes**, Complications, Smart Stack) |
 | [04-accounts-sync-offline.md](ios-plan/04-accounts-sync-offline.md) | Sign-in required on first launch + full offline non-AI tracking once signed in, Apple/Google/Email sign-in, shared TS core + Rust SQLite store, CloudKit/SwiftData evaluation gate, incremental sync-path architecture, command contract, in-app deletion and performance budgets |
@@ -158,11 +158,12 @@ Section 3.)*
 ## 5. Parity Snapshot
 
 Source: `interaction-registry.json`, schema 1.5.0, updated `2026-12-09`. Total
-interaction intents: **244** (unchanged since 2026-11-26; rechecked 2026-12-12). Mobile
+interaction intents: **244** (unchanged since 2026-11-26; rechecked 2026-12-14). Mobile
 status: **199 deferred**, **45 not applicable**, **0 implemented**. No intent was added or
 removed and no mobile record changed; Ticket 397 replaced the hand-typed
 `source_inventory` with the generated `interaction-markers.lock.json`, and Ticket 398
-re-pointed three Behavior intents at core's `validateBehaviorForm`. Since Ticket 392 the registry has no prose companion;
+re-pointed three Behavior intents at core's `validateBehaviorForm`; Ticket 407 moved the
+Mac store references to `crates/cadence-local-store`. Since Ticket 392 the registry has no prose companion;
 `interaction-registry.json` and `npm run interactions:check` are the whole record. The four `mcp_day_view` intents are rendered
 by Claude and ChatGPT mobile apps, not by the Cadence iPhone app
 (`ios-plan/01-port-map.md`, Section 11).
@@ -191,30 +192,34 @@ by Claude and ChatGPT mobile apps, not by the Cadence iPhone app
 Web work is never asked to close an iOS prerequisite; refreshes record progress when web
 or Mac work closes one naturally.
 
-| Prerequisite | State (2026-12-12) | Evidence |
+| Prerequisite | State (2026-12-14) | Evidence |
 |---|---|---|
-| Xcode 27 | Done (not rechecked Dec 12) | `xcodebuild -version`: 27.2 on owner's Mac (checked Nov 18; simulator runtimes not rechecked) |
-| CI exists for a later iOS job | Done | `.github/workflows/ci.yml` + 4 workflows; merge queue required on `main` since Nov 29 (Ticket 350); since Ticket 392 (Dec 4) `npm run verify` runs every check and `changes:check` keeps blueprint edits in their own pull request; `codegen:check` is its first step since Ticket 397 (Dec 10); not rechecked Dec 12 |
+| Xcode 27 | Done (not rechecked Dec 14) | `xcodebuild -version`: 27.2 on owner's Mac (checked Nov 18; simulator runtimes not rechecked) |
+| CI exists for a later iOS job | Done | `.github/workflows/ci.yml` + 4 workflows; merge queue required on `main` since Nov 29 (Ticket 350); since Ticket 392 (Dec 4) `npm run verify` runs every check and `changes:check` keeps blueprint edits in their own pull request; `codegen:check` is its first step since Ticket 397 (Dec 10). `desktop-native.yml` also runs on `crates/**` since Ticket 407. Merge queue setting not rechecked Dec 14 |
 | Sign in with Apple on web | Done | D31; live Nov 13, 2026 |
-| Sign in with Apple on Mac | Done (published) | Shipped in Cadence for Mac 0.1.11 (Nov 14); current release 0.1.20 (Dec 1; source still 0.1.20 on Dec 12); Ticket 337 Apple-linking check not rechecked |
+| Sign in with Apple on Mac | Done (published) | Shipped in Cadence for Mac 0.1.11 (Nov 14); current release 0.1.20 (Dec 1; source still 0.1.20 on Dec 14); Ticket 337 Apple-linking check not rechecked |
 | Native Sign in with Apple (iOS) | Open | Planned for v1.0 (`IOS-203`) |
-| Apple token revocation and deletion API | Built; owner steps left | Ticket 404 (Dec 10): `POST /api/account/delete` (bearer, typed `DELETE`, sign-in within 15 minutes) revokes the kept token or a fresh native authorization code and deletes the Sequenzy subscriber; `POST /api/auth/apple-notifications` is off until configured (both files present, rechecked Dec 12). `L-025` open: native client secret, notification URL and migration `20261210174800` push await the owner (Q4) |
+| Apple token revocation and deletion API | Built; owner steps left | Ticket 404 (Dec 10): `POST /api/account/delete` (bearer, typed `DELETE`, sign-in within 15 minutes) revokes the kept token or a fresh native authorization code and deletes the Sequenzy subscriber; `POST /api/auth/apple-notifications` is off until configured (both files present, rechecked Dec 14). `L-025` open: native client secret, notification URL and migration `20261210174800` push await the owner (Q4) |
 | Public AI disclosure | Appears done | `apps/marketing/src/data/routes.ts` names OpenAI; Privacy names the Calendar MCP grant and Model Armor (`P-090`, live); day notes and Periods in AI input still to disclose (`P-095`, `P-096`); full pass in Ticket 246 |
-| Command contract (`expectedStatus` / `expectedNote` / `commandId`) | Partly | `occurrence.service.ts` accepts `expectedStatus` and `expectedLatestEventId`, and `packages/core/src/data-store.ts:114–122` already supports `expectedNote` (rechecked Dec 12); `commandId` replay is pending (`IOS-190c`) |
-| Code-point comparisons in core | Done | Ticket 401 (Dec 10) replaced all 122 calls on 112 lines with `packages/core/src/text-order.ts`; `core:check` rejects host-locale calls. **0** calls left outside two doc comments in `text-order.ts` (rechecked Dec 12; was 110 on Dec 5, 66 in Oct) |
-| Locale-aware time display | Done in core | `formatClockTimeLabel(value, formatClockTime?)` at `packages/core/src/services/schedule.ts:34` takes a host `ClockTimeFormatter` (Ticket 401; rechecked Dec 12). The iPhone passes one that honors 12/24-hour |
-| `history_branch` as reviewable conflict | Done | Ticket 405 (Dec 10): divergent marks open the Occurrence review (B10). `account-sync.resolver.ts:2151` throws only when a branch has no Occurrence id (rechecked Dec 12) |
-| Temporal polyfill on native BigInt | Done on web and Mac | Ticket 401: `jsbi` aliased to `packages/core/src/temporal-native-bigint.ts` in `next.config.ts`, `apps/desktop/vite.config.ts` and `vitest.config.ts` (rechecked Dec 12). The iOS engine bundle needs the same alias (`IOS-189a`) |
-| Shared store crate and C FFI | Open | No `crates/` directory; no `rust-toolchain.toml` (rechecked Dec 12). Source now at SQLite schema 33 (Ticket 403) and sync contract 14 (Ticket 405; contracts 1–13 refused at the read once its migration is pushed); the contract is generated from `packages/core/src/sync-contract/account-sync.contract.ts` into TypeScript and Rust (Ticket 397) |
-| `packages/local-runtime` | Open | `packages/` holds `core`, `mcp-views` (MCP Apps view, Ticket 377) and `ui` |
-| `.gitignore` Xcode & signing patterns | Open | None of the Xcode/signing patterns are in `.gitignore` (rechecked Dec 12) |
-| Desktop signing files out of repo | Open (not rechecked Dec 12) | Two files were in `apps/desktop/signing/` in the owner's Mac checkout on Dec 1; the syncs since Dec 3 ran on another machine |
-| Completion-chime provenance | Open (not rechecked Dec 12) | No record on `main`; two Xbox sound files were in `public/sounds/` in the owner's Mac checkout on Dec 1; the syncs since Dec 3 ran on another machine |
+| Command contract (`expectedStatus` / `expectedNote` / `commandId`) | Done | Tickets 408 and 414 (Dec 13): every Occurrence write takes `commandId` and the caller's expectations in core, on the web and in the local runtime; the store ledger (SQLite schema 34) replays outcomes after a restart. No hosted ledger for the web. Left for iOS: two host-side rules (`IOS-190c`) |
+| Code-point comparisons in core | Done | Ticket 401 (Dec 10) replaced all 122 calls on 112 lines with `packages/core/src/text-order.ts`; `core:check` rejects host-locale calls. **0** calls left outside two doc comments in `text-order.ts` in core or `packages/local-runtime` (rechecked Dec 14) |
+| Locale-aware time display | Done in core | `formatClockTimeLabel(value, formatClockTime?)` at `packages/core/src/services/schedule.ts:34` takes a host `ClockTimeFormatter` (Ticket 401; rechecked Dec 14). The iPhone passes one that honors 12/24-hour |
+| `history_branch` as reviewable conflict | Done | Ticket 405 (Dec 10): divergent marks open the Occurrence review (B10). `account-sync.resolver.ts:2151` throws only when a branch has no Occurrence id (rechecked Dec 14) |
+| Temporal polyfill on native BigInt | Done on web and Mac | Ticket 401: `jsbi` aliased to `packages/core/src/temporal-native-bigint.ts` in `next.config.ts`, `apps/desktop/vite.config.ts` and `vitest.config.ts` (rechecked Dec 14). The iOS engine bundle needs the same alias (`IOS-189a`) |
+| Shared store crate and C FFI | Done for the Mac; iOS packaging left | Ticket 407 (Dec 13): `crates/cadence-local-store` and `crates/cadence-local-store-ffi`, no Tauri and no subprocess, `rust-toolchain.toml` at Rust 1.100.1 (rechecked Dec 14). SQLite schema 35, sync contract 15. No XCFramework or iOS cross-compile yet (`IOS-190d`) |
+| `packages/local-runtime` | Done | Ticket 408 (Dec 13): `SyncCoordinator`, sync round, first link and Occurrence stores outside React, behind ports. Durable sync journal since Ticket 414 |
+| Delta sync | Built, not live | Ticket 410 (D40, contract 15), Parts A–C and the benchmark; the Part D simulator half and Part E are open. One-day round 1.4 s without JIT on the build machine, first link 47.4 s. Left: the owner's hosted push and the Mac release; the owner's answer on slow full rounds on iPhone (design §11, question 5; `ios-plan/04-accounts-sync-offline.md`, Section 11.3) |
+| Associated domains file (AASA) | Built, off | Ticket 409: `app/.well-known/apple-app-site-association/route.ts` answers 404 until `APPLE_IOS_TEAM_ID` and `APPLE_IOS_BUNDLE_ID` are set |
+| APNs Live Activity sender | Partly, off | Ticket 409: sender contract and token validator. Left: HTTP/2 transport, registration route and table, push job, owner's APNs key (`IOS-190f`) |
+| Swift design-token generator | Done | Ticket 409: `scripts/generate-ios-tokens.mjs`; its output is not yet compiled with Swift |
+| `.gitignore` Xcode & signing patterns | Done | Ticket 409: all eight patterns present (rechecked Dec 14) |
+| Desktop signing files out of repo | Open (not rechecked Dec 14) | Two files were in `apps/desktop/signing/` in the owner's Mac checkout on Dec 1; the syncs since Dec 3 ran on another machine |
+| Completion-chime provenance | Open (not rechecked Dec 14) | No record on `main`; two Xbox sound files were in `public/sounds/` in the owner's Mac checkout on Dec 1; the syncs since Dec 3 ran on another machine |
 | Calendar identity decoupling | Done on web | Ticket 404 audit (`tests/calendar-identity-audit.test.ts`): an Apple or email account connects on the web because Connect adds Google first (Ticket 335, D31.5). `same_account_required` stays at `lib/services/google-calendar-oauth.ts:60` and `:122` for the Mac's direct connect (`add_on_web`) |
 | Organization membership & D-U-N-S | Unknown | No record on `main`; owner approved upgrade (see `06-app-store-readiness.md`) |
 | App Store title/subtitle & trademark | Unknown | Owner approved scoping subtitle + clearance (see `06-app-store-readiness.md`) |
 | Test hardware (iPhones & Watches) | Unknown | No record on `main` (see `06-app-store-readiness.md`) |
-| App Store Connect API key | Partly (not rechecked Dec 12) | D29.4 created one for notarization; Developer-role reuse for iOS/MAS not checked |
+| App Store Connect API key | Partly (not rechecked Dec 14) | D29.4 created one for notarization; Developer-role reuse for iOS/MAS not checked |
 | Age rating (18+) & state age signals | Open | Planned for v1.0 (`IOS-209`) |
 
 ---
@@ -239,6 +244,7 @@ re-read Apple docs. Recheck these at activation:
 
 | Date | Synced through | Changes |
 |---|---|---|
+| 2026-12-14 | `13a6f97f` | Reviewed 15 merged PRs (#527–#543); none changes a screen. Closed prerequisites: shared Rust store crate with a C ABI and no subprocess (Ticket 407, `IOS-190d`, `IOS-MAS-1`), `packages/local-runtime` and the durable sync journal (Tickets 408, 414, `IOS-190e`), command contract with `commandId` replay (`IOS-190c`), `.gitignore` and token generator (Ticket 409). Delta sync (D40, Ticket 410) replaces the sync recommendation in module 04: built, not live, with no-JIT measurements; first sign-in stays slow. Association file and APNs sender built and off (Ticket 409). `statfs` now needs a privacy-manifest reason. Baseline SQLite schema 35, contract 15. Registry 244 intents (199 deferred). No new Open Questions. |
 | 2026-12-12 | `ade1bb87` | Reviewed 25 merged PRs (#494–#526). Closed prerequisites: code-point comparisons, Temporal on native BigInt and a host clock-time formatter (Ticket 401, `IOS-190a`); typed Behavior validation (Ticket 398, `IOS-190b`); `history_branch` review and uniqueness rules in the merge (Tickets 405, 412); Calendar identity (Ticket 404 audit). Ticket 404's deletion API, Apple revocation and notification endpoint into the deletion flow, Settings row, Mac 5.1.1(v) and owner portal steps; Mac terminal "account deleted" state (Ticket 406). Sync baseline now SQLite schema 33 and contract 14, generated from one contract source (Ticket 397); D39 and the chaos-simulator store rules (Tickets 395, 402, 403, 405, 412) into module 04. Registry 244 intents (199 deferred), schema 1.5.0. New Open Question Q4 (deletion confirmation and Apple notices). |
 | 2026-12-05 | `49e180ce` | Reviewed 4 merged PRs (#487, #488, #489, #491); none changes the product. Ticket 392 (#487) cut `AGENTS.md` to a short file that defers scope to `docs/PRODUCT_SPEC.md` and deleted `docs/INTERACTION_REGISTRY.md`: re-pointed 15 stale citations in modules 01–05 and 07 to `docs/PRODUCT_SPEC.md`, `docs/NOTIFICATION_SPEC.md`, `docs/DESKTOP_RELEASE.md`, D31 and the remaining `AGENTS.md` sections. Activation (`IOS-188`, step 5) now amends `docs/PRODUCT_SPEC.md` scope lines and records native Sign in with Apple against D31, not `AGENTS.md`. #489 already pointed the scope sentence at the product spec. No sync contract or SQLite change (schema 32, contract 13). Registry unchanged at 244 intents (199 deferred); `localeCompare` 110 lines. No new Open Questions. |
 | 2026-12-03 | `2ed46141` | Reviewed 1 merged PR (#478). Timeline mark details into the port map, Timeline step, offline list and Watch row: "Done early?" 60+ minutes before the set time, Just now writes a confirmed `done_at`, saved notice. Coach time proposals from completion times (SIG-21, PROP-09) noted as hosted. New native rule: Live Activity, widget, Control, notification, Siri and watch marks leave the tap time unconfirmed. No sync contract or SQLite change. Registry unchanged at 244 intents (199 deferred); `localeCompare` 110. No new Open Questions. |

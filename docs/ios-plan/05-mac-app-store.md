@@ -37,7 +37,7 @@ Read from the repository on November 25, 2026. Recheck at activation.
 | Fact | Value | Source |
 |---|---|---|
 | Bundle identifier | `app.cadence.desktop` | `apps/desktop/src-tauri/tauri.conf.json` |
-| Version in source | `0.1.20`, published December 1, 2026 (schema 32, contract 13). Source on `main` is at schema 33 and contract 14 (Tickets 403, 405) for the next release, which must ship before the contract 14 migration reaches the account | `tauri.conf.json`; `STATUS.md`; `docs/TICKETS.md` |
+| Version in source | `0.1.20`, published December 1, 2026 (schema 32, contract 13). Source on `main` is at schema 35 and contract 15 (Tickets 414, 410) for the next release. Ticket 410's design plans one hosted push for contracts 14 and 15; the owner orders it against that release (design §6) | `tauri.conf.json`; `STATUS.md`; `docs/TICKETS.md` |
 | Minimum macOS | 14.0 declared and compiled; macOS 14 runtime untested (owner-deferred) | `tauri.conf.json`; `docs/DESKTOP_RELEASE.md` |
 | Architecture | Apple silicon only (`aarch64`) | `docs/DESKTOP_RELEASE.md` |
 | Team ID | `HK26VT477G` | `apps/desktop/src-tauri/Entitlements.plist` |
@@ -47,7 +47,7 @@ Read from the repository on November 25, 2026. Recheck at activation.
 | Updater | `tauri-plugin-updater` `=2.14.1`, registered in `lib.rs` only when `updates::is_configured`; key `updater-2026-11` | `apps/desktop/src-tauri/src/lib.rs`, `updates.rs`; `docs/DESKTOP_RELEASE.md` |
 | Updater UI | `desktop-updater.ts`, `native-updater.ts`, `desktop-update-panel.tsx`, Settings "Check for updates" and automatic download; intent `INT-DESKTOP-002` | `apps/desktop/src/` |
 | Deep links | `tauri-plugin-deep-link` (`cadence://`) | `lib.rs` |
-| Subprocess | `recovery.rs` runs `/bin/df -Pk` to read free space (`available_bytes`); only databases older than schema 14 reach it | `apps/desktop/src-tauri/src/local_store/recovery.rs:242` |
+| Subprocess | None in the store since Ticket 407 (December 13, 2026): storage recovery reads free space with `statfs`. It reaches people with the next release | `crates/cadence-local-store/src/recovery.rs` |
 | File dialogs | Native save, backup and restore dialogs | `apps/desktop/src-tauri/src/files.rs` |
 | Data location | `app_data_dir()`: `cadence.sqlite3`, `calendar-cache.sqlite3`, the old spike database | `lib.rs` |
 | Sign-in | Google, email and Apple through the hosted web flow (Ticket 336, Mac 0.1.11, November 14, 2026). Not native `ASAuthorizationAppleIDProvider` | `STATUS.md`; D31 |
@@ -93,13 +93,9 @@ that.
 
 Code and behavior changes the sandbox forces:
 
-- **`/bin/df` in `recovery.rs`.** Replace the subprocess with a direct
-  free-space call (`statfs` or `NSURL` volume resource values), in both
-  channels so the code stays single. Whether the sandbox would permit the
-  subprocess is not verified; removing it is simpler than proving it. The same
-  change is iOS prerequisite `IOS-190d` (iOS forbids subprocesses). If
-  `statfs` is used, check whether a required-reason declaration applies on
-  macOS (Section 5.3).
+- **`/bin/df` in `recovery.rs`: done (Ticket 407).** The shared store crate calls
+  `statfs` in both channels, and a native test rejects any subprocess in it. Check
+  whether a required-reason declaration for `statfs` applies on macOS (Section 4.3).
 - **Out-of-container paths.** Inside the sandbox, `app_data_dir()` resolves
   inside `~/Library/Containers/<bundle id>/Data/`. Audit every path the app
   builds by hand, including identity adoption (`adoption.rs`), the old spike
@@ -185,7 +181,8 @@ Decided November 25, 2026 (`docs/DECISIONS.md`):
   Not verified: whether App Store Connect enforces required-reason API
   declarations for macOS uploads as it does for iOS. Declare anyway: SQLite
   `stat`/`fstat` (`C617.1`), user defaults (`CA92.1`), file timestamps
-  (`3B52.1` for user-picked files), and `statfs` if Section 3.2 uses it.
+  (`3B52.1` for user-picked files), and the disk-space API `statfs`, which the store
+  calls since Ticket 407 (choose its reason code from Apple's list at activation).
 - **App Privacy label.** A separate Mac record needs its own label. Match the
   iPhone label in `06-app-store-readiness.md`, item 5.
 - **AI consent (5.1.2(i)).** The store build shows the same unified AI approval
@@ -300,7 +297,7 @@ released store build.
 
 | Step | Contents | Depends on | Size |
 |---|---|---|---|
-| `IOS-MAS-1` | Channel switch; updater removal from `mas`; sandbox entitlements; `/bin/df` replacement; container path audit and data move (shared `app.cadence.desktop` ID) | Organization membership settled | M |
+| `IOS-MAS-1` | Channel switch; updater removal from `mas`; sandbox entitlements; container path audit and data move (shared `app.cadence.desktop` ID) | Organization membership settled | M |
 | `IOS-MAS-2` | 4.8 and 5.1.1(v) parity, terminal account-deleted state, privacy manifest and label, 18+ rating, AI consent check, credentials, dual-channel release pipeline | `IOS-MAS-1`; deletion API from `IOS-190f` | M |
 | `IOS-MAS-3` | Mac TestFlight, Section 7 acceptance, App Review, store release, marketing badge through the messaging track | `IOS-MAS-2`; store title from `06-app-store-readiness.md` | M (L with repeated reviews) |
 

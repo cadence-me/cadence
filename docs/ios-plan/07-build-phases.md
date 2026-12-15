@@ -58,7 +58,7 @@ starts in M2.
 | Step | Contents | Depends on | Size |
 |---|---|---|---|
 | `IOS-188` | Activation: amend `docs/PRODUCT_SPEC.md` scope lines ("Native mobile app" out of scope), record native Sign in with Apple against D31 in `docs/DECISIONS.md`, amend `docs/PUBLIC_PRODUCT_ARCHITECTURE.md`; registry schema 1.4.0 (native surfaces may omit `routes`, optional `entry_points` on the `mobile` record for `INT-TIMELINE-002/005/006/008/009` and `INT-NOTIFICATION-001`, `additionalProperties: false` kept); `scripts/check-interactions.mjs` scans Swift and gains `--mobile-release <milestone>`; reclassify `INT-AUTH-*` as applicable in v1.0, `INT-DESKTOP-002` per channel, Daily Brief and Travel as deferred | Owner says "go" | S |
-| `IOS-188a` | Organization membership, identifiers, portal and App Store Connect setup, API key, repository hygiene (`.gitignore`, secret scan, signing files out); `rust-toolchain.toml` with `aarch64-apple-ios` and `aarch64-apple-ios-sim`; owner creates the four-target Xcode shell from templates with `Config/Base.xcconfig` and gitignored `Local.xcconfig`; first internal TestFlight build | `06-app-store-readiness.md` items 1, 6.2, 6.5, 8 | M |
+| `IOS-188a` | Organization membership, identifiers, portal and App Store Connect setup, API key, repository hygiene (secret scan, signing files out; `.gitignore` done, Ticket 409); add the `aarch64-apple-ios` and `aarch64-apple-ios-sim` targets to the pinned Rust 1.100.1 toolchain (Ticket 407); owner creates the four-target Xcode shell from templates with `Config/Base.xcconfig` and gitignored `Local.xcconfig`; first internal TestFlight build | `06-app-store-readiness.md` items 1, 6.2, 6.5, 8 | M |
 
 Exit: owner decisions recorded; membership settled and team ID confirmed;
 four-target shell processed in TestFlight and installed on a phone and a watch.
@@ -67,8 +67,8 @@ four-target shell processed in TestFlight and installed on a phone and a watch.
 
 | Step | Contents | Depends on | Size |
 |---|---|---|---|
-| `IOS-189a` | Simulator spike: tracking engine in `JSContext` on a dedicated serial executor, portability engine in a second `JSVirtualMachine`; Temporal polyfill on native BigInt; native SHA-256 host function. Evaluate SwiftData and CloudKit against the Rust SQLite store plus Supabase sync (decided November 18, 2026; CloudKit cannot serve web users, so it would be a second sync system) | M0 | M |
-| `IOS-189b` | Real-device budget run on iPhone SE (2nd gen) and iPhone 11 (Section 3); freeze the sync-path decision (incremental sync, or the snapshot planner in a hidden `WKWebView`); freeze the read-model and command schemas as generated Swift types | `IOS-189a`, test hardware | M (XL on fallback) |
+| `IOS-189a` | Simulator spike: tracking engine in `JSContext` on a dedicated serial executor, portability engine in a second `JSVirtualMachine`; Temporal polyfill on native BigInt; native SHA-256 host function; the sync runtime (`packages/local-runtime`) in the second VM. Evaluate SwiftData and CloudKit against the Rust SQLite store plus Supabase sync (decided November 18, 2026; CloudKit cannot serve web users, so it would be a second sync system) | M0 | M |
+| `IOS-189b` | Real-device budget run on iPhone SE (2nd gen) and iPhone 11 (Section 3); confirm delta sync on device (built, Ticket 410) and measure first sign-in and full rounds, which took 45–47 s without JIT on the build machine; if they miss, choose a streaming first link or the hidden `WKWebView`; freeze the read-model and command schemas as generated Swift types | `IOS-189a`, test hardware | M (XL on fallback) |
 
 Exit: Section 3 budgets PASS or a fallback is decided with the owner; storage
 choice and sync path frozen; independent review of the gate.
@@ -82,10 +82,10 @@ with its own tickets after activation.
 |---|---|---|---|
 | `IOS-190a` | **Done on web and Mac (Ticket 401, December 10, 2026).** `packages/core/src/text-order.ts` replaced every bare `localeCompare`/`toLocaleLowerCase` in core, and `core:check` rejects host-locale calls; Temporal runs on native BigInt through a `jsbi` alias to `packages/core/src/temporal-native-bigint.ts`; `formatClockTimeLabel(value, formatClockTime?)` takes a host `ClockTimeFormatter`. Left for iOS: apply the same `jsbi` alias in the iOS engine bundle and pass a formatter that honors the phone's 12/24-hour setting | M1 | S (iOS side) |
 | `IOS-190b` | **Done (Ticket 398, December 10, 2026).** `validateBehaviorForm` in `packages/core/src/services/behavior-form-validation.ts` takes typed values, returns today's messages and field errors, and exports the form limits. The MCP limits (`packages/core/src/integration/limits.ts`) still repeat some of them | — | — |
-| `IOS-190c` | Command contract: `commandId` replay from retained outbox rows, `expectedStatus`, `expectedLatestEventId`, `expectedSessionId`, and `expectedNote` for Note writes; `applyOccurrenceStatusTransition` honors the caller's expectation | M1 | M |
-| `IOS-190d` | `crates/cadence-local-store` and `crates/cadence-local-store-ffi` (`open`, `invoke(json) -> json`, `close`, `free`; `catch_unwind`; static XCFramework for device, simulator and macOS); move `auth.rs` account metadata, first-link and sync-completion transactions and `files.rs` disconnect and backup into the crate; replace `/bin/df` in `recovery.rs` (also `IOS-MAS-1`); one migration chain, CI compares hashes | M1 | L |
-| `IOS-190e` | `packages/local-runtime` with `SyncCoordinator` out of React; persisted sync journal. Already landed on `main`: divergent marks are a review, not a halt (Ticket 405, B9/B10); same-slot duplicates, one running session per Occurrence and unique positions merge (Tickets 405 and 412); the Mac's loop lives in `apps/desktop/src/sync-engine.ts` with receipt-proven lost-reply recovery and a re-planned stale review (Ticket 406). Left: move that loop into `packages/local-runtime` and persist the remembered plan as a sync journal | `IOS-190d` | M |
-| `IOS-190f` | Incremental sync backend and contract if M1 selects it; APNs Live Activity push-to-start and update endpoint. Already landed on `main`: `POST /api/account/delete` with bearer auth, typed `DELETE`, a sign-in within 15 minutes (AUTH-01), Apple revocation with a native authorization code, Sequenzy subscriber deletion and the Apple notification endpoint (Ticket 404); the Mac's terminal "account deleted" state (Ticket 406). Left before an iPhone release: native client secret, notification URL registered with Apple, notification migration pushed (owner steps, L-025) | M1 decision | M (XL with incremental sync) |
+| `IOS-190c` | **Done (Tickets 408 and 414, December 13, 2026).** Every Occurrence write takes `commandId`, `expectedStatus`, `expectedLatestEventId`, `expectedSessionId` and `expectedNote`, in core, on the web and in the local runtime; the store's ledger replays outcomes after a restart. Left for iOS: report success when the stored status already equals the requested one, and pass a clamped `capturedAt` as the command's time (`04-accounts-sync-offline.md`, Section 8) | — | S (iOS side) |
+| `IOS-190d` | **Done for the Mac (Ticket 407, December 13, 2026).** `crates/cadence-local-store` and `crates/cadence-local-store-ffi` (`open`, `invoke`, `close`, `free`; `catch_unwind`), the account and disconnect transactions, `statfs` instead of `/bin/df` (also `IOS-MAS-1`), and one hash-pinned migration chain. Left for iOS: cross-compile, static XCFramework for device, simulator and macOS, Swift wrapper | M1 | M |
+| `IOS-190e` | **Done (Tickets 408 and 414, December 13, 2026).** `packages/local-runtime` holds `SyncCoordinator`, the sync round, first link, retry rules and Occurrence stores outside React; the sync journal is durable (SQLite schema 34). Earlier: reviewable divergent marks and merge uniqueness (Tickets 405, 412), lost-reply recovery (Ticket 406). The iPhone supplies its own ports | — | — |
+| `IOS-190f` | **Partly built.** Delta sync at contract 15 is on `main` (Ticket 410, Parts A–C; the Part D simulator half and Part E are open) and not live: the owner's hosted push and the Mac release are left. The APNs Live Activity sender contract and token validator exist, off (Ticket 409). `POST /api/account/delete`, Apple revocation and the Apple notification endpoint exist (Ticket 404), as does the Mac's terminal "account deleted" state (Ticket 406). Left: an APNs HTTP/2 transport, a token registration route and table, the Live Activity push job; owner steps: native client secret, notification URL and migration (L-025), APNs key | M1 decision | M |
 
 Exit: web and desktop suites pass, native tests pass, installed desktop smoke
 passes on the Mac (`.claude/skills/desktop-acceptance`).
@@ -95,8 +95,8 @@ passes on the Mac (`.claude/skills/desktop-acceptance`).
 | Step | Contents | Depends on | Size |
 |---|---|---|---|
 | `IOS-192` | Engine packaging (`npm run ios:prepare` builds the bundle, XCFramework, generated contracts and tokens outside Xcode; Xcode checks a stamp file); `ReadModelWriter` (atomic JSON in the App Group); offline store; foreground sync coordinator; restore detection; "Update Cadence" mode | P | L |
-| `IOS-193` | Five-tab SwiftUI shell (Timeline, Chat, Behaviors, Export & Import, Settings); generated `CadenceTokens.swift` from `packages/ui/tokens.css`; compact, standard and Pro Max widths; Dynamic Type | `IOS-192` | M |
-| `IOS-203` | Native Sign in with Apple (hashed nonce to Apple, raw nonce to `signInWithIdToken`), Google (PKCE in `ASWebAuthenticationSession`, `Callback.https` with an associated domain), email 6-digit code; Apple credential-state check and revocation observer; onboarding; first-launch sign-in required | `IOS-190f` | M |
+| `IOS-193` | Five-tab SwiftUI shell (Timeline, Chat, Behaviors, Export & Import, Settings); generated `CadenceTokens.swift` from `packages/ui/tokens.css` (generator exists, Ticket 409); compact, standard and Pro Max widths; Dynamic Type | `IOS-192` | M |
+| `IOS-203` | Native Sign in with Apple (hashed nonce to Apple, raw nonce to `signInWithIdToken`), Google (PKCE in `ASWebAuthenticationSession`, `Callback.https` with an associated domain; turn on the built association file, Ticket 409), email 6-digit code; Apple credential-state check and revocation observer; onboarding; first-launch sign-in required | `IOS-190f` | M |
 | `IOS-194a` | Timeline: statuses, Needs decision, mark details (late Done at, early "Done early?", confirmed Just now, Not Completed reason), collapsed auto-save Notes with inline shortcuts, Periods (chips, Add period, inline editor), Routines and Semantic Zoom (single-child slot rows, Ticket 391), Opportunity Basket, Alongside (row label, mark question, brief question, answered-elsewhere notice, pairing guess note) | `IOS-193` | L |
 | `IOS-194b` | Time tracking, auto-stop on Completed, the D34 duration line (intended vs. tracked from 3 completions) | `IOS-194a` | M |
 | `IOS-195a` | Behavior create and edit, Routines with parent schedules (named shared times, child follows selected times or its own schedule, empty parents; Ticket 391), Opportunity, Alongside, Geoapify place autocomplete | `IOS-193`, `IOS-190b` | M |
@@ -203,7 +203,8 @@ these budgets test.
 Fallback: tracking misses → D-lite, a Swift port of the tracking slice (about
 3–4k lines), which needs a change to `AGENTS.md`, "Where logic goes". Portability
 misses → a heavy-job `WKWebView` evaluation or algorithm work. Sync stays out of the
-no-JIT engine in every case.
+tracking VM in every case; the sync budgets are in `04-accounts-sync-offline.md`,
+Section 13.
 
 ## 4. Tooling and agentic workflow
 
@@ -308,6 +309,7 @@ Last verified **October 15, 2026**. Every row is rechecked at activation
 |---|---|---|---|
 | No-JIT sync and portability 9–18× slower | Measured on M5, not device | Architecture review; reproduced | Yes, on iPhone (`IOS-189b`) |
 | Tracking fits with native BigInt | Measured on M5, not device | Same | Yes, on iPhone |
+| A one-day delta sync fits without JIT (1.4 s); first link does not (47.4 s) | Measured December 13, 2026 with `node --jitless`, not device | Ticket 410 design §1.1 | Yes, on iPhone (`IOS-189b`) |
 | `LiveActivityIntent` runs in app process | Verified | WidgetKit "Adding interactivity" | Yes |
 | Locked-device buttons inactive | Verified | Same | Yes |
 | Shared-package intents and `IntentExecutionTargets` (iOS 27) | Verified | AppIntents DocC | Yes |
@@ -398,8 +400,8 @@ From B 17. Most items are also wired into the modules; this is the checklist vie
    Screen name.
 4. Confirm Xcode 27 and simulator runtimes; get the test iPhones and watches;
    enable Developer Mode.
-5. Add the `.gitignore` entries and a secret scan; move desktop signing files out
-   of the repository.
+5. Settle the secret scan; move desktop signing files out of the repository (the
+   `.gitignore` entries landed in Ticket 409).
 6. Confirm the AI disclosure in Privacy, Terms and the processor table.
 7. Resolve the completion-chime provenance; delete the two YouTube rips.
 8. Create the four-target shell from templates with the xcconfig includes; run
@@ -413,12 +415,14 @@ From B 17. Most items are also wired into the modules; this is the checklist vie
    decided with the owner at the M1 gate.
 2. **Extraction regresses desktop.** Strangler order; native and installed desktop
    checks after each P step; P lands as ordinary Mac releases.
-3. **Sync on the v1.0 critical path.** No-JIT makes the snapshot planner about
-   10× slower. M1 freezes the sync path before M2 starts; `IOS-190f` builds it.
-4. **Offline divergence with accounts on day one.** Command contract and
-   sync journal land in P (the `history_branch` review and the uniqueness
-   rules landed in Tickets 405 and 412; the sync chaos simulator, Ticket 395,
-   replays multi-device schedules against the real stores);
+3. **Sync on the v1.0 critical path.** Delta sync (Ticket 410) covers ordinary
+   syncs. First sign-in and the rare full rounds stay slow without JIT; M1
+   measures them on device before M2 starts. Delta sync is not live until the
+   owner pushes the hosted migrations and releases the Mac build.
+4. **Offline divergence with accounts on day one.** The command contract, the
+   durable sync journal, the `history_branch` review and the uniqueness rules
+   have landed (Tickets 405, 408, 412, 414); the sync chaos simulator (Ticket
+   395) replays multi-device schedules against the real stores;
    scenarios 14–16 and 19 gate M2.
 5. **App Review blockers at the first submission.** Reviewer sign-in, in-app
    deletion, AI consent and 18+ are all v1.0 duties now

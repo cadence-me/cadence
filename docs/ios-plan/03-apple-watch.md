@@ -251,10 +251,13 @@ Rules:
 
 - One outstanding command per Occurrence. A second tap on a row with a pending
   command is disabled until the first resolves.
-- The iPhone store returns a prior result for a known `commandId`. A lost reply
+- The iPhone store returns a prior result for a known `commandId`, after a restart too
+  (`occurrence_command_ledger`, Ticket 414). A lost reply
   followed by a `transferUserInfo` retry applies exactly one event.
 - Same status already current: success. Different status current: reject with
-  "Already marked elsewhere", and the watch shows the current status.
+  "Already marked elsewhere", and the watch shows the current status. The shared contract
+  (Ticket 408) refuses both with `status_changed` and returns the stored status; the
+  iPhone app tells them apart.
 - Clock skew: completion and timing instants use `capturedAt`, clamped between
   the read model's `generatedAt` and the iPhone's now. Test with the watch clock
   ±2 minutes.
