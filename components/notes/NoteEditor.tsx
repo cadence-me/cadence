@@ -149,6 +149,12 @@ export function NoteEditor({
   const [draftValue, setDraftValue] = useState(note);
   const expectedNoteRef = useRef(note);
   const [expectedNoteValue, setExpectedNoteValue] = useState(note);
+  const lastSyncedNotePropRef = useRef(note);
+  const latestExternalNoteRef = useRef<string | null>(null);
+  const [latestExternalNote, setLatestExternalNote] = useState<string | null>(null);
+  const lastProcessedStateRef = useRef(state);
+  const sawPendingRef = useRef(false);
+  const inFlightRef = useRef(false);
   const submittedDraftRef = useRef<{
     value: string;
     revision: number;
@@ -180,11 +186,16 @@ export function NoteEditor({
     }
   }, []);
 
-  const submitCurrentDraft = useCallback(() => {
+  const submitCurrentDraft = useCallback((options?: Readonly<{ rebaseToLatest?: boolean }>) => {
     cancelDebounce();
-    if (isPendingRef.current) {
+    if (inFlightRef.current || isPendingRef.current) {
       queuedSaveRef.current = true;
       return;
+    }
+    if (options?.rebaseToLatest && latestExternalNoteRef.current !== null) {
+      const latestCanonical = latestExternalNoteRef.current;
+      expectedNoteRef.current = latestCanonical;
+      setExpectedNoteValue(latestCanonical);
     }
     const formData = new FormData();
     for (const [name, value] of Object.entries(targetFieldsRef.current)) {
@@ -194,6 +205,8 @@ export function NoteEditor({
     formData.set("expected_note", expectedNoteRef.current);
     formData.set("used_shortcut", String(usedShortcutRef.current));
     queuedSaveRef.current = false;
+    sawPendingRef.current = false;
+    inFlightRef.current = true;
     submittedDraftRef.current = {
       value: draftValueRef.current,
       revision: draftRevisionRef.current,
@@ -215,6 +228,15 @@ export function NoteEditor({
   }, [focusSignal]);
 
   useEffect(() => {
+    if (isPending) {
+      sawPendingRef.current = true;
+      return;
+    }
+    if (state === lastProcessedStateRef.current && !sawPendingRef.current) return;
+    lastProcessedStateRef.current = state;
+    sawPendingRef.current = false;
+    inFlightRef.current = false;
+
     const submittedDraft = submittedDraftRef.current;
     if (state.status !== "idle" && submittedDraft) {
       submittedDraftRef.current = null;
@@ -222,6 +244,8 @@ export function NoteEditor({
         const canonicalSaved = canonicalNoteValue(submittedDraft.value);
         expectedNoteRef.current = canonicalSaved;
         setExpectedNoteValue(canonicalSaved);
+        latestExternalNoteRef.current = null;
+        setLatestExternalNote(null);
         savedSinceOpenRef.current = true;
       }
       if (textareaRef.current) {
@@ -253,16 +277,30 @@ export function NoteEditor({
       } else if (state.status === "error") {
         closeAfterSaveRef.current = false;
         queuedSaveRef.current = false;
+        refresh();
       }
     }
-  }, [refresh, state, submitCurrentDraft]);
+  }, [isPending, refresh, state, submitCurrentDraft]);
 
   useEffect(() => {
-    if (note === expectedNoteRef.current) return;
-    if (canonicalNoteValue(draftValueRef.current) !== expectedNoteRef.current) return;
+    if (note === lastSyncedNotePropRef.current) return;
+    lastSyncedNotePropRef.current = note;
+    const canonicalIncoming = canonicalNoteValue(note);
+    if (canonicalIncoming === expectedNoteRef.current) {
+      latestExternalNoteRef.current = null;
+      setLatestExternalNote(null);
+      return;
+    }
+    if (canonicalNoteValue(draftValueRef.current) !== expectedNoteRef.current) {
+      latestExternalNoteRef.current = canonicalIncoming;
+      setLatestExternalNote(canonicalIncoming);
+      return;
+    }
 
     expectedNoteRef.current = note;
     setExpectedNoteValue(note);
+    latestExternalNoteRef.current = null;
+    setLatestExternalNote(null);
     draftValueRef.current = note;
     setDraftValue(note);
     usedShortcutRef.current = false;
@@ -275,7 +313,7 @@ export function NoteEditor({
   const handleDone = useCallback(() => {
     cancelDebounce();
     const currentlyDirty = canonicalNoteValue(draftValueRef.current) !== expectedNoteRef.current;
-    if (isPendingRef.current) {
+    if (inFlightRef.current || isPendingRef.current) {
       closeAfterSaveRef.current = true;
       if (currentlyDirty) {
         queuedSaveRef.current = true;
@@ -301,13 +339,14 @@ export function NoteEditor({
   }, [doneSignal]);
 
   const activeBaseline = useCallback(() => (
-    isPendingRef.current && submittedDraftRef.current
+    (inFlightRef.current || isPendingRef.current) && submittedDraftRef.current
       ? canonicalNoteValue(submittedDraftRef.current.value)
       : expectedNoteRef.current
   ), []);
 
   const handleBlur = (event: FocusEvent<HTMLTextAreaElement>) => {
     if (!autoSave) return;
+    if (latestExternalNoteRef.current !== null) return;
     if (event.relatedTarget instanceof Node && formRef.current?.contains(event.relatedTarget)) {
       return;
     }
@@ -334,6 +373,8 @@ export function NoteEditor({
       onSubmit={() => {
         cancelDebounce();
         queuedSaveRef.current = false;
+        sawPendingRef.current = false;
+        inFlightRef.current = true;
         submittedDraftRef.current = {
           value: draftValueRef.current,
           revision: draftRevisionRef.current,
@@ -379,10 +420,17 @@ export function NoteEditor({
           setDraftValue(nextValue);
           draftRevisionRef.current += 1;
           cancelDebounce();
-          if (autoSave && canonicalNoteValue(nextValue) !== activeBaseline()) {
+          if (
+            autoSave &&
+            latestExternalNoteRef.current === null &&
+            canonicalNoteValue(nextValue) !== activeBaseline()
+          ) {
             debounceTimerRef.current = setTimeout(() => {
               debounceTimerRef.current = null;
-              if (canonicalNoteValue(draftValueRef.current) !== activeBaseline()) {
+              if (
+                latestExternalNoteRef.current === null &&
+                canonicalNoteValue(draftValueRef.current) !== activeBaseline()
+              ) {
                 submitCurrentDraft();
               }
             }, NOTE_AUTO_SAVE_DELAY_MS);
@@ -394,7 +442,7 @@ export function NoteEditor({
           draftRevisionRef.current += 1;
           usedShortcutRef.current = true;
           setUsedShortcutValue(true);
-          if (autoSave) {
+          if (autoSave && latestExternalNoteRef.current === null) {
             submitCurrentDraft();
           }
         }}
@@ -407,7 +455,7 @@ export function NoteEditor({
           <button
             type="button"
             disabled={isPending}
-            onClick={submitCurrentDraft}
+            onClick={() => submitCurrentDraft({ rebaseToLatest: true })}
             className="timeline-status-action product-action product-action-primary min-h-11 py-1 text-sm font-bold sm:min-h-8"
           >
             Try again
@@ -438,6 +486,17 @@ export function NoteEditor({
         ) : null}
         <NoteStatusMessage state={state} isPending={isPending} isDirty={isDirty} />
       </div>
+      {state.status === "error" && latestExternalNote !== null ? (
+        <div
+          className="border border-line bg-surface px-3 py-2 text-sm leading-6 text-foreground"
+          data-latest-note-review="true"
+        >
+          <p className="font-bold text-muted-readable">Latest saved note</p>
+          <p className="whitespace-pre-wrap break-words">
+            {latestExternalNote || "Cleared elsewhere."}
+          </p>
+        </div>
+      ) : null}
     </form>
   );
 }
