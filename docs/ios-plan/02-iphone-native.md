@@ -4,7 +4,7 @@
 > implementation. No iOS code, real ticket or ticket number exists. Mobile work stays out
 > of scope in `docs/PRODUCT_SPEC.md` until the owner activates the track.
 >
-> **Synced through:** `ade1bb87` (`origin/main`, December 12, 2026).
+> **Synced through:** `13a6f97f` (`origin/main`, December 14, 2026).
 >
 > **Scope of this file:** surfaces that exist only on iPhone. Everything that mirrors web
 > lives in `01-port-map.md`. Product choices here were made by the owner on November 25,
@@ -25,9 +25,11 @@
 2. **Same domain rules.** Status changes go through the shared status rules: Completed
    auto-stops a running timer (Ticket 351); nothing marks Not Completed automatically;
    nothing writes "missed"; a resolved status can be changed later.
-3. **Command contract.** Each write carries `expectedStatus` and a fresh `commandId`. A
-   stale tap (the Occurrence was marked on the Mac a minute ago) is refused with the
-   catalog notice, never applied twice.
+3. **Command contract.** Each write carries `expectedStatus` and a fresh `commandId`
+   (built in the shared runtime, Tickets 408 and 414). A stale tap (the Occurrence was
+   marked on the Mac a minute ago) is refused with the catalog notice, never applied
+   twice. When the stored status already equals the tapped one, the intent reports success
+   (`04-accounts-sync-offline.md`, Section 8).
 4. **Words from the catalog.** Button labels use the Timeline's words: **Completed**,
    **Not Completed**, **Note**, **Stop**. Notice text comes from the notices catalog.
 5. **Privacy first on shared screens.** Any surface visible on a locked phone honours the
@@ -163,7 +165,11 @@ and on CarPlay *(recheck)*.
    `reminder_deliveries`-style planning) sends an APNs `liveactivity` push with
    `event: start` at lead time for each eligible Occurrence: global switch on for that
    device, per-Behavior toggle on, Occurrence still Unresolved, not redacted beyond what
-   the payload allows. This works with the app closed.
+   the payload allows. This works with the app closed. Ticket 409 built the hosted
+   sender contract (`lib/services/apns-live-activity.service.ts`: provider token, headers,
+   start, update and end payloads, 4,096-byte limit, typed outcomes) and the validator for
+   a device's token registration. It is off and has no caller. Left for `IOS-190f`: an
+   HTTP/2 transport, a registration route and table, the sending job, and the APNs key.
 2. **Foreground-scheduled start (fallback).** Whenever the app is in the foreground it
    reconciles the next few hours: it starts any activity whose lead time has arrived and
    that the server did not start (offline, push failed), and, where the OS supports a
@@ -185,6 +191,8 @@ and on CarPlay *(recheck)*.
 - With **Lock Screen privacy** on, the server sends **no title** in the push payload; the
   card reads "Behavior due · 9:00 AM" on the Lock Screen and fills the title only when
   rendered unlocked (`.privacySensitive()` with a neutral placeholder).
+- A start push must carry an alert (Ticket 409's sender requires one). Its text follows
+  the same rule: no title when Lock Screen privacy is on.
 - Push payloads never carry notes, categories, places or descriptions.
 - Server data stored for this feature: device push tokens and per-Occurrence start/end
   records. Logged in `docs/MESSAGING_CHANGES.md` and the privacy label at activation.
@@ -403,7 +411,7 @@ None of these ships in v1.0. Each needs an owner decision before it gets a ticke
 
 - Web: hosted additions at activation only (push-to-start token registration, Live
   Activity push job, APNs leave-reminder channel, per-Behavior Live Activity field).
-  None now.
+  Ticket 409's sender contract is on `main`, off.
 - Desktop: the per-Behavior Live Activity field syncs through the account sync contract
   at activation; the Mac shows nothing for it.
 - Marketing: not applicable until the launch messaging pass.

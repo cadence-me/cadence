@@ -182,8 +182,10 @@ None is used for tracking.
       review): `CA92.1` (user defaults), `1C8F.1` (user defaults in an App
       Group), `C617.1` (SQLite `stat`/`fstat`), `3B52.1` (user-picked import
       files), `35F9.1` if uptime APIs appear.
-- [ ] **Agent.** Build SQLite with `SQLITE_ENABLE_LOCKING_STYLE=0`, or declare a
-      reason for `statfs`.
+- [ ] **Agent.** Declare a reason for the disk-space API `statfs`. The shared store calls
+      it since Ticket 407 (storage recovery's free-space check), so
+      `SQLITE_ENABLE_LOCKING_STYLE=0` alone no longer avoids the declaration. Choose the
+      code from Apple's list at activation.
 - [ ] **Agent.** Verify with a symbol scan of every binary, including the Rust
       library, and Xcode's privacy report.
 
@@ -221,9 +223,11 @@ None is used for tracking.
 
 - [ ] **Owner.** Move the two untracked files in `apps/desktop/signing/`
       (a Developer ID profile and certificate) out of the repository.
-- [ ] **Agent.** Add to `.gitignore`: `xcuserdata/`, `DerivedData/`,
-      `*.xcarchive`, `*.p8`, `*.p12`, `*.mobileprovision`, `*.provisionprofile`,
-      `Local.xcconfig`. Add a secret scan.
+- [x] **Agent.** `.gitignore` covers `xcuserdata/`, `DerivedData/`, `*.xcarchive`,
+      `*.p8`, `*.p12`, `*.mobileprovision`, `*.provisionprofile` and `Local.xcconfig`
+      (Ticket 409, December 12, 2026).
+- [ ] **Agent.** Decide whether `npm run public-source:check` is enough as the secret
+      scan for Xcode files, or add one.
 - [ ] **Agent.** Open source: contributors build with their own team through a
       gitignored `Local.xcconfig`. Team IDs are public; keys, certificates and
       profiles are not.
@@ -315,9 +319,14 @@ From B 13. These follow the organization upgrade.
       to `APPLE_SIGN_IN_NOTIFICATION_AUDIENCES`, register
       `/api/auth/apple-notifications` with Apple, and approve the push of
       migration `20261210174800_apple_sign_in_notification_receipts.sql`.
-- [ ] Associated domains and `apple-app-site-association` for Universal Links
-      and the Google callback. Apple's CDN can take up to 24 hours to fetch
-      changes. Smart App Banner on web after release.
+- [ ] Associated domains for Universal Links and the Google callback: set
+      `APPLE_IOS_TEAM_ID` and `APPLE_IOS_BUNDLE_ID` in the application project and
+      redeploy. The route is built and answers 404 until then (Ticket 409). Apple's CDN
+      can take up to 24 hours to fetch changes. Smart App Banner on web after release.
+- [ ] APNs key for Live Activities: create it, save it in the Cadence Agents vault as
+      `apns-auth-key`, and set `APPLE_APNS_KEY_ID`, `APPLE_APNS_PRIVATE_KEY` and
+      `APPLE_APNS_ENVIRONMENT` (`docs/OPERATIONS.md`, "iPhone push and associated
+      domains").
 - [ ] iOS Calendar callback under the Google project that Ticket 187 uses.
 
 ## 9. Mapping to steps

@@ -4,7 +4,7 @@
 > implementation. No iOS code, real ticket or ticket number exists. `docs/PRODUCT_SPEC.md`
 > lists the native mobile app under "Out of scope" until the owner activates the track.
 >
-> **Synced through:** `ade1bb87` (`origin/main`, December 12, 2026).
+> **Synced through:** `13a6f97f` (`origin/main`, December 14, 2026).
 >
 > **Not a source of truth.** Product behavior is owned by `docs/UI_SPEC.md`,
 > `docs/USER_FLOWS.md`, `docs/ROUTE_MAP.md`, `interaction-registry.json` and
@@ -43,7 +43,7 @@ this file. Messaging impact: none.
 | Concern | iPhone approach | Web or Mac reference |
 |---|---|---|
 | Domain rules | Same `@cadence/core` resolvers, run in the app's embedded JS runtime (engine choice in `04-accounts-sync-offline.md`). No Swift re-implementation of recurrence, status, timeline grouping, reminders, analytics, export, free-slot, effective-Where or alongside rules. | `packages/core/src/resolvers` |
-| Writes | Same operation set the Mac uses through `apps/desktop/src/local-actions.ts`: local SQLite write plus outbox, then sync. Status writes carry `expectedStatus` and a `commandId`. | `lib/services/occurrence.service.ts`; `04-accounts-sync-offline.md` |
+| Writes | Same operation set the Mac uses through `apps/desktop/src/local-actions.ts`: local SQLite write plus outbox, then sync. Every Occurrence write carries a `commandId` and the state the person saw (Ticket 408). The operations run from the shared `packages/local-runtime/src/occurrence-store.ts`. | `packages/core/src/services/occurrence.service.ts`; `04-accounts-sync-offline.md`, Section 8 |
 | Notices | Every notice's words come from `packages/core/src/notices/catalog/*.json` through `noticeText(id)`. Swift never hard-codes notice text. | `components/feedback/Notice.tsx` |
 | Avatar | States and gestures come from `packages/core/src/advisor-avatar/catalog.json`; one resolver picks the state. Assets are generated from `assets/advisor-avatar/master.svg`. | `components/advisor/AdvisorAvatar.tsx` |
 | Hosted features | AI (Daily Brief, Coach, Chat, AI Notes), connectors, travel routing and place search call the same hosted routes as the Mac, with a Bearer session. | `docs/ROUTE_MAP.md` |
@@ -52,11 +52,13 @@ this file. Messaging impact: none.
 
 ### 2.1 Design tokens
 
-- `CadenceTokens.swift` is **generated** from `packages/ui/tokens.css` by a script added at
-  activation. It is never hand-edited. The generator keeps the surface scoping in
+- `CadenceTokens.swift` is **generated** from `packages/ui/tokens.css` by
+  `scripts/generate-ios-tokens.mjs` (Ticket 409; `--out` writes, `--check` fails when the
+  file is stale). It is never hand-edited, and no Swift file is committed yet. Its output
+  has not been compiled with Swift. The generator keeps the surface scoping in
   `tokens.css` (theme surface, ink, Ash Line, Rust Signal danger, brand blue, the Poline
-  magenta `#DA3278` and the status fills) and emits one `Color` per token, with light and
-  dark values from the theme variables.
+  magenta `#DA3278` and the status fills) and emits light and dark sRGB values per token.
+  `tokens.css` has no dark block today, so dark repeats light.
 - Every `font-weight-*` token is 400 in `tokens.css`. The generator keeps that: Cadence
   uses IBM Plex Sans Regular throughout, and emphasis comes from size and position.
 - Typography: IBM Plex Sans ships in the app bundle (licence in
@@ -162,7 +164,7 @@ Rules for every tier:
 |---|---|
 | Google sign-in (Supabase Auth) | `ASWebAuthenticationSession` OAuth flow against Supabase, PKCE, session tokens in Keychain. |
 | Apple sign-in (D31, web OAuth) | **Native Sign in with Apple** (`SignInWithAppleButton`) exchanging the identity token with Supabase. Hide My Email relay addresses follow the D31 rules. |
-| Email: a link or a 6-digit code, no password | 6-digit code is the primary iPhone path (`.textContentType(.oneTimeCode)` for autofill). A magic link opens the app through a Universal Link when tapped on the phone. |
+| Email: a link or a 6-digit code, no password | 6-digit code is the primary iPhone path (`.textContentType(.oneTimeCode)` for autofill). The emailed link (`/login/confirm` with a `token_hash`) opens the app through a Universal Link when tapped on the phone. The association file exists and is off until activation (Ticket 409). |
 | Sign-in required before use | Same: no anonymous mode. After first sign-in, tracking works offline (`04-accounts-sync-offline.md`). |
 | A sign-in never reaches an account through an unconfirmed email | Same server rule; no client change. |
 | Onboarding: AI features approval (Notes and advisor), timezone, first Behavior, optional first-run setup pop-up | Same steps as a paged flow in a sheet. The dismissible first-run setup pop-up becomes a dismissible card above the Timeline feed that does not push the feed down. Notification permission is **not** asked during onboarding; it is asked once in context after the first Behavior exists (`02-iphone-native.md`). |
