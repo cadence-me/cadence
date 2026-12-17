@@ -124,8 +124,9 @@ surfaces, then outside clients.
   client".
 - Do not claim "use your ChatGPT plan" inside Cadence. That path is hidden
   (`docs/DECISIONS.md`, 2026-11-12).
-- MCP Apps (the "Cadence day" view inside Claude and ChatGPT, D36 and D38) gets no public
-  claim until its flag is on in production.
+- MCP Apps (the "Cadence day" view inside Claude and ChatGPT, D36 and D38) is a beta
+  launch feature (D41.9). Its copy is drafted below and published once the flag is on in
+  production.
 - One limit line where AI access is claimed: changes need the person's yes, and Calendar
   events, travel data and Daily Brief content are not shared through MCP. Check the
   exclusions against `docs/MCP_CONTRACT.md` before publishing; Periods and day notes
@@ -237,9 +238,37 @@ is published; the site rewrite (Ticket 246) does that check for every claim it u
 | C17 | Routines: a Behavior with steps | Sub-behaviors, Ticket 349; Ticket 391 | Live on web and Mac since December 1 |
 | C18 | Periods: label days that something affected | D35, Tickets 367–374 | Live on web November 26; Mac in progress |
 | C19 | Planning length from tracked time | D34, Ticket 366 | Live on web; Mac check with the next release |
-| C20 | Behaviors that happen alongside other things | D33, Tickets 356–365 | Built; flag off. No claim |
-| C21 | A Cadence day view inside Claude and ChatGPT | MCP Apps, D36 and D38 | Built; flag off in production; acceptance in progress. No claim |
+| C20 | Behaviors that happen alongside other things | D33, Tickets 356–365 | Built; flag off. Beta launch feature (D41.9): copy drafted in "Beta features: draft copy"; publish when the flag is on in production |
+| C21 | A Cadence day view inside Claude and ChatGPT | MCP Apps, D36 and D38 | Built; flag off in production; acceptance in progress. Beta launch feature (D41.9): copy drafted; publish when the flag is on and the hosts named in the copy have passed acceptance |
 | C22 | Sign in with email or Apple | D31 | Live on production web since November 13 |
+
+## Beta features: draft copy
+
+The owner plans both features for the beta launch (D41.9). This copy is ready for the
+site rewrite and the listings, and goes live with the feature: until its flag is on in
+production, it stays out of every public surface. Illustrations in the marketing
+register, to be tightened in Ticket 246.
+
+### Alongside Behaviors (C20)
+
+- Headline: "Some of the day can happen at once."
+- Body: "A red-light session takes ten minutes and leaves your hands free. Mark a Behavior
+  as alongside, and Cadence plans it during something else at the same place, instead of
+  giving it a slot of its own. Where you haven't said, Cadence makes a guess and labels it
+  as one."
+- Limit, only where planning is described: alongside items never overlap travel or
+  something happening elsewhere.
+- Keep the terms: "alongside", Behavior, Occurrence. Not "multitasking", not "stacking".
+
+### Your day inside Claude and ChatGPT (C21)
+
+- Headline: "Today, inside the conversation."
+- Body: "Ask Claude or ChatGPT about your day and Cadence shows the day itself: each
+  Occurrence, with Completed, Not Completed and a note. A click records the decision, the
+  same as in Cadence."
+- Limit: name only the clients that passed acceptance at publish time (Ticket 378); say
+  "in supported AI clients" in short listings.
+- Lead the directory listings with it once live: it is the clearest picture of claim 3.
 
 ## Next work
 

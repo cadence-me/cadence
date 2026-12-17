@@ -3618,6 +3618,9 @@ Ticket 415.
    parallel. The official MCP Registry and Glama listings follow right after the site
    rewrite. Android stays out of public copy. Named contact lists live outside this
    public repository and are kept as code with validation.
+9. **D41.9: MCP Apps and alongside Behaviors are beta launch features.** Their copy is
+   drafted now in `docs/NARRATIVE.md` and goes live with each feature, once its flag is
+   on in production.
 
 `docs/NARRATIVE.md` also absorbs the product decisions made after November 13: Chat and
 the advisor (D32), which replace "Do not imply an in-app conversation"; routines,

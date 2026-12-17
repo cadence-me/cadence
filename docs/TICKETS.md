@@ -21853,6 +21853,7 @@ Plan:
 - **Part B**: the store crate and SQLite migration 0035 (baseline rows, the change log and its triggers, the store commands of design §5.3, settled-key compaction).
 - **Part C**: the local runtime's delta round for the automatic `synchronize` operation behind the fallbacks of design §5.5, journal v2, the HTTP and store ports, and both audits.
 - **Part D**: integration: the sync simulator, the fixture scenarios, the benchmark and the 30-seed chaos run against delta rounds.
+- **Part E** (below): R0 keeps the definition set and a Behavior's history joins the working set per Behavior (design §12 D2-5, E1 to E6).
 
 The Mac release at contract 15 and the combined hosted push (the floor-14 migration and both Part A migrations) are the owner's, in the order of design §6; owner questions in design §11.
 
@@ -21943,6 +21944,29 @@ Status: complete (the benchmark half of part D; the simulator half is separate),
 Messaging impact: none. No person-visible string.
 
 Rules: none new. The targets are design §8.5's; SYNC-04 (`ACCOUNT_SYNC_WORKING_SET_MAX_SHARE`) is unchanged.
+
+### Part E: R0 keeps the definition set; a Behavior's history joins the working set per Behavior
+
+Status: complete (core planner), with the §8.5 growth target on `year-2x-behaviors` narrowed but still above 20% for a reason that is not history (design §12 E4, owner question below). December 13, 2026. Implements design §4.2's "R0 grows with account age" narrowing that §12 D2-5 proposed.
+
+- **R0** (`packages/core/src/resolvers/account-sync-working-set.resolver.ts`): the definition set, `ACCOUNT_SYNC_WORKING_SET_R0_KINDS`, every spine kind except definition and configuration events (`ACCOUNT_SYNC_BEHAVIOR_HISTORY_KINDS`). R1 still brings every Behavior's current configuration event.
+- **R7**: a Behavior's whole definition and configuration history comes in when (a) the Mac changed the Behavior (its local copy is not the baseline's, or the baseline copy has no `routine_schedule`), (b) the profile's timezone differs between copies and the Behavior has an active version (`followProfileTimezone`), or (c) its routine names a time of an R3b group with more than one time (`oneSlotPerStartTime`). These are exactly the Behaviors `withBehaviorHistory` can write an event for, and `historyStamp` reads every event of such a Behavior. D2-5's narrower proposal (current configuration and latest definition event) was not taken: a non-current configuration event or an earlier merge's system event can hold the latest stamp. No new lookup (the `behavior_id` lookups on both kinds were already declared and indexed), no SQLite migration, no hosted change, no change to the merge.
+- **Tests**: one per reader in `tests/account-sync-working-set.resolver.test.ts` (each plans on W, then without the Behavior's past history, and the second plan differs), a Behavior-history family in the equivalence test (`tests/helpers/account-sync-delta.ts`: six Behaviors with past, late and non-current events, edits across all of them; 300 histories), a check of the plan on the first closed W before any spine expansion, and a boundary test. Mutations (no R7; no (a); no (b); no (c); D2-5's rule) each fail; the old R0 passes every equivalence case.
+- **Results** (design §1.2): `year` one-day delta 645 ms with JIT and 1.7 s jitless, |W| 438 with R0 74. `year-2x-behaviors` from ×4.77 time and ×6.42 |W| to ×1.45 and ×1.47 (jitless time ×0.94); `year-2x-history` ×1.14 and ×0.99. On `year-2x-behaviors` a day generates about twice the Occurrences and the definition set doubles, so rounds with no history in W grow ×1.68; R7 adds 65 rows on the days the Mac edits a Behavior with a year of weekly edits.
+- **Where the build differs from the design**: rows E1 to E6 of design §12, "Implementation (Ticket 410 Part E)". Outside the part's listed paths: the benchmark meter counts R0 with the new kinds (E5).
+
+| Platform | Impact |
+| --- | --- |
+| Web | None. The hosted apply projects a smaller W (on `year-2x-behaviors` 296 ms instead of 1,461 ms, so a shorter advisory-lock window). |
+| Desktop | Delta rounds read, send and plan fewer rows on accounts with long Behavior histories. Nothing visible changes. |
+| Marketing | None. |
+| Future mobile | The planner is shared core; the jitless one-day round on `year-2x-behaviors` is 1.6 s instead of growing with every Behavior edit. |
+
+Messaging impact: none. No person-visible string.
+
+Rules: none new or changed (`docs/RULES_REGISTER.md` untouched): R7 decides nothing from a number.
+
+Owner question: design §8.5's growth target for "twice the Behaviors with weekly edits" cannot be met by any working set that holds the day's own changes, because that fixture's day has about twice the changes. Keep it as a per-change target (met), or restate it (design §12 E4).
 
 Verification: see the pull request.
 
