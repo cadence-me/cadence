@@ -7,7 +7,7 @@ import {
 
 /**
  * Ticket 410: the working set W of a delta round (docs/plans/2026-12-10-incremental-delta-sync.md
- * §4.2 and §4.5). W starts from the changed keys and grows by rules R0 to R6 until every row
+ * §4.2 and §4.5). W starts from the changed keys and grows by rules R0 to R7 until every row
  * the resolver reads to decide a row of W is in W, so `resolveAccountSync` on the copies
  * restricted to W plans exactly what it plans on whole copies.
  *
@@ -31,7 +31,7 @@ export type AccountSyncHostedChange = Readonly<{ kind: AccountSyncEntityKind; id
 export type AccountSyncLookup =
   /** Copies of exactly these keys (parents by id, R1; completion labels and dismissals by id). */
   | Readonly<{ op: "keys"; keys: readonly AccountSyncKey[] }>
-  /** Every row of these kinds (R0 spine, R6 place labels). */
+  /** Every row of these kinds (R0 definition set, R6 place labels). */
   | Readonly<{ op: "kinds"; kinds: readonly AccountSyncEntityKind[] }>
   /** Rows of `kind` whose top-level text fields equal one of the tuples, in B or in L.
    *  (kind, fields) must be a row of ACCOUNT_SYNC_LOOKUP_FIELDS; core filters further. */
@@ -57,6 +57,16 @@ export type AccountSyncWorkingSetResult =
 export const ACCOUNT_SYNC_WORKING_SET_MAX_SHARE = 0.5;
 
 const KINDS = new Set<string>(ACCOUNT_SYNC_ENTITY_KINDS);
+
+/**
+ * Ticket 410 part E: the history kinds. Each Behavior's definition and configuration events
+ * accumulate with every edit, so R0 leaves them out and R7 brings them in per Behavior
+ * (§4.2). The current configuration event of every Behavior still comes in by R1, through
+ * the Behavior's `current_configuration_event_id`.
+ */
+export const ACCOUNT_SYNC_BEHAVIOR_HISTORY_KINDS: readonly AccountSyncEntityKind[] = ["definition_event", "configuration_event"];
+/** R0: the definition set, every spine kind except the history kinds. */
+export const ACCOUNT_SYNC_WORKING_SET_R0_KINDS: readonly AccountSyncEntityKind[] = ACCOUNT_SYNC_SPINE_KINDS.filter((kind) => !ACCOUNT_SYNC_BEHAVIOR_HISTORY_KINDS.includes(kind));
 const PLACE_LABEL_ROW_KINDS: readonly AccountSyncEntityKind[] = ["place_marker", "completion_place_label", "where_suggestion_dismissal"];
 
 /** Reverse references: for each parent kind, the (child kind, field) pairs that name it. `field: "id"` edges are asked by key. */
@@ -69,7 +79,8 @@ for (const child of ACCOUNT_SYNC_ENTITY_KINDS) {
 
 const parentEdgeRows = ACCOUNT_SYNC_ENTITY_KINDS.flatMap((kind) => accountSyncParents(kind)
   .filter(([field]) => field !== "id")
-  .map(([field]) => ({ kind, fields: [field] as readonly string[], rule: "R1 R2 R3 R3b R5 (reverse references)" })));
+  .map(([field]) => ({ kind, fields: [field] as readonly string[], rule: ACCOUNT_SYNC_BEHAVIOR_HISTORY_KINDS.includes(kind) && field === "behavior_id"
+    ? "R3 (reverse references), R7 (a Behavior's history)" : "R1 R2 R3 R3b R5 (reverse references)" })));
 
 /**
  * Every `match` lookup the working set asks (§4.5). The store indexes each row on both
@@ -257,6 +268,7 @@ export function accountSyncWorkingSet(input: AccountSyncWorkingSetInput): Accoun
   const pendingKinds = new Set<AccountSyncEntityKind>();
   const pendingMatches = new Map<string, { kind: AccountSyncEntityKind; fields: readonly string[]; values: Map<string, readonly string[]> }>();
   const processed = new Set<string>(), processedR3 = new Set<string>();
+  const historyAsked = new Set<string>();
 
   /** viaR3: brought in by R3 from a row it references, so R3 continues from it (not through Behaviors, see R3_STOPS). */
   const add = (kind: AccountSyncEntityKind, id: string, viaR3 = false, root = false) => {
@@ -285,9 +297,22 @@ export function accountSyncWorkingSet(input: AccountSyncWorkingSetInput): Accoun
     const at = key.indexOf(":");
     add(key.slice(0, at) as AccountSyncEntityKind, key.slice(at + 1), viaR3);
   };
+  /** R7: every definition and configuration event of the Behavior, in any copy. */
+  const behaviorHistory = (behaviorId: string) => {
+    if (historyAsked.has(behaviorId)) return;
+    historyAsked.add(behaviorId);
+    for (const kind of ACCOUNT_SYNC_BEHAVIOR_HISTORY_KINDS) ask(kind, ["behavior_id"], [behaviorId], addKey(false));
+  };
+  /** R7 for every Behavior in any copy that `matches` in one of its versions. */
+  const behaviorHistoryWhere = (matches: (value: Json) => boolean) => {
+    for (const behaviorKey of rowsOfKind.get("behavior") ?? []) {
+      const behaviorId = behaviorKey.slice("behavior:".length);
+      if (versions(copiesOf("behavior", behaviorId)).some(matches)) behaviorHistory(behaviorId);
+    }
+  };
 
-  // R0: every spine row, in every working set.
-  for (const kind of ACCOUNT_SYNC_SPINE_KINDS) {
+  // R0: every row of the definition set, in every working set.
+  for (const kind of ACCOUNT_SYNC_WORKING_SET_R0_KINDS) {
     if (!knownKinds.has(kind)) pendingKinds.add(kind);
     for (const key of rowsOfKind.get(kind) ?? []) addKey(false)(key);
   }
@@ -337,6 +362,16 @@ export function accountSyncWorkingSet(input: AccountSyncWorkingSetInput): Accoun
       if (kind === "reminder_delivery") for (const value of present) {
         const intervention = text(value, "imported_intervention_id");
         if (intervention) ask("reminder_delivery", ["imported_intervention_id"], [intervention], addKey(false));
+      }
+      // R7: a Behavior the Mac changed (the merge may then leave it unlike the account's copy,
+      // write its history and stamp it after its latest event), and every active Behavior when
+      // the profile's timezone differs (followProfileTimezone moves them to the merged zone, and
+      // withBehaviorHistory writes the event). R3b adds the Behaviors whose routine names a
+      // time that may be dropped. A Behavior only the account changed merges as the account's
+      // copy, so the merge writes no history for it.
+      if (kind === "behavior" && macChanged(copies)) behaviorHistory(id);
+      if (kind === "profile" && new Set(present.map((value) => text(value, "timezone")).filter((zone) => zone !== null)).size > 1) {
+        behaviorHistoryWhere((value) => isObject(value) && value.active !== false);
       }
       // R6: a change to the place label settings brings in every place-label row.
       if (kind === "place_label_settings" && !allSame(copies)) for (const labelKind of PLACE_LABEL_ROW_KINDS) {
@@ -402,13 +437,38 @@ export function accountSyncWorkingSet(input: AccountSyncWorkingSetInput): Accoun
     // its group brings in nothing: its own history is not read for a move (a new or re-parented
     // slot is an R3 root anyway). The group is complete once the store answered the asks.
     members.add(own);
-    if (members.size > 1) for (const member of members) addKey(true)(member);
+    if (members.size <= 1) return;
+    for (const member of members) addKey(true)(member);
+    // R7: oneSlotPerStartTime repoints a routine that names a dropped time (a parent's named
+    // times, a follower's selection), so that Behavior's history may be written.
+    const ids = new Set([...members].map((member) => member.slice("schedule_slot:".length)));
+    behaviorHistoryWhere((value) => routineSlotIds(value).some((slotId) => ids.has(slotId)));
   }
 
   function sharesField(match: string, field: string, expected: string): boolean {
     const at = match.indexOf(":"), copies = copiesOf(match.slice(0, at) as AccountSyncEntityKind, match.slice(at + 1));
     return versions(copies).some((value) => text(value, field) === expected);
   }
+}
+
+/** The time ids a Behavior's routine names: a parent's `times[].slotId`, a follower's `slotIds`. */
+function routineSlotIds(value: Json): string[] {
+  if (!isObject(value) || !isObject(value.routine_schedule ?? null)) return [];
+  const routine = value.routine_schedule as Record<string, Json>;
+  const times = Array.isArray(routine.times) ? routine.times.map((time) => isObject(time) ? time.slotId : null) : [];
+  const selected = Array.isArray(routine.slotIds) ? routine.slotIds : [];
+  return [...times, ...selected].filter((slotId): slotId is string => typeof slotId === "string");
+}
+
+/**
+ * R7 (a): the local copy is not the baseline's, under the resolver's own `same`. A baseline
+ * Behavior without `routine_schedule` counts as changed too: `upgradeRoutineBaseline` may give
+ * it one before the merge, and the merge then no longer sees the local copy as unchanged.
+ */
+function macChanged(copies: AccountSyncCopies): boolean {
+  if (isObject(copies.baseline) && !("routine_schedule" in copies.baseline)) return true;
+  try { return !accountSyncSame(entity(copies.kind, copies.id, copies.baseline), entity(copies.kind, copies.id, copies.local)); }
+  catch { return true; }
 }
 
 function entity(kind: AccountSyncEntityKind, id: string, value: Json | null): AccountSyncEntity | null {

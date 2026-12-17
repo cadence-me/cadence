@@ -1,4 +1,5 @@
-import { ACCOUNT_SYNC_SPINE_KINDS, type AccountSyncKey } from "@cadence/core/resolvers/account-sync.resolver";
+import type { AccountSyncKey } from "@cadence/core/resolvers/account-sync.resolver";
+import { ACCOUNT_SYNC_WORKING_SET_R0_KINDS } from "@cadence/core/resolvers/account-sync-working-set.resolver";
 import type { AccountSyncPorts } from "@cadence/local-runtime/ports";
 
 /**
@@ -35,7 +36,8 @@ export type RoundResult = {
   error?: string;
 };
 
-const SPINE = new Set<string>(ACCOUNT_SYNC_SPINE_KINDS);
+/** R0's kinds (part E: the definition set; a Behavior's history comes in by R1 and R7, and is not counted as R0). */
+const SPINE = new Set<string>(ACCOUNT_SYNC_WORKING_SET_R0_KINDS);
 const READS = new Set(["read_account_sync_changes", "read_account_sync_snapshot", "read_account_sync_digest"]);
 
 export class Meter {
