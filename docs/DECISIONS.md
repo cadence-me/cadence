@@ -3586,3 +3586,44 @@ owner, and changeable by the owner before rollout: the 90-day retention, the dai
 audit, the writer floor of 14 at push time, the rollout order (hosted push first or the Mac
 first), and whether rare full rounds on iPhone are acceptable (design §11). Nothing reaches
 people until the owner pushes the hosted migrations and releases the Mac build.
+
+## 2026-12-17: Beta launch audience and narrative revision (D41)
+
+The owner decided on December 17, 2026, answering the open questions from the
+November 13 launch work and the Ticket 328 report. `docs/NARRATIVE.md` is revised under
+Ticket 415.
+
+1. **D41.1: beta audience.** Professionals who already use AI agents are the primary
+   beta audience. Time-pressed parents in professional jobs share the copy with one
+   example changed; people who train to a plan in Hevy get a small test.
+   Self-improvement practitioners wait for the iPhone app. No separate executive
+   campaign.
+2. **D41.2: protocol followers and self-trackers are targeted** in the beta, which
+   reverses the report's recommendation to hold them. Copy supports their own
+   remodeling schemes and makes no health, treatment or outcome claim.
+3. **D41.3: people in recovery are added** as a beta segment, because many keep a daily
+   record of what they did. Copy describes the record only: no treatment, sobriety or
+   outcome claim, and no named program or fellowship.
+4. **D41.4: open source is kept low.** Whether Cadence stays open source is an open
+   question. Public copy does not lead with it or promise it; where a reader needs it,
+   the source is stated as public.
+5. **D41.5: few disclaimers.** A limit appears only where a claim would mislead without
+   it, as one short line beside that claim.
+6. **D41.6: claim 3 leads with what the record contains,** then names who can read it.
+7. **D41.7: citations and defined measures** are a commitment for marketing copy.
+   Re-verifying the sources of the evidence base is its own task.
+8. **D41.8: process.** Ten or more interviews (an agent drafts the guide and outreach,
+   the owner runs the calls) and research on newsletters, creators, podcasts and press
+   are approved. The site rewrite (Ticket 246) and interview preparation run in
+   parallel. The official MCP Registry and Glama listings follow right after the site
+   rewrite. Android stays out of public copy. Named contact lists live outside this
+   public repository and are kept as code with validation.
+
+`docs/NARRATIVE.md` also absorbs the product decisions made after November 13: Chat and
+the advisor (D32), which replace "Do not imply an in-app conversation"; routines,
+Periods (D35), tracked time (D34) and sign-in (D31) as claims; and alongside Behaviors
+(D33) and MCP Apps (D36, D38) as claims held until their flags are on.
+
+Platform impact: web, desktop and future mobile, none (no product change). Marketing:
+the narrative revision; the site rewrite follows under Ticket 246. Messaging impact:
+P-108.
