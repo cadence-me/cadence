@@ -91,6 +91,9 @@ const handle = (name: string) => container.querySelector<HTMLButtonElement>(`[ar
 const status = () => container.querySelector('[role="status"], [role="alert"]')!;
 const saved = () => ({ status: "success" as const, message: "Categories saved." });
 function pointer(target: Element, type: string, clientY: number, pointerType: "mouse" | "touch", pointerId = 1) {
+  // jsdom 31.1+ implements pointer capture and rejects pointers it never saw go down for real,
+  // which synthetic events never do. Capture has no effect on what these tests check.
+  if (type === "pointerdown") vi.spyOn(target as HTMLElement, "setPointerCapture").mockImplementation(() => {});
   target.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, clientY, pointerId, pointerType, button: 0 }));
 }
 /** Each row is 44 px tall, stacked from the top of the viewport in list order. */
