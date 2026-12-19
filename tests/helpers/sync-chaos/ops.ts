@@ -34,6 +34,8 @@ const DAYS: Weekday[] = ["monday", "tuesday", "wednesday", "thursday", "friday",
 
 const hhmm = (time: string) => time.slice(0, 5);
 const byTitle = (rows: BehaviorGraphRecord[]) => [...rows].sort((a, b) => a.title.localeCompare(b.title) || a.created_at.localeCompare(b.created_at));
+const bySlotKey = (entries: ScheduleSlotInput[]) => [...entries].sort((a, b) =>
+  a.startTime.localeCompare(b.startTime) || (a.endTime ?? "").localeCompare(b.endTime ?? "") || a.kind.localeCompare(b.kind) || (a.preset ?? "").localeCompare(b.preset ?? ""));
 const occurrenceKey = (titles: Map<string, string>) => (row: SimOccurrence) =>
   `${titles.get(row.behavior_id) ?? ""}|${row.local_date}|${row.schedule_start_time ?? ""}|${row.scheduled_for}`;
 
@@ -207,7 +209,7 @@ export const OPS: Op[] = [
       const wide = values.schedules.filter((schedule) => schedule.timeEntries.length > 1);
       if (wide.length && (values.schedules.length === 1 || rng.chance(0.75))) {
         const schedule = rng.pick(wide);
-        const removed = rng.pick(schedule.timeEntries);
+        const removed = rng.pick(bySlotKey(schedule.timeEntries));
         schedule.timeEntries = schedule.timeEntries.filter((entry) => entry !== removed).map((entry, sortOrder) => ({ ...entry, sortOrder }));
         await surface.updateBehavior(target, values);
         return `${target.title}: -${removed.startTime}`;
@@ -228,7 +230,7 @@ export const OPS: Op[] = [
       const target = rng.pick(rows);
       const values = valuesFromGraph(target);
       const schedule = rng.pick(values.schedules);
-      const entry = rng.pick(schedule.timeEntries);
+      const entry = rng.pick(bySlotKey(schedule.timeEntries));
       const free = TIMES.filter((time) => !schedule.timeEntries.some((other) => other.startTime === time));
       if (!free.length) return null;
       const before = entry.startTime;
@@ -245,7 +247,7 @@ export const OPS: Op[] = [
       const target = rng.pick(rows);
       const values = valuesFromGraph(target);
       const schedule = rng.pick(values.schedules.filter((row) => row.timeEntries.length > 1));
-      const [first, second] = rng.shuffle(schedule.timeEntries);
+      const [first, second] = rng.shuffle(bySlotKey(schedule.timeEntries));
       [first!.startTime, second!.startTime] = [second!.startTime, first!.startTime];
       await surface.updateBehavior(target, values);
       return `${target.title}: ${first!.startTime}<->${second!.startTime}`;
@@ -395,10 +397,12 @@ export const OPS: Op[] = [
         where not exists (select 1 from public.connector_connections where user_id = '${world.userId}' and provider = 'hevy')`);
       const links = await surface.client.from("behavior_source_links").select("id, behavior_id").eq("user_id", world.userId);
       if (links.error) throw links.error;
-      let link = links.data.length && rng.chance(0.7) ? rng.pick([...links.data].sort((a, b) => a.behavior_id.localeCompare(b.behavior_id))) : null;
+      const titlesById = new Map(behaviors.map((row) => [row.id, row.title]));
+      const sortedLinks = [...links.data].sort((a, b) => (titlesById.get(a.behavior_id) ?? "").localeCompare(titlesById.get(b.behavior_id) ?? ""));
+      let link = sortedLinks.length && rng.chance(0.7) ? rng.pick(sortedLinks) : null;
       if (!link) {
         const unlinked = behaviors.filter((row) => !links.data.some((existing) => existing.behavior_id === row.id));
-        if (!unlinked.length) link = rng.pick(links.data);
+        if (!unlinked.length) link = rng.pick(sortedLinks);
         else {
           const key = Array.from({ length: 64 }, () => rng.int(16).toString(16)).join("");
           const created = await surface.client.from("behavior_source_links")
