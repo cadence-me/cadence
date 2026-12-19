@@ -1588,6 +1588,8 @@ Owned paths: `crates/cadence-local-store/`, `apps/desktop/src-tauri/migrations/0
 
 ## 11. Owner questions
 
+*Resolved December 19, 2026 (`docs/DECISIONS.md` D42, and deployed in hosted contract 15 / Cadence for Mac 0.1.21): 90-day retention confirmed (Q1); 24-hour hosted digest audit confirmed (Q2); hosted push + Mac 0.1.21 rollout completed (Q3); writer floor 14 confirmed and pushed (Q4); rare full rounds on iPhone accepted for v1.0 (Q5); §8.5 `year-2x-behaviors` confirmed as a per-change target and ~1.1 MB 35-day catch-up page accepted without a byte cap (§12 D2-6, E4).*
+
 1. **Retention.** Is keeping the ids (no content) of deleted rows for 90 days acceptable,
    given that account deletion removes them at once? A shorter window sends more devices
    offline that long to a full round.

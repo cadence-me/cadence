@@ -22010,3 +22010,27 @@ Messaging impact: none.
 Rules: none new.
 
 Verification: `npm run verify` passed.
+
+---
+
+## Ticket 416: Pre-iOS program owner decisions (D42) and account deletion parity
+
+Status: complete. December 19, 2026. Records all owner decisions on the Pre-iOS foundation program open questions (`docs/DECISIONS.md` D42, resolving `docs/qa/2026-12-14-pre-ios-foundation-report.md` §7, `docs/IOS_PLAN.md` Q3 & Q4, and `docs/plans/2026-12-10-incremental-delta-sync.md` §11 & §12) and implements the web/API account deletion parity changes directed in D42:
+
+- **Identical `DELETE` confirmation on web and native/API** (`lib/auth/account-sign-in-methods.ts`, `lib/services/account.service.ts`): `accountDeletionConfirmationText` always returns `"DELETE"` (`ACCOUNT_DELETION_API_CONFIRMATION`), matching `POST /api/account/delete`.
+- **15-minute recent-sign-in re-authentication on web account deletion** (`lib/services/account.service.ts`, `app/(app)/settings/actions.ts`, `lib/auth/redirects.ts`): `deleteCurrentAccountFromFormData` validates both confirmation and `getClaims()` through `resolveAccountDeletionRequest` (`AUTH-01`). When the sign-in is older than 15 minutes, it signs the browser out locally and redirects to `/login?next=%2Fsettings%23delete-account&error=delete_reauth_required` so signing in returns directly to the open Delete account drawer.
+- **Best-effort Sequenzy cleanup after Auth deletion** (`lib/services/account.service.ts`): moves `deleteEmailSubscriber` after `deleteAuthUser` succeeds on the shared web + bearer deletion path; non-2xx/404 and network errors log a privacy-safe warning (`account_deletion_email_subscriber_failed`, outcome `"failed"`) without blocking account deletion.
+- **Specifications and records**: `docs/DECISIONS.md` (D42), `docs/PRODUCT_SPEC.md`, `docs/USER_FLOWS.md`, `docs/RULES_REGISTER.md` (`AUTH-01`), `docs/plans/2026-12-10-incremental-delta-sync.md` (§11), `docs/MESSAGING_CHANGES.md` (`P-107` confirmed, `P-109` logged). The iOS blueprint (`docs/IOS_PLAN.md`, `docs/ios-plan/*`) updates in its own docs-only PR per `changes:check`.
+
+| Platform | Impact |
+| --- | --- |
+| Web | Account deletion in Settings requires typing `DELETE` and a sign-in within 15 minutes (`delete_reauth_required` redirect back to `/settings#delete-account`); Sequenzy subscriber deletion runs best-effort after Auth deletion on both web and `POST /api/account/delete`. |
+| Desktop | No runtime code change in this ticket (already uses `0.1.21` contract 15 and confirmed `P-107` deleted-account wording); Mac Google Calendar "Add Google" parity is tracked separately in Ticket 417. |
+| Marketing | Not applicable (user-guide follow-ups logged in `P-107` and `P-109`). |
+| Future mobile | D42 resolves iOS Q3 (Option 1: two Period Siri intents, no Spotlight indexing), Q4 (`DELETE` parity, token-only Apple notices, best-effort Sequenzy cleanup), and rare full rounds for v1.0; `docs/IOS_PLAN.md` and `docs/ios-plan/*` follow in a dedicated docs-only PR. |
+
+Messaging impact: `P-107` confirmed; `P-109` logged for web account deletion `DELETE` confirmation and recent-sign-in prompt.
+
+Rules: `AUTH-01` in `docs/RULES_REGISTER.md` updated to cover web account deletion alongside `POST /api/account/delete` and sign-in method changes.
+
+Verification: `npm run verify` passed, including updated unit/service/API/UI tests (`tests/account-sign-in-methods.test.ts`, `tests/settings.service.test.ts`, `tests/account-deletion.service.test.ts`, `tests/account-deletion-api.test.ts`, `tests/login-interactions-ui.test.tsx`).

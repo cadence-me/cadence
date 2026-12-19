@@ -237,7 +237,7 @@ How old a person's newest sign-in may be before Cadence asks them to sign in aga
 
 | ID | Rule | Value | Where | Decided | What to look at |
 |---|---|---|---|---|---|
-| AUTH-01 | Newest sign-in allowed for adding, removing or changing a sign-in method, and for deleting the account through `POST /api/account/delete` | at most 15 minutes old, and not more than 60 seconds in the future | `RECENT_SIGN_IN_SECONDS` in `lib/auth/account-sign-in-methods.ts`; `ACCOUNT_DELETION_RECENT_SIGN_IN_SECONDS` and `CLOCK_SKEW_SECONDS` in `packages/core/src/resolvers/account-deletion.resolver.ts` | Coordinator decision, November 13, 2026 (Ticket 334); Ticket 404 reuses it; the owner can change it | `reauth_required` answers that follow a sign-in a little over 15 minutes old |
+| AUTH-01 | Newest sign-in allowed for adding, removing or changing a sign-in method, and for deleting the account on web or through `POST /api/account/delete` | at most 15 minutes old, and not more than 60 seconds in the future | `RECENT_SIGN_IN_SECONDS` in `lib/auth/account-sign-in-methods.ts`; `ACCOUNT_DELETION_RECENT_SIGN_IN_SECONDS` and `CLOCK_SKEW_SECONDS` in `packages/core/src/resolvers/account-deletion.resolver.ts` | Coordinator decision, November 13, 2026 (Ticket 334); Ticket 404 reused it for the API; D42 (Ticket 416) extended it to web deletion | `reauth_required` / `delete_reauth_required` answers that follow a sign-in a little over 15 minutes old |
 
 ## Account sync rounds
 

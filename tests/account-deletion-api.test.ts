@@ -62,7 +62,7 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllEnvs());
 
 describe("POST /api/account/delete", () => {
-  it("deletes the Sequenzy subscriber, then the account, and answers a typed result", async () => {
+  it("deletes the account, then the Sequenzy subscriber, and answers a typed result", async () => {
     const response = await deleteAccountFromBearerRequest(request(undefined, { origin: "tauri://localhost" }), deps());
 
     expect(response.status).toBe(200);
@@ -73,7 +73,7 @@ describe("POST /api/account/delete", () => {
     expect(String(url)).toBe(`https://api.sequenzy.com/api/v1/subscribers/external?externalId=${USER_ID}`);
     expect(init).toMatchObject({ method: "DELETE", headers: { Authorization: "Bearer sequenzy-key" } });
     expect(admin.deleteUser).toHaveBeenCalledWith(USER_ID);
-    expect(sequenzy.mock.invocationCallOrder[0]).toBeLessThan(admin.deleteUser.mock.invocationCallOrder[0]!);
+    expect(admin.deleteUser.mock.invocationCallOrder[0]).toBeLessThan(sequenzy.mock.invocationCallOrder[0]!);
   });
 
   it("is wired at the route, with a native-origin preflight", async () => {
@@ -93,22 +93,25 @@ describe("POST /api/account/delete", () => {
     expect(sequenzy).toHaveBeenCalledTimes(1);
   });
 
-  it.each([500, 401, 0])("leaves the account whole when Sequenzy fails (%s)", async (status) => {
+  it.each([500, 401, 0])("still deletes the account best-effort when Sequenzy fails (%s) (D42)", async (status) => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     if (status === 0) sequenzy.mockRejectedValueOnce(new TypeError("network"));
     else sequenzy.mockResolvedValueOnce(new Response("{}", { status }));
     const response = await deleteAccountFromBearerRequest(request(), deps());
-    expect(response.status).toBe(503);
-    expect(await response.json()).toEqual({ error: "deletion_failed" });
-    expect(admin.deleteUser).not.toHaveBeenCalled();
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ result: "deleted", apple: "not_apple", emailSubscriber: "failed" });
+    expect(admin.deleteUser).toHaveBeenCalledWith(USER_ID);
+    expect(warn).toHaveBeenCalled();
   });
 
-  it("leaves the account whole when Auth deletion fails, and never revokes Apple first", async () => {
+  it("leaves the account whole when Auth deletion fails, and never calls Sequenzy or revokes Apple first", async () => {
     signedIn([{ provider: "apple", identity_data: { sub: "apple-sub" } }]);
     const revoke = vi.fn();
     apple.prepareAppleRevocation.mockResolvedValue(revoke);
     admin.deleteUser.mockResolvedValueOnce({ error: { status: 500, code: "unexpected_failure" } });
     const response = await deleteAccountFromBearerRequest(request(), deps());
     expect(response.status).toBe(503);
+    expect(sequenzy).not.toHaveBeenCalled();
     expect(revoke).not.toHaveBeenCalled();
   });
 
@@ -248,12 +251,13 @@ describe("POST /api/account/delete", () => {
       appleUser();
       const revoke = vi.fn().mockResolvedValue(undefined);
       apple.prepareAppleCodeRevocation.mockReturnValue(revoke);
-      sequenzy.mockResolvedValueOnce(new Response("{}", { status: 500 }));
+      admin.deleteUser.mockResolvedValueOnce({ error: { status: 500, code: "unexpected_failure" } });
       vi.spyOn(console, "error").mockImplementation(() => undefined);
       vi.spyOn(console, "warn").mockImplementation(() => undefined);
       const response = await deleteAccountFromBearerRequest(request({ confirmation: "DELETE", appleAuthorizationCode: "fresh-code" }), deps());
       expect(response.status).toBe(503);
-      expect(admin.deleteUser).not.toHaveBeenCalled();
+      expect(admin.deleteUser).toHaveBeenCalledWith(USER_ID);
+      expect(sequenzy).not.toHaveBeenCalled();
       expect(revoke).not.toHaveBeenCalled();
     });
 

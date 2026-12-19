@@ -76,13 +76,13 @@ describe("getSettingsPageData", () => {
     getClaims.mockResolvedValue({ data: { claims: { sub: "user-1", email: "user@example.com" } }, error: null });
   });
 
-  it("uses profile settings while keeping the auth email for delete confirmation", async () => {
+  it("uses profile settings and DELETE confirmation label", async () => {
     vi.mocked(getProfileSettings).mockResolvedValue({ email: "profile@example.com", timezone: "America/Los_Angeles" });
 
     await expect(getSettingsPageData()).resolves.toMatchObject({
       email: "profile@example.com",
       timezone: "America/Los_Angeles",
-      deleteConfirmationLabel: "user@example.com",
+      deleteConfirmationLabel: "DELETE",
     });
 
     expect(getProfileSettings).toHaveBeenCalledWith(SUPABASE, "user-1");
@@ -94,7 +94,7 @@ describe("getSettingsPageData", () => {
     await expect(getSettingsPageData()).resolves.toMatchObject({
       email: "user@example.com",
       timezone: "America/New_York",
-      deleteConfirmationLabel: "user@example.com",
+      deleteConfirmationLabel: "DELETE",
     });
   });
 });

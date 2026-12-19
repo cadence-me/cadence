@@ -1,6 +1,7 @@
 import { createClient as createSupabaseClient, type User } from "@supabase/supabase-js";
 
 import {
+  ACCOUNT_DELETION_API_CONFIRMATION,
   resolveAccountDeletionRequest,
 } from "@cadence/core/resolvers/account-deletion.resolver";
 import {
@@ -31,12 +32,18 @@ import {
 } from "@/lib/supabase/server";
 import { invalidateStableUserData } from "@/lib/cache/stable-user-data.cache";
 import type { AccountDeletionActionState } from "@/lib/types/account";
-import { accountDeletionConfirmationText } from "@/lib/auth/account-sign-in-methods";
 
 export class AccountDeletionUserError extends Error {
   constructor(message: string) {
     super(message);
     this.name = "AccountDeletionUserError";
+  }
+}
+
+export class AccountDeletionReauthRequiredError extends AccountDeletionUserError {
+  constructor() {
+    super("Sign in again before deleting this account.");
+    this.name = "AccountDeletionReauthRequiredError";
   }
 }
 
@@ -50,8 +57,8 @@ type Env = Readonly<Record<string, string | undefined>>;
 
 /** What happened at Apple (Ticket 333, L-025). Never fails a deletion. */
 export type AppleRevocationOutcome = "not_apple" | "revoked" | "no_token" | "failed";
-/** What happened at Sequenzy, which keeps a subscriber per account for reminder email. */
-export type EmailSubscriberOutcome = "deleted" | "not_found" | "not_configured";
+/** What happened at Sequenzy, which keeps a subscriber per account for reminder email. Best effort (D42). */
+export type EmailSubscriberOutcome = "deleted" | "not_found" | "not_configured" | "failed";
 
 export type AccountDeletionOutcome =
   | Readonly<{ result: "deleted"; apple: AppleRevocationOutcome; emailSubscriber: EmailSubscriberOutcome }>
@@ -74,14 +81,13 @@ type DeletionTarget = Readonly<{
 }>;
 
 /**
- * The one deletion path for the web Server Action and the bearer API (Ticket 404).
+ * The one deletion path for the web Server Action and the bearer API (Ticket 404, D42).
  * Order, so a failure leaves the account either whole or gone:
  * 1. verify the user through the service role (gone already: `already_deleted`);
  * 2. read what must be revoked after, because those rows cascade with the user;
- * 3. delete the Sequenzy subscriber (a failure stops here, account unchanged; a
- *    subscriber removed before a later failure is recreated by the next reminder);
- * 4. delete the Auth user, which cascades every user-owned row;
- * 5. revoke Google Calendar and Apple, best effort, and record Apple's outcome.
+ * 3. delete the Auth user, which cascades every user-owned row;
+ * 4. clean up external services best effort (Sequenzy subscriber, Google Calendar,
+ *    and Sign in with Apple) so a provider outage never blocks account deletion.
  */
 async function deleteAccount(
   target: DeletionTarget,
@@ -116,15 +122,17 @@ async function deleteAccount(
     reportMonitoringEvent({ name: "account_deletion_apple_token_absent", severity: "warning", context: DELETION_CONTEXT });
   }
 
-  const emailSubscriber = await deleteEmailSubscriber(user.id, env, deps.fetch);
-
   const { error: deleteError } = await deleteAuthUser(serviceRole, user.id);
   if (deleteError) {
     if (isUserNotFound(deleteError)) return { result: "already_deleted" };
     throw new AccountDeletionUserError(ACCOUNT_DELETION_FAILURE_MESSAGE);
   }
 
-  // Auth deletion cascades local credentials before any external revocation.
+  // Auth deletion cascades local credentials before any external cleanup or revocation.
+  // Sequenzy subscriber deletion runs best effort (D42): a provider outage must never
+  // block a person from deleting their Cadence account.
+  const emailSubscriber = await deleteEmailSubscriber(user.id, env, deps.fetch);
+
   // Hevy, Outlook, and iCloud connections, sealed credentials, and attempts also
   // cascade with the Auth user (Ticket 235). None documents app-side revocation,
   // so no provider call follows; a failed deletion above leaves them intact.
@@ -159,6 +167,7 @@ async function deleteAccount(
 
 export async function deleteCurrentAccountFromFormData(
   formData: FormData,
+  deps: Readonly<{ nowMs?: number }> = {},
 ): Promise<void> {
   const supabase = await createClient();
   const {
@@ -172,10 +181,23 @@ export async function deleteCurrentAccountFromFormData(
     );
   }
 
-  const expectedConfirmation = accountDeletionConfirmationText(user.email);
-
   assertExportAcknowledged(formData);
-  assertConfirmationMatches(formData, expectedConfirmation);
+
+  const { data: claimsData } = await supabase.auth.getClaims();
+  const decision = resolveAccountDeletionRequest({
+    confirmation: formData.get("confirmation"),
+    claims: claimsData?.claims ?? null,
+    nowSeconds: Math.floor((deps.nowMs ?? Date.now()) / 1000),
+  });
+  if (!decision.accepted) {
+    if (decision.reason === "confirmation_required") {
+      throw new AccountDeletionUserError(
+        `Type ${ACCOUNT_DELETION_API_CONFIRMATION} to confirm account deletion.`,
+      );
+    }
+    await supabase.auth.signOut({ scope: "local" }).catch(() => undefined);
+    throw new AccountDeletionReauthRequiredError();
+  }
 
   await deleteAccount({ user, calendarCaller: { client: supabase, user } });
 
@@ -392,12 +414,10 @@ async function deleteEmailSubscriber(
   if (status === 404) return "not_found";
   reportMonitoringEvent({
     name: "account_deletion_email_subscriber_failed",
-    // Every deletion on web and API stops here until this clears (a revoked key
-    // answers 401 on each call), so it is an error, not a warning.
-    severity: "error",
+    severity: "warning",
     context: { ...DELETION_CONTEXT, status },
   });
-  throw new AccountDeletionUserError(ACCOUNT_DELETION_FAILURE_MESSAGE);
+  return "failed";
 }
 
 // --- Shared checks ------------------------------------------------------------------
@@ -439,24 +459,6 @@ function assertExportAcknowledged(formData: FormData): void {
 
   throw new AccountDeletionUserError(
     "Acknowledge the export reminder before deleting this account.",
-  );
-}
-
-function assertConfirmationMatches(
-  formData: FormData,
-  expectedConfirmation: string,
-): void {
-  const submittedConfirmation = formData.get("confirmation");
-
-  if (
-    typeof submittedConfirmation === "string" &&
-    submittedConfirmation.trim() === expectedConfirmation
-  ) {
-    return;
-  }
-
-  throw new AccountDeletionUserError(
-    `Type ${expectedConfirmation} to confirm account deletion.`,
   );
 }
 

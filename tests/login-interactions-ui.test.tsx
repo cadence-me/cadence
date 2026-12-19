@@ -85,10 +85,13 @@ describe("login interaction controls", () => {
   });
 
   it("names no provider in a sign-in error", () => {
-    for (const code of ["missing_auth_code", "auth_callback_failed", "oauth_start_failed", "sign_in_method_unavailable", "anything_else"]) {
+    for (const code of ["missing_auth_code", "auth_callback_failed", "oauth_start_failed", "sign_in_method_unavailable", "delete_reauth_required", "anything_else"]) {
       expect(getAuthErrorMessage(code)).not.toMatch(/Google|Apple|OAuth/i);
     }
     expect(getAuthErrorMessage("sign_in_method_unavailable")).toBe("That sign-in method is not available. Choose another.");
+    expect(getAuthErrorMessage("delete_reauth_required")).toBe(
+      "Sign in again before deleting this account. Cadence asks when the last sign-in was more than 15 minutes ago.",
+    );
   });
 
   it("renders the temporary-user interaction only when its local QA gate is enabled", async () => {
