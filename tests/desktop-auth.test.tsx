@@ -305,19 +305,34 @@ describe("desktop add Google sign-in for Calendar (Ticket 417)", () => {
     ).toEqual({ error: "Sign-in did not complete.", errorCode: "identity_already_exists" });
   });
 
-  it("rejects linking Google with reauth_required when the last sign-in is over 15 minutes old", async () => {
+  it("starts same-account re-authentication preserving local account metadata when sign-in is over 15 minutes old", async () => {
     seedLinkedSession({ signedInSecondsAgo: 16 * 60 });
-    const fetchSpy = vi.fn();
+    const states: DesktopAccountState[] = [];
+    const fetchSpy = vi.fn<typeof fetch>(async () => json({}));
     vi.stubGlobal("fetch", fetchSpy);
-    const auth = newAuth();
+    const auth = new DesktopAuth({ url: "https://example.invalid", key: "synthetic-public-key" }, (state) => states.push(state));
     try {
       await expect(auth.beginLinkGoogle("standard")).rejects.toMatchObject({
         name: "DesktopGoogleLinkError",
         code: "reauth_required",
       });
-      expect(fetchSpy).not.toHaveBeenCalled();
+      expect(fetchSpy.mock.calls.map(([input]) => String(input))).toEqual([
+        "https://example.invalid/auth/v1/logout?scope=local",
+      ]);
       expect(native.opened).toEqual([]);
-      expect(native.items.has("supabase-session")).toBe(true);
+      // Clears only the local session so AccountPanel shows sign-in methods while preserving the Mac link.
+      expect(native.items.has("supabase-session")).toBe(false);
+      expect(native.metadata).toEqual({ hostedUserId: "apple-user" });
+      expect(states.at(-1)).toEqual({
+        status: "error",
+        message: "Sign in again before adding Google. Cadence asks when the last sign-in was more than 15 minutes ago.",
+      });
+
+      // The person can now immediately start re-authentication through Apple without disconnecting.
+      await auth.begin("apple");
+      expect(native.opened).toHaveLength(1);
+      expect(new URL(native.opened[0]!).searchParams.get("provider")).toBe("apple");
+      expect(states.at(-1)).toEqual({ status: "waiting", method: "apple" });
     } finally {
       await auth.dispose();
     }

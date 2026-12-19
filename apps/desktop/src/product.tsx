@@ -82,7 +82,7 @@ const alongsideSwitch = alongsideSwitchOn();
 const chatGptPlan = chatGptPlanSwitchOn() && isTauri() ? createChatGptConnection() : null;
 const openChatGptUsage = () => { void openCalendarSourceUrl(CHATGPT_USAGE_URL).catch(() => undefined); };
 import { AccountConflictReview, AccountDisconnectPanel, AccountPanel, AccountSyncPanel, FirstAccountLinkChoice } from "./account/account-panel";
-import { DesktopAuth, readDesktopAuthConfig, type DesktopAccountState } from "./account/auth";
+import { DesktopAuth, DesktopGoogleLinkError, readDesktopAuthConfig, type DesktopAccountState } from "./account/auth";
 import { fetchDesktopSignInMethods, GOOGLE_ONLY_SIGN_IN, type DesktopSignInMethods } from "./account/sign-in-methods";
 import { forgetPendingAccountSyncApply, planAccountSync, synchronizeAccount, synchronizeReviewedAccount, type AccountSyncInputs } from "./account/account-sync";
 import { ACCOUNT_DELETED_MESSAGE, accountSyncReviewKey, type AccountSyncLoopOperations, type SyncStatus } from "./sync-engine";
@@ -524,7 +524,17 @@ export function Product() {
     endLocalDate: bundle?.timeline.timeline.daySections.at(-1)?.localDate ?? "1970-01-01",
   };
   const beginAddGoogleSignIn = useCallback(
-    (target: "standard" | "ai") => calendarAuth ? calendarAuth.beginLinkGoogle(target) : Promise.reject(new Error("Sign in before adding Google.")),
+    async (target: "standard" | "ai") => {
+      if (!calendarAuth) throw new Error("Sign in before adding Google.");
+      try {
+        await calendarAuth.beginLinkGoogle(target);
+      } catch (caught) {
+        if (caught instanceof DesktopGoogleLinkError && caught.code === "reauth_required") {
+          setNavigationRequest({ anchor: "account" });
+        }
+        throw caught;
+      }
+    },
     [calendarAuth],
   );
   const onGoogleLinkResult = useCallback(

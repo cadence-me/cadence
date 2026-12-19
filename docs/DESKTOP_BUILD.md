@@ -273,8 +273,11 @@ browser. That page passes Turnstile, when the
    and never attempt Calendar OAuth without a Google identity. Mac builds from Ticket 417
    onward supply `beginAddGoogleSignIn` on the Calendar coordinator, rendering the same
    Connect button and hint as web. Clicking Connect checks the 15-minute recent-sign-in
-   bound (`AUTH-01`) and one-Google-identity limit, then runs `supabase.auth.linkIdentity`
-   for Google via PKCE to `cadence://auth/callback?state=…`. On return, `DesktopAuth`
+   bound (`AUTH-01`) and one-Google-identity limit: if the last sign-in is older than
+   15 minutes, the Mac clears only the local auth session (keeping SQLite, local account
+   metadata, and sync baseline intact) and opens `#account` so the person can sign in
+   again to the same account without disconnecting. With a fresh sign-in, it runs
+   `supabase.auth.linkIdentity` for Google via PKCE to `cadence://auth/callback?state=…`. On return, `DesktopAuth`
    exchanges the code, verifies the linked user ID matches, refreshes the panel with the
    web-parity prompt (`calendarAfterGoogleSignIn`), and lets the next click start standard
    Google Calendar consent.

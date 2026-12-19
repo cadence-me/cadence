@@ -55,6 +55,7 @@ export type DesktopAccountState =
 
 const DIFFERENT_ACCOUNT = "Disconnect the current account before signing in with a different account.";
 const CODE_REJECTED = "That code did not work. It may be mistyped, used or more than an hour old. Check it, or send a new code.";
+const REAUTH_FOR_GOOGLE_LINK = "Sign in again before adding Google. Cadence asks when the last sign-in was more than 15 minutes ago.";
 
 type SecureStorage = {
   getItem(key: string): Promise<string | null>;
@@ -268,6 +269,13 @@ export class DesktopAuth {
     if (!session) throw new Error("Sign in before adding Google.");
     const claims = decodeJwtPayload(session.access_token);
     if (!signedInRecently(claims, Math.floor(Date.now() / 1000))) {
+      // Clear only the local auth session (keeping SQLite, account metadata and sync
+      // baseline intact) so AccountPanel renders the sign-in controls for same-account
+      // re-authentication, mirroring web's `endSessionForRecentSignIn`.
+      await reconnectDesktopAccount(
+        () => this.clearLocalSession(),
+        async () => { this.changed({ status: "error", message: REAUTH_FOR_GOOGLE_LINK }); },
+      );
       throw new DesktopGoogleLinkError("reauth_required");
     }
     const { data: userData, error: userError } = await this.supabase.auth.getUser();
