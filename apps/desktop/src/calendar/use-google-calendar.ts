@@ -2,7 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { ExternalEventSnapshotV1 } from "@cadence/core/types/external-event";
 import type { CalendarPreferences } from "@/lib/types/google-calendar";
+import { calendarAfterGoogleSignIn } from "@/lib/ui/google-calendar";
 import { getCurrent, onOpenUrl } from "@tauri-apps/plugin-deep-link";
+import type { DesktopGoogleLinkEvent, DesktopGoogleLinkTarget } from "../account/auth";
 import { DesktopCalendarCache, type CalendarCacheRequest } from "./cache";
 import { DesktopCalendarCoordinator, type CalendarRefreshTrigger } from "./coordinator";
 import { CalendarBrokerError, createDesktopCalendarBroker, DesktopAiCalendarConnection, DesktopCalendarConnection,
@@ -16,6 +18,8 @@ export type DesktopGoogleCalendarHookOptions = Readonly<{
   range: CalendarEventRange;
   enabled: boolean;
   screen: "timeline" | "settings" | null;
+  beginAddGoogleSignIn?: (target: DesktopGoogleLinkTarget) => Promise<void>;
+  onGoogleLinkResult?: (listener: (event: DesktopGoogleLinkEvent) => void) => () => void;
 }>;
 
 export type DesktopGoogleCalendarHookResult = Readonly<{
@@ -36,7 +40,7 @@ export type DesktopGoogleCalendarHookResult = Readonly<{
 export const DESKTOP_CALENDAR_NOT_LOADED_LABEL = "Calendar has not loaded.";
 
 export function useDesktopGoogleCalendar(options: DesktopGoogleCalendarHookOptions): DesktopGoogleCalendarHookResult {
-  const { client, accountId, timezone, range, enabled, screen } = options;
+  const { client, accountId, timezone, range, enabled, screen, beginAddGoogleSignIn, onGoogleLinkResult } = options;
   const cache = useMemo(() => new DesktopCalendarCache(), []);
   const broker = useMemo(() => client ? createDesktopCalendarBroker(client) : null, [client]);
   const snapshots = useMemo(() => broker ? new DesktopCalendarCoordinator(broker, cache) : null, [broker, cache]);
@@ -66,8 +70,8 @@ export function useDesktopGoogleCalendar(options: DesktopGoogleCalendarHookOptio
   const panel = useMemo(() => broker && snapshots && connection && aiConnection
     ? new DesktopGoogleCalendarPanelCoordinator(broker, () => timezoneRef.current, snapshots, connection, (view, snapshot) => {
       if (scopeRef.current === scope) panelChanged(view, snapshot);
-    }, aiConnection) : null,
-  [aiConnection, broker, connection, panelChanged, snapshots, scope]);
+    }, aiConnection, beginAddGoogleSignIn) : null,
+  [aiConnection, beginAddGoogleSignIn, broker, connection, panelChanged, snapshots, scope]);
 
   const refresh = useCallback(async (trigger: CalendarRefreshTrigger = "manual") => {
     if (trigger !== "manual" && !desktopVisible()) return false;
@@ -191,6 +195,18 @@ export function useDesktopGoogleCalendar(options: DesktopGoogleCalendarHookOptio
     })().catch((error) => { if (active) setState((current) => ({ ...current, error: code(error) })); });
     return () => { active = false; stop?.(); };
   }, [accountId, aiConnection, connection, enabled]);
+
+  useEffect(() => {
+    if (!accountId || !onGoogleLinkResult) return;
+    return onGoogleLinkResult((event) => {
+      if (event.accountId !== accountId) return;
+      const message = calendarAfterGoogleSignIn(event.result, "google");
+      setWrongAccountOwner(null);
+      if (event.target === "ai") setAiCallbackState({ accountId, message });
+      else setCallbackState({ accountId, message });
+      setPanelVersion((version) => version + 1);
+    });
+  }, [accountId, onGoogleLinkResult]);
 
   useEffect(() => {
     if (!enabled) return;
