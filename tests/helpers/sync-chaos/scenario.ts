@@ -1,6 +1,7 @@
 import { Temporal } from "@js-temporal/polyfill";
+import type { AccountSyncEntity } from "@cadence/core/resolvers/account-sync.resolver";
 import type { SyncStatus } from "../../../apps/desktop/src/sync-engine";
-import { forgetPendingAccountSyncApply } from "../../../apps/desktop/src/account/account-sync";
+import { accountSyncRoundTally, forgetPendingAccountSyncApply } from "../../../apps/desktop/src/account/account-sync";
 import type { HostedConfig } from "./hosted";
 import { INJECTED_NETWORK_FAULT } from "./hosted";
 import { classifyError, compareShapes, compareSnapshots, signatureOf, sqliteIntegrity, type StoreView, type Violation } from "./invariants";
@@ -8,7 +9,7 @@ import { INJECTED_NATIVE_FAULT } from "./mac-store";
 import { OPS, type Op, type OpFamily } from "./ops";
 import { createPrng, type Prng } from "./prng";
 import { MacSurface, WebSurface, type Surface } from "./surfaces";
-import { errorMessage, World, type Mac, type ReviewStrategy, type TraceEntry } from "./world";
+import { errorMessage, World, type Mac, type ReviewStrategy, type SyncMode, type TraceEntry } from "./world";
 
 /**
  * One seeded scenario: seven simulated days of edits on Mac A, Mac B and the web, with
@@ -24,18 +25,33 @@ export type ScenarioOptions = {
   /** Today's date, read once by the caller so a replay can pin it. */
   realToday: string;
   days?: number;
+  /** Ticket 410 Part D: run delta-first (`delta`, default) or full-only (`full`). */
+  mode?: SyncMode;
+  /** Include delta-path fault targets in random sync faults (default: `mode === "delta"`). */
+  deltaFaults?: boolean;
+  /** Disable random sync/op fault injection (used by `--mode both` so delta and full play the identical timeline). */
+  disableFaults?: boolean;
+  /** Avoid UUID-order-dependent `mixed` conflict reviews (used by `--mode both` across two independent Postgres runs). */
+  deterministicReviews?: boolean;
+  /** Assert design §5.2 I1 (row hash) and I2 (same) after every step (default: `mode === "delta"`). */
+  checkDeltaInvariants?: boolean;
+  /** Include the final hosted entities on the result (used by `--mode both` comparison). */
+  returnFinalEntities?: boolean;
 };
 
 export type ScenarioResult = {
   seed: string;
+  mode: SyncMode;
   start: string;
   anchor: string;
   families: OpFamily[];
   violations: Violation[];
   /** Errors that broke no invariant by themselves, by masked text, for triage. */
   anomalies: Record<string, number>;
+  rounds?: Record<string, number>;
   stats: { steps: number; ops: number; syncs: number; faults: number; conflicts: number; quiesceRounds: number; requests: number };
   trace: TraceEntry[];
+  finalHosted?: AccountSyncEntity[];
 };
 
 /** Weeks that cross a clock change somewhere in the zone list, and a year boundary. */
@@ -49,8 +65,8 @@ type SyncFault =
   | { layer: "network"; target: string; phase: "before" | "after" }
   | { layer: "native"; target: string; phase: "before" | "after"; crash: boolean };
 
-function drawSyncFault(rng: Prng): SyncFault {
-  return rng.weighted<SyncFault>([
+function drawSyncFault(rng: Prng, deltaFaults: boolean): SyncFault {
+  const base: [SyncFault, number][] = [
     [{ layer: "network", target: "/rpc/read_account_sync_snapshot", phase: "before" }, 1],
     [{ layer: "network", target: "/rpc/read_account_sync_snapshot", phase: "after" }, 1],
     [{ layer: "network", target: "/rpc/apply_account_sync_plan", phase: "before" }, 2],
@@ -63,6 +79,19 @@ function drawSyncFault(rng: Prng): SyncFault {
     [{ layer: "native", target: "auth_complete_account_sync", phase: "before", crash: false }, 2],
     [{ layer: "native", target: "auth_complete_account_sync", phase: "before", crash: true }, 2],
     [{ layer: "native", target: "auth_complete_account_sync", phase: "after", crash: true }, 2],
+  ];
+  if (!deltaFaults) return rng.weighted<SyncFault>(base);
+  return rng.weighted<SyncFault>([
+    ...base,
+    // Ticket 410 §7 delta-path faults across steps 1–6.
+    [{ layer: "network", target: "/rpc/read_account_sync_changes", phase: "before" }, 1],
+    [{ layer: "network", target: "/rpc/read_account_sync_changes", phase: "after" }, 1],
+    [{ layer: "network", target: "/rpc/read_account_sync_digest", phase: "after" }, 1],
+    [{ layer: "native", target: "auth_write_sync_journal", phase: "after", crash: true }, 2],
+    [{ layer: "native", target: "auth_apply_account_sync_delta", phase: "before", crash: true }, 2],
+    [{ layer: "native", target: "auth_apply_account_sync_delta", phase: "after", crash: true }, 2],
+    [{ layer: "native", target: "auth_advance_sync_cursor", phase: "before", crash: true }, 1],
+    [{ layer: "native", target: "auth_advance_sync_cursor", phase: "after", crash: true }, 1],
   ]);
 }
 
@@ -83,11 +112,18 @@ export async function runScenario(options: ScenarioOptions): Promise<ScenarioRes
   if (anchor === "recent" && options.config.dbContainer && plan.rng.chance(0.6)) families.add("hevy");
   for (const family of disabled) families.delete(family);
   const days = options.days ?? 7;
+  const mode: SyncMode = options.mode ?? "delta";
+  const disableFaults = options.disableFaults ?? false;
+  const allowMixedReviews = !(options.deterministicReviews ?? false);
+  const deltaFaults = options.deltaFaults ?? (mode === "delta");
+  const checkDeltaInvariants = options.checkDeltaInvariants ?? (mode === "delta");
 
-  const world = await World.create(options.config, options.seed, start);
+  const world = await World.create(options.config, options.seed, start, mode);
+  const tallyBefore = new Map(accountSyncRoundTally());
   const violations: Violation[] = [];
   const anomalies: Record<string, number> = {};
   const stats = { steps: 0, ops: 0, syncs: 0, faults: 0, conflicts: 0, quiesceRounds: 0, requests: 0 };
+  let finalHosted: AccountSyncEntity[] | undefined;
   const note = (signature: string) => { anomalies[signature] = (anomalies[signature] ?? 0) + 1; };
   const violate = (violation: Violation) => {
     if (!violations.some((existing) => existing.invariant === violation.invariant && existing.signature === violation.signature)) violations.push(violation);
@@ -106,6 +142,7 @@ export async function runScenario(options: ScenarioOptions): Promise<ScenarioRes
     const surfaces: Record<string, Surface> = { "mac-a": new MacSurface(world, macA), "mac-b": new MacSurface(world, macB), web: new WebSurface(world) };
     await world.link(macA);
     world.record("mac-a", "link", "ok");
+    if (checkDeltaInvariants) for (const v of await world.checkDeltaInvariants(macA)) violate(v);
 
     // The week, laid out before anything runs so the schedule depends on the seed alone.
     type Step = { at: Temporal.Instant; actor: "mac-a" | "mac-b" | "web"; kind: "op" | "sync" | "restart" | "link" | "offline" | "online" };
@@ -182,53 +219,72 @@ export async function runScenario(options: ScenarioOptions): Promise<ScenarioRes
       if (Temporal.Instant.compare(world.now, step.at) < 0) throw new Error(`The simulated clock is behind step ${world.step}: ${world.now.toString()} < ${step.at.toString()}`);
       const mac = step.actor === "web" ? null : world.mac(step.actor);
       if (step.kind === "link") {
-        if (!macB.linked) { await world.link(macB); world.record("mac-b", "link", "ok"); }
+        if (!macB.linked) {
+          await world.link(macB);
+          world.record("mac-b", "link", "ok");
+          if (checkDeltaInvariants) for (const v of await world.checkDeltaInvariants(macB)) violate(v);
+        }
         continue;
       }
       if (mac && !mac.linked) { world.record(step.actor, step.kind, "skipped", "not linked yet"); continue; }
       if (step.kind === "offline" || step.kind === "online") {
         mac!.actor.offline = step.kind === "offline";
         world.record(step.actor, step.kind, "ok");
-        if (step.kind === "online") await syncWithRetries(mac!, null);
+        if (step.kind === "online") {
+          await syncWithRetries(mac!, null);
+          if (checkDeltaInvariants) for (const v of await world.checkDeltaInvariants(mac!)) violate(v);
+        }
         continue;
       }
       if (step.kind === "restart") {
         await world.restart(mac!);
         world.record(step.actor, "restart", "ok");
+        if (checkDeltaInvariants) for (const v of await world.checkDeltaInvariants(mac!)) violate(v);
         continue;
       }
       if (step.kind === "sync") {
         if (mac!.review && faultRng.chance(0.75)) {
-          const status = await world.resolveReview(mac!, reviewRng);
+          const status = await world.resolveReview(mac!, reviewRng, undefined, allowMixedReviews);
           stats.syncs += 1;
           world.record(step.actor, "review", status?.state === "current" ? "ok" : "error", `${mac!.lastReview}: ${status ? statusText(status) : ""}`);
           if (status && status.state !== "current") note(`review (${mac!.lastReview}) ${signatureOf(statusText(status))}`);
+          if (checkDeltaInvariants) for (const v of await world.checkDeltaInvariants(mac!)) violate(v);
           continue;
         }
-        const status = await syncWithRetries(mac!, !mac!.actor.offline && faultRng.chance(0.3) ? drawSyncFault(faultRng) : null);
+        const status = await syncWithRetries(mac!, !disableFaults && !mac!.actor.offline && faultRng.chance(0.3) ? drawSyncFault(faultRng, deltaFaults) : null);
         // Most people answer a review when it appears; the rest leave it open while the account moves on.
         if (status.state === "conflict" && mac!.review && faultRng.chance(0.6)) {
-          const reviewed = await world.resolveReview(mac!, reviewRng);
+          const reviewed = await world.resolveReview(mac!, reviewRng, undefined, allowMixedReviews);
           stats.syncs += 1;
           world.record(step.actor, "review", reviewed?.state === "current" ? "ok" : "error", `${mac!.lastReview}: ${reviewed ? statusText(reviewed) : ""}`);
           if (reviewed && reviewed.state !== "current") note(`review (${mac!.lastReview}) ${signatureOf(statusText(reviewed))}`);
         }
+        if (checkDeltaInvariants) for (const v of await world.checkDeltaInvariants(mac!)) violate(v);
         continue;
       }
       const surface = surfaces[step.actor]!;
       const candidates = enabledOps(surface);
       const op = opRng.weighted(candidates.map((candidate): [Op, number] => [candidate, candidate.weight]));
-      const crashTarget = mac && faultRng.chance(0.03) ? faultRng.pick(["applyOccurrenceGeneration", "commitSyncState", "updateBehaviorGraph", "applyStatusTransition"]) : null;
+      const crashTarget = !disableFaults && mac && faultRng.chance(0.03) ? faultRng.pick(["applyOccurrenceGeneration", "commitSyncState", "updateBehaviorGraph", "applyStatusTransition"]) : null;
       await runOp(surface, op, crashTarget);
       // The app syncs after every local write (product.tsx refresh -> syncAfterRefresh); a lid
       // closed right after the edit is the exception.
       if (mac && !mac.actor.offline && plan.rng.chance(0.8)) {
-        const status = await syncWithRetries(mac, faultRng.chance(0.15) ? drawSyncFault(faultRng) : null);
+        const status = await syncWithRetries(mac, !disableFaults && faultRng.chance(0.15) ? drawSyncFault(faultRng, deltaFaults) : null);
         if (status.state === "conflict" && mac.review && faultRng.chance(0.6)) {
-          const reviewed = await world.resolveReview(mac, reviewRng);
+          const reviewed = await world.resolveReview(mac, reviewRng, undefined, allowMixedReviews);
           stats.syncs += 1;
           world.record(step.actor, "review", reviewed?.state === "current" ? "ok" : "error", `${mac.lastReview}: ${reviewed ? statusText(reviewed) : ""}`);
           if (reviewed && reviewed.state !== "current") note(`review (${mac.lastReview}) ${signatureOf(statusText(reviewed))}`);
+        }
+      }
+      if (checkDeltaInvariants) {
+        if (mac) {
+          for (const v of await world.checkDeltaInvariants(mac)) violate(v);
+        } else {
+          for (const linkedMac of world.macs) {
+            if (linkedMac.linked) for (const v of await world.checkDeltaInvariants(linkedMac)) violate(v);
+          }
         }
       }
     }
@@ -287,7 +343,9 @@ export async function runScenario(options: ScenarioOptions): Promise<ScenarioRes
     for (const violation of compareSnapshots(last)) violate(violation);
     for (const violation of compareShapes(last)) violate(violation);
     for (const mac of world.macs) for (const violation of sqliteIntegrity(mac.name, mac.store.databasePath)) violate(violation);
+    if (checkDeltaInvariants) for (const mac of world.macs) for (const violation of await world.checkDeltaInvariants(mac)) violate(violation);
     for (const violation of await postgresCounts(world, last[2]!)) violate(violation);
+    if (options.returnFinalEntities) finalHosted = [...last[2]!.entities];
 
     // Every error any layer returned during the week, read for broken references and row shapes.
     const seen: [string, string][] = [
@@ -316,7 +374,15 @@ export async function runScenario(options: ScenarioOptions): Promise<ScenarioRes
     stats.requests = world.macs.reduce((sum, mac) => sum + mac.store.requests + mac.actor.requests, world.web.requests);
     await world.destroy().catch((error) => violate({ invariant: "harness", signature: "teardown failed", detail: errorMessage(error) }));
   }
-  return { seed: options.seed, start: start.toString(), anchor, families: [...families].sort(), violations, anomalies, stats, trace: world.trace };
+  const rounds: Record<string, number> = {};
+  for (const [key, count] of accountSyncRoundTally()) {
+    const delta = count - (tallyBefore.get(key) ?? 0);
+    if (delta > 0) rounds[key] = delta;
+  }
+  return {
+    seed: options.seed, mode, start: start.toString(), anchor, families: [...families].sort(),
+    violations, anomalies, ...(Object.keys(rounds).length ? { rounds } : {}), stats, trace: world.trace, ...(finalHosted ? { finalHosted } : {}),
+  };
 }
 
 class RequestHung extends Error {}

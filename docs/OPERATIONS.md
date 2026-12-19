@@ -2549,8 +2549,12 @@ repros) are excluded from `npm run test` unless `CADENCE_SYNC_CHAOS=1`.
    `sync:chaos` points `TZDIR` at `.local/zoneinfo` (built by
    `scripts/legacy-zoneinfo.mjs`, no sudo). A replay through `npx vitest` needs
    `node scripts/legacy-zoneinfo.mjs -- npx vitest …` for the same effect.
-4. Run `npm run sync:chaos` (seeds 0–499 in 6 shards, about an hour) or
-   `npm run sync:chaos -- --seeds 0-47 --shards 4`. It prints the failures grouped
+4. Run `npm run sync:chaos` (seeds 0–499 in 6 shards, `--mode delta` by default) or
+   `npm run sync:chaos -- --seeds 0-47 --shards 4`. `--mode delta | full | both` selects
+   delta-first rounds (with design §7 delta faults and per-step I1/I2 checks), full-only
+   rounds, or both back-to-back with end-state comparison (`CADENCE_SYNC_CHAOS_MODE` for
+   direct `vitest` runs, including `tests/sync-known-bugs.*.sim.test.ts` and
+   `tests/sync-delta-scenarios.sim.test.ts`). It prints the failures grouped
    by signature and writes `summary.jsonl` and one trace per failing seed under
    `.local/sync-chaos/`. It exits 0 only when every seed ran and converged; it lists
    seeds that wrote no result, which means a shard crashed or was stopped. A seed

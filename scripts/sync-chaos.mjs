@@ -4,6 +4,7 @@
 //
 //   npm run sync:chaos                               seeds 0-499, 6 shards
 //   npm run sync:chaos -- --seeds 0-47 --shards 4    a smaller campaign
+//   npm run sync:chaos -- --mode both                play delta and full, compare end states
 //   npm run sync:chaos -- --disable restore,timezone leave operation families out
 //   npm run sync:chaos -- --report <dir>             group an earlier campaign again
 //
@@ -26,20 +27,24 @@ import { withLegacyZoneinfo } from "./legacy-zoneinfo.mjs";
 export const STACK_NAMES = Object.freeze(["CADENCE_LOCAL_SUPABASE_URL", "CADENCE_LOCAL_SUPABASE_SERVICE_KEY", "CADENCE_LOCAL_SUPABASE_PUBLISHABLE_KEY", "CADENCE_LOCAL_SUPABASE_JWT_SECRET"]);
 const SEED_SPEC = /^\d+(-\d+)?(,\d+(-\d+)?)*$/;
 
+const MODES = new Set(["delta", "full", "both"]);
+
 export function parseArgs(argv) {
-  const options = { seeds: "0-499", seedsGiven: false, shards: 6, out: null, disable: "", report: null };
+  const options = { seeds: "0-499", seedsGiven: false, shards: 6, out: null, disable: "", mode: "delta", report: null };
   for (let index = 0; index < argv.length; index += 1) {
     const [name, value] = [argv[index], argv[index + 1]];
-    if (!["--seeds", "--shards", "--out", "--disable", "--report"].includes(name)) throw new Error(`Unknown option ${name}.`);
+    if (!["--seeds", "--shards", "--out", "--disable", "--mode", "--report"].includes(name)) throw new Error(`Unknown option ${name}.`);
     if (value === undefined || value.startsWith("--")) throw new Error(`${name} needs a value.`);
     if (name === "--seeds") Object.assign(options, { seeds: value, seedsGiven: true });
     else if (name === "--shards") options.shards = Number(value);
     else if (name === "--out") options.out = value;
     else if (name === "--disable") options.disable = value;
+    else if (name === "--mode") options.mode = value;
     else options.report = value;
     index += 1;
   }
   if (!Number.isInteger(options.shards) || options.shards < 1) throw new Error("--shards must be a positive integer.");
+  if (!MODES.has(options.mode)) throw new Error("--mode must be delta, full or both.");
   seedList(options.seeds);
   options.out ??= options.report ?? path.join(".local", "sync-chaos", options.seeds.replaceAll(",", "_"));
   return options;
@@ -87,6 +92,16 @@ export function summarize(rows) {
   show("violations", violations.filter(([key]) => !key.startsWith("divergence")));
   const divergence = violations.filter(([key]) => key.startsWith("divergence"));
   lines.push("", `== divergence: ${new Set(divergence.flatMap(([, entry]) => [...entry.seeds])).size} seeds, ${divergence.length} signatures`);
+  const roundTotals = new Map();
+  for (const row of rows) {
+    for (const [key, count] of Object.entries(row.rounds ?? {})) roundTotals.set(key, (roundTotals.get(key) ?? 0) + count);
+  }
+  if (roundTotals.size) {
+    lines.push("", "== rounds");
+    for (const [key, count] of [...roundTotals].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))) {
+      lines.push(`${String(count).padStart(6)}  ${key}`);
+    }
+  }
   show("anomalies (expected or injected failures, not violations)", group(rows.flatMap((row) => Object.entries(row.anomalies).map(([key, count]) => [key, seedOf(row), count]))));
   return lines;
 }
@@ -126,6 +141,7 @@ async function main(argv) {
           CADENCE_SYNC_CHAOS_SHARD: `${shard}/${options.shards}`,
           CADENCE_SYNC_CHAOS_OUT: options.out,
           CADENCE_SYNC_CHAOS_DISABLE: options.disable,
+          CADENCE_SYNC_CHAOS_MODE: options.mode,
         },
         stdio: ["ignore", log, log],
       });

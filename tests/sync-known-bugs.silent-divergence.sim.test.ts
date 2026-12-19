@@ -68,7 +68,7 @@ describe.skipIf(!config)("sync bugs fixed: silent divergence", () => {
       // delete (the account removes its history with it), and no Mac gets the rows back.
       wait({ minutes: 3 });
       world.use(macA);
-      expect((await synchronizeAccount(macA.profileId, macA.client, () => world.now.toString())).state).toBe("current");
+      expect((await synchronizeAccount(macA.profileId, macA.client, () => world.now.toString(), { deltaRounds: world.mode === "delta" })).state).toBe("current");
       expect(kindsHeld(await world.macEntities(macA), x.id)).toEqual(held);
       expect(await refreshOutcome(world, macA)).toBe("ok");
       expect(kindsHeld(await world.macEntities(macA), x.id)).toEqual([]);
