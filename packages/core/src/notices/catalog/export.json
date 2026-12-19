@@ -1,0 +1,20 @@
+{
+  "feature": "export",
+  "notices": {
+    "export.history-loading": {
+      "meaning": "Settings is reading recent import or restore runs.",
+      "text": "Loading history…",
+      "style": "note",
+      "platforms": ["web", "mac"],
+      "interactions": ["INT-SETTINGS-017"]
+    },
+    "export.history-error": {
+      "meaning": "The user can retry a failed import or restore history read.",
+      "text": "Could not load history.",
+      "style": "error",
+      "alert": "data_stale",
+      "platforms": ["web", "mac"],
+      "interactions": ["INT-SETTINGS-017"]
+    }
+  }
+}

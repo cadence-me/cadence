@@ -22034,3 +22034,17 @@ Messaging impact: `P-107` confirmed; `P-109` logged for web account deletion `DE
 Rules: `AUTH-01` in `docs/RULES_REGISTER.md` updated to cover web account deletion alongside `POST /api/account/delete` and sign-in method changes.
 
 Verification: `npm run verify` passed, including updated unit/service/API/UI tests (`tests/account-sign-in-methods.test.ts`, `tests/settings.service.test.ts`, `tests/account-deletion.service.test.ts`, `tests/account-deletion-api.test.ts`, `tests/login-interactions-ui.test.tsx`).
+
+## Ticket 418: Move data portability into Account and data
+
+Web and desktop share three Settings disclosures. Download on demand. Keep
+BehaviorLog previews, history and confirmation checks. Remove the separate
+destination, summary generation and prepared prompts. Preserve old web links.
+Marketing and messaging (P-110): remove retired features from the user guide,
+README, marketing site, shared Privacy and Terms export descriptions and
+public content tests. Keep past decisions and audits in their logs.
+Future mobile follows Settings at the next iOS plan sync. No new rules,
+database changes or agent permissions.
+
+Verification: `VITEST_MAX_WORKERS=6 npm run verify`, `npm run design-system:check`
+and `npm run load:python:test` passed. Checked the Settings bench at 390 and 1280 pixels.

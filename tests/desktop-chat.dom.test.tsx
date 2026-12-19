@@ -47,7 +47,7 @@ function chatNav(overrides: Partial<DesktopChatNav> = {}): DesktopChatNav {
 describe("Chat in the Mac menu", () => {
   it("has no Chat item on a Mac without Chat (local profile, or not linked)", async () => {
     await act(async () => root.render(<DesktopApp activeScreen="timeline" onNavigate={vi.fn()}>Content</DesktopApp>));
-    expect(navLabels()).toEqual(["Timeline", "Behaviors", "Export & Import", "Settings"]);
+    expect(navLabels()).toEqual(["Timeline", "Behaviors", "Settings"]);
   });
 
   it("shows Chat after Timeline on a linked Mac, with recent chats that open on the Chat screen", async () => {
@@ -56,7 +56,7 @@ describe("Chat in the Mac menu", () => {
     await act(async () =>
       root.render(
         <DesktopApp activeScreen="timeline" onNavigate={onNavigate} account={linked} chat={nav}
-          availableScreens={["timeline", "chat", "behaviors", "export", "settings"]}>Content</DesktopApp>,
+          availableScreens={["timeline", "chat", "behaviors", "settings"]}>Content</DesktopApp>,
       ),
     );
     await settle();
@@ -82,7 +82,7 @@ describe("Chat in the Mac menu", () => {
     await act(async () =>
       root.render(
         <DesktopApp activeScreen="chat" onNavigate={vi.fn()} account={linked} chat={chatNav({ activeId: id })}
-          availableScreens={["timeline", "chat", "behaviors", "export", "settings"]}>Content</DesktopApp>,
+          availableScreens={["timeline", "chat", "behaviors", "settings"]}>Content</DesktopApp>,
       ),
     );
     await settle();

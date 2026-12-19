@@ -210,7 +210,7 @@ over the page instead of appearing before the feed. Its actions route to:
 - `/behaviors#create-behavior`
 - `/settings#notifications`
 - `/settings#timezone`
-- `/export#behaviorlog-import`
+- `/settings#behaviorlog-import`
 - `/settings#travel`
 
 Import is optional and does not block setup completion.
@@ -273,8 +273,8 @@ Mobile behavior:
 
 Primary navigation:
 1. Timeline
-2. Behaviors
-3. Export & Import
+2. Chat (linked accounts on Mac)
+3. Behaviors
 4. Settings
 
 The default authenticated route is:
@@ -756,19 +756,10 @@ Behavior date review should:
 
 Category-level counts can appear as a compact secondary section.
 
-## Export & Import flow
+## Data controls in Settings
 
-The `/export` screen is labeled Export & Import. It supports:
-- JSONL
-- CSV
-- Full JSON backup
-- BehaviorLog bundle
-- Markdown AI summary
-- BehaviorLog bundle import
-
-Exports should support download and copy where practical.
-
-The AI summary should be downloadable as `.md`.
+In Account and data, open Export data, select BehaviorLog (default), CSV,
+App JSON or JSONL and choose Download. The Mac opens a native save dialog.
 
 Export options:
 - Last 7 days
@@ -783,9 +774,7 @@ Full JSON and BehaviorLog include behavior definition and configuration history
 by default for the Behaviors in the export. Configuration history covers
 schedule graphs, reminder settings, category, timezone, and active state. This
 is not a separate option. Before download, the screen explains that historical
-definition and configuration can contain sensitive context. The Markdown
-summary reports history counts and gives segmentation guidance without causal
-or clinical claims. JSONL and CSV remain unchanged current snapshots.
+definition and configuration can contain sensitive context. JSONL and CSV remain unchanged current snapshots.
 
 Behavior definition and configuration events follow Behavior inclusion rather
 than the selected Occurrence date range. A 7, 30, or 90 day export therefore
@@ -794,23 +783,22 @@ includes both complete trails for each included Behavior, ordered by
 history events.
 
 BehaviorLog uses captured configuration lineage to segment schedule periods.
-Import and restore do not replay revision events. They create only the retained
+Import and restore retain configuration history without activating prior schedules. They create only the retained
 current graph and preserve historical Occurrences with non-generating detached
 schedule snapshots, including status and note relationships.
 
 Time tracking is omitted unless **Include time tracking** is selected. Its exact
 timestamps can reveal activity patterns. With the option selected, each format
 includes only sessions for occurrences already in the applied range and
-archived-behavior scope. Import and restore validate the optional Cadence timing
-file and hash, but do not replay its sessions.
+archived-behavior scope. Import and restore replay safely mapped standard sessions.
 
 BehaviorLog import flow:
-1. Upload a `.behaviorlog.zip` bundle from the Export & Import screen. Cadence
+1. Upload a `.behaviorlog.zip` bundle in Import data. Cadence
    authenticates the account before archive extraction and rejects bundles
    that exceed its parser-side entry-count, extracted-size, compression-ratio,
-   or 2 MB compressed-size limit. The UI checks `file.size` before submission,
+   or 3 MiB compressed-size limit. The UI checks `file.size` before submission,
    and the server repeats the same check with the factual error **This file is
-   larger than the 2 MB limit for BehaviorLog bundles.**
+   larger than the 3 MiB limit for BehaviorLog bundles.**
 2. Review validation errors, warnings, conflicts, privacy notes, note
    sensitivity warnings, intervention preview counts, passive imported
    intervention storage counts, dropped/redacted intervention field summaries,
@@ -831,12 +819,6 @@ BehaviorLog import flow:
    fresh preview instead of recomputing a replacement plan silently.
 7. Review recent import runs for status, mode, timestamps, failure message, and
    the accepted preview relationship when present.
-
-The import area states that definition revision events are export-only in this
-release. Import and restore validate the optional Cadence file through the
-manifest but use only the current title and description snapshots from
-`data/behaviors.jsonl`; they do not apply the revision trail. The user should
-retain the source export when that history must remain portable.
 
 The import flow must not add full restore, destructive overwrite, generalized
 notes browsing, or intervention-to-reminder writes during preview/apply.
@@ -859,7 +841,7 @@ sensitivity acknowledgement when relevant, and stale-preview refusal before any
 destructive write.
 
 BehaviorLog restore apply flow:
-1. Start from a valid restore preview on the Export & Import screen.
+1. Start from a valid restore preview in Restore data.
 2. Confirm that a fresh backup was created or downloaded.
 3. Type `RESTORE`.
 4. Acknowledge high or restricted note sensitivity when the preview contains
@@ -875,11 +857,11 @@ accepted preview. It does not restore account identity, profile email, browser
 permissions, push subscriptions, provider accounts, provider secrets, or
 external provider state, and it does not call reminder providers.
 
-Imported intervention promotion is separate from the Export import apply flow.
+Imported intervention promotion is separate from import apply.
 When exposed, it must require explicit selection of stored
 `imported_interventions` rows and a separate confirmation before any operational
 `reminder_deliveries` rows are created or linked. It should not be added to the
-Export & Import screen unless a scoped UI ticket calls for it.
+Settings page unless a scoped UI ticket calls for it.
 
 ## Desktop first account link
 

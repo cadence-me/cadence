@@ -29,8 +29,8 @@ describe("occurrence move export extension (advisor Phase 2A)", () => {
   it("adds ordered move records under app.cadence without changing the other formats", () => {
     const plain = assembleExportBundle(input);
     const withMoves = assembleExportBundle({ ...input, occurrenceMoves: [undo, move, { ...move, id: "elsewhere", occurrenceId: "other" }] });
-    expect([withMoves.jsonl, withMoves.csv, withMoves.json, withMoves.markdownSummary])
-      .toEqual([plain.jsonl, plain.csv, plain.json, plain.markdownSummary]);
+    expect([withMoves.jsonl, withMoves.csv, withMoves.json])
+      .toEqual([plain.jsonl, plain.csv, plain.json]);
     const file = withMoves.behaviorLog.files.find(({ path }) => path === "raw/cadence/occurrence_moves.jsonl");
     expect(file).toBeDefined();
     const rows = file!.content.trim().split("\n").map((line) => JSON.parse(line));

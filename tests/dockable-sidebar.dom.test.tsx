@@ -46,7 +46,7 @@ const expectClasses = (element: HTMLElement, ...classes: string[]) => { for (con
 const renderShell = (children: ReactNode = <p>Page</p>, props: Partial<ComponentProps<typeof AppShell>> = {}) =>
   view.render(<AppShell defaultDesktopSidebarOpen={false} chatRecentsLoader={async () => CHAT_FIXTURE_CONVERSATIONS} {...props}>{children}</AppShell>);
 const renderDesktop = (onNavigate = vi.fn()) => view.render(
-  <DesktopApp activeScreen="timeline" availableScreens={["timeline", "behaviors", "export", "settings"]} onNavigate={onNavigate}>
+  <DesktopApp activeScreen="timeline" availableScreens={["timeline", "behaviors", "settings"]} onNavigate={onNavigate}>
     <p>Desktop content</p>
   </DesktopApp>,
 );

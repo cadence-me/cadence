@@ -1,12 +1,13 @@
 "use client";
 
+import { DataSettingsBench } from "./SettingsSectionsBench";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type RefObject } from "react";
 import { GripVertical } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
 import { ScreenFrame } from "@/components/layout/ScreenFrame";
 import { ConnectorLibrary } from "@/components/settings/ConnectorLibrary";
 import { SettingsPanel, SettingsPanelGrid } from "@/components/settings/SettingsPanels";
-import { SettingsDrawer, SettingsExportEntry, SettingsGroup, SettingsPageEnd, SettingsSections } from "@/components/settings/SettingsSections";
+import { SettingsDrawer, SettingsGroup, SettingsPageEnd, SettingsSections } from "@/components/settings/SettingsSections";
 import { SETTINGS_DAILY_BRIEF_PURPOSE, SETTINGS_TRAVEL_PURPOSE, categoriesSectionState } from "@/lib/ui/settings-sections";
 import { settingsFixtureCategories, settingsFixtureDailyBriefState, settingsFixturePanels, type SettingsFixturePanels,
   type SettingsFixtureState } from "./SettingsRegroupFixtures";
@@ -123,7 +124,7 @@ function ProposedSettings({ panels, state }: Readonly<{ panels: SettingsFixtureP
           label="Daily Brief settings" setupLabel="Set up Daily Brief"><DailyBriefSketch state={state} /></SettingsDrawer>
       </SettingsGroup>
       <SettingsGroup id="settings-account">
-        <SettingsExportEntry />
+        <DataSettingsBench />
       </SettingsGroup>
       <SettingsPageEnd deleteAccount={panels.deleteAccount} />
     </SettingsSections>

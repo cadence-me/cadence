@@ -170,13 +170,12 @@ for an unavailable preview screen remain disabled.
 
 ## Export, import, and restore
 
-The desktop Export screen uses the same range and inclusion options as web.
-Occurrence notes and time tracking stay off by default. Apply options before
-downloading; unsaved option drafts do not change the displayed export data.
+In **Settings → Account and data**, open **Export data**, **Import data** or
+**Restore data**. The Mac offers the same options as web. Notes and time
+tracking stay off by default.
 
 Desktop downloads open a native save dialog. A cancelled dialog writes no file.
-Cadence reports save failures instead of claiming the file was saved. Markdown
-summary and analysis-prompt copying keep their existing privacy warnings.
+Cadence reports save failures instead of claiming the file was saved.
 
 Import and restore accept a selected BehaviorLog ZIP and show file-preparation
 and processing states. Review the preview and required acknowledgements before

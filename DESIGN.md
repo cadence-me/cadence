@@ -106,7 +106,7 @@ components:
 
 **Creative North Star: "The Quiet Ledger"**
 
-The interface is a private field log and public reference surface: square, calm, legible, and exact. It uses IBM Plex Sans type, quiet rules, broad whitespace, black underlined primary actions, compact form controls, small heatmap cells, and flat product captures across the implemented auth shell, Behaviors screen, Timeline screen, Export screen, Settings screen, and Astro marketing site.
+The interface is a private field log and public reference surface: square, calm, legible, and exact. It uses IBM Plex Sans type, quiet rules, broad whitespace, black underlined primary actions, compact form controls, small heatmap cells, and flat product captures across the implemented auth shell, Behaviors screen, Timeline screen, Settings screen, and Astro marketing site.
 
 This is product UI, not a poster. The look can be distinctive, but every screen must still work quickly for marking occurrences, reading Needs decision, editing behaviors, checking basic analytics, and exporting records.
 
@@ -122,7 +122,7 @@ This is product UI, not a poster. The look can be distinctive, but every screen 
 - Shared page gutters should keep public pages from touching the viewport
   edge; wide marketing sections use the wider gutter token before max-width
   clamping.
-- Behaviors, Export, and Settings may use the shared decorative page banner
+- Behaviors and Settings may use the shared decorative page banner
   full width above route content.
 - Public marketing pages keep the same square ledger vocabulary while making
   Cadence the first narrative position and treating BehaviorLog as the open
@@ -234,10 +234,8 @@ readback failure suppresses verified coverage claims. The desktop setup guide
 reuses the existing checklist model and local dismissal preference. Settings
 can reopen the guide without changing tracking data or requesting permission.
 
-`ExportScreen` reuses the Export panel, range selector, Markdown actions, prompt
-library, import panel, and restore panel. Runtime callbacks replace only option
-submission, download transport, and import/restore actions. Web passes its
-existing server actions explicitly. Notes and time tracking remain off by
+`DataSettings` shares the export, import and restore disclosures across web
+and Mac. The Mac supplies native saving and local actions. Notes and time tracking remain off by
 default. File preparation, save cancellation, and errors use existing text
 status patterns. Native save/cancel, privacy choices, merge/replay, and restore
 workflows passed on the original 0.2 build. The 0.3 build also verifies native
@@ -296,7 +294,7 @@ The palette is almost monochrome: black ink, bleached paper, subtle gray, and on
 ### Hierarchy
 
 - **Display** (400, 30px, 1.2): Page titles and prominent dates on larger screens only.
-- **Headline** (400, 24px, 1.25): Section titles such as Timeline, Behaviors, Export, and Settings.
+- **Headline** (400, 24px, 1.25): Section titles such as Timeline, Behaviors and Settings.
 - **Section** (400, 20px, 1.25): Major in-page panels and grouped content headings.
 - **Title** (400, 18px, 1.25): Behavior titles, occurrence titles, card headings, and form section titles.
 - **Body** (400, 14px, open leading): Notes, descriptions, recurrence summaries, and normal explanatory text. Keep prose to 65-75ch.
@@ -337,15 +335,15 @@ with Save note on desktop. Expanded rows match bottom and horizontal insets:
 |---|---|---|
 | Page header rule → content; page-level siblings | 48px (`gap-12`) | the screen-frame stack |
 | Section ↔ section | 16px + 1px rule + 16px (33px, rule centered) | the section stack: `divide-y` with `py-4` sections, `first:pt-0 last:pb-0` |
-| Sub-block ↔ sub-block inside a section (fieldsets, Export subsections at 32px) | 24–32px | the section's own grid |
+| Sub-block ↔ sub-block inside a section (fieldsets) | 24–32px | the section's own grid |
 | Heading block → its content | 16px (`mt-4`) | the section |
 | Sibling items (form controls, paragraphs) | 12px (`gap-3`) | the content grid |
 | Tight groups (stat rows, dl pairs) | 8px (`gap-2`) | the group |
 | Label → value | 4px (`gap-1`) | the item |
 
-A boundary's space always exceeds every boundary one level below it; header rules echo in halves (page title→rule 24, rule→content 48; Export super-header desc→rule 16, rule→subsections 32). Title→description is 12px (`mt-3`) at every tier. Row density keeps three named tiers — 8px dense feed rows (Timeline), 12px ledger rows (settings links, setup rows), 16px airy rows (export downloads, behavior records) — chosen per surface, never mixed within one list. Overlay panels pad at 16px with 12px inner insets. Timeline is exempt at the top: its day headers are the page's first tier and keep their promoted 48px rhythm. Public account pages follow the same ladder one step airier (24px section padding, 33→49px section gaps).
+A boundary's space always exceeds every boundary one level below it; header rules echo in halves (page title→rule 24, rule→content 48). Title→description is 12px (`mt-3`) at every tier. Row density keeps three named tiers — 8px dense feed rows (Timeline), 12px ledger rows (settings links, setup rows), 16px airy rows (export downloads, behavior records) — chosen per surface, never mixed within one list. Overlay panels pad at 16px with 12px inner insets. Timeline is exempt at the top: its day headers are the page's first tier and keep their promoted 48px rhythm. Public account pages follow the same ladder one step airier (24px section padding, 33→49px section gaps).
 
-**The Heading Ladder.** Page title `text-3xl sm:text-4xl` → super/promoted headers (Export's Export/Import, Timeline's today date) `text-2xl` → section headings `text-xl` → row titles `text-lg` and below. Headings never carry bold overrides; weight stays normal per the type experiment.
+**The Heading Ladder.** Page title `text-3xl sm:text-4xl` → super/promoted headers (Settings groups, Timeline's today date) `text-2xl` → section headings `text-xl` → row titles `text-lg` and below. Headings never carry bold overrides; weight stays normal per the type experiment.
 
 ## 5. Components
 
@@ -466,8 +464,8 @@ The Chat page (advisor plan Phase 5B, `/chat`; `components/chat/ChatPage.tsx`, `
 - **Desktop:** Fixed dockable, hover-to-reveal sidebar (`components/layout/DockableSidebar.tsx`, state model in `components/layout/sidebar-state.ts`) shared by `AppShell` and `DesktopApp`, with quiet dividers and compact labels. Supports three states: `collapsed` (64px compact rail), `overlay` (256px temporary non-modal expansion over main content with `shadow-lg`, no backdrop, and no focus trap), and `docked` (256px permanent expansion that reserves `lg:pl-64` horizontal space in main content; `collapsed` and `overlay` both keep main content at `lg:pl-16` with zero layout shift). Header, navigation, and footer account rows share a fixed 64px icon/avatar column so collapsed and expanded icon positions match, and the scrollable `<nav>` stays mounted across transitions to preserve scroll position and navigation state. The desktop sidebar header has no bottom divider. In the docked rail, the Cadence mark and name link to `/timeline`, and the collapse control stays separate from the brand link. In the collapsed rail, the top 64px cell is the Expand navigation trigger; hovering it opens `overlay` mode while keeping the same trigger in place so clicking docks immediately, and moving the pointer outside dismisses after a 160ms delay (or immediately on Escape). Brand links use a 70% opacity state on hover and press. Active route uses Timeline Row Hover fill with Ink Black text. Inactive hover uses Cold Surface. Primary navigation rows do not have gaps between them. In collapsed state, active and hover fills apply only to the icon cell, not the full row.
 - **Sidebar motion:** Width, elevation shadow, main-content dock padding, and nav/footer label opacity transition smoothly over 180ms (`ease-out`) and honor `prefers-reduced-motion: reduce` (`motion-reduce:transition-none`). Labels remain in the DOM, collapse visually to `w-0`, and stay `whitespace-nowrap` so text never wraps during rail transitions.
 - **Mobile:** Do not use the collapsed rail under 1024px. Use a sticky 64px top header that opens a 60vw left drawer. The header has no bottom divider at the top of the page; a 1px Ash Line divider fades in over the first short scroll distance so separation appears only when content moves underneath the sticky bar. The Cadence mark and name in the sticky header and drawer header link to `/timeline`; the hamburger remains the drawer opener. Brand links use a 70% opacity state on hover and press. The drawer keeps the same square navigation vocabulary and its header has no bottom divider. The drawer traps focus while open, locks body scroll, closes from backdrop or Escape, supports edge swipe open from the first 20px of the viewport, and supports left swipe close. The drawer may use a narrow `shadow-lg` only to separate it from the faded backdrop.
-- **Routes:** Use the documented primary app screens: Timeline, Behaviors, Export, Settings. `/analytics` is only a compatibility redirect to Behaviors. Do not copy placeholder labels from the reference screens.
-- **Page banner:** Behaviors, Export, and Settings may start with the shared decorative page banner image as a full app-content-width banner with a tiny top inset and no bottom margin. Timeline keeps its own decorative image treatment and hides the visible page title below it.
+- **Routes:** Use the documented primary app screens: Timeline, Chat, Behaviors, Settings. `/analytics` is only a compatibility redirect to Behaviors. Do not copy placeholder labels from the reference screens.
+- **Page banner:** Behaviors and Settings may start with the shared decorative page banner image as a full app-content-width banner with a tiny top inset and no bottom margin. Timeline keeps its own decorative image treatment and hides the visible page title below it.
 
 Desktop signed-in footer uses the web account row geometry: 60px height,
 64px icon column, square 32px initials, and a truncated display name. Collapsed
@@ -478,7 +476,7 @@ Settings. Local mode keeps Local profile. Disconnect choices remain in Settings.
 
 - **Placement:** Timeline may render a dismissible fixed setup pop-up only while required public-launch setup items remain incomplete. It must not take space above the feed. Once the user dismisses it in the current browser, or behavior/notification/timezone setup is complete, the Timeline returns to the normal feed-first rule.
 - **Structure:** Use a non-modal pop-up with a quiet header, Skip setup control, and divider-separated rows. Do not use an inline band, wizard, modal takeover, progress meter, reward language, or motivational copy.
-- **Rows:** Create first behavior, Browser reminders, Timezone, and Import existing records. Each row uses a small icon, a factual status label, and an underlined text link into existing controls: `/behaviors#create-behavior`, `/settings#notifications`, `/settings#timezone`, and `/export#behaviorlog-import`.
+- **Rows:** Create first behavior, Browser reminders, Timezone, and Import existing records. Each row uses a small icon, a factual status label, and an underlined text link into existing controls: `/behaviors#create-behavior`, `/settings#notifications`, `/settings#timezone`, and `/settings#behaviorlog-import`.
 - **State language:** Use direct labels such as Start here, Done, Not enabled, Blocked, Unavailable, Confirmed, Review, Started, and Optional. Import is optional and must not block setup completion.
 - **Permission behavior:** The setup pop-up reads browser support and permission state, but it never requests notification permission on page load. Denied or blocked notification permission is a completed onboarding decision, not a reason to keep the setup pop-up open after the other required setup items are done.
 
@@ -516,16 +514,13 @@ Settings. Local mode keeps Local profile. Disconnect choices remain in Settings.
 
 ### Export Panels
 
-- **Export structure:** Options, downloads, and AI summary stack as separate sections. Keep range, selected-range scope counts, archived-behavior controls, and note controls at the top so every download reflects the same selected state. Export and Import are super-sections one tier below the page title: `text-2xl` headers, 48px apart, with 32px to their subsections; subsection headings are `text-xl` with 16px to their content, per the Spacing Scale and Heading Ladder.
 - **Range controls:** Use underlined text-action choices for 7 days, 30 days, 90 days, and All time. Selected range uses Ink Black text. Inactive range choices use Readable Ash. The archived-behavior option uses a plain checkbox.
-- **Download actions:** JSONL, CSV, full JSON backup, and BehaviorLog bundle use compact two-column label/action rows with the file extension next to the format name. Avoid explanatory card grids, icons, or restore/import promises in the UI.
-- **AI summary:** Show a Markdown preview in a Cold Surface preformatted panel, with Copy summary and Download .md controls above it. The preview uses resolver-produced content; the UI does not calculate adherence or format export rows.
-- **Prompt library:** Place Analysis prompts after the AI summary as unboxed native disclosure rows with inner `divide-y` separators at the 16px airy tier. Expanded prompts use a bordered Cold Surface preformatted panel matching the AI summary preview and an underlined Copy prompt text action.
+- **Export data:** One format selector, a short guidance line, an Export options disclosure and one Download action. Default to BehaviorLog and All time.
 - **BehaviorLog import:** Keep import preview sparse and ledger-like. Show privacy warnings, imported-note record counts, inline occurrence-note fill counts, and intervention preview counts before apply. High or restricted note sensitivity requires a separate checkbox acknowledgement. Do not add a generalized note browser here.
 
 ### Settings Panels
 
-- **Page structure (Ticket 301):** Settings is four groups in a fixed order, each with a `text-2xl` level-2 title over a 1px Ash Line rule: General (Profile, Timezone, Notifications, Categories), Connections (Connected sources, Connected apps), Planning (Travel, Daily Brief) and Account and data (Export). Inside a group, sections are unboxed and separated by one 1px Ash Line divider between neighbors, following the One-Line-Per-Boundary Rule; sections draw no perimeter or `border-y` of their own, and there is no side-by-side grid. The column is `max-w-xl`; prose stays within roughly 65ch and form controls at a compact single-column width. Body text keeps its size (`text-sm` with `leading-6`). Implementation: `components/settings/SettingsSections.tsx`.
+- **Page structure (Ticket 301):** Settings is four groups in a fixed order, each with a `text-2xl` level-2 title over a 1px Ash Line rule: General (Profile, Timezone, Notifications, Categories), Connections (Connected sources, Connected apps), Planning (Travel, Daily Brief) and Account and data (data controls). Inside a group, sections are unboxed and separated by one 1px Ash Line divider between neighbors, following the One-Line-Per-Boundary Rule; sections draw no perimeter or `border-y` of their own, and there is no side-by-side grid. The column is `max-w-xl`; prose stays within roughly 65ch and form controls at a compact single-column width. Body text keeps its size (`text-sm` with `leading-6`). Implementation: `components/settings/SettingsSections.tsx`.
 - **Section index:** A four-link index (General, Connections, Planning, Account) sits above the groups as secondary text actions with 44px targets. It is sticky: under the 4rem mobile app header (`top-16`) on small screens and at the top from `lg`. It scrolls sideways without a visible scrollbar rather than wrapping. Anchors land below the header and index (`scroll-mt-32`, `lg:scroll-mt-16`), including existing panel anchors such as `#timezone` and `#connected-apps`.
 - **Source rows:** Each connected source is one closed native disclosure row (`SettingsRow`). The summary shows the disclosure indicator, the provider's own 20px icon (decorative, `alt=""`), the source name as a level-4 `text-lg` heading, its kind in muted text, and one state line: muted when off, Ink Black when connected, bold Ink Black when it needs action. Opening the row shows the existing source panel, which drops its own heading. Rows sit between inner Ash Line dividers under the Connected sources description.
 - **Drawers:** Travel, Daily Brief and Categories are drawers (`SettingsDrawer`): the level-3 `text-xl` title and the state line share a baseline row, a muted one-line purpose sits below, and one disclosure text action opens the controls ("Set up Travel" while off, "Travel settings" while on; the neutral label shows while checking). A closed drawer ends at its label, not at the 44px target's lower edge.
@@ -541,9 +536,9 @@ Settings. Local mode keeps Local profile. Disconnect choices remain in Settings.
 - **Disconnect:** A source's Disconnect is a Rust Signal destructive text action, as in Connected apps. The first click replaces it in place with one line: the question ("Disconnect Hevy?"), a destructive **Disconnect** and a secondary **Cancel**, wrapping at 390 px; no modal (`SettingsDisconnect`). It follows the inline confirm line of Completion places.
 - **Trust and legal:** The end of the page carries one line of Privacy, Terms and Trust secondary text links (44px targets), above Delete account. There is no Trust and legal section; `TrustAndLegalPanel` remains only for the bench and legal-content tests.
 - **Account deletion:** Delete account is a plain secondary text disclosure at the very end of the page (`#delete-account`), after the legal links, so only someone looking for it finds it. It opens the existing flat single-column form unchanged: export reminder copy, a checkbox acknowledgement, typed confirmation, and a Rust Signal destructive text action, with no internal horizontal rules. The form drops its own heading there because the disclosure names it. This is the only destructive account action in the public-launch web app baseline.
-- **Export entry:** Account and data has one Export section: "Download your history as JSONL, CSV, full JSON, or a BehaviorLog bundle." with a primary **Open Export** text action.
+- **Account and data:** Export data, Import data and Restore data use closed Settings disclosures.
 - **Sign-in methods (Ticket 334, behind `CADENCE_SIGN_IN_LINKING`):** a closed row before Export. Each method is one list item divided by Ash Line: the name in bold body text, the address in muted `text-sm`, and its action on the right (wrapping below at 390 px). **Remove** is a secondary text action that turns, in place, into the question, a danger **Remove Google** and **Cancel**, with focus on Cancel, the same pattern as Disconnect. **Change address** opens a field with **Send confirmation link** (primary) and **Cancel**; the field goes read-only, not disabled, while sending. **Add Google** and **Add Apple** are primary text actions. One result line at the end. Implementation: `components/settings/SignInMethodsPanel.tsx`.
-- **Mac Settings (Ticket 302):** The Mac uses the same groups, index, rows and drawers, plus a fifth group, This Mac (index link "Mac"), after Account and data, holding Local database, App updates and Setup guide. General holds Local profile, a Cadence account drawer ("Link a Cadence account" while not linked, "Account settings" when linked), Timezone, Notifications with Reminder coverage as its level-4 part, and Categories. Sources that need an account show "Link a Cadence account" as muted row state. The sync-conflict cue in the shell is a fixed 4rem bar; while it shows, the index sticks below it (`top-32`, `lg:top-16`) and anchors land 4rem lower (`scroll-mt-48`, `lg:scroll-mt-32`). **Open Export** is a button that opens the Mac's Export screen. There are no legal links or Delete account on the Mac.
+- **Mac Settings (Ticket 302):** The Mac uses the same groups, index, rows and drawers, plus a fifth group, This Mac (index link "Mac"), after Account and data, holding Local database, App updates and Setup guide. General holds Local profile, a Cadence account drawer ("Link a Cadence account" while not linked, "Account settings" when linked), Timezone, Notifications with Reminder coverage as its level-4 part, and Categories. Sources that need an account show "Link a Cadence account" as muted row state. The sync-conflict cue in the shell is a fixed 4rem bar; while it shows, the index sticks below it (`top-32`, `lg:top-16`) and anchors land 4rem lower (`scroll-mt-48`, `lg:scroll-mt-32`). There are no legal links or Delete account on the Mac.
 
 ### Login
 
@@ -649,11 +644,6 @@ Desktop Settings includes an optional App updates section. The local build
 shows unavailable text until signed release configuration exists. Check,
 install, and restart remain separate user actions. The unconfigured state
 passed WKWebView QA; signed update installation remains pending.
-
-Web Export reads counts first. Its AI summary section uses Generate summary
-with pending and retry states, then the existing preview and copy/save actions.
-Desktop retains the same section with a locally prepared summary.
-
 
 ## Category controls (Tickets 123–124)
 

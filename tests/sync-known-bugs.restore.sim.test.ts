@@ -15,7 +15,7 @@ vi.mock("next/cache", () => ({ revalidatePath: vi.fn(), revalidateTag: vi.fn(), 
 
 const config = process.env.CADENCE_SYNC_CHAOS === "1" ? readHostedConfig() : null;
 
-/** Export & Import > BehaviorLog bundle, All time, with notes and time tracking checked. */
+/** Settings > BehaviorLog bundle, All time, with notes and time tracking checked. */
 async function backUp(world: World, mac: Mac): Promise<Uint8Array> {
   world.use(mac);
   const download = await getLocalExportDownload(await world.profile(mac), "behaviorlog", { range: "all", now: world.now, includeNotes: true, includeTimeTracking: true });
@@ -23,7 +23,7 @@ async function backUp(world: World, mac: Mac): Promise<Uint8Array> {
 }
 
 /**
- * Export & Import > Restore: choose the file, Preview, then tick the backup box, type
+ * Settings > Restore: choose the file, Preview, then tick the backup box, type
  * RESTORE and Apply, with the same form fields the restore panel posts.
  * The two import-run IDs are random in the app. `previewRunId` pins the preview run's ID
  * so a test does not depend on the draw (see the first test for why the draw matters).

@@ -268,25 +268,6 @@
           ]
         },
         {
-          "name": "INT-SHELL-001 GET /export protected-document",
-          "route": "/export",
-          "method": "GET",
-          "expected_result": "protected_document",
-          "environments": [
-            "local",
-            "hosted_staging"
-          ],
-          "data_preconditions": [
-            "authenticated synthetic account"
-          ],
-          "cleanup_owner": "synthetic_account_cascade",
-          "profiles": [
-            "authenticated_read",
-            "read_baseline",
-            "read_ramp"
-          ]
-        },
-        {
           "name": "INT-SHELL-001 GET /settings protected-document",
           "route": "/settings",
           "method": "GET",
@@ -425,23 +406,6 @@
         {
           "name": "INT-ONBOARD-002 GET /settings setup-destination",
           "route": "/settings#timezone",
-          "method": "GET",
-          "expected_result": "protected_document",
-          "environments": [
-            "local",
-            "hosted_staging"
-          ],
-          "data_preconditions": [
-            "authenticated empty synthetic account"
-          ],
-          "cleanup_owner": "synthetic_account_cascade",
-          "profiles": [
-            "authenticated_read"
-          ]
-        },
-        {
-          "name": "INT-ONBOARD-002 GET /export setup-destination",
-          "route": "/export#behaviorlog-import",
           "method": "GET",
           "expected_result": "protected_document",
           "environments": [
@@ -880,31 +844,6 @@
       "reason": "Time-tracking inclusion is an unsaved sensitive-data scope choice."
     },
     {
-      "id": "INT-EXPORT-004",
-      "classification": "loadable_http",
-      "requests": [
-        {
-          "name": "INT-EXPORT-004 GET /export options-query",
-          "route": "/export?range=30&include_archived=0&include_notes=0",
-          "method": "GET",
-          "expected_result": "protected_document",
-          "environments": [
-            "local",
-            "hosted_staging"
-          ],
-          "data_preconditions": [
-            "authenticated synthetic account"
-          ],
-          "cleanup_owner": "synthetic_account_cascade",
-          "profiles": [
-            "authenticated_read",
-            "read_baseline",
-            "read_ramp"
-          ]
-        }
-      ]
-    },
-    {
       "id": "INT-EXPORT-005",
       "classification": "loadable_http",
       "requests": [
@@ -990,50 +929,6 @@
           ]
         }
       ]
-    },
-    {
-      "id": "INT-EXPORT-020",
-      "classification": "loadable_http",
-      "requests": [
-        {
-          "name": "INT-EXPORT-020 GET /api/export/markdown structured-export",
-          "route": "/api/export/markdown?range=30&include_archived=0&include_notes=0",
-          "method": "GET",
-          "expected_result": "structured_export",
-          "environments": [
-            "local",
-            "hosted_staging"
-          ],
-          "data_preconditions": [
-            "authenticated synthetic account",
-            "synthetic export cohort"
-          ],
-          "cleanup_owner": "synthetic_account_cascade",
-          "profiles": [
-            "structured_export"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "INT-EXPORT-006",
-      "classification": "browser_only",
-      "reason": "Clipboard writes require browser permission and client JavaScript."
-    },
-    {
-      "id": "INT-EXPORT-007",
-      "classification": "browser_only",
-      "reason": "Client JavaScript downloads the already-generated Markdown summary."
-    },
-    {
-      "id": "INT-EXPORT-008",
-      "classification": "browser_only",
-      "reason": "Prompt disclosure state is client-only."
-    },
-    {
-      "id": "INT-EXPORT-009",
-      "classification": "browser_only",
-      "reason": "Clipboard writes require a rendered browser."
     },
     {
       "id": "INT-EXPORT-010",
@@ -1182,26 +1077,8 @@
     },
     {
       "id": "INT-SETTINGS-006",
-      "classification": "loadable_http",
-      "requests": [
-        {
-          "name": "INT-SETTINGS-006 GET /export protected-document",
-          "route": "/export",
-          "method": "GET",
-          "expected_result": "protected_document",
-          "environments": [
-            "local",
-            "hosted_staging"
-          ],
-          "data_preconditions": [
-            "authenticated synthetic account"
-          ],
-          "cleanup_owner": "synthetic_account_cascade",
-          "profiles": [
-            "authenticated_read"
-          ]
-        }
-      ]
+      "classification": "browser_only",
+      "reason": "Reveals controls within Settings."
     },
     {
       "id": "INT-SETTINGS-007",
@@ -1390,8 +1267,8 @@
     },
     {
       "id": "INT-SETTINGS-017",
-      "classification": "not_load_bearing",
-      "reason": "Open Export is a plain link; Export page load is covered by the Export interactions."
+      "classification": "browser_only",
+      "reason": "Reveals controls within Settings."
     },
     {
       "id": "INT-SETTINGS-018",

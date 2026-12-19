@@ -98,7 +98,7 @@ export async function changeCategoryAction(
 ): Promise<import("@cadence/core/services/category.service").CategoryActionState> {
   try {
     await changeCurrentUserCategory(form);
-    for (const path of ["/settings", "/behaviors", "/timeline", "/export"]) revalidatePath(path);
+    for (const path of ["/settings", "/behaviors", "/timeline"]) revalidatePath(path);
     return { status: "success", message: "Categories saved." };
   } catch (error) {
     // Reload the list so a stale or refused change shows the stored categories. Open drafts keep their own snapshot.

@@ -15,14 +15,14 @@ vi.mock("next/cache", () => ({ revalidatePath: vi.fn(), revalidateTag: vi.fn(), 
 
 const config = process.env.CADENCE_SYNC_CHAOS === "1" ? readHostedConfig() : null;
 
-/** Export & Import > BehaviorLog bundle, All time, with notes and time tracking checked. */
+/** Settings > BehaviorLog bundle, All time, with notes and time tracking checked. */
 async function backUp(world: World, mac: Mac): Promise<Uint8Array> {
   world.use(mac);
   const download = await getLocalExportDownload(await world.profile(mac), "behaviorlog", { range: "all", now: world.now, includeNotes: true, includeTimeTracking: true });
   return download.bytes!;
 }
 
-/** Export & Import > Restore: choose the file and press Preview. */
+/** Settings > Restore: choose the file and press Preview. */
 async function preview(world: World, mac: Mac, bytes: Uint8Array) {
   world.use(mac);
   const upload = new FormData();

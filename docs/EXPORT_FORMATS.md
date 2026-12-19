@@ -79,9 +79,8 @@ V1 export types:
 - CSV
 - Full JSON backup
 - BehaviorLog bundle
-- Markdown AI summary
 
-Exports should support download and copy where practical.
+Settings builds a file only when the user chooses Download. BehaviorLog and All time are the defaults.
 
 Export options should include:
 - Last 7 days
@@ -102,7 +101,7 @@ notes inside the export range, oldest date first. BehaviorLog writes each one to
 `period_end_local_date` set to the note's date, `review_role: "user"`,
 `summary_markdown` set to the note, and the `app.cadence` extension
 `{ "day_note": true, "updated_at_utc": … }`. The manifest lists the file with
-`#/$defs/Review`. JSONL, CSV and Markdown do not include day notes. The Mac app export includes the same
+`#/$defs/Review`. JSONL and CSV do not include day notes. The Mac app export includes the same
 records.
 
 Restore and import read these review records back into day notes on web and on the Mac
@@ -141,7 +140,7 @@ future. The label is always exported. The note follows the notes option.
   restores no last day and ignores `period_end_local_date`.
 - **Order.** Day-note reviews and Period reviews share the file in one order: by first
   day; on the same day, day notes before Periods; Periods in display order.
-- JSONL, CSV and Markdown carry no Periods.
+- JSONL and CSV carry no Periods.
 
 Import and restore read these records back through
 `packages/core/src/resolvers/behaviorlog-period.resolver.ts` and
@@ -185,17 +184,16 @@ Periods from SQLite, and import and restore save through the local store's
 Behavior definition and configuration history has a separate privacy posture
 from occurrence notes. Full JSON and BehaviorLog exports include full prior and
 next title, description, schedule, reminder, category, timezone, and active
-values by default for every included behavior. The Markdown summary includes
-history counts and agent guidance, but does not repeat the historical values.
+values by default for every included behavior.
 Historical definitions and configuration can contain sensitive context, so the
-Export & Import screen discloses this default before download. There is no
+Export data disclosure explains this default before download. There is no
 separate history option.
 
 Full JSON also preserves optional user-authored `location_text` and the
 Behavior Where (`where_kind`: `null` for Not set, `anywhere`, `home` or `place`;
 Ticket 215) on each Behavior and in prior and next configuration snapshots.
 Snapshots recorded before Where read as `place` when they have location text.
-JSONL, CSV, Markdown, and BehaviorLog omit saved location text and Where. The
+JSONL, CSV, and BehaviorLog omit saved location text and Where. The
 BehaviorLog raw Cadence configuration view removes `location_text`, `where_kind`
 and their changed-field markers before writing. No export format includes Ticket 216
 completion place labels, place markers, their settings or suggestion dismissals;
@@ -227,10 +225,6 @@ needed. Configuration-history export does not change JSONL fields or ordering.
 When time tracking is selected, JSONL appends ordered `time_session` records
 with session, occurrence, and behavior IDs, start/stop instants, and nullable
 `duration_seconds`. Running sessions retain a null stop and duration.
-Markdown reports stopped-session count and recorded total per behavior, then
-averages the summed stopped-session total for each timed occurrence. It never
-lists exact session timestamps.
-
 Behavior event:
 
 ```json
@@ -764,8 +758,7 @@ User-approved merge apply rules:
 
 User-facing import UI rules:
 
-- The authenticated Export & Import screen at `/export` is the first-class
-  import entry point.
+- Open Import data in Settings → Account and data.
 - Uploads must be `.behaviorlog.zip` bundles; unsupported files should fail
   before preview.
 - The compressed archive ceiling is 3 MiB. Cadence authenticates
@@ -798,7 +791,7 @@ User-facing import UI rules:
   the server refusal, keep the prior preview available for review, and require
   a new preview before another apply attempt.
 - Raw uploaded bundle contents are not stored in the import-run ledger.
-- The Export & Import screen must disclose that standard definition history and
+- Settings must disclose that standard definition history and
   safely mapped time sessions replay. Standard configuration history is retained
   passively; raw Cadence configuration history remains export-only.
   Historical Occurrences remain detached from
@@ -943,61 +936,6 @@ occurrence/channel/scheduled-send idempotence key, must not create duplicate
 operational sends, and must not call Sequenzy, Web Push, browser APIs, provider
 SDKs, or notification-processing routes.
 
-## AI summary
-
-Markdown-compatible plain text summary for a selected range.
-
-The AI summary should be copyable and downloadable as `.md`.
-
-Occurrence notes are omitted by default. When include-notes is selected, the
-summary includes a compact `Notes` section keyed by local date, behavior,
-schedule, and status.
-
-Every Markdown summary also includes concise status-history guidance. Agents
-must treat occurrence rows as current snapshots and use Full JSON
-`status_events` or BehaviorLog `data/status_events.jsonl` for corrections,
-late logging, decision chronology, and adherence-timing analysis. Compare
-`recorded_at` with `effective_at` when present, and follow
-`revises_event_id`; this timing context must not change Cadence's stored status
-or default adherence calculation. Markdown guidance does not add a
-status-history UI or new source-capture values.
-
-Every Markdown summary also reports how many behavior definition events are
-included for the exported behaviors and directs agents to Full JSON
-`behavior_definition_events` or BehaviorLog
-`data/behavior_definition_events.jsonl`. Agents should use the ordered
-previous/next definitions when a rename or description change affects how past
-occurrences should be interpreted. The summary does not repeat the full
-historical text and definition events do not alter occurrence status or
-adherence calculations.
-
-Every Markdown summary also reports the behavior configuration-event count and
-directs agents to Full JSON `behavior_configuration_events` or BehaviorLog
-`raw/cadence/behavior_configuration_events.jsonl`. Agents may segment analysis
-at captured schedule, timezone, or active boundaries. They must not infer
-causality, medication effects, or clinical guidance from a configuration
-change.
-
-Example:
-
-```text
-Behavior adherence summary, 2026-05-06 to 2026-06-05
-
-Overall:
-- Completed: 84
-- Not Completed: 12
-- Unresolved: 3
-- Default adherence: 84 / (84 + 12) = 87.5%
-
-By behavior:
-- Brush teeth: 24 completed, 4 not completed, 1 unresolved, 85.7% adherence
-- Drink matcha: 27 completed, 1 not completed, 2 unresolved, 96.4% adherence
-
-By category:
-- Grooming: 40 completed, 8 not completed, 1 unresolved
-- Medical: 30 completed, 1 not completed, 0 unresolved
-```
-
 ## Per-day moves
 
 BehaviorLog exports add `raw/cadence/occurrence_moves.jsonl` when the selected
@@ -1039,7 +977,7 @@ later cleanup; a clicked notification leaving OS readback must not turn its
 known delivered history into a cancellation. The extension omits owner IDs,
 notification title/body, and raw
 errors. It does not add hosted reminder channels or modify the core schema.
-JSONL, CSV, Full JSON, and Markdown keep their current schemas.
+JSONL, CSV, and Full JSON keep their current schemas.
 
 Desktop ZIP encoding uses `fflate/browser`. Web and desktop share the existing
 ZIP directory checks, size/entry/ratio limits, and CRC validation. Desktop
@@ -1083,23 +1021,6 @@ matching decisions. Common SQL/SQLite fixture checks track this remaining
 projection duplication. The desktop does not call the legacy tests-only
 TypeScript write loops.
 
-## Prompt library
-
-The Export screen includes a UI-only library of static prompt templates after
-the AI summary. Users copy a template into their own assistant together with an
-export of the same range. The templates are not included in exported bundles,
-the BehaviorLog manifest, or the AI summary.
-
-Every status-touching template carries the occurrence-snapshot versus
-`status_events` semantics and states that Unresolved is missing decision data,
-not failure. Templates also state which export format and options provide any
-optional notes, status events, behavior definition history, or intervention
-data they require.
-
-The screen includes this sensitivity disclosure: "Whatever the export
-contains, including notes and historical definitions when those options are
-selected, becomes visible to the assistant you paste it into."
-
 ## Resolver contract
 
 Export formatting belongs in:
@@ -1115,7 +1036,6 @@ The resolver should accept structured rows and return:
 - CSV string
 - JSON backup object/string
 - BehaviorLog bundle files
-- AI summary string
 
 The resolver should not query Supabase directly.
 
@@ -1130,10 +1050,6 @@ The resolver should not query Supabase directly.
   for included Behaviors, manifest/count/hash determinism where applicable,
   and nullable Occurrence configuration lineage. JSONL and CSV remain
   byte-for-byte unchanged for the same snapshot input.
-- AI summary calculates adherence correctly.
-- AI summary omits notes by default and includes a compact notes section when
-  include-notes is selected.
-- Unresolved occurrences are excluded from default adherence.
 - BehaviorLog bundle includes required files, manifest hashes, schedules,
   occurrences, status events, and notes only when include-notes is selected and
   notes exist.
@@ -1163,8 +1079,6 @@ The resolver should not query Supabase directly.
 - Repository coverage proves keyset reads beyond 1,000 equal-timestamp rows,
   exactly 100,000 rows, a loud 100,001st-row failure, and the local PostgREST
   timestamp/ID cursor grammar.
-- Markdown reports definition-history presence and gives rename/description
-  guidance without reproducing sensitive revision text.
 - BehaviorLog export synthesizes status events for resolved legacy occurrences
   that do not yet have internal `occurrence_status_events` rows.
 - BehaviorLog import validation accepts a bundle generated by the export
@@ -1194,21 +1108,10 @@ The resolver should not query Supabase directly.
   details. Cadence import retains compatibility with pre-repair
   `0.1.0-draft` scheduled/pending intervention records.
 
-## Web page preparation (Ticket 091)
-
-Opening Export reads counts only. It does not serialize artifacts, read full
-history, or consume the download rate limit. Generate summary requests the
-existing Markdown artifact through `/api/export/markdown` with the same
-authentication, six-per-minute account limit, and circuit breaker as structured
-downloads. Copy and save become available after generation. Applying different
-options clears the generated summary. Desktop keeps its local summary and
-native save callbacks. Artifact content and filenames remain unchanged.
-
-
 ## Category controls (Tickets 123–124)
 
 Category descriptions are optional in category JSONL/full JSON records and the
-Cadence BehaviorLog category registry. Markdown summaries include category context.
+Cadence BehaviorLog category registry.
 Older bundles remain valid. Restore copies descriptions into new categories.
 Create-only import retains the category registry and its existing matching policy.
 Neither path overwrites existing category descriptions. CSV columns are unchanged.
@@ -1284,11 +1187,6 @@ unchanged: the new keys are Cadence extensions.
   restore map each selection to the new local slot. Empty parents retain their
   timezone and zero schedules. Restoring a legacy bundle preserves existing
   named times and selections when it omits this extension.
-- **Counts:** overall counts and Markdown use leaf Occurrences. A parent's own
-  Occurrence on a day its sub-behaviors cover is left out.
-- **Markdown:** "By behavior" lists a routine as
-  `- Skin routine (routine, 2 sub-behaviors): …` with indented `  - Cerave: …` lines in
-  sibling order, plus one line that explains the grouping. JSONL and CSV are unchanged.
 - **Import:** `plan.behaviors` lists parents first, and the bundle's parent ID maps to
   the new local ID. Errors: `cadence_sub_behavior_self_parent`,
   `cadence_sub_behavior_depth` (grandchildren and cycles) and
@@ -1370,7 +1268,7 @@ readers see it only as Cadence extension data.
 
 Shortcut records, proposals, dismissed keys, evidence hashes, exclusions, and
 feature preferences are private assistance metadata. They are excluded from
-JSONL, CSV, Markdown, full JSON, BehaviorLog, and AI-summary exports. Full JSON
+JSONL, CSV, full JSON and BehaviorLog exports. Full JSON
 remains a tracking-data export; it does not promise complete application settings.
 Include Notes covers shortcut text only after the user reviews and saves it as
 ordinary Occurrence Note content. Turning Include Notes off removes that content

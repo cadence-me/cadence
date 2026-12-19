@@ -53,7 +53,7 @@ export function AccountDeletionPanel({
             hosted behavior records. This cannot be undone.
           </p>
           <p>
-            Download a BehaviorLog or full JSON backup from Export before
+            Download a BehaviorLog or full JSON backup before
             deleting the account.
           </p>
           <div>
@@ -70,10 +70,10 @@ export function AccountDeletionPanel({
           </div>
           <p>
             <a
-              href="/export"
+              href="#export-data"
               className="product-action product-action-primary"
             >
-              Open Export
+              Export data
             </a>
           </p>
         </div>

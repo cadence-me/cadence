@@ -20,7 +20,6 @@ import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
 import {
   CalendarDays,
-  Download,
   ListChecks,
   Menu,
   MessageSquare,
@@ -39,11 +38,7 @@ import { BehaviorList } from "@/components/behaviors/BehaviorList";
 import { ReminderEditor } from "@/components/behaviors/ReminderEditor";
 import { BehaviorLogImportPanel } from "@/components/export/BehaviorLogImportPanel";
 import { BehaviorLogRestorePanel } from "@/components/export/BehaviorLogRestorePanel";
-import { ExportPanel } from "@/components/export/ExportPanel";
 import { ExportRangeSelector } from "@/components/export/ExportRangeSelector";
-import { MarkdownSummaryActions } from "@/components/export/MarkdownSummaryActions";
-import { PromptCopyAction } from "@/components/export/PromptCopyAction";
-import { PromptLibraryPanel } from "@/components/export/PromptLibraryPanel";
 import { AppShell } from "@/components/layout/AppShell";
 import { WebRuntimeProvider } from "@/components/layout/WebRuntimeProvider";
 import {
@@ -96,7 +91,7 @@ import { DayProgressBench } from "@/app/design-system/DayProgressBench";
 import { DepartureStatesBench } from "@/app/design-system/DepartureStatesBench";
 import { SettingsRegroupBench } from "@/app/design-system/SettingsRegroupBench";
 import { AiFeaturesPreview } from "@/app/design-system/AiFeaturesBench";
-import { SettingsDrawerBench, SettingsRowBench, SettingsSavingBench, SettingsSectionsBench } from "@/app/design-system/SettingsSectionsBench";
+import { DataSettingsBench, SettingsDrawerBench, SettingsRowBench, SettingsSavingBench, SettingsSectionsBench } from "@/app/design-system/SettingsSectionsBench";
 import { AlertNoticeBench } from "@/app/design-system/AlertNoticeBench";
 import { NoticeBench } from "@/app/design-system/NoticeBench";
 import { OccurrenceMoveBench } from "@/app/design-system/OccurrenceMoveBench";
@@ -104,7 +99,6 @@ import { MarkDetailsBench } from "@/app/design-system/MarkDetailsBench";
 import { OpportunityBasketBench } from "@/app/design-system/OpportunityBasketBench";
 import { PeriodBench } from "@/app/design-system/PeriodBench";
 import { TimelineSubBehaviorsBench } from "@/app/design-system/TimelineSubBehaviorsBench";
-import { EXPORT_PROMPT_TEMPLATES } from "@/lib/export-prompts";
 import { APP_NAV_ITEMS, type AppNavHref } from "@/lib/navigation";
 import type { AnalyticsView } from "@/lib/types/analytics";
 import { resolveBehaviorLogImportMergePreview } from "@/lib/resolvers/behaviorlog-import.resolver";
@@ -127,7 +121,6 @@ import type {
   BehaviorLogRestoreFormAction,
   BehaviorLogRestorePageData,
 } from "@/lib/types/behaviorlog-restore-ui";
-import type { ExportBundle } from "@/lib/types/export";
 import type { PublicTrustView } from "@/lib/services/public-trust-evidence.service";
 import type {
   OccurrenceActionState,
@@ -244,7 +237,6 @@ const navIcons: Record<AppNavHref, LucideIcon> = {
   "/timeline": CalendarDays,
   "/chat": MessageSquare,
   "/behaviors": ListChecks,
-  "/export": Download,
   "/settings": Settings,
 };
 
@@ -2188,20 +2180,13 @@ const previewFactories: Record<
   "module.export-range-selector": () => (
       <ProductPreview>
         <ExportRangeSelector
-          rangeOptions={exportFixture.rangeOptions}
-          selectedRangeKey={exportFixture.range.key}
+          selectedRangeKey="all"
         />
       </ProductPreview>
     ),
   "module.export-panel": () => (
       <ProductPreview maxHeight="50rem">
-        <ExportPanel
-          exportData={{ ...exportFixture, markdownSummary: undefined, markdownFileName: undefined }}
-          importData={importPageFixture}
-          restoreData={restorePageFixture}
-          importAction={behaviorLogImportAction}
-          restoreAction={behaviorLogRestoreAction}
-        />
+        <DataSettingsBench />
       </ProductPreview>
     ),
   "module.behavior-log-import-panel": (fixtureState) => (
@@ -2209,7 +2194,7 @@ const previewFactories: Record<
         <BehaviorLogImportPanel
           allowNativeReminderConversion
           recentRuns={importPageFixture.recentRuns}
-          timezone={exportFixture.timezone}
+          timezone="America/New_York"
           action={behaviorLogImportAction}
           initialState={behaviorLogImportStateFixture(fixtureState)}
         />
@@ -2220,30 +2205,9 @@ const previewFactories: Record<
         <BehaviorLogRestorePanel
           allowNativeReminderConversion
           recentRuns={restorePageFixture.recentRuns}
-          timezone={exportFixture.timezone}
+          timezone="America/New_York"
           action={behaviorLogRestoreAction}
           initialState={behaviorLogRestoreStateFixture}
-        />
-      </ProductPreview>
-    ),
-  "module.markdown-summary-actions": () => (
-      <ProductPreview>
-        <MarkdownSummaryActions
-          summary={exportFixture.markdownSummary}
-          fileName={exportFixture.markdownFileName}
-        />
-      </ProductPreview>
-    ),
-  "module.prompt-library-panel": () => (
-      <ProductPreview maxHeight="38rem">
-        <PromptLibraryPanel />
-      </ProductPreview>
-    ),
-  "module.prompt-copy-action": () => (
-      <ProductPreview>
-        <PromptCopyAction
-          prompt={EXPORT_PROMPT_TEMPLATES[0].prompt}
-          templateTitle={EXPORT_PROMPT_TEMPLATES[0].title}
         />
       </ProductPreview>
     ),
@@ -2776,126 +2740,6 @@ const analyticsFixture: AnalyticsView = {
         statusLabel: "Not Completed",
         note: "Skipped while traveling.",
         trackedTime: null,
-      },
-    ],
-  },
-};
-
-const exportReminderOffsetKey = ["reminder", "offset", "minutes"].join(
-  "_",
-) as keyof ExportBundle["jsonBackup"]["behaviors"][number];
-
-const exportJsonBehaviorFixture = {
-  id: "behavior-reset",
-  category_id: "category-home",
-  category: "Home",
-  title: "Evening reset",
-  description: activeBehavior.description,
-  recurrence_rule: {
-    frequency: "weekly",
-    interval: 1,
-    daysOfWeek: ["monday", "wednesday", "friday"],
-  },
-  scheduled_time: "21:30",
-  schedule_slots: activeBehavior.scheduleSlots,
-  timezone: "America/New_York",
-  browser_reminder_enabled: true,
-  email_reminder_enabled: false,
-  [exportReminderOffsetKey]: 60,
-  active: true,
-  archived_at: null,
-} as unknown as ExportBundle["jsonBackup"]["behaviors"][number];
-
-const exportFixture: ExportBundle = {
-  timezone: "America/New_York",
-  exportedAt: "2026-06-08T21:00:00Z",
-  includeArchived: false,
-  includeNotes: false,
-  includeTimeTracking: false,
-  range: {
-    key: "30",
-    label: "Last 30 days",
-    startLocalDate: "2026-05-10",
-    endLocalDate: "2026-06-08",
-    summaryLabel: "Last 30 days",
-  },
-  rangeOptions: [
-    { key: "7", label: "Last 7 days" },
-    { key: "30", label: "Last 30 days" },
-    { key: "90", label: "Last 90 days" },
-    { key: "all", label: "All time" },
-  ],
-  categoryCount: 2,
-  behaviorCount: 2,
-  behaviorConfigurationEventCount: 0,
-  occurrenceCount: 4,
-  overallCounts: {
-    completedCount: 2,
-    notCompletedCount: 1,
-    unresolvedCount: 1,
-    resolvedCount: 3,
-    totalCount: 4,
-  },
-  overallAdherenceLabel: "67%",
-  jsonl: "{\"type\":\"behavior\",\"title\":\"Evening reset\"}",
-  csv: "behavior_title,status\nEvening reset,completed",
-  jsonBackup: {
-    exported_at: "2026-06-08T21:00:00Z",
-    profile: { timezone: "America/New_York" },
-    categories: [
-      {
-        id: "category-home",
-        name: "Home",
-        sort_order: 1,
-      },
-    ],
-    behaviors: [
-      exportJsonBehaviorFixture,
-    ],
-    occurrences: [
-      {
-        id: "occurrence-completed",
-        behavior_id: "behavior-reset",
-        behavior_schedule_slot_id: "slot-evening-reset",
-        behavior_configuration_event_id: null,
-        behavior_title: "Evening reset",
-        category: "Home",
-        scheduled_for: "2026-06-08T16:00:00Z",
-        schedule: "9:30 PM",
-        schedule_kind: "exact",
-        schedule_preset: null,
-        schedule_start_time: "21:30",
-        schedule_end_time: null,
-        local_date: "2026-06-08",
-        timezone: "America/New_York",
-        status: "completed",
-        completed_at: "2026-06-08T16:10:00Z",
-        status_marked_at: "2026-06-08T16:10:00Z",
-        note: "Short walk after lunch.",
-      },
-    ],
-    status_events: [],
-    behavior_definition_events: [],
-    behavior_configuration_events: [],
-  },
-  json: "{\"profile\":{\"timezone\":\"America/New_York\"}}",
-  markdownSummary:
-    "# Cadence export summary\n\nRange: Last 30 days\n\nDefault adherence: 67%\n\n- Completed: 2\n- Not Completed: 1\n- Unresolved: 1",
-  fileBaseName: "cadence-export-2026-06-08",
-  markdownFileName: "cadence-summary-2026-06-08.md",
-  behaviorLog: {
-    fileName: "cadence-export-2026-06-08.behaviorlog.zip",
-    files: [
-      {
-        path: "manifest.json",
-        mediaType: "application/json",
-        content: "{\"format\":\"behaviorlog.bundle\"}",
-      },
-      {
-        path: "data/status_events.jsonl",
-        mediaType: "application/jsonl",
-        content:
-          "{\"record_type\":\"status_event\",\"status\":\"completed\"}",
       },
     ],
   },

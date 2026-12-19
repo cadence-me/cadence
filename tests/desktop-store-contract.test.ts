@@ -276,7 +276,7 @@ describe.skipIf(!process.env.CADENCE_SQLITE_CONTRACT)("TypeScript adapters again
     expect(bundle.jsonBackup.behavior_configuration_events).toHaveLength(1);
     expect(bundle.jsonBackup.occurrences[0].note).toBeNull();
     expect(bundle.jsonBackup).not.toHaveProperty("time_sessions");
-    for (const format of ["jsonl", "csv", "json", "markdown", "behaviorlog"] as const) {
+    for (const format of ["jsonl", "csv", "json", "behaviorlog"] as const) {
       const payload = await getLocalExportDownload(profile, format, options);
       const content = payload.text ?? readDesktopZipEntries(payload.bytes!).map((entry) => entry.content).join("\n");
       expect(content).not.toContain(profile.id);

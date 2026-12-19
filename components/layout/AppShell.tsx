@@ -7,7 +7,6 @@ import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   CalendarDays,
-  Download,
   MessageSquare,
   ListChecks,
   LogIn,
@@ -43,7 +42,6 @@ const navIcons: Record<AppNavHref, LucideIcon> = {
   "/timeline": CalendarDays,
   "/chat": MessageSquare,
   "/behaviors": ListChecks,
-  "/export": Download,
   "/settings": Settings,
 };
 

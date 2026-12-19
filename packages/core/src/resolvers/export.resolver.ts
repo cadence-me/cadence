@@ -1,4 +1,3 @@
-import type { ExportPageData, ExportSummaryCounts } from "../types/export";
 import { sha256 } from "../hash";
 import { behaviorLogAnchorDate } from "../behaviorlog-routine-schedule";
 
@@ -27,11 +26,9 @@ import type {
   ExportOccurrenceInput,
   ExportProfileInput,
   ExportRangeKey,
-  ExportRangeOption,
   ExportReminderDeliveryInput,
   ExportNativeReminderInput,
   ExportOccurrenceMoveInput,
-  ExportStatusCounts,
   ExportStatusEventInput,
   ExportTimeSessionInput,
   ExportImportedHistory,
@@ -46,7 +43,6 @@ import { BEHAVIOR_CONFIGURATION_CHANGED_FIELDS } from "../types/behavior-configu
 import { isBehaviorLogScheduleBoundary } from "./behavior-configuration.resolver";
 import { periodsOverlappingRange } from "./period.resolver";
 import {
-  formatRecordedDuration,
   resolveOccurrenceTimeTracking,
 } from "./time-tracking.resolver";
 import { compareCodePoints, compareDisplayText } from "../text-order";
@@ -141,12 +137,6 @@ const BEHAVIORLOG_STATUS_EVENT_CSV_COLUMNS = [
   "extensions",
 ] as const;
 
-export const EXPORT_RANGE_OPTIONS: ExportRangeOption[] = [
-  { key: "7", label: "7 days" },
-  { key: "30", label: "30 days" },
-  { key: "90", label: "90 days" },
-  { key: "all", label: "All time" },
-];
 export const EXPORT_DEFAULT_RANGE_KEY: ExportRangeKey = "30";
 
 const CSV_COLUMNS = [
@@ -287,7 +277,6 @@ export function resolveExportBundle(input: ResolveExportInput): ExportBundle {
     }),
   );
   // Sub-behaviors own a routine's days: a parent's own row on such a day is not counted twice.
-  const overallCounts = countOccurrences(leafOccurrences(occurrences, behaviors));
   const timeSessions = includeTimeTracking
     ? toJsonTimeSessions({
         timeSessions: input.timeSessions ?? [],
@@ -355,14 +344,11 @@ export function resolveExportBundle(input: ResolveExportInput): ExportBundle {
     includeNotes,
     includeTimeTracking,
     range,
-    rangeOptions: [...EXPORT_RANGE_OPTIONS],
     categoryCount: categories.length,
     behaviorCount: behaviors.length,
     occurrenceCount: occurrences.length,
     behaviorConfigurationEventCount: behaviorConfigurationEvents.length,
     ...(includeTimeTracking ? { timeSessionCount: timeSessions.length } : {}),
-    overallCounts,
-    overallAdherenceLabel: formatAdherenceValue(overallCounts),
     jsonl: toJsonl({
       categories,
       behaviors,
@@ -377,22 +363,7 @@ export function resolveExportBundle(input: ResolveExportInput): ExportBundle {
     ),
     jsonBackup,
     json: JSON.stringify(jsonBackup, null, 2),
-    markdownSummary: toMarkdownSummary({
-      categories,
-      range,
-      counts: overallCounts,
-      behaviors,
-      behaviorDefinitionEvents,
-      behaviorConfigurationEvents,
-      occurrences,
-      statusEvents,
-      includeArchived,
-      includeNotes,
-      includeTimeTracking,
-      timeSessions,
-    }),
     fileBaseName,
-    markdownFileName: `${fileBaseName}-summary.md`,
     behaviorLog,
   };
 }
@@ -412,7 +383,6 @@ export function resolveExportDateRange(input: {
       label: "All time",
       startLocalDate: null,
       endLocalDate: endDate.toString(),
-      summaryLabel: "all saved occurrences, including future records",
     };
   }
 
@@ -424,7 +394,6 @@ export function resolveExportDateRange(input: {
     label: `${rangeDays} days`,
     startLocalDate: startDate.toString(),
     endLocalDate: endDate.toString(),
-    summaryLabel: `${startDate.toString()} to ${endDate.toString()}`,
   };
 }
 
@@ -3136,298 +3105,6 @@ function omitNullish<T extends Record<string, unknown>>(input: T): T {
   ) as T;
 }
 
-function toMarkdownSummary(input: {
-  categories: ExportJsonCategory[];
-  range: ExportDateRange;
-  counts: ExportStatusCounts;
-  behaviors: ExportJsonBehavior[];
-  behaviorDefinitionEvents: ExportJsonBehaviorDefinitionEvent[];
-  behaviorConfigurationEvents: ExportJsonBehaviorConfigurationEvent[];
-  occurrences: ExportJsonOccurrence[];
-  includeArchived: boolean;
-  includeNotes: boolean;
-  includeTimeTracking: boolean;
-  timeSessions: ExportJsonTimeSession[];
-  statusEvents: ExportJsonStatusEvent[];
-}): string {
-  const countedOccurrences = leafOccurrences(input.occurrences, input.behaviors);
-  const behaviorLines = summarizeByBehavior(countedOccurrences, input.behaviors);
-  const categoryLines = summarizeByCategory(countedOccurrences);
-  const noteLines = summarizeOccurrenceNotes(input.occurrences);
-  const timeTrackingLines = input.includeTimeTracking
-    ? summarizeTimeTracking(input.timeSessions, input.behaviors)
-    : [];
-
-  return [
-    `# Behavior adherence summary, ${input.range.summaryLabel}`,
-    "",
-    `Archived behaviors: ${input.includeArchived ? "included" : "excluded"}`,
-    `Occurrence notes: ${input.includeNotes ? "included" : "excluded"}`,
-    `Behavior definition history: included (${input.behaviorDefinitionEvents.length} ${input.behaviorDefinitionEvents.length === 1 ? "event" : "events"})`,
-    `Behavior configuration history: included (${input.behaviorConfigurationEvents.length} ${input.behaviorConfigurationEvents.length === 1 ? "event" : "events"})`,
-    "",
-    "## Overall",
-    `- Completed: ${input.counts.completedCount}`,
-    `- Not Completed: ${input.counts.notCompletedCount}`,
-    `- Unresolved: ${input.counts.unresolvedCount}`,
-    `- Default adherence: ${formatAdherenceFormula(input.counts)}`,
-    "",
-    "## By behavior",
-    ...(behaviorLines.length > 0
-      ? behaviorLines
-      : ["- No occurrences in this range."]),
-    ...(behaviorLines.some((entry) => entry.includes("\n  - "))
-      ? ["- A routine's totals count each sub-behavior Occurrence once. Its sub-behaviors are listed under it; `parent_behavior_id` links them in Full JSON and BehaviorLog."]
-      : []),
-    "",
-    "## By category",
-    ...input.categories.filter((category) => category.description).map((category) => `- ${category.name}: ${normalizeMarkdownNote(category.description!)}`),
-    ...(categoryLines.length > 0
-      ? categoryLines
-      : ["- No category counts in this range."]),
-    "",
-    "## Behavior definition history",
-    "- Behavior rows and occurrence titles are current snapshots. Use Full JSON `behavior_definition_events` or BehaviorLog `data/behavior_definition_events.jsonl` to account for renames and description changes.",
-    "- Order revisions by `recorded_at`, then `id`. `changed_fields` identifies whether the title, description, or both changed; previous and next values preserve the full definition text.",
-    "- BehaviorLog definition revision events use the standard definition-history profile.",
-    "",
-    "## Behavior configuration history",
-    "- Use Full JSON `behavior_configuration_events` or standard BehaviorLog `data/behavior_configuration_events.jsonl` for schedule, timezone, active-state, category, and reminder changes. The legacy `raw/cadence/behavior_configuration_events.jsonl` remains an app-specific projection.",
-    "- Segment schedule and adherence analysis at `schedule_graph`, `timezone`, and `active` boundaries. Exact change instants are in `effective_at`; BehaviorLog core date bounds are calendar-date approximations.",
-    "- Treat before-and-after differences as descriptive associations. Configuration timing does not establish causality, and this export does not provide clinical guidance.",
-    "",
-    "## Status history",
-    "- Occurrence rows are current snapshots. Use `status_events` for corrections and decision chronology.",
-    "- `recorded_at` is when Cadence logged the decision; `effective_at` is its stated effective time when present; `revises_event_id` links a correction to the prior event.",
-    "- For late-log and adherence-timing analysis, compare `recorded_at` with `effective_at` and the occurrence schedule. This context does not change Cadence's stored status or default adherence calculation.",
-    ...(timeTrackingLines.length > 0
-      ? ["", "## Time tracking", ...timeTrackingLines]
-      : input.includeTimeTracking
-        ? [
-            "",
-            "## Time tracking",
-            "- No stopped timing sessions in this export range.",
-          ]
-        : []),
-    ...(noteLines.length > 0 ? ["", "## Notes", ...noteLines] : []),
-  ].join("\n");
-}
-
-function summarizeTimeTracking(
-  sessions: ExportJsonTimeSession[],
-  behaviors: ExportJsonBehavior[],
-): string[] {
-  const titleByBehaviorId = new Map(
-    behaviors.map((behavior) => [behavior.id, behavior.title]),
-  );
-  const totalsByBehaviorId = new Map<
-    string,
-    {
-      stoppedSessionCount: number;
-      recordedSeconds: number;
-      occurrenceTotals: Map<string, number>;
-    }
-  >();
-
-  for (const session of sessions) {
-    if (session.duration_seconds === null) {
-      continue;
-    }
-
-    const totals = totalsByBehaviorId.get(session.behavior_id) ?? {
-      stoppedSessionCount: 0,
-      recordedSeconds: 0,
-      occurrenceTotals: new Map(),
-    };
-    totals.stoppedSessionCount += 1;
-    totals.recordedSeconds += session.duration_seconds;
-    totals.occurrenceTotals.set(
-      session.occurrence_id,
-      (totals.occurrenceTotals.get(session.occurrence_id) ?? 0) +
-        session.duration_seconds,
-    );
-    totalsByBehaviorId.set(session.behavior_id, totals);
-  }
-
-  return Array.from(totalsByBehaviorId.entries())
-    .map(([behaviorId, totals]) => {
-      const title = titleByBehaviorId.get(behaviorId) ?? "Unknown behavior";
-      const averageSeconds =
-        totals.recordedSeconds / totals.occurrenceTotals.size;
-
-      return `- ${title}: ${totals.stoppedSessionCount} stopped ${totals.stoppedSessionCount === 1 ? "session" : "sessions"}, ${formatRecordedDuration(totals.recordedSeconds)} recorded, ${formatRecordedDuration(averageSeconds)} average tracked time`;
-    })
-    .sort((left, right) => compareDisplayText(left, right));
-}
-
-/** Drops a parent's own Occurrence on a local date its sub-behaviors cover. */
-function leafOccurrences(
-  occurrences: ExportJsonOccurrence[],
-  behaviors: ExportJsonBehavior[],
-): ExportJsonOccurrence[] {
-  const parentById = new Map(behaviors.map((behavior) => [behavior.id, behavior.parent_behavior_id ?? null]));
-  const coveredParentDays = new Set(occurrences.flatMap((occurrence) => {
-    const parentId = parentById.get(occurrence.behavior_id);
-    return parentId ? [`${parentId}|${occurrence.local_date}`] : [];
-  }));
-  return occurrences.filter((occurrence) =>
-    parentById.get(occurrence.behavior_id) || !coveredParentDays.has(`${occurrence.behavior_id}|${occurrence.local_date}`));
-}
-
-/** One line per Behavior. A routine's line counts its sub-behaviors, listed under it. */
-function summarizeByBehavior(
-  occurrences: ExportJsonOccurrence[],
-  behaviors: ExportJsonBehavior[],
-): string[] {
-  const behaviorById = new Map(behaviors.map((behavior) => [behavior.id, behavior]));
-  const groups = new Map<string, ExportJsonOccurrence[]>();
-
-  for (const occurrence of occurrences) {
-    const existing = groups.get(occurrence.behavior_id) ?? [];
-    existing.push(occurrence);
-    groups.set(occurrence.behavior_id, existing);
-  }
-
-  const line = (title: string, counts: ExportStatusCounts) =>
-    `${title}: ${counts.completedCount} completed, ${counts.notCompletedCount} not completed, ${counts.unresolvedCount} unresolved, ${formatAdherenceLabel(counts)}`;
-  const parentOf = (behaviorId: string) => {
-    const parentId = behaviorById.get(behaviorId)?.parent_behavior_id;
-    return parentId && behaviorById.has(parentId) ? parentId : null;
-  };
-  const childrenByParent = new Map<string, string[]>();
-  for (const behaviorId of groups.keys()) {
-    const parentId = parentOf(behaviorId);
-    if (parentId) childrenByParent.set(parentId, [...(childrenByParent.get(parentId) ?? []), behaviorId]);
-  }
-
-  const topLevel = new Set([
-    ...[...groups.keys()].filter((behaviorId) => !parentOf(behaviorId)),
-    ...childrenByParent.keys(),
-  ]);
-  return [...topLevel]
-    .map((behaviorId) => {
-      const own = groups.get(behaviorId) ?? [];
-      const title = behaviorById.get(behaviorId)?.title ?? own[0]?.behavior_title ?? "Unknown behavior";
-      const children = (childrenByParent.get(behaviorId) ?? []).sort((left, right) =>
-        (behaviorById.get(left)?.sub_behavior_sort_order ?? 0) - (behaviorById.get(right)?.sub_behavior_sort_order ?? 0)
-        || compareCodePoints(left, right));
-      if (children.length === 0) return `- ${line(title, countOccurrences(own))}`;
-      const routine = [...own, ...children.flatMap((childId) => groups.get(childId) ?? [])];
-      return [
-        `- ${line(`${title} (routine, ${children.length} ${children.length === 1 ? "sub-behavior" : "sub-behaviors"})`, countOccurrences(routine))}`,
-        ...children.map((childId) => {
-          const childOccurrences = groups.get(childId) ?? [];
-          const childTitle = behaviorById.get(childId)?.title ?? childOccurrences[0]?.behavior_title ?? "Unknown behavior";
-          return `  - ${line(childTitle, countOccurrences(childOccurrences))}`;
-        }),
-      ].join("\n");
-    })
-    .sort((left, right) => compareDisplayText(left, right));
-}
-
-function summarizeByCategory(occurrences: ExportJsonOccurrence[]): string[] {
-  const groups = new Map<string, ExportJsonOccurrence[]>();
-
-  for (const occurrence of occurrences) {
-    const categoryName = occurrence.category ?? "No category";
-    const existing = groups.get(categoryName) ?? [];
-    existing.push(occurrence);
-    groups.set(categoryName, existing);
-  }
-
-  return Array.from(groups.entries())
-    .map(([categoryName, group]) => {
-      const counts = countOccurrences(group);
-
-      return `- ${categoryName}: ${counts.completedCount} completed, ${counts.notCompletedCount} not completed, ${counts.unresolvedCount} unresolved`;
-    })
-    .sort((left, right) => compareDisplayText(left, right));
-}
-
-function summarizeOccurrenceNotes(
-  occurrences: ExportJsonOccurrence[],
-): string[] {
-  return occurrences
-    .filter((occurrence) => occurrence.note)
-    .map((occurrence) => {
-      const note = normalizeMarkdownNote(occurrence.note ?? "");
-      const statusLabel =
-        occurrence.status === "not_completed"
-          ? "not completed"
-          : occurrence.status;
-
-      return `- ${occurrence.local_date} - ${occurrence.behavior_title} - ${occurrence.schedule} - ${statusLabel}: ${note}`;
-    })
-    .filter((line) => !line.endsWith(": "))
-    .sort((left, right) => compareDisplayText(left, right));
-}
-
-function normalizeMarkdownNote(note: string): string {
-  return note.replace(/\s+/g, " ").trim();
-}
-
-function countOccurrences(
-  occurrences: ExportJsonOccurrence[],
-): ExportStatusCounts {
-  const counts: ExportStatusCounts = {
-    completedCount: 0,
-    notCompletedCount: 0,
-    unresolvedCount: 0,
-    resolvedCount: 0,
-    totalCount: 0,
-  };
-
-  for (const occurrence of occurrences) {
-    counts.totalCount += 1;
-
-    switch (occurrence.status) {
-      case "completed":
-        counts.completedCount += 1;
-        counts.resolvedCount += 1;
-        break;
-      case "not_completed":
-        counts.notCompletedCount += 1;
-        counts.resolvedCount += 1;
-        break;
-      case "unresolved":
-        counts.unresolvedCount += 1;
-        break;
-    }
-  }
-
-  return counts;
-}
-
-function formatAdherenceFormula(counts: ExportStatusCounts): string {
-  if (counts.resolvedCount === 0) {
-    return "No resolved occurrences";
-  }
-
-  return `${counts.completedCount} / (${counts.completedCount} + ${counts.notCompletedCount}) = ${formatPercent(counts.completedCount / counts.resolvedCount)}%`;
-}
-
-function formatAdherenceLabel(counts: ExportStatusCounts): string {
-  if (counts.resolvedCount === 0) {
-    return "No resolved occurrences";
-  }
-
-  return `${formatPercent(counts.completedCount / counts.resolvedCount)}% adherence`;
-}
-
-function formatAdherenceValue(counts: ExportStatusCounts): string {
-  if (counts.resolvedCount === 0) {
-    return "No resolved occurrences";
-  }
-
-  return `${formatPercent(counts.completedCount / counts.resolvedCount)}%`;
-}
-
-function formatPercent(rate: number): string {
-  const rounded = Math.round(rate * 1000) / 10;
-
-  return Number.isInteger(rounded) ? rounded.toFixed(0) : rounded.toFixed(1);
-}
-
 function isOccurrenceWithinRange(
   occurrence: ExportOccurrenceInput,
   range: ExportDateRange,
@@ -3512,33 +3189,4 @@ function formatInstantInTimezone(
   return instant
     .toZonedDateTimeISO(timezone || DEFAULT_TIMEZONE)
     .toString({ timeZoneName: "never" });
-}
-
-export function resolveExportPageSummary(input: {
-  now: Temporal.Instant;
-  timezone: string;
-  range?: string | number | null;
-  includeArchived?: boolean;
-  includeNotes?: boolean;
-  includeTimeTracking?: boolean;
-  counts: ExportSummaryCounts;
-}): ExportPageData {
-  const counts = input.counts;
-  const resolvedCount = counts.completed_count + counts.not_completed_count;
-  const totalCount = resolvedCount + counts.unresolved_count;
-  return {
-    timezone: input.timezone,
-    range: resolveExportDateRange(input),
-    rangeOptions: [...EXPORT_RANGE_OPTIONS],
-    includeArchived: input.includeArchived ?? false,
-    includeNotes: input.includeNotes ?? false,
-    includeTimeTracking: input.includeTimeTracking ?? false,
-    behaviorCount: counts.behavior_count,
-    occurrenceCount: totalCount,
-    ...(input.includeTimeTracking ? { timeSessionCount: counts.time_session_count } : {}),
-    overallAdherenceLabel: formatAdherenceValue({
-      completedCount: counts.completed_count, notCompletedCount: counts.not_completed_count,
-      unresolvedCount: counts.unresolved_count, resolvedCount, totalCount,
-    }),
-  };
 }

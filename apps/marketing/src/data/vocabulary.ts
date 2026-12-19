@@ -9,7 +9,6 @@ export const exportFormats = [
   "JSONL",
   "JSON",
   "CSV",
-  "Markdown",
   "BehaviorLog bundle",
 ] as const;
 

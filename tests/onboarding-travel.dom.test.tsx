@@ -100,7 +100,7 @@ describe("web first-run setup", () => {
 describe("desktop setup guide", () => {
   const props = {
     hasAnyBehavior: false, hasImportRuns: false, currentTimezone: STATE.timezone, permission: "denied" as const,
-    coverage: null, availableScreens: ["timeline", "behaviors", "export", "settings"] as const,
+    coverage: null, availableScreens: ["timeline", "behaviors", "settings"] as const,
   };
 
   it("routes Home and travel to the Settings travel anchor after the hosted report", async () => {

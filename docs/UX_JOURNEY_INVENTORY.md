@@ -51,7 +51,7 @@ different risk in the product.
 | Maya, first-time private tracker | Wants a low-friction private place to track ordinary recurring patterns after hearing about Cadence. | Understand the product, sign in, create one behavior, and know what to do next. | Onboarding becomes too abstract, too technical, or too setup-heavy. |
 | Jordan, fast daily checker | Opens the app during a busy day to record what happened and leave. | Mark today's occurrences and add a note when context matters. | Timeline actions are hard to scan, too small on mobile, or ambiguous after status changes. |
 | Priya, reflective reviewer | Uses Cadence weekly to understand patterns without wanting a productivity dashboard. | Review adherence, inspect one behavior on one date, and correct a record. | Analytics feels punitive, dense, or disconnected from the actual record. |
-| Sam, portability-focused adopter | Cares about BehaviorLog, open formats, and being able to leave with data intact. | Download usable exports, inspect a summary, and understand import/restore safety. | Export/import appears decorative, unsafe, or too opaque to trust. |
+| Sam, portability-focused adopter | Cares about BehaviorLog, open formats, and being able to leave with data intact. | Download usable exports and understand import/restore safety. | Export/import appears decorative, unsafe, or too opaque to trust. |
 | Lina, reminder-dependent user | Relies on browser reminders, but expects the tracker to remain usable when reminders fail. | Enable reminders, understand blocked permission states, and configure behavior reminders. | Permission states or failed setup make the app feel broken. |
 | Robin, privacy-conscious account owner | Wants confidence before storing personal records and needs a clear exit path. | Read trust/privacy, manage timezone/settings, export data, and delete account if needed. | Trust pages, deletion gates, or warning copy feel vague at the highest-risk moments. |
 | Alex, keyboard and low-vision user | Uses keyboard navigation and larger text settings for routine web tasks. | Complete the same primary tasks without pointer-only interaction or color-only meaning. | Focus, touch targets, contrast, and status cues are not robust enough. |
@@ -74,9 +74,9 @@ different risk in the product.
 | J12 | Browser reminders | Lina | `/settings#notifications`, behavior reminder controls | User understands permission, subscription, unavailable, denied, and behavior-specific reminder states. |
 | J13 | Email reminders | Lina | Behavior create/edit reminder section | User enables email reminders per behavior only when intended and understands offset choices without provider detail. |
 | J14 | Timezone management | Lina, Robin | `/settings#timezone` | User can detect, enter, and save an IANA timezone and understand that future unresolved occurrences are affected. |
-| J15 | Export data | Sam, Robin | `/export` | User sets range/archive options and downloads JSONL, CSV, full JSON backup, BehaviorLog bundle, or Markdown summary. |
-| J16 | Import BehaviorLog bundle | Sam | `/export#behaviorlog-import` | User uploads a bundle, reviews validation/conflict/privacy warnings, and applies only safe supported plans. |
-| J17 | Restore backup | Sam, Robin | `/export`, restore panel | User understands destructive restore gates, stale-preview refusal, sensitivity acknowledgements, and non-restorable fields. |
+| J15 | Export data | Sam, Robin | `/settings#export-data` | User sets range/archive options and downloads JSONL, CSV, full JSON or a BehaviorLog bundle. |
+| J16 | Import BehaviorLog bundle | Sam | `/settings#behaviorlog-import` | User uploads a bundle, reviews validation/conflict/privacy warnings, and applies only safe supported plans. |
+| J17 | Restore backup | Sam, Robin | `/settings#behaviorlog-restore` | User understands destructive restore gates, stale-preview refusal, sensitivity acknowledgements, and non-restorable fields. |
 | J18 | Legal and trust reference | Robin | Settings links or public routes | User can return to Terms, Privacy, and Trust from inside Settings without leaving the product boundary unclear. |
 | J19 | Account deletion | Robin | `/settings` | User is reminded to export, acknowledges risk, types the required confirmation, and understands the outcome. |
 | J20 | Empty and error states | Maya, Alex | All primary routes | User can recover from no behaviors, no occurrences, invalid import, auth failure, save failure, unsupported push, or blocked permission states. |
@@ -430,22 +430,11 @@ Primary persona: Sam.
 
 Steps:
 
-1. Open `/export`.
-2. Select range and archived behavior option.
-3. Review current export counts.
-4. Download JSONL, CSV, full JSON backup, BehaviorLog bundle.
-5. Copy or download Markdown AI summary.
+1. Open Export data in Settings → Account and data.
+2. Check the default BehaviorLog format and select a range or optional fields.
+3. Download a file and check its contents against those choices.
 
-Success criteria:
-
-- Every download reflects the same selected options.
-- Export counts clarify what will be included.
-- BehaviorLog bundle is positioned as the interoperability export.
-
-Likely failure points:
-
-- Users may not know which export format to choose.
-- "AI summary" might be misread as an AI coaching feature if copy drifts.
+Success requires clear guidance on which file Cadence can import and restore.
 
 ### J16 Import BehaviorLog Bundle
 
@@ -453,7 +442,7 @@ Primary persona: Sam.
 
 Steps:
 
-1. Open `/export#behaviorlog-import`.
+1. Open `/settings#behaviorlog-import`.
 2. Upload `.behaviorlog.zip`.
 3. Review validation errors, warnings, conflicts, privacy notes, note
    sensitivity, intervention preview, and merge actions.
@@ -569,7 +558,7 @@ Steps:
 1. Use a narrow viewport around 390px wide.
 2. Open and close the drawer by button, backdrop, Escape, navigation click, and
    swipe gestures where test tooling allows.
-3. Complete Timeline, Behavior, Export, and Settings tasks.
+3. Complete Timeline, Behavior and Settings tasks.
 
 Success criteria:
 

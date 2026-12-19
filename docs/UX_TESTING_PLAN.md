@@ -16,7 +16,7 @@ Covered surfaces:
 
 - Astro marketing site under `apps/marketing`
 - Public account-information routes: `/terms`, `/privacy`, `/trust`
-- Authenticated app routes: `/timeline`, `/behaviors`, `/export`, `/settings`
+- Authenticated app routes: `/timeline`, `/behaviors`, `/settings`
 - Auth routes: `/login`, `/auth/google`, `/auth/callback`
 - Machine-readable marketing outputs: Markdown mirrors, `llms.txt`,
   `llms-full.txt`, route manifest, sitemap, robots
@@ -318,7 +318,7 @@ Pass criteria:
 - Invalid input has a recoverable error.
 - User understands future unresolved occurrences can shift.
 
-### TS10 Export and Markdown Summary
+### TS10 Export data in Settings
 
 Persona: Sam.
 
@@ -327,13 +327,11 @@ Tasks:
 1. Select 7, 30, 90 days, and All time.
 2. Toggle archived behaviors.
 3. Download JSONL, CSV, full JSON backup, and BehaviorLog bundle.
-4. Copy and download Markdown summary.
 
 Pass criteria:
 
-- Counts and downloads match selected options.
+- Downloads match selected options.
 - User can choose a format based on intent.
-- AI summary reads as an export artifact, not an in-app coaching feature.
 
 ### TS11 Import and Restore
 
