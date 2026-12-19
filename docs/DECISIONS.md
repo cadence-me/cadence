@@ -3650,6 +3650,20 @@ RLS and reads back the grants afterwards.
 Platform impact: web hosted database only. Desktop, marketing and future mobile: not
 applicable. Messaging impact: none.
 
+## 2026-12-19: The agent sits in the centre of the phone top bar, the menu on the left
+
+Owner decision on December 19, 2026. Replaces the phone half of "Larger avatar, natural scroll,
+out of the phone top bar" (2026-11-24).
+
+- Under 1024px the top bar holds the menu button on the left and the advisor avatar in the
+  centre, as other assistants do. The logo leaves the bar and stays in the drawer.
+- The avatar grows from 60px to 72px, stays in view while the page scrolls, and is centred on
+  the wave line, which moves into the bar. The speech pill sits below the bar and scrolls.
+- On wide screens the wave line is now centred on the horse too.
+
+Platform impact: web implemented; desktop implemented in source (narrow window, shared
+`components/layout/MobileTopBar.tsx`), ships in the next Mac release; marketing not applicable;
+future mobile should follow this bar. Messaging impact: `P-111`.
 ## 2026-12-19: Pre-iOS foundation program owner decisions (D42)
 
 On December 19, 2026, after the hosted contract-15 migration push and Cadence for Mac

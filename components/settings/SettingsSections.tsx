@@ -29,7 +29,7 @@ export type SettingsGroupId = SettingsGroupMeta["id"];
 
 /**
  * Where the sticky index sits and where anchors land. The default clears the
- * index, and on small screens the 4rem app header above it. The offsets also
+ * index, and on small screens the 6rem app header above it. The offsets also
  * apply to every `section[id]` inside the page, so existing panel anchors
  * (`#timezone`, `#notifications`, `#connected-apps`) land below both.
  * `shellCue` adds the Mac's 4rem sync-conflict cue above the index (Ticket 302).
@@ -37,14 +37,14 @@ export type SettingsGroupId = SettingsGroupMeta["id"];
 type SettingsLayout = Readonly<{ groups: readonly SettingsGroupMeta[]; indexTop: readonly [string, string]; anchor: string; nestedAnchor: string }>;
 const WEB_LAYOUT: SettingsLayout = {
   groups: SETTINGS_GROUPS,
-  indexTop: ["top-16", "lg:top-0"],
-  anchor: "scroll-mt-32 lg:scroll-mt-16",
-  nestedAnchor: "[&_section[id]]:scroll-mt-32 lg:[&_section[id]]:scroll-mt-16",
+  indexTop: ["top-24", "lg:top-0"],
+  anchor: "scroll-mt-40 lg:scroll-mt-16",
+  nestedAnchor: "[&_section[id]]:scroll-mt-40 lg:[&_section[id]]:scroll-mt-16",
 };
 const CUE_OFFSETS = {
-  indexTop: ["top-32", "lg:top-16"],
-  anchor: "scroll-mt-48 lg:scroll-mt-32",
-  nestedAnchor: "[&_section[id]]:scroll-mt-48 lg:[&_section[id]]:scroll-mt-32",
+  indexTop: ["top-40", "lg:top-16"],
+  anchor: "scroll-mt-56 lg:scroll-mt-32",
+  nestedAnchor: "[&_section[id]]:scroll-mt-56 lg:[&_section[id]]:scroll-mt-32",
 } as const;
 const SettingsLayoutContext = createContext<SettingsLayout>(WEB_LAYOUT);
 const useAnchorOffset = () => useContext(SettingsLayoutContext).anchor;

@@ -106,6 +106,14 @@ Check the cited entry before acting on a row.
 
 ## Recent entries
 
+## Ticket 420 in progress: pull to refresh moves the page — December 19, 2026
+
+Owner request. The Timeline follows the finger and opens a gap with the galloping horse while it reloads, on the web and the Mac (`components/timeline/TimelineReloadLine.tsx`). Remaining: merge, a check on a real phone and an installed Mac build.
+
+## Ticket 419 in progress: phone top bar with the agent in the centre — December 19, 2026
+
+Owner request. Under 1024px the web and the Mac's narrow window share `components/layout/MobileTopBar.tsx`: menu on the left, 72px advisor avatar in the centre on the wave line, no logo. Remaining: merge, and a check on an installed Mac build.
+
 ## Ticket 416 complete: Pre-iOS program owner decisions (D42) and account deletion parity — December 19, 2026
 
 Recorded all owner decisions from the Pre-iOS foundation program readout in `docs/DECISIONS.md` (D42) and updated `docs/plans/2026-12-10-incremental-delta-sync.md` §11, `docs/PRODUCT_SPEC.md`, `docs/USER_FLOWS.md`, `docs/RULES_REGISTER.md` (`AUTH-01`), and `docs/MESSAGING_CHANGES.md` (`P-107` confirmed, `P-109` logged); the `docs/IOS_PLAN.md` / `docs/ios-plan/*` update follows in its own docs-only PR per `changes:check`. Implemented web/API account deletion parity: both web Settings and `POST /api/account/delete` now require typing `DELETE` and a sign-in within the last 15 minutes (`delete_reauth_required` redirects back to `/settings#delete-account`), and Sequenzy subscriber cleanup now runs best-effort after Auth deletion succeeds so a provider outage never blocks deletion. Verified with `npm run verify`.

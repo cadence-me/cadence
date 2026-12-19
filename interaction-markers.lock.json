@@ -358,7 +358,6 @@
     "apps/desktop/src/desktop-app.tsx button[onClick]",
     "apps/desktop/src/desktop-app.tsx button[onClick]",
     "apps/desktop/src/desktop-app.tsx button[onClick]",
-    "apps/desktop/src/desktop-app.tsx button[onClick]",
     "apps/desktop/src/desktop-app.tsx div[onClick]",
 
     "apps/desktop/src/desktop-error-boundary.tsx button[onClick]",
@@ -472,6 +471,7 @@
 
     "components/advisor/AdvisorParts.tsx a",
     "components/advisor/AdvisorParts.tsx a",
+    "components/advisor/AdvisorParts.tsx button[onClick]",
     "components/advisor/AdvisorParts.tsx button[onClick]",
     "components/advisor/AdvisorParts.tsx button[onClick]",
     "components/advisor/AdvisorParts.tsx button[onClick]",
@@ -817,7 +817,6 @@
     "components/layout/AppShell.tsx SignOutControl[onSubmit]",
     "components/layout/AppShell.tsx button",
     "components/layout/AppShell.tsx button[onClick]",
-    "components/layout/AppShell.tsx button[onClick]",
     "components/layout/AppShell.tsx div[onClick]",
     "components/layout/AppShell.tsx form[onSubmit]",
     "components/layout/AppShell.tsx input",
@@ -826,6 +825,8 @@
 
     "components/layout/DockableSidebar.tsx button[onClick]",
     "components/layout/DockableSidebar.tsx button[onClick]",
+
+    "components/layout/MobileTopBar.tsx button[onClick]",
 
     "components/layout/WebRuntimeProvider.tsx Link",
 

@@ -1,8 +1,12 @@
 export const MOBILE_TIMELINE_MAX_WIDTH = 639;
-export const PULL_TO_REFRESH_THRESHOLD = 72;
+/** How far the finger travels before a release reloads. The page has then moved about one gap. */
+export const PULL_TO_REFRESH_THRESHOLD = 100;
+/** The height of the gap while a reload runs. */
+export const TIMELINE_RELOAD_GAP = 72;
 
 const DIRECTION_LOCK_DISTANCE = 8;
-const MAX_PULL_DISTANCE = 104;
+/** The page never moves further than this, however long the pull. */
+const MAX_PULL_OFFSET = 140;
 
 export type PullToRefreshState =
   | Readonly<{ phase: "idle" }>
@@ -53,14 +57,20 @@ export function continuePullToRefresh(
   }
 
   if (deltaY <= DIRECTION_LOCK_DISTANCE) {
-    return deltaY < 0 ? IDLE_PULL_TO_REFRESH_STATE : state;
+    return deltaY < 0 ? IDLE_PULL_TO_REFRESH_STATE : { ...state, distance: 0 };
   }
 
   return {
     ...state,
     phase: "pulling",
-    distance: Math.min(deltaY, MAX_PULL_DISTANCE),
+    distance: deltaY,
   };
+}
+
+/** How far the page moves for a finger distance: close to the finger at first, then with growing resistance. */
+export function pullToRefreshOffset(distance: number): number {
+  const travel = Math.max(0, distance - DIRECTION_LOCK_DISTANCE);
+  return MAX_PULL_OFFSET * (1 - Math.exp(-travel / MAX_PULL_OFFSET));
 }
 
 export function releasePullToRefresh(state: PullToRefreshState): Readonly<{
