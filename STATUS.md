@@ -106,6 +106,10 @@ Check the cited entry before acting on a row.
 
 ## Recent entries
 
+## Ticket 410 Part D (simulator) and Wave 5 gate complete — December 19, 2026
+
+Pre-iOS foundation program. `npm run sync:chaos` now defaults to `--mode delta` (with `--mode full` and `--mode both` back-to-back semantic end-state comparison via `compareModeEndStates`), injects design §7 delta-path faults, asserts I1 (baseline row hashes at cursor) and I2 (`sync_local_changes` completeness) after every step, and summarizes per-seed round tallies (`docs/OPERATIONS.md`, design §12 rows DS-1 to DS-3). `tests/sync-delta-scenarios.sim.test.ts` (12 tests) passes every §7 crash step, concurrent outside-W and in-W local edits, conflict review during delta rounds, 35-day offline catch-up with horizon generation and schedule change, local BehaviorLog backup restore, and two-slots-moved comparison. All 13 `tests/sync-known-bugs.*.sim.test.ts` suites pass 65/65 in both `delta` and `full` modes, and `--seeds 0-29 --mode both` converged 30/30 with zero `mode-divergence`, `delta-i1`, `delta-i2` or `divergence` violations. Wave 5 500-seed gate (`--seeds 0-499 --mode delta`): 498/500 converged on first pass (seeds 80 and 363 hit transient local Kong gateway 502s and both converged 1/1 alone -> 500/500 converged, 0 `divergence`, 0 `delta-i1`, 0 `delta-i2`; rounds: 12,365 `delta:current`, 8,869 `full:working_set_large`, 1,613 `delta:failed`, 632 `full:no_cursor`, 246 `full:force_full`, 108 `full:local_finish_refused`, 68 `delta:conflict`, 31 `full:planner_error`), alongside passing `npm run verify`, `desktop:contract:test` (102/1 skipped), `desktop:native:test` (254), `local rehearse` (12 phases), `local:mcp smoke` (30/30 tools), and `public-source:check` (clean clone, 0 findings). Ticket 410 is complete in source; the six hosted migrations and the contract-15 Mac release await the owner.
+
 ## Ticket 415: launch narrative revision and audience decision (D41) — December 17, 2026
 
 - The owner answered the open launch questions; D41 records them. Beta audience: agent-using
@@ -115,10 +119,6 @@ Check the cited entry before acting on a row.
   source" section, claims table refreshed from repository records (C15–C22 added). Production
   not checked; the site rewrite checks each claim it uses. P-108 logged.
 - Verification: `npm run agents:check`.
-
-## Ticket 410 Part D (simulator) and Wave 5 gate complete — December 19, 2026
-
-Pre-iOS foundation program. `npm run sync:chaos` now defaults to `--mode delta` (with `--mode full` and `--mode both` back-to-back semantic end-state comparison via `compareModeEndStates`), injects design §7 delta-path faults, asserts I1 (baseline row hashes at cursor) and I2 (`sync_local_changes` completeness) after every step, and summarizes per-seed round tallies (`docs/OPERATIONS.md`, design §12 rows DS-1 to DS-3). `tests/sync-delta-scenarios.sim.test.ts` (12 tests) passes every §7 crash step, concurrent outside-W and in-W local edits, conflict review during delta rounds, 35-day offline catch-up with horizon generation and schedule change, local BehaviorLog backup restore, and two-slots-moved comparison. All 13 `tests/sync-known-bugs.*.sim.test.ts` suites pass 65/65 in both `delta` and `full` modes, and `--seeds 0-29 --mode both` converged 30/30 with zero `mode-divergence`, `delta-i1`, `delta-i2` or `divergence` violations. Wave 5 500-seed gate (`--seeds 0-499 --mode delta`): 498/500 converged on first pass (seeds 80 and 363 hit transient local Kong gateway 502s and both converged 1/1 alone -> 500/500 converged, 0 `divergence`, 0 `delta-i1`, 0 `delta-i2`; rounds: 12,365 `delta:current`, 8,869 `full:working_set_large`, 1,613 `delta:failed`, 632 `full:no_cursor`, 246 `full:force_full`, 108 `full:local_finish_refused`, 68 `delta:conflict`, 31 `full:planner_error`), alongside passing `npm run verify`, `desktop:contract:test` (102/1 skipped), `desktop:native:test` (254), `local rehearse` (12 phases), `local:mcp smoke` (30/30 tools), and `public-source:check` (clean clone, 0 findings). Ticket 410 is complete in source; the six hosted migrations and the contract-15 Mac release await the owner.
 
 ## Ticket 410 Part E complete: R0 keeps the definition set; Behavior history joins W per Behavior — December 13, 2026
 
