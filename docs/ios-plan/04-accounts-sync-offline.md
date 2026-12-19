@@ -138,10 +138,9 @@ Mandatory at the first submission, because v1.0 creates accounts.
 Flow:
 
 1. Settings → Account → Delete account.
-2. Re-authentication with a current method: the API needs a sign-in no older
-   than 15 minutes (`docs/RULES_REGISTER.md` AUTH-01). Then the person types
-   `DELETE`, the API's exact confirmation. The web asks for the email address
-   instead (Ticket 404 owner question 3; `docs/IOS_PLAN.md` Q4).
+2. Re-authentication with a current method: both web and the API need a sign-in no older
+   than 15 minutes (`docs/RULES_REGISTER.md` AUTH-01). Then the person types `DELETE`,
+   matching web Settings and `POST /api/account/delete` identically (D42).
 3. Optional reminder to export first.
 4. `POST /api/account/delete` (Ticket 404, December 10, 2026): bearer only,
    native-origin CORS, per-address and per-account limits, kill switch
@@ -153,9 +152,9 @@ Flow:
    `_SECRET`. Sign in with Apple server notifications arrive at
    `POST /api/auth/apple-notifications` (off until
    `APPLE_SIGN_IN_NOTIFICATION_AUDIENCES` lists the bundle ID); `consent-revoked`
-   and `account-delete` forget the kept token only (Q4).
-6. Sequenzy subscriber deletion runs inside the same server path; a Sequenzy
-   failure stops deletion with the account unchanged.
+   and `account-delete` forget the kept token only (confirmed D42).
+6. Sequenzy subscriber deletion runs best-effort after Auth deletion succeeds (D42),
+   so an email-provider outage never blocks account deletion.
 7. Retention notice: 7-day backups, OpenAI retention, other linked devices.
 8. Complete local wipe:
    - SQLite database, WAL and SHM;
@@ -683,11 +682,6 @@ iOS track tickets them at activation.
 
 - Native Sign in with Apple needs a D31 scope change at activation.
 - How the hosted Turnstile check runs in the native email-code flow.
-- Ticket 404's open owner questions on deletion and Apple notifications
-  (`docs/IOS_PLAN.md` Q4).
-- Whether a slow but rare full round is acceptable on iPhone, or first sign-in needs a
-  streaming design (Ticket 410 design §11, question 5; Section 11.3). `IOS-189b` supplies
-  the device numbers.
 - Whether the iPhone can send a first link or a journal entry over the C ABI's 64 MiB
-  request limit for a very large account (the journal itself allows 256 MiB).
+  request limit for a very large account (the journal itself allows 256 MiB, confirmed D42).
 - Whether any Apple-only auxiliary state exists that CloudKit could hold.
