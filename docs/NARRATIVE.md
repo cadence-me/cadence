@@ -221,12 +221,12 @@ is published; the site rewrite (Ticket 246) does that check for every claim it u
 | --- | --- | --- | --- |
 | C1 | Behaviors and calendar events on one timeline | Read-only Google, Outlook and iCloud Calendar | Google live, now through Google's Calendar MCP server (Ticket 187, November 25). Outlook and iCloud passed on production web and Mac 0.1.10, November 11–12; an iCloud event on the Timeline is not yet seen on production |
 | C2 | Leave times and leave reminders | Tickets 260–283 | Live on web and Mac. Production setting of the reminder job not checked. Weather margin off |
-| C3 | Works offline on the Mac | Cadence for Mac | Current release 0.1.20, December 1. macOS 14 not tested |
+| C3 | Works offline on the Mac | Cadence for Mac | Current release 0.1.21, December 19 (`desktop-stable` checked December 19). macOS 14 not tested |
 | C4 | Each Occurrence takes an explicit decision; Unresolved is never failure | Status rules | Live |
 | C5 | A recorded workout completes a linked Behavior | Connector completion (D28), Hevy | On in production since November 13. Needs Hevy Pro; opt-in per Behavior |
 | C6 | Adherence over 7, 30 or 90 days | Behaviors review | Live |
 | C7 | A Daily Brief that plans today and moves Unresolved items on a Yes | Tickets 146–148; D32 Phase 3A | Live. Sends disclosed context to a model provider; P-059 to P-061 open |
-| C8 | Claude, ChatGPT and other MCP clients read and change the record | MCP server | Live since October 29. Contract 1.9.0 and 30 tools seen by a QA connection on December 17 (host not confirmed as production). Writes need confirmation. No deletes. Calendar, travel and Daily Brief content excluded |
+| C8 | Claude, ChatGPT and other MCP clients read and change the record | MCP server | Live since October 29. Production checked December 19: `https://app.cadence-me.com/mcp` serves contract 1.9.0; OAuth metadata lists scopes `cadence.read`, `cadence.occurrences.write`, `cadence.behaviors.write`. Writes need confirmation. No deletes. Calendar, travel and Daily Brief content excluded |
 | C9 | Cadence plugins for Claude and ChatGPT | `integrations/` | Packages built. Directory submission waits for the site rewrite (D36). Until approved, say "connect by URL" |
 | C10 | Complete exports in five formats | Export | Live |
 | C11 | Public source | MIT license | Live. Brand assets excluded. Do not headline (see "Open source") |
@@ -238,9 +238,9 @@ is published; the site rewrite (Ticket 246) does that check for every claim it u
 | C17 | Routines: a Behavior with steps | Sub-behaviors, Ticket 349; Ticket 391 | Live on web and Mac since December 1 |
 | C18 | Periods: label days that something affected | D35, Tickets 367–374 | Live on web November 26; Mac in progress |
 | C19 | Planning length from tracked time | D34, Ticket 366 | Live on web; Mac check with the next release |
-| C20 | Behaviors that happen alongside other things | D33, Tickets 356–365 | Built; flag off. Beta launch feature (D41.9): copy drafted in "Beta features: draft copy"; publish when the flag is on in production |
+| C20 | Behaviors that happen alongside other things | D33, Tickets 356–365 | Built. Production serves contract 1.9.0 and returns the `alongside` field (December 19), which happens only with `CADENCE_ALONGSIDE` on, so the flag reads as on in production; the homepage uses the C20 copy (Ticket 246). Owner to confirm. Beta launch feature (D41.9): copy drafted in "Beta features: draft copy"; publish when the flag is on in production |
 | C21 | A Cadence day view inside Claude and ChatGPT | MCP Apps, D36 and D38 | Built; flag off in production; acceptance in progress. Beta launch feature (D41.9): copy drafted; publish when the flag is on and the hosts named in the copy have passed acceptance |
-| C22 | Sign in with email or Apple | D31 | Live on production web since November 13 |
+| C22 | Sign in with email or Apple | D31 | Live: the production sign-in page shows Google, Apple and email (December 19) |
 
 ## Beta features: draft copy
 

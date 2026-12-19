@@ -115,7 +115,7 @@ Status values:
 | [P-045](#p-045-use-your-chatgpt-plan-card-copy-on-the-mac) | "Use your ChatGPT plan" card copy on the Mac | logged | 299 | In-app copy (Mac), user guide |
 | [P-046](#p-046-daily-brief-chatgpt-plan-states-on-the-mac) | Daily Brief ChatGPT plan states on the Mac | logged | 299 | In-app copy (Mac), user guide |
 | [P-047](#p-047-count-an-unlinked-hevy-workout) | Count an unlinked Hevy workout | logged | 324 | In-app copy, user guide, Privacy |
-| [P-048](#p-048-launch-narrative-replaces-the-record-first-positioning) | Launch narrative replaces the record-first positioning | logged | 327, 246 | Marketing, README, developer docs, plugin listings |
+| [P-048](#p-048-launch-narrative-replaces-the-record-first-positioning) | Launch narrative replaces the record-first positioning | drafted | 327, 246 | Marketing, README, developer docs, plugin listings |
 | [P-049](#p-049-complete-from-hevy-at-behavior-creation) | Complete from Hevy at Behavior creation | logged | 329 | In-app copy, user guide |
 | [P-050](#p-050-complete-from-hevy-on-the-mac) | Complete from Hevy on the Mac | logged | 330 | In-app copy (Mac), user guide |
 | [P-059](#p-059-the-advisor-may-use-model-providers-other-than-openai) | The advisor may use model providers other than OpenAI | logged | Advisor plan (D32) | Privacy, Trust, in-app copy, marketing FAQ, user guide |
@@ -1561,7 +1561,7 @@ cite has not changed.
   OAuth verification demo video against the updated homepage and submit
   `cadence-calendar-agent-prod` in Google Auth Platform Verification Center (must complete
   before Google's February 1, 2027 Workspace AI Tools Addendum deadline).
-- **Status:** logged.
+- **Status:** drafted. Ticket 246 site rewrite (December 19, 2026) rewrites the homepage, About, FAQ, Markdown mirrors, site description, developer release notice, README opening and plugin listings; resolved once deployed to `https://cadence-me.com`.
 
 ## P-049: Complete from Hevy at Behavior creation
 
@@ -2829,4 +2829,4 @@ cite has not changed.
   `apps/marketing/src/data/routes.ts` descriptions ("an open-source behavior tracker",
   "an open-source personal behavior tracker").
 - Update needed: rewrite these with the P-048 pass under Ticket 246.
-- Status: logged.
+- Status: drafted. Rewritten in the Ticket 246 site rewrite (December 19, 2026); resolved once deployed.

@@ -15358,6 +15358,16 @@ resolved with file, deployment and date.
 Messaging impact: resolves all open entries. Platform impact: web legal and copy,
 desktop in-app copy, marketing site; future mobile not applicable.
 
+**Progress, December 19, 2026: marketing site rewrite (P-048, P-108).** The homepage,
+About, FAQ, their Markdown mirrors, the site description and title, the developer release
+notice, the README opening and both plugin listings now derive from `docs/NARRATIVE.md`
+(D41). Claims used were checked against production the same day (Claims table, C3, C8,
+C20, C22). `tests/public-content-contract.test.ts` holds the AI limit line, the price
+statement and the narrative's banned words. Privacy, Terms, Trust, in-app copy, the user
+guide and the deeper `/developers` pages (tool count history, changelog) remain for the
+rest of this ticket. Impact: marketing site and README; web, desktop in-app copy and
+future mobile unchanged.
+
 ## Automated MCP client acceptance: Tickets 247–256
 
 Filed October 30, 2026 after the owner approved the automated MCP client acceptance

@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 
 import { faqItems } from "../apps/marketing/src/data/faq";
 import { marketingRoutes } from "../apps/marketing/src/data/routes";
-import { siteConfig } from "../apps/marketing/src/data/site";
+import { aiDisclosure, priceStatement, siteConfig } from "../apps/marketing/src/data/site";
 import {
   exportFormats,
   statusDefinitions,
@@ -58,14 +58,44 @@ const exportSurfaces = [
 describe("public content contract", () => {
   it("keeps AI disclosure consistent in marketing HTML owners and Markdown mirrors", () => {
     const answer = faqItems.find(({ id }) => id === "use-external-ai")!.answer;
-    const aboutSource = readFileSync(resolve("apps/marketing/src/pages/about.astro"), "utf8");
-    for (const copy of [answer, home, about, buildFaqCopy(), aboutSource]) {
-      expect(copy).toContain(answer);
-      expect(copy).toContain("Daily Brief separately sends selected tracking information to OpenAI");
-      expect(copy).toContain("Calendar data is never shared through MCP");
-      expect(copy).toContain("Hosted MCP launch remains pending");
+    for (const copy of [answer, home, about, buildFaqCopy()]) {
+      expect(copy).toContain(aiDisclosure);
+      expect(copy).not.toContain("Hosted MCP launch remains pending");
       expect(copy).not.toContain("does not send behavior data to an AI provider");
     }
+    expect(aiDisclosure).toContain("to OpenAI");
+    expect(aiDisclosure).toContain("never shared through MCP");
+    for (const path of ["apps/marketing/src/pages/index.astro", "apps/marketing/src/pages/about.astro"]) {
+      expect(readFileSync(resolve(path), "utf8")).toContain("{aiDisclosure}");
+    }
+    expect(readFileSync(resolve("README.md"), "utf8")).not.toContain("does not send behavior data to an AI provider");
+  });
+
+  it("follows the launch narrative on marketing surfaces (P-048, P-108)", () => {
+    const narrativeSurfaces = [
+      siteConfig.description,
+      home,
+      about,
+      buildFaqCopy(),
+      ...marketingRoutes.filter(({ path }) => !path.startsWith("/developers")).map(({ description }) => description),
+      ...[
+        "apps/marketing/src/pages/index.astro",
+        "apps/marketing/src/pages/about.astro",
+        "apps/marketing/src/components/HowItWorks.astro",
+        "apps/marketing/src/layouts/BaseLayout.astro",
+      ].map((path) => readFileSync(resolve(path), "utf8")),
+    ].join("\n").toLowerCase();
+    // docs/NARRATIVE.md: words to avoid, retired claims, open source kept out of headlines (D41.4), no Android (D41).
+    for (const phrase of [
+      "hyper-optimize", "maximize", "high-performing", "supercharge", "unlock", "streak", "coach",
+      "effortless", "revolutionary", "ai-powered", "open-source", "available without charge",
+      "android", "remains pending", "local verification only",
+    ]) {
+      expect(narrativeSurfaces, phrase).not.toContain(phrase);
+    }
+    expect(priceStatement).toBe("Cadence is free during the beta. It will not stay free.");
+    for (const copy of [home, about, buildFaqCopy()]) expect(copy).toContain(priceStatement);
+    expect(siteConfig.description).toContain("behaviors and your calendar on one timeline");
   });
 
   it("keeps vocabulary, statuses, and exports canonical", () => {

@@ -1645,7 +1645,7 @@
     },
     {
       "id": "INT-MKT-006",
-      "name": "Begin a record",
+      "name": "Start your record",
       "feature": "marketing-site",
       "user_guidance": {
         "audience": "user",
@@ -1671,7 +1671,7 @@
       "triggers": [
         {
           "kind": "activate",
-          "control": "Begin a record"
+          "control": "Start your record"
         }
       ],
       "availability": "Available on the marketing homepage and FAQ page.",

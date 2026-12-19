@@ -10,7 +10,7 @@ export const siteConfig = {
   marketingSiteUrl:
     env.SITE ?? "https://cadence-marketing-two.vercel.app",
   description:
-    "Cadence records recurring behavior through explicit decisions, preserved context, longitudinal review, and portable BehaviorLog data.",
+    "Cadence puts your recurring behaviors and your calendar on one timeline, records what you did, and makes that record available to the AI you already use.",
   cadenceAppUrl:
     env.PUBLIC_CADENCE_APP_URL ?? "https://cadence-blush-three.vercel.app",
   standardUrl: "https://github.com/emixd12/BehaviorLog-Bundle",
@@ -18,14 +18,24 @@ export const siteConfig = {
   desktopDownloadUrl:
     "https://github.com/cadence-me/cadence/releases/download/desktop-stable/Cadence_aarch64.dmg",
   exampleBundlePath: "/examples/cadence-demo.behaviorlog.zip",
-  lastModified: "2026-10-18",
+  lastModified: "2026-12-19",
   trustUrl: `${env.PUBLIC_CADENCE_APP_URL ?? "https://cadence-blush-three.vercel.app"}/trust`,
   trustEvidenceUrl: `${env.PUBLIC_CADENCE_APP_URL ?? "https://cadence-blush-three.vercel.app"}/api/public/trust-evidence`,
 } as const;
 
+/** Public price statement (docs/NARRATIVE.md, "Price"). Name no figure, tier or limit. */
+export const priceStatement = "Cadence is free during the beta. It will not stay free.";
+
+/**
+ * The one limit line beside every AI claim (docs/NARRATIVE.md, "AI and agents").
+ * Checked against the production Privacy notice on December 19, 2026.
+ */
+export const aiDisclosure =
+  "When you turn on Daily Brief, it and Chat send selected tracking information to OpenAI; calendar context needs its own choice. AI clients you connect through MCP can read your tracking records and make changes you confirm. Calendar data, travel data and Daily Brief content are never shared through MCP, and MCP cannot delete anything.";
+
 export const primaryCtas = {
   beginRecord: {
-    label: "Begin a record",
+    label: "Start your record",
     href: `${siteConfig.cadenceAppUrl}/login`,
   },
   tryCadence: {
