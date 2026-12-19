@@ -6,9 +6,10 @@ const CADENCE_PAGE_BANNER_IMAGE = {
   height: 64,
 } as const;
 
+/** The wave line on wide screens. Under 1024px the top bar carries it (`MobileTopBar`). */
 export function CadencePageBanner() {
   return (
-    <div className="w-full overflow-hidden bg-background pt-1">
+    <div className="hidden w-full overflow-hidden bg-background pt-1 lg:block">
       <Image
         src={CADENCE_PAGE_BANNER_IMAGE.src}
         alt=""

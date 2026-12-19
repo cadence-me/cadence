@@ -2816,3 +2816,13 @@ cite has not changed.
 - Update needed: update any user-guide instructions in `docs/user-guide/privacy-and-account.md`
   that still tell web users to type their email address to delete their account.
 - Status: logged.
+
+## P-111 — The advisor in the phone top bar
+
+- Source: Ticket 419, December 19, 2026.
+- Surfaces: User guide, screenshots of the phone layout.
+- Change: on phones the menu button is at the top left, the advisor is at the top centre and
+  stays in view, and the logo is only in the menu.
+- Update needed: `docs/user-guide/timeline.md` should say where the advisor sits on phones and
+  on wide screens; replace phone screenshots that show the old header.
+- Status: logged.

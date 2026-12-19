@@ -1,16 +1,18 @@
 "use client";
 
 import { noticeText } from "@cadence/core/notices";
-import { TimelineReloadLine, type ReloadNoticeId } from "@/components/timeline/TimelineReloadLine";
+import { TIMELINE_RELOAD_SLOT_ID, TimelineReloadLine, type ReloadNoticeId } from "@/components/timeline/TimelineReloadLine";
 import {
   useCallback,
   useEffect,
   useRef,
   useState,
+  useSyncExternalStore,
   useTransition,
   type ReactNode,
   type TouchEvent as ReactTouchEvent,
 } from "react";
+import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 
 import {
@@ -20,6 +22,7 @@ import {
   IDLE_PULL_TO_REFRESH_STATE,
   MOBILE_TIMELINE_MAX_WIDTH,
   PULL_TO_REFRESH_THRESHOLD,
+  pullToRefreshOffset,
   type PullToRefreshState,
 } from "@/components/timeline/mobile-pull-to-refresh";
 import { reloadWebTimelineConnectors } from "@/lib/ui/timeline-connector-reloads";
@@ -31,6 +34,9 @@ import {
 } from "@/lib/ui/timeline-wheel-reload";
 
 const RESULT_DURATION_MS = 2_400;
+/** Good news needs less reading time, and the page is back sooner. */
+const SUCCESS_DURATION_MS = 1_400;
+const noSubscription = () => () => {};
 
 type MobileTimelinePullToRefreshProps = Readonly<{
   children: ReactNode;
@@ -66,11 +72,12 @@ export function MobileTimelinePullToRefresh({
 
     refreshInFlightRef.current = false;
     setIsRefreshing(false);
-    setResultMessage(connectorSuccessRef.current ? "timeline.reloaded" : "timeline.reload-incomplete");
+    const succeeded = connectorSuccessRef.current;
+    setResultMessage(succeeded ? "timeline.reloaded" : "timeline.reload-incomplete");
     connectorSuccessRef.current = null;
     sawPendingRef.current = false;
     if (resultTimerRef.current !== null) window.clearTimeout(resultTimerRef.current);
-    resultTimerRef.current = window.setTimeout(() => setResultMessage(""), RESULT_DURATION_MS);
+    resultTimerRef.current = window.setTimeout(() => setResultMessage(""), succeeded ? SUCCESS_DURATION_MS : RESULT_DURATION_MS);
   }, [isPending, isRefreshing]);
 
   useEffect(() => () => {
@@ -159,7 +166,8 @@ export function MobileTimelinePullToRefresh({
   }, [handleTouchMove]);
 
   function handleTouchStart(event: ReactTouchEvent<HTMLDivElement>) {
-    if (event.touches.length !== 1) {
+    // While a reload runs the gap is already open, so a drag only scrolls.
+    if (event.touches.length !== 1 || refreshInFlightRef.current) {
       resetPull();
       return;
     }
@@ -199,7 +207,20 @@ export function MobileTimelinePullToRefresh({
     ? noticeText("timeline.reloading")
     : isReadyToRefresh
       ? "Release to refresh"
-      : "Pull to refresh";
+      : isPulling
+        ? "Pull to refresh"
+        : null;
+  const slot = useSyncExternalStore(noSubscription, () => document.getElementById(TIMELINE_RELOAD_SLOT_ID), () => null);
+  const reloadLine = (
+    <TimelineReloadLine
+      result={isPulling || isRefreshing ? null : resultMessage || null}
+      feedback={feedback}
+      pull={isPulling && !isRefreshing ? {
+        offset: pullToRefreshOffset(pullState.distance),
+        progress: Math.min(1, pullState.distance / PULL_TO_REFRESH_THRESHOLD),
+      } : null}
+    />
+  );
 
   return (
     <div
@@ -211,9 +232,7 @@ export function MobileTimelinePullToRefresh({
       onTouchEnd={handleTouchEnd}
       onTouchCancel={resetPull}
     >
-      {isPulling || isRefreshing || resultMessage ? (
-        <TimelineReloadLine result={resultMessage || null} feedback={feedback} />
-      ) : null}
+      {slot ? createPortal(reloadLine, slot) : reloadLine}
       {children}
     </div>
   );

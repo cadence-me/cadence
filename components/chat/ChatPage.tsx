@@ -1,6 +1,7 @@
 "use client";
 
 import { AdvisorAvatar } from "@/components/advisor/AdvisorAvatar";
+import { MOBILE_AGENT_SIZE, MobileAgentPortal } from "@/components/layout/MobileTopBar";
 import { chatAdvisorAvatarInput, resolveAdvisorAvatarState } from "@/lib/resolvers/advisor-avatar.resolver";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import {
@@ -378,11 +379,14 @@ export function ChatPage({
     };
   }, [client, wantsStarters]);
 
+  const avatarState = resolveAdvisorAvatarState(chatAdvisorAvatarInput(sending));
+
   return (
     <div className="flex min-h-[calc(100dvh-12rem)] w-full flex-col">
       {/* The advisor is on Chat too: it rests, and shows it is working while a reply arrives. */}
       <div className="flex items-center gap-3">
-      <AdvisorAvatar size={48} state={resolveAdvisorAvatarState(chatAdvisorAvatarInput(sending))} />
+      <MobileAgentPortal><AdvisorAvatar size={MOBILE_AGENT_SIZE} state={avatarState} /></MobileAgentPortal>
+      <span className="hidden lg:flex"><AdvisorAvatar size={48} state={avatarState} /></span>
       <nav aria-label="Chat" className="flex items-center gap-4 text-sm leading-5 text-muted-readable">
         {view === "thread" && !empty ? (
           <button type="button" className={LINK} onClick={startNew}>

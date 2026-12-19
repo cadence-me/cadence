@@ -6,7 +6,7 @@ export function DesktopScreenFrame({
 }: Readonly<{ title: string; children: ReactNode }>) {
   return (
     <div className="flex w-full flex-col">
-      <div className="w-full overflow-hidden bg-background pt-1">
+      <div className="hidden w-full overflow-hidden bg-background pt-1 lg:block">
         {/* Native builds bundle this image without a Next server. */}
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img

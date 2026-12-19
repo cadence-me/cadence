@@ -3,7 +3,6 @@ import {
   CalendarDays,
   Download,
   ListChecks,
-  Menu,
   MessageSquare,
   Settings,
   X,
@@ -24,6 +23,8 @@ import {
   type ChatRecentsLoader,
   type ChatRecentsTarget,
 } from "@/components/chat/ChatRecents";
+import { AdvisorAvatar } from "@/components/advisor/AdvisorAvatar";
+import { MOBILE_AGENT_CLASS, MOBILE_AGENT_SIZE, MobileTopBar } from "@/components/layout/MobileTopBar";
 
 export type DesktopScreen = "timeline" | "chat" | "behaviors" | "export" | "settings";
 
@@ -125,37 +126,28 @@ export function DesktopApp({
     chat?.onOpen(target);
   }
 
+  const linked = account?.status === "linked";
+
   return (
     <div className="min-h-dvh bg-background text-foreground">
-      <header className="sticky top-0 z-40 grid h-16 grid-cols-[minmax(0,1fr)_4rem] border-b border-line bg-card lg:hidden">
-        <button
-          type="button"
-          aria-label="Open Timeline"
-          onClick={() => navigate("timeline")}
-          className="grid h-16 min-w-0 grid-cols-[4rem_1fr] items-center text-left hover:opacity-70"
-        >
-          <span className="flex h-16 w-16 items-center justify-center">
-            <BrandMark />
-          </span>
-          <span className="truncate text-lg">Cadence</span>
-        </button>
-        <button
-          type="button"
-          aria-label="Open navigation"
-          aria-expanded={mobileOpen}
-          aria-controls="desktop-mobile-navigation"
-          onClick={(event) => { event.currentTarget.focus(); setMobileOpen(true); }}
-          className="flex h-16 w-16 items-center justify-center hover:bg-surface"
-        >
-          <Menu aria-hidden="true" size={16} />
-        </button>
-      </header>
+      {/* A Mac with no account shows nothing of the advisor, and its Timeline banner has its own wave. */}
+      <MobileTopBar
+        menuOpen={mobileOpen}
+        menuId="desktop-mobile-navigation"
+        onOpenMenu={() => setMobileOpen(true)}
+        showWave={linked || activeScreen !== "timeline"}
+        agent={linked ? (
+          <button type="button" aria-label="Open Timeline" onClick={() => navigate("timeline")} className={MOBILE_AGENT_CLASS}>
+            <AdvisorAvatar size={MOBILE_AGENT_SIZE} />
+          </button>
+        ) : null}
+      />
       <div
         aria-hidden="true"
         onClick={() => setMobileOpen(false)}
         className={[
-          "fixed inset-0 z-[70] bg-foreground/25 transition-opacity duration-200 motion-reduce:transition-none lg:hidden",
-          mobileOpen ? "opacity-100" : "pointer-events-none opacity-0",
+          "fixed inset-0 z-[70] bg-foreground/25 transition-[opacity,visibility] duration-200 motion-reduce:transition-none lg:hidden",
+          mobileOpen ? "visible opacity-100" : "pointer-events-none invisible opacity-0",
         ].join(" ")}
       />
       <aside
@@ -254,7 +246,7 @@ export function DesktopApp({
         ].join(" ")}
       >
         {/* A fixed 4rem tall cue, so Settings can place its sticky section index below it (Ticket 302). */}
-        {conflictCount > 0 ? <div className="sticky top-16 z-20 flex h-16 items-center justify-end border-b border-line bg-background px-2 lg:top-0">
+        {conflictCount > 0 ? <div className="sticky top-24 z-20 flex h-16 items-center justify-end border-b border-line bg-background px-2 lg:top-0">
           <button type="button" onClick={() => navigate("settings", "account-conflicts")} className="border border-accent bg-background px-4 py-3 text-sm text-accent focus:outline-none focus:ring-2 focus:ring-foreground focus:ring-offset-2">
             Review {conflictCount} sync conflict{conflictCount === 1 ? "" : "s"}
           </button>
