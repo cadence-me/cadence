@@ -3,7 +3,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { invalidateStableUserData } from "@/lib/cache/stable-user-data.cache";
 import { createServiceRoleClient } from "@/lib/supabase/admin";
 import { clearSupabaseAuthCookies, createClient } from "@/lib/supabase/server";
-import { accountDeletionErrorToActionState, deleteCurrentAccountFromFormData } from "@/lib/services/account.service";
+import {
+  AccountDeletionReauthRequiredError,
+  accountDeletionErrorToActionState,
+  deleteCurrentAccountFromFormData,
+} from "@/lib/services/account.service";
 
 import { prepareCalendarRevocation } from "@/lib/services/google-calendar.service";
 vi.mock("@/lib/services/google-calendar.service", () => ({ prepareCalendarRevocation: vi.fn() }));
@@ -69,20 +73,38 @@ describe("account deletion service", () => {
     expect(signOut).toHaveBeenCalled();
   });
 
-  // Ticket 404: the web action and the bearer API share one deletion path, so the web
-  // also deletes the Sequenzy subscriber before the Auth user, and stops if it cannot.
-  it.each([[200, true], [404, true], [503, false]])("deletes the Sequenzy subscriber first on the web (Sequenzy %s)", async (status, deletes) => {
+  // Ticket 404 / D42: the web action and the bearer API share one deletion path; Sequenzy
+  // cleanup runs best effort after Auth deletion so an email-provider outage never blocks deletion.
+  it.each([200, 404, 503, 0])("deletes the Sequenzy subscriber best effort after Auth deletion on the web (Sequenzy %s)", async (status) => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     const { deleteUser, signOut } = mockSignedInAccount();
     vi.stubEnv("SEQUENZY_API_KEY", "sequenzy-key");
-    const fetchSpy = vi.fn<typeof fetch>().mockResolvedValue(new Response("{}", { status }));
+    const fetchSpy =
+      status === 0
+        ? vi.fn<typeof fetch>().mockRejectedValue(new TypeError("network"))
+        : vi.fn<typeof fetch>().mockResolvedValue(new Response("{}", { status }));
     vi.stubGlobal("fetch", fetchSpy);
     try {
-      const deletion = deleteCurrentAccountFromFormData(confirmedDeletionForm());
-      if (deletes) await deletion;
-      else await expect(deletion).rejects.toThrow("account and session are unchanged");
+      await deleteCurrentAccountFromFormData(confirmedDeletionForm());
       expect(String(fetchSpy.mock.calls[0]![0])).toContain(`/api/v1/subscribers/external?externalId=${USER_ID}`);
-      expect(deleteUser).toHaveBeenCalledTimes(deletes ? 1 : 0);
-      expect(signOut).toHaveBeenCalledTimes(deletes ? 1 : 0);
+      expect(deleteUser).toHaveBeenCalledTimes(1);
+      expect(deleteUser.mock.invocationCallOrder[0]).toBeLessThan(fetchSpy.mock.invocationCallOrder[0]!);
+      expect(signOut).toHaveBeenCalledTimes(1);
+      if (status === 503 || status === 0) expect(warn).toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("does not delete the Sequenzy subscriber when Auth deletion fails", async () => {
+    const { deleteUser } = mockSignedInAccount();
+    deleteUser.mockResolvedValueOnce({ data: null, error: new Error("Auth unavailable.") });
+    vi.stubEnv("SEQUENZY_API_KEY", "sequenzy-key");
+    const fetchSpy = vi.fn<typeof fetch>().mockResolvedValue(new Response("{}", { status: 200 }));
+    vi.stubGlobal("fetch", fetchSpy);
+    try {
+      await expect(deleteCurrentAccountFromFormData(confirmedDeletionForm())).rejects.toThrow("account and session are unchanged");
+      expect(fetchSpy).not.toHaveBeenCalled();
     } finally {
       vi.unstubAllGlobals();
     }
@@ -106,7 +128,7 @@ describe("account deletion service", () => {
     const { deleteUser, getUserById, signOut } = mockSignedInAccount();
     const formData = new FormData();
 
-    formData.set("confirmation", "emi@example.com");
+    formData.set("confirmation", "DELETE");
 
     await expect(deleteCurrentAccountFromFormData(formData)).rejects.toThrow("Acknowledge the export reminder");
     expect(createServiceRoleClient).not.toHaveBeenCalled();
@@ -115,18 +137,30 @@ describe("account deletion service", () => {
     expect(signOut).not.toHaveBeenCalled();
   });
 
-  it("requires exact email confirmation when the account has an email", async () => {
+  it("requires exact DELETE confirmation even when the account has an email (D42)", async () => {
     const { deleteUser, getUserById, signOut } = mockSignedInAccount();
     const formData = new FormData();
 
     formData.set("confirm_export", "yes");
-    formData.set("confirmation", "DELETE");
+    formData.set("confirmation", "emi@example.com");
 
-    await expect(deleteCurrentAccountFromFormData(formData)).rejects.toThrow("Type emi@example.com");
+    await expect(deleteCurrentAccountFromFormData(formData)).rejects.toThrow("Type DELETE to confirm account deletion.");
     expect(createServiceRoleClient).not.toHaveBeenCalled();
     expect(getUserById).not.toHaveBeenCalled();
     expect(deleteUser).not.toHaveBeenCalled();
     expect(signOut).not.toHaveBeenCalled();
+  });
+
+  it("requires a recent sign-in within 15 minutes and signs out locally when stale (D42)", async () => {
+    const { deleteUser, getUserById, signOut } = mockSignedInAccount({ signedInSecondsAgo: 16 * 60 });
+
+    await expect(deleteCurrentAccountFromFormData(confirmedDeletionForm())).rejects.toBeInstanceOf(
+      AccountDeletionReauthRequiredError,
+    );
+    expect(signOut).toHaveBeenCalledWith({ scope: "local" });
+    expect(createServiceRoleClient).not.toHaveBeenCalled();
+    expect(getUserById).not.toHaveBeenCalled();
+    expect(deleteUser).not.toHaveBeenCalled();
   });
 
   it("verifies and deletes the authenticated user before signing out globally", async () => {
@@ -134,7 +168,7 @@ describe("account deletion service", () => {
     const formData = new FormData();
 
     formData.set("confirm_export", "yes");
-    formData.set("confirmation", "emi@example.com");
+    formData.set("confirmation", "DELETE");
 
     await expect(deleteCurrentAccountFromFormData(formData)).resolves.toBeUndefined();
     expect(createServiceRoleClient).toHaveBeenCalledTimes(1);
@@ -146,7 +180,7 @@ describe("account deletion service", () => {
     expect(deleteUser.mock.invocationCallOrder[0]).toBeLessThan(signOut.mock.invocationCallOrder[0]!);
   });
 
-  it("falls back to DELETE confirmation if the auth user has no email", async () => {
+  it("accepts DELETE confirmation when the auth user has no email", async () => {
     const { deleteUser } = mockSignedInAccount({ email: null });
     const formData = new FormData();
 
@@ -263,10 +297,13 @@ describe("account deletion service", () => {
   });
 });
 
-function mockSignedInAccount(input: { email?: string | null; identities?: string[] } = {}) {
+function mockSignedInAccount(
+  input: { email?: string | null; identities?: string[]; signedInSecondsAgo?: number } = {},
+) {
   const signOut = vi.fn().mockResolvedValue({ error: null });
   const getUserById = vi.fn().mockResolvedValue({ data: { user: { id: USER_ID } }, error: null });
   const deleteUser = vi.fn().mockResolvedValue({ error: null });
+  const signedInAt = Math.floor(Date.now() / 1000) - (input.signedInSecondsAgo ?? 60);
 
   vi.mocked(createClient).mockResolvedValue({
     auth: {
@@ -282,6 +319,10 @@ function mockSignedInAccount(input: { email?: string | null; identities?: string
           },
           error: null,
         }),
+      getClaims: vi.fn().mockResolvedValue({
+        data: { claims: { sub: USER_ID, amr: [{ method: "oauth", timestamp: signedInAt }] } },
+        error: null,
+      }),
       signOut,
     },
   } as never);
@@ -293,6 +334,6 @@ function mockSignedInAccount(input: { email?: string | null; identities?: string
 function confirmedDeletionForm(): FormData {
   const formData = new FormData();
   formData.set("confirm_export", "yes");
-  formData.set("confirmation", "emi@example.com");
+  formData.set("confirmation", "DELETE");
   return formData;
 }

@@ -519,12 +519,17 @@ Account deletion and export should be first-class before broad public launch,
 consistent with the BehaviorLog portability posture.
 
 The Settings screen implements account deletion for the signed-in account. The
-user must acknowledge the export reminder and type the account email, or
-`DELETE` when no email is available. The server verifies a server-only
-service-role client, hard-deletes the Supabase auth user, then attempts global
-sign-out for current-browser cleanup. Any failure before deletion leaves the
-account and session unchanged. Auth deletion removes server session rows and
-refresh capability; issued access-token JWTs remain valid only until expiry.
+user must acknowledge the export reminder, type `DELETE` (matching the native
+bearer API, D42), and have signed in within the last 15 minutes (`AUTH-01`; an
+older sign-in signs the browser out locally and sends the user through Login
+back to `/settings#delete-account`). The server verifies a server-only
+service-role client, hard-deletes the Supabase auth user, then runs best-effort
+external cleanup (Sequenzy reminder subscriber, Google Calendar revocation, and
+Sign in with Apple revocation) and global sign-out for current-browser cleanup.
+Any failure before Auth deletion leaves the account and session unchanged; a
+post-deletion provider or sign-out failure never blocks deletion. Auth deletion
+removes server session rows and refresh capability; issued access-token JWTs
+remain valid only until expiry.
 
 Public launch monitoring is limited to privacy-safe operational events in
 server/runtime logs. It may report route names, coarse failure categories,
