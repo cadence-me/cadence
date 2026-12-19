@@ -3649,3 +3649,64 @@ RLS and reads back the grants afterwards.
 
 Platform impact: web hosted database only. Desktop, marketing and future mobile: not
 applicable. Messaging impact: none.
+
+## 2026-12-19: Pre-iOS foundation program owner decisions (D42)
+
+On December 19, 2026, after the hosted contract-15 migration push and Cadence for Mac
+`0.1.21` release, the owner answered every open product and design question from the
+Pre-iOS foundation handoff report (`docs/qa/2026-12-14-pre-ios-foundation-report.md` §7),
+`docs/IOS_PLAN.md` (Q3, Q4), and `docs/plans/2026-12-10-incremental-delta-sync.md` (§11,
+§12):
+
+1. **Account deletion confirmation and re-authentication (web and native identical, Ticket 404 / Q4).**
+   Web Settings and `POST /api/account/delete` use the same confirmation and freshness rules:
+   the person always types `DELETE` (even when the account has a normal email address), and
+   the newest sign-in must be at most 15 minutes old (`AUTH-01`). On web, a stale sign-in
+   signs the browser out locally and redirects to `/login?next=%2Fsettings%23delete-account&error=delete_reauth_required`
+   so returning lands straight on the open Delete account drawer.
+2. **Sequenzy cleanup during account deletion is best-effort (Ticket 404).**
+   Deleting the Sequenzy reminder-email subscriber runs **after** Supabase Auth deletion
+   succeeds, matching Google Calendar and Sign in with Apple revocation. A Sequenzy outage or
+   non-2xx/404 response logs a privacy-safe warning (`account_deletion_email_subscriber_failed`,
+   outcome `"failed"`) and never blocks a person from deleting their Cadence account.
+3. **Sign in with Apple server notifications (`consent-revoked`, `account-delete`, Ticket 404 / Q4).**
+   Confirmed: Cadence forgets the kept Apple refresh token only and leaves the Cadence account
+   and its other sign-in methods untouched.
+4. **Mac Google Calendar "Add Google" parity for Apple/email-only accounts (Ticket 417).**
+   The owner directed Mac parity with web: Apple-only and email-only accounts can add Google
+   as a sign-in method from Mac Calendar settings instead of being sent to the web. Tracked
+   and built in Ticket 417 without breaking already-published `0.1.21` Macs.
+5. **Sync merge rule for regenerated Occurrences (Ticket 412 / B8 / D39).**
+   Confirmed: an Occurrence's non-empty Note or time session wins over a schedule edit, while
+   an Unresolved scheduled Occurrence with no Note and no time session is deleted together
+   with its status events (clock-free sync guards).
+6. **Delta sync operational parameters (Ticket 410 design §11 & §12).**
+   Confirmed: 90-day sync tombstone retention (`SYNC-01`, purged on account deletion); 24-hour
+   hosted digest audit (`SYNC-07`); writer floor 14 (already pushed and verified in `0.1.21`
+   rollout); rare full rounds on iPhone (first link, fallbacks, conflict review) accepted for
+   v1.0 without a separate streaming first-link redesign; design §8.5 `year-2x-behaviors`
+   growth target confirmed as a per-change target (met by Part E); and the ~1.1 MB 35-day
+   catch-up page size accepted without adding a byte-level page cap.
+7. **In-app wording for deleted linked Mac and timer conflicts (Tickets 406 & 408).**
+   Confirmed Ticket 406's two Mac texts (`P-107`: `"Your Cadence account was deleted. This
+   Mac stopped syncing and keeps all its data."` and `"Account deleted"`). Deferred Ticket
+   408's timer-conflict copy until the UI actually surfaces that error.
+8. **iPhone Periods on Siri, Shortcuts and Spotlight (`docs/IOS_PLAN.md` Q3).**
+   Selected **Option 1**: v1.0 adds two Siri/Shortcuts intents (*"Start a period in Cadence"*
+   and *"End {label} today in Cadence"*), no remove intent (matching MCP), and Spotlight
+   never indexes Period labels.
+9. **Universal Links and APNs configuration (Ticket 409).**
+   Confirmed: `/login/confirm` opens in the iPhone app via `apple-app-site-association` when
+   the iOS track activates, and `APPLE_APNS_ENVIRONMENT` stays explicitly required (no
+   silent fallback to sandbox or production).
+10. **Shared runtime and SQLite storage boundaries (Tickets 407, 408, 414).**
+    Confirmed: skip a hosted web Occurrence command ledger for now (web remains online-only);
+    keep the 256 MiB sync journal size cap; and keep SQLite migrations under
+    `apps/desktop/src-tauri/migrations/` as the single source of truth until iOS activation
+    needs a move.
+
+Platform impact: web implements item 1 and item 2 immediately in Ticket 416; desktop
+implements item 4 in Ticket 417 (and already ships items 5–7 in `0.1.21`); marketing is
+not applicable (user-guide follow-ups logged in `P-107` and `P-109`); future mobile records
+items 1–3, 5–6, 8–10 in `docs/IOS_PLAN.md` and `docs/ios-plan/*.md`. Messaging impact:
+`P-107` confirmed; `P-109` logged for web account deletion parity.

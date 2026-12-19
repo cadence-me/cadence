@@ -2791,16 +2791,30 @@ cite has not changed.
 
 ## P-107 — A Mac linked to a deleted account, and reviews that stay current
 
-- Source: Ticket 406, December 10, 2026.
+- Source: Ticket 406, December 10, 2026; texts confirmed December 19, 2026 (D42).
 - Surfaces: In-app copy (Cadence for Mac), User guide.
 - Change: two new texts on the Mac when the linked account was deleted elsewhere. The
   account panel says "Your Cadence account was deleted. This Mac stopped syncing and keeps
-  all its data." and the closed account drawer reads "Account deleted". The wording was
-  chosen in development; no specification had a rule. An open conflict review on the Mac
-  is now planned again on every sync, so it shows the current conflicts.
-- Update needed: the owner confirms or replaces the two texts; `docs/user-guide/desktop-local.md`
-  should say what a Mac does when its account is deleted elsewhere, and that a review
-  follows later changes instead of going stale.
+  all its data." and the closed account drawer reads "Account deleted". The owner confirmed
+  both texts on December 19, 2026 (D42). An open conflict review on the Mac is now planned
+  again on every sync, so it shows the current conflicts.
+- Update needed: `docs/user-guide/desktop-local.md` should say what a Mac does when its
+  account is deleted elsewhere, and that a review follows later changes instead of going
+  stale.
+- Status: logged (in-app copy confirmed D42; user guide update pending).
+
+## P-109 — Web account deletion uses DELETE confirmation and recent sign-in re-authentication
+
+- Source: Ticket 416, December 19, 2026 (D42).
+- Surfaces: In-app copy (Web Settings & Login), User guide.
+- Change: Web account deletion in Settings now asks every user to type `DELETE` (matching
+  `POST /api/account/delete` on iPhone/native) instead of their email address, and enforces
+  the 15-minute recent-sign-in rule (`AUTH-01`). When the sign-in is older than 15 minutes,
+  Settings signs the browser out locally and redirects to Login with
+  `"Sign in again before deleting this account. Cadence asks when the last sign-in was more
+  than 15 minutes ago."`, returning to `/settings#delete-account` after sign-in.
+- Update needed: update any user-guide instructions in `docs/user-guide/privacy-and-account.md`
+  that still tell web users to type their email address to delete their account.
 - Status: logged.
 
 ## P-108 — Open source no longer a headline; launch narrative revision (D41)

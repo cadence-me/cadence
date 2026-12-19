@@ -5,6 +5,12 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 
 import {
+  ACCOUNT_DELETION_REAUTH_ERROR,
+  DELETE_ACCOUNT_SETTINGS_PATH,
+} from "@/lib/auth/account-sign-in-methods";
+import { buildLoginPath } from "@/lib/auth/redirects";
+import {
+  AccountDeletionReauthRequiredError,
   accountDeletionErrorToActionState,
   deleteCurrentAccountFromFormData,
 } from "@/lib/services/account.service";
@@ -31,10 +37,19 @@ export async function deleteAccountAction(
   _previousState: AccountDeletionActionState,
   formData: FormData,
 ): Promise<AccountDeletionActionState> {
+  let needsReauth = false;
   try {
     await deleteCurrentAccountFromFormData(formData);
   } catch (error) {
-    return accountDeletionErrorToActionState(error);
+    if (error instanceof AccountDeletionReauthRequiredError) {
+      needsReauth = true;
+    } else {
+      return accountDeletionErrorToActionState(error);
+    }
+  }
+
+  if (needsReauth) {
+    redirect(buildLoginPath(DELETE_ACCOUNT_SETTINGS_PATH, ACCOUNT_DELETION_REAUTH_ERROR));
   }
 
   redirect("/login?account_deleted=1");

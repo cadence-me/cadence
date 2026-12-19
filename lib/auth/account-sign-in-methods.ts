@@ -1,5 +1,8 @@
 import type { SignInEnv, SignInMethod, SignInMethodId } from "@/lib/auth/sign-in-methods";
-import { newestSignInSeconds } from "@cadence/core/resolvers/account-deletion.resolver";
+import {
+  ACCOUNT_DELETION_API_CONFIRMATION,
+  newestSignInSeconds,
+} from "@cadence/core/resolvers/account-deletion.resolver";
 
 // Ticket 334 (D31.3): the sign-in methods of one account, and the rules for
 // adding and removing them. Pure: the service passes in the account's Supabase
@@ -176,6 +179,9 @@ export function signedInRecently(
 
 /** `/login` error key for a change refused because the last sign-in is too old. */
 export const REAUTH_REQUIRED_ERROR = "reauth_required";
+/** `/login` error key for account deletion refused because the last sign-in is too old (D42). */
+export const ACCOUNT_DELETION_REAUTH_ERROR = "delete_reauth_required";
+export const DELETE_ACCOUNT_SETTINGS_PATH = "/settings#delete-account";
 
 export type SignInMethodResult =
   | "reauth_required"
@@ -281,15 +287,10 @@ export function linkCallbackResult(input: Readonly<{
   return input.exchanged ? "added" : "add_failed";
 }
 
-const APPLE_RELAY_DOMAIN = "@privaterelay.appleid.com";
-
 /**
- * The text a person types to delete the account (Ticket 334). The address when it
- * is one they would know; `DELETE` for an account with no address or an Apple
- * Hide My Email relay address, which nobody types from memory.
+ * The text a person types to delete the account (D42, Ticket 416). Identical across
+ * web and native/API: always `DELETE`.
  */
-export function accountDeletionConfirmationText(email: string | null | undefined): string {
-  const address = email?.trim();
-  if (!address || address.toLowerCase().endsWith(APPLE_RELAY_DOMAIN)) return "DELETE";
-  return address;
+export function accountDeletionConfirmationText(_email?: string | null): string {
+  return ACCOUNT_DELETION_API_CONFIRMATION;
 }

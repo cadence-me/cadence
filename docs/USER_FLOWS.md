@@ -948,21 +948,27 @@ so the user can re-check delivery readiness. If the initial subscription check
 fails, Settings settles into a factual not-enabled state with a retry action;
 first-run setup likewise remains available instead of hanging or disappearing.
 
-Account deletion requires the signed-in user to acknowledge the export reminder
-and type the account email, or `DELETE` if no email is available. The server
-constructs and verifies the server-only service-role client first. It then
-hard-deletes the Supabase auth user, relies on database ownership cascades to
-remove hosted Cadence records, and attempts global sign-out for current-browser
-cleanup. Validation, service-role verification, and deletion failures leave the
-account and session intact so Settings can show a recoverable error. A
-post-deletion sign-out error does not turn completed deletion into a recoverable
+Account deletion requires the signed-in user to acknowledge the export reminder,
+type `DELETE` (matching `POST /api/account/delete`, D42), and have signed in
+within the last 15 minutes (`AUTH-01`). If the session's newest sign-in is older
+than 15 minutes, the server signs the browser out locally and redirects to Login
+with `delete_reauth_required` and `next=/settings#delete-account` so signing in
+again returns straight to the open Delete account drawer. Otherwise the server
+constructs and verifies the server-only service-role client first, hard-deletes
+the Supabase auth user (relying on database ownership cascades to remove hosted
+Cadence records), then runs best-effort external cleanup (Sequenzy subscriber,
+Google Calendar revocation, and Sign in with Apple revocation) and attempts
+global sign-out for current-browser cleanup. Validation, service-role
+verification, and Auth deletion failures leave the account and session intact so
+Settings can show a recoverable error. Post-deletion provider cleanup and
+sign-out errors are logged without turning completed deletion into a recoverable
 failure. On success, Login focuses and announces the `Account deleted.`
 confirmation reached by the deletion redirect. Auth deletion removes server
 session rows and refresh capability. An already-issued access-token JWT can
 remain valid until its expiry.
-The client should mirror those gates by disabling the destructive submit until
-the acknowledgement and exact typed confirmation are present; the server still
-enforces the same requirements.
+The client should mirror the export acknowledgement and `DELETE` confirmation
+gates by disabling the destructive submit until both are present; the server
+still enforces the same requirements and the 15-minute sign-in check.
 
 Do not include destructive data actions in v1 except explicit account deletion
 and dedicated BehaviorLog restore work. Restore preview is read-only; restore

@@ -228,15 +228,17 @@ and on CarPlay *(recheck)*.
 | **What needs a decision?** | "What needs a decision in Cadence?" | Count and day-grouped list of prior Unresolved items; snippet offers Open Needs decision. |
 | **Daily Brief summary** | "What's my Daily Brief in Cadence?" | When a brief is ready, reads a short summary (the teaser plus the number of proposed moves). Read-only: accepting or declining moves happens only in the app; the snippet's button opens the Brief. When no brief is ready or AI features are off, says so with the catalog notice. Needs network. |
 | **Open …** | "Open Needs decision in Cadence" | Open Timeline, Needs decision, Chat, or a specific Behavior (`OpenIntent` with a `BehaviorEntity`). |
+| **Start a period** | "Start a period in Cadence" | Prompts for a label, starts today with no last day (D35, D42). Works offline; syncs later. |
+| **End a period** | "End {label} today in Cadence" | Sets the matching active Period's last day to today (D35, D42). No remove intent, matching the MCP rule. |
 | **Export** (optional) | "Export my Cadence history" | A long-running export intent *(recheck `LongRunningIntent`)* producing a JSONL or BehaviorLog file the Shortcut can pass on. |
 
 Rules: every write intent shows a result snippet with the catalog wording, works offline
 (local write, sync later) except the Daily Brief summary, and never runs a hosted AI call
 except reading an already-built brief.
 
-Periods (D35) have no intent yet. Whether v1.0 adds "Start a period" and "End a period"
-App Shortcuts is open (`docs/IOS_PLAN.md`, Open Questions inbox, Q3). Until answered,
-Periods stay in the app.
+Periods (D35, D42) include only the two intents above in v1.0 ("Start a period in Cadence"
+and "End {label} today in Cadence"), with no remove intent and no Widget, Live Activity or
+Watch surface.
 
 ### 2.3 Spotlight
 
@@ -248,8 +250,8 @@ Periods stay in the app.
 - With Lock Screen privacy on, Spotlight still indexes (Spotlight results need an unlocked
   phone) unless the person turns indexing off.
 - Archived and ended Behaviors are removed from the index.
-- Periods are not indexed (labels such as "Sick" can be sensitive); Q3 in
-  `docs/IOS_PLAN.md` asks the owner to confirm.
+- Periods are never indexed in Spotlight (labels such as "Sick" can be sensitive; confirmed
+  by D42).
 
 ---
 
