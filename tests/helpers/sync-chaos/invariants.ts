@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { Temporal } from "@js-temporal/polyfill";
 import type { AccountSyncEntity } from "@cadence/core/resolvers/account-sync.resolver";
 
@@ -8,7 +9,18 @@ import type { AccountSyncEntity } from "@cadence/core/resolvers/account-sync.res
  * real difference away would still be caught.
  */
 export type Violation = {
-  invariant: "deadlock" | "stall" | "error-class" | "shape-drift" | "divergence" | "postgres-drift" | "sqlite-integrity" | "harness";
+  invariant:
+    | "deadlock"
+    | "stall"
+    | "error-class"
+    | "shape-drift"
+    | "divergence"
+    | "postgres-drift"
+    | "sqlite-integrity"
+    | "delta-i1"
+    | "delta-i2"
+    | "mode-divergence"
+    | "harness";
   /** The failure with ids, dates and counts masked, so equal bugs bucket together. */
   signature: string;
   detail: string;
@@ -79,6 +91,205 @@ export function compareSnapshots(stores: readonly StoreView[]): Violation[] {
   return [...buckets].sort().map(([signature, details]) => ({
     invariant: "divergence", signature, detail: `${details.length} row(s); first: ${details.slice(0, 2).join(" ;; ").slice(0, 900)}`,
   }));
+}
+
+const UUID_PATTERN = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/giu;
+const SHA256_PATTERN = /^[0-9a-f]{64}$/iu;
+const ISO_INSTANT_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/u;
+const LABEL_REFINEMENT_ROUNDS = 5;
+
+function shortHash(text: string): string {
+  return createHash("sha256").update(text).digest("hex").slice(0, 16);
+}
+
+function collectReferencedIds(value: Json, selfId: string, knownIds: ReadonlySet<string>, out: Set<string>): void {
+  if (typeof value === "string") {
+    for (const match of value.matchAll(UUID_PATTERN)) {
+      const lower = match[0].toLowerCase();
+      if (lower !== selfId && knownIds.has(lower)) out.add(lower);
+    }
+    return;
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) collectReferencedIds(item, selfId, knownIds, out);
+    return;
+  }
+  if (!isObject(value)) return;
+  for (const child of Object.values(value)) collectReferencedIds(child, selfId, knownIds, out);
+}
+
+function maskUuids(
+  value: Json,
+  options: { sortArrays?: boolean; maskHashes?: boolean; replaceUuid?: (uuid: string) => string } = {},
+): Json {
+  const { sortArrays = false, maskHashes = false, replaceUuid } = options;
+  if (typeof value === "string") {
+    if (maskHashes && SHA256_PATTERN.test(value)) return "<hash>";
+    return replaceUuid ? value.replace(UUID_PATTERN, (match) => replaceUuid(match)) : value.replace(UUID_PATTERN, "<id>");
+  }
+  if (Array.isArray(value)) {
+    const mapped = value.map((item) => maskUuids(item, options));
+    return sortArrays ? mapped.sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))) : mapped;
+  }
+  if (!isObject(value)) return value;
+  return Object.fromEntries(Object.keys(value).sort().map((key) => {
+    const child = value[key]!;
+    if (sortArrays && typeof child === "string" && ISO_INSTANT_PATTERN.test(child)) return [key, "<instant>"];
+    return [key, maskUuids(child, options)];
+  }));
+}
+
+/** Fields Postgres or connector completions fill from real wall-clock `now()`, which naturally differ between two sequential runs. */
+const SERVER_CLOCK_FIELDS = new Set([
+  "created_at",
+  "effective_at",
+  "recorded_at",
+  "completed_at",
+  "started_at",
+  "previewed_at",
+  "applied_at",
+  "status_updated_at",
+  "status_marked_at",
+  "activity_start_at",
+  "activity_end_at",
+]);
+
+/**
+ * Compares the converged end states of two separate runs (delta vs full) whose Postgres
+ * `gen_random_uuid()` ids and wall-clock `now()` timestamps differ: every kind must hold
+ * the same multiset of canonical rows once UUIDs are mapped through relationship-preserving
+ * iterative canonical labels (1-WL refinement over outgoing and incoming references), and
+ * server wall-clock fields, `import_run` hashes/summaries, and UUID tie-broken slot/schedule
+ * `sort_order` values (B35/B36) are normalized.
+ */
+export function compareModeEndStates(delta: readonly AccountSyncEntity[], full: readonly AccountSyncEntity[]): Violation[] {
+  const normalizeScheduleGraph = (value: Json): Json => {
+    if (Array.isArray(value)) return value.map(normalizeScheduleGraph);
+    if (!isObject(value)) return value;
+    const entries = Object.entries(value).map(([key, child]): [string, Json] => {
+      if ((key === "time_entries" || key === "timeEntries" || key === "schedule_graph" || key === "scheduleGraph") && Array.isArray(child)) {
+        const stripped = child.map((item) => {
+          if (!isObject(item)) return normalizeScheduleGraph(item);
+          const copy = { ...item };
+          delete copy.sort_order;
+          delete copy.sortOrder;
+          return normalizeScheduleGraph(copy);
+        });
+        return [key, stripped.sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)))];
+      }
+      return [key, normalizeScheduleGraph(child)];
+    });
+    return Object.fromEntries(entries);
+  };
+  const byKind = (entities: readonly AccountSyncEntity[]) => {
+    const prepared = entities.map((entity) => {
+      const row = canonicalRow(entity.value as Json);
+      for (const field of SERVER_CLOCK_FIELDS) {
+        if (field in row && row[field] !== null) row[field] = "<clock>";
+      }
+      if (entity.kind === "schedule_slot" || entity.kind === "schedule") delete row.sort_order;
+      return { entity, id: entity.id.toLowerCase(), baseRow: row };
+    });
+
+    const knownIds = new Set(prepared.map((item) => item.id));
+    const incomingRefs = new Map<string, { referrerId: string; referrerKind: string }[]>();
+    const initialKinds = new Map<string, string[]>();
+    for (const item of prepared) {
+      const kinds = initialKinds.get(item.id) ?? [];
+      kinds.push(item.entity.kind);
+      initialKinds.set(item.id, kinds);
+      const refs = new Set<string>();
+      collectReferencedIds(item.baseRow, item.id, knownIds, refs);
+      for (const targetId of refs) {
+        const list = incomingRefs.get(targetId) ?? [];
+        list.push({ referrerId: item.id, referrerKind: item.entity.kind });
+        incomingRefs.set(targetId, list);
+      }
+    }
+
+    const normalizeRow = (item: (typeof prepared)[number], labels: ReadonlyMap<string, string>) => {
+      const replaceUuid = (uuid: string) => {
+        const lower = uuid.toLowerCase();
+        if (lower === item.id) return "<self>";
+        return labels.get(lower) ?? "<ext>";
+      };
+      const masked = maskUuids(item.baseRow, { maskHashes: item.entity.kind === "import_run", replaceUuid }) as Record<string, Json>;
+      if (item.entity.kind === "configuration_event") {
+        if (masked.next_configuration !== undefined) masked.next_configuration = normalizeScheduleGraph(masked.next_configuration);
+        if (masked.previous_configuration !== undefined) masked.previous_configuration = normalizeScheduleGraph(masked.previous_configuration);
+      }
+      if (item.entity.kind === "import_run" && masked.dry_run_summary !== undefined) {
+        masked.dry_run_summary = maskUuids(masked.dry_run_summary, { sortArrays: true, maskHashes: true, replaceUuid });
+      }
+      return masked;
+    };
+
+    let labels = new Map<string, string>();
+    for (const [id, kinds] of initialKinds) {
+      labels.set(id, `<ref:${kinds.sort().join("+")}>`);
+    }
+
+    for (let round = 0; round < LABEL_REFINEMENT_ROUNDS; round += 1) {
+      const nextById = new Map<string, string[]>();
+      for (const item of prepared) {
+        const norm = normalizeRow(item, labels);
+        const inTags = (incomingRefs.get(item.id) ?? [])
+          .map((ref) => `${ref.referrerKind}:${labels.get(ref.referrerId) ?? "<ext>"}`)
+          .sort();
+        const tag = `${item.entity.kind}:${shortHash(JSON.stringify([item.entity.kind, norm, inTags]))}`;
+        const list = nextById.get(item.id) ?? [];
+        list.push(tag);
+        nextById.set(item.id, list);
+      }
+      const nextLabels = new Map<string, string>();
+      for (const [id, tags] of nextById) {
+        nextLabels.set(id, `<${tags.sort().join("+")}>`);
+      }
+      labels = nextLabels;
+    }
+
+    const map = new Map<string, string[]>();
+    for (const item of prepared) {
+      const list = map.get(item.entity.kind) ?? [];
+      list.push(JSON.stringify(normalizeRow(item, labels)));
+      map.set(item.entity.kind, list);
+    }
+    for (const list of map.values()) list.sort();
+    return map;
+  };
+  const left = byKind(delta);
+  const right = byKind(full);
+  const violations: Violation[] = [];
+  for (const kind of new Set([...left.keys(), ...right.keys()])) {
+    const a = left.get(kind) ?? [];
+    const b = right.get(kind) ?? [];
+    if (a.length !== b.length) {
+      violations.push({
+        invariant: "mode-divergence",
+        signature: `${kind} count differs between delta and full`,
+        detail: `${kind}: delta=${a.length}, full=${b.length}`,
+      });
+      continue;
+    }
+    for (let i = 0; i < a.length; i += 1) {
+      if (a[i] !== b[i]) {
+        const lObj = JSON.parse(a[i]!) as Record<string, unknown>;
+        const rObj = JSON.parse(b[i]!) as Record<string, unknown>;
+        const diffFields = [...new Set([...Object.keys(lObj), ...Object.keys(rObj)])]
+          .filter((k) => JSON.stringify(lObj[k]) !== JSON.stringify(rObj[k]))
+          .slice(0, 4)
+          .map((k) => `${k}: ${JSON.stringify(lObj[k])} | ${JSON.stringify(rObj[k])}`)
+          .join("; ");
+        violations.push({
+          invariant: "mode-divergence",
+          signature: `${kind} canonical row differs between delta and full`,
+          detail: `${kind}[${i}] ${diffFields.slice(0, 500)}`,
+        });
+        break;
+      }
+    }
+  }
+  return violations;
 }
 
 const SNAKE = /^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$/u;

@@ -1,7 +1,10 @@
 import { Temporal } from "@js-temporal/polyfill";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { vi } from "vitest";
-import { ACCOUNT_SYNC_CONTRACT, type AccountSyncConflict, type AccountSyncEntity } from "@cadence/core/resolvers/account-sync.resolver";
+import {
+  ACCOUNT_SYNC_CONTRACT, accountSyncRowHash, accountSyncSame, type AccountSyncConflict, type AccountSyncEntity,
+} from "@cadence/core/resolvers/account-sync.resolver";
+import type { AccountSyncContext, AccountSyncDeltaContext } from "@cadence/local-runtime/ports";
 import {
   forgetPendingAccountSyncApply, planAccountSync, portabilityEntities, synchronizeAccount, synchronizeReviewedAccount, type AccountSyncInputs,
 } from "../../../apps/desktop/src/account/account-sync";
@@ -10,6 +13,7 @@ import { ensureLocalOccurrencesFresh } from "../../../apps/desktop/src/local-gen
 import { localCommand } from "../../../apps/desktop/src/local-store";
 import { answerAccountSyncReview, runAccountSyncRound, type AccountSyncLoopOperations, type SyncStatus } from "../../../apps/desktop/src/sync-engine";
 import { HostedAccount, type HostedActor, type HostedConfig } from "./hosted";
+import type { Violation } from "./invariants";
 import { MacStore } from "./mac-store";
 import { createPrng, type Prng } from "./prng";
 import { releaseTauriBridge, tauriBridge } from "./tauri-bridge";
@@ -32,6 +36,7 @@ export type TraceEntry = {
 };
 
 export type MacName = "mac-a" | "mac-b";
+export type SyncMode = "delta" | "full";
 
 export class Mac {
   profileId = "";
@@ -71,13 +76,13 @@ export class World {
   titles = 0;
   private restoreUuid: (() => void) | null = null;
 
-  private constructor(readonly seed: string, start: Temporal.Instant) {
+  private constructor(readonly seed: string, start: Temporal.Instant, readonly mode: SyncMode) {
     this.now = start;
     this.rng = createPrng(seed);
   }
 
-  static async create(config: HostedConfig, seed: string, start: Temporal.Instant): Promise<World> {
-    const world = new World(seed, start);
+  static async create(config: HostedConfig, seed: string, start: Temporal.Instant, mode: SyncMode = "delta"): Promise<World> {
+    const world = new World(seed, start, mode);
     const ids = world.rng.fork("uuid");
     const spy = vi.spyOn(globalThis.crypto, "randomUUID").mockImplementation(() => ids.uuid());
     world.restoreUuid = () => spy.mockRestore();
@@ -141,7 +146,7 @@ export class World {
   /** The adapter calls the app's loop drives (product.tsx `accountSyncLoop`). */
   private loop(mac: Mac): AccountSyncLoopOperations<AccountSyncInputs> {
     return {
-      synchronize: () => synchronizeAccount(mac.profileId, mac.client, () => this.now.toString()),
+      synchronize: () => synchronizeAccount(mac.profileId, mac.client, () => this.now.toString(), { deltaRounds: this.mode === "delta" }),
       plan: () => planAccountSync(mac.profileId, mac.client),
       answer: (inputs, decisions) => synchronizeReviewedAccount(mac.profileId, mac.client, inputs, decisions, () => this.now.toString()),
     };
@@ -165,12 +170,26 @@ export class World {
    * The person answers every open conflict. The review lists each row with two radio
    * buttons, so one person may take one side throughout and another may mix them.
    */
-  async resolveReview(mac: Mac, rng: Prng, side?: ReviewStrategy): Promise<SyncStatus | null> {
+  async resolveReview(mac: Mac, rng: Prng, side?: ReviewStrategy, allowMixed = true): Promise<SyncStatus | null> {
     const review = mac.review;
     if (!review) return null;
     this.use(mac);
-    const strategy = side ?? rng.weighted<ReviewStrategy>([["hosted", 30], ["local", 30], ["mixed", 20], ["keep-hosted", 10], ["keep-local", 10]]);
-    const decisions = review.conflicts.map((conflict) => {
+    const strategy = side ?? rng.weighted<ReviewStrategy>(
+      allowMixed
+        ? [["hosted", 30], ["local", 30], ["mixed", 20], ["keep-hosted", 10], ["keep-local", 10]]
+        : [["hosted", 40], ["local", 40], ["keep-hosted", 10], ["keep-local", 10]],
+    );
+    // Order conflicts by stable content (not UUID) so a `mixed` review makes the same choices across delta and full runs.
+    const conflictKey = (conflict: AccountSyncConflict): string => {
+      const row = (conflict.local ?? conflict.hosted ?? conflict.baseline) as Record<string, unknown> | null;
+      const label = row
+        ? [row.title, row.name, row.local_date, row.schedule_start_time, row.start_time, row.scheduled_for, row.note]
+          .filter((value) => value !== undefined && value !== null).join("|")
+        : "";
+      return `${conflict.kind}|${label}|${conflict.reason}`;
+    };
+    const ordered = [...review.conflicts].sort((left, right) => conflictKey(left).localeCompare(conflictKey(right)) || left.id.localeCompare(right.id));
+    const decisions = ordered.map((conflict) => {
       // "keep": wherever one side shows the row as Deleted, take the side that still holds it.
       const kept = conflict.local === null && conflict.hosted !== null ? "hosted" : conflict.hosted === null && conflict.local !== null ? "local" : null;
       const choice = strategy === "mixed" ? rng.pick(["hosted", "local"] as const)
@@ -200,10 +219,106 @@ export class World {
     return portabilityEntities(await localCommand("readImportSnapshot", { profileId: mac.profileId }));
   }
 
-  async hostedEnvelope(): Promise<{ fingerprint: string; entities: AccountSyncEntity[] }> {
+  async hostedEnvelope(): Promise<{ fingerprint: string; entities: AccountSyncEntity[]; cursor?: { epoch: string; seq: number } }> {
     const { data, error } = await this.web.client.rpc("read_account_sync_snapshot", { contract: ACCOUNT_SYNC_CONTRACT } as never);
     if (error) throw new Error(`Hosted snapshot read failed: ${errorMessage(error)}`);
-    return data as unknown as { fingerprint: string; entities: AccountSyncEntity[] };
+    return data as unknown as { fingerprint: string; entities: AccountSyncEntity[]; cursor?: { epoch: string; seq: number } };
+  }
+
+  /**
+   * Ticket 410 (design §5.2): assert I1 (baseline row hashes match hosted at the cursor)
+   * and I2 (every key where local and baseline are not `same` is in `sync_local_changes`).
+   */
+  async checkDeltaInvariants(mac: Mac): Promise<Violation[]> {
+    if (!mac.linked) return [];
+    this.use(mac);
+    const deltaCtx = (await tauriBridge.invoke("auth_read_sync_delta_context", { profileId: mac.profileId })) as AccountSyncDeltaContext | null;
+    if (!deltaCtx || deltaCtx.forceFull || !deltaCtx.cursor || deltaCtx.cursor.contract !== ACCOUNT_SYNC_CONTRACT) return [];
+
+    const violations: Violation[] = [];
+    // I1: baseline row hashes match hosted for every key unchanged since the Mac's cursor.
+    const { rows: baselineHashRows } = (await tauriBridge.invoke("auth_read_sync_baseline_hashes", { profileId: mac.profileId })) as {
+      rows: [string, string, string][];
+    };
+    const hosted = await this.hostedEnvelope();
+    if (hosted.cursor && hosted.cursor.epoch === deltaCtx.cursor.epoch) {
+      if (deltaCtx.cursor.seq > hosted.cursor.seq) {
+        violations.push({
+          invariant: "delta-i1",
+          signature: `cursor exceeds hosted head on ${mac.name}`,
+          detail: `${mac.name} step ${this.step}: cursor=${deltaCtx.cursor.seq} > head=${hosted.cursor.seq}`,
+        });
+      } else {
+        const changedAfterCursor = new Set<string>();
+        let after = deltaCtx.cursor.seq;
+        let i1Comparable = true;
+        while (after < hosted.cursor.seq) {
+          const { data, error } = await this.web.client.rpc("read_account_sync_changes", {
+            p_contract: ACCOUNT_SYNC_CONTRACT, p_epoch: deltaCtx.cursor.epoch, p_after: after, p_max_rows: 5000,
+          } as never);
+          if (error) { i1Comparable = false; break; }
+          const page = data as unknown as {
+            status: string; nextCursor?: number; complete?: boolean;
+            changes?: { kind: string; id: string; seq: number }[];
+          };
+          if (page.status !== "ok") { i1Comparable = false; break; }
+          for (const change of page.changes ?? []) changedAfterCursor.add(`${change.kind}:${change.id}`);
+          if (page.complete || page.nextCursor === undefined || page.nextCursor <= after) break;
+          after = page.nextCursor;
+        }
+        if (i1Comparable) {
+          const baselineMap = new Map(baselineHashRows.map(([kind, id, hash]) => [`${kind}:${id}`, hash]));
+          const hostedMap = new Map(hosted.entities.map((entity) => [`${entity.kind}:${entity.id}`, accountSyncRowHash(entity)]));
+          for (const key of new Set([...baselineMap.keys(), ...hostedMap.keys()])) {
+            if (changedAfterCursor.has(key)) continue;
+            const bHash = baselineMap.get(key);
+            const hHash = hostedMap.get(key);
+            if (bHash !== hHash) {
+              const kind = key.slice(0, key.indexOf(":"));
+              violations.push({
+                invariant: "delta-i1",
+                signature: `${kind} baseline row hash differs on ${mac.name}`,
+                detail: `${mac.name} step ${this.step} cursor=${deltaCtx.cursor.seq} head=${hosted.cursor.seq}: ${key} baseline=${bHash ?? "missing"} hosted=${hHash ?? "missing"}`,
+              });
+              break;
+            }
+          }
+        }
+      }
+    }
+
+    // I2: every key where local and baseline are not `same` must appear in `sync_local_changes`.
+    if (deltaCtx.logKeys.length === deltaCtx.logKeyCount) {
+      const syncCtx = (await tauriBridge.invoke("auth_account_sync_context")) as AccountSyncContext | null;
+      if (!syncCtx?.baselineJson) {
+        violations.push({
+          invariant: "delta-i2",
+          signature: `missing baseline snapshot on ${mac.name}`,
+          detail: `${mac.name} step ${this.step}: delta context present but auth_account_sync_context returned no baselineJson`,
+        });
+      } else {
+        const baselineEntities = (JSON.parse(syncCtx.baselineJson) as { entities: AccountSyncEntity[] }).entities;
+        const localEntities = await this.macEntities(mac);
+        const baselineByKey = new Map(baselineEntities.map((entity) => [`${entity.kind}:${entity.id}`, entity]));
+        const localByKey = new Map(localEntities.map((entity) => [`${entity.kind}:${entity.id}`, entity]));
+        const logSet = new Set(deltaCtx.logKeys.map(([kind, id]) => `${kind}:${id}`));
+        for (const key of new Set([...baselineByKey.keys(), ...localByKey.keys()])) {
+          const left = localByKey.get(key) ?? null;
+          const right = baselineByKey.get(key) ?? null;
+          if (!accountSyncSame(left, right) && !logSet.has(key)) {
+            const kind = key.slice(0, key.indexOf(":"));
+            violations.push({
+              invariant: "delta-i2",
+              signature: `${kind} local change missing from sync_local_changes on ${mac.name}`,
+              detail: `${mac.name} step ${this.step}: ${key} differs from baseline but is absent from sync_local_changes`,
+            });
+            break;
+          }
+        }
+      }
+    }
+
+    return violations;
   }
 
   async destroy() {
