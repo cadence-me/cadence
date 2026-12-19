@@ -2438,7 +2438,7 @@
     {
       "componentId": "module.settings-row",
       "file": "components/settings/DataSettings.tsx",
-      "line": 51,
+      "line": 64,
       "route": null,
       "usageKind": "render",
       "confidence": "exact"
@@ -2446,7 +2446,7 @@
     {
       "componentId": "module.notice",
       "file": "components/settings/DataSettings.tsx",
-      "line": 54,
+      "line": 68,
       "route": null,
       "usageKind": "render",
       "confidence": "exact"
@@ -2454,7 +2454,7 @@
     {
       "componentId": "module.notice",
       "file": "components/settings/DataSettings.tsx",
-      "line": 56,
+      "line": 70,
       "route": null,
       "usageKind": "render",
       "confidence": "exact"

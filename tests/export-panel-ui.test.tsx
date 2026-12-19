@@ -48,4 +48,41 @@ describe("Account and data", () => {
     expect(loadRestore).not.toHaveBeenCalled();
     await act(() => root.unmount());
   });
+
+  it.each(["import", "restore"])("refreshes recent %s runs after each submission without replacing the form", async mode => {
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    const runs: string[] = [];
+    const started = "2026-12-19T12:00:00Z";
+    const loadImport = vi.fn(async () => ({ recentRuns: runs.map(id => ({
+      id, import_mode: "merge_preview" as const, status: "failed" as const,
+      started_at: started, completed_at: null, failure_message: id,
+    })) }));
+    const loadRestore = vi.fn(async () => ({ recentRuns: runs.map(id => ({
+      id, mode: "restore_preview", status: "failed", startedAt: started, completedAt: null, failureMessage: id,
+    })) }));
+    const action = async <S,>(state: S) => {
+      runs.push("Attempt " + (runs.length + 1));
+      return state;
+    };
+    try {
+      await act(() => root.render(<DataSettings timezone="UTC" loadImport={loadImport} loadRestore={loadRestore}
+        importAction={action} restoreAction={action} />));
+      const panel = host.querySelector("#behaviorlog-" + mode)!;
+      const row = panel.closest("details")!;
+      await act(async () => { row.open = true; row.dispatchEvent(new Event("toggle")); });
+      const form = panel.querySelector("form")!;
+      for (let i = 0; i < 2; i++) {
+        await act(async () => form.requestSubmit());
+        expect(panel.querySelector("form")).toBe(form);
+        expect(panel.textContent).toContain("Attempt 1");
+      }
+      expect(panel.textContent).toContain("Attempt 2");
+      expect(mode === "import" ? loadRestore : loadImport).not.toHaveBeenCalled();
+    } finally {
+      await act(() => root.unmount());
+      host.remove();
+    }
+  });
 });

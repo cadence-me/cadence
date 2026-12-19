@@ -110,6 +110,7 @@ Check the cited entry before acting on a row.
 
 Web and Mac share Export data, Import data and Restore data under Settings → Account and data.
 Retired the standalone screen, Markdown summary, prepared prompts and their active checks.
+Import and restore refresh Recent runs after each submission. Regression tests cover consecutive attempts and form continuity.
 Updated the interaction registry, design bench, load scenarios and public format list (D43, P-110).
 `VITEST_MAX_WORKERS=6 npm run verify`, `npm run design-system:check` and all 138 Python load tests passed.
 Synthetic Settings checks passed at 390 and 1280 pixels. No live imports, restores or native save dialogs exercised.
