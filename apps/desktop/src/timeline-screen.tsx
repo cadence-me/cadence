@@ -174,9 +174,10 @@ export function TimelineScreen({
     <MarkDetails actions={markDetailActions} timezone={timeline.timezone}>
       <div ref={rootRef} className="flex w-full flex-col">
         <h1 className="sr-only">Timeline</h1>
-        {reloadMessage ? (
-          <TimelineReloadLine result={reloadMessage === "reloading" ? null : reloadMessage} feedback={noticeText("timeline.reloading")} />
-        ) : null}
+        <TimelineReloadLine
+          result={reloadMessage && reloadMessage !== "reloading" ? reloadMessage : null}
+          feedback={reloadMessage === "reloading" ? noticeText("timeline.reloading") : null}
+        />
         {/* Advisor Phase 4 (4E, placement K): with an account, the horse sits at the top centre and the
             brief opens in the advisor's panel; a Mac with no account keeps the banner horse and no advisor. */}
         <AdvisorTimelineFrame client={dailyBriefClient?.advisor} onOpenLink={onOpenAdvisorLink} fallbackBanner={<>
@@ -201,7 +202,7 @@ export function TimelineScreen({
             </div>
           </div>
         </>} banner={(
-          <div className="w-full overflow-hidden bg-background pt-1">
+          <div className="hidden w-full overflow-hidden bg-background pt-1 lg:block">
             <img src="/brand/cadence-page-banner-lines-dots.png" width={1965} height={64} alt="" aria-hidden="true" className="block h-auto w-full" />
           </div>
         )}>

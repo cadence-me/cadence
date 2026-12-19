@@ -7,6 +7,8 @@ import {
   continuePullToRefresh,
   IDLE_PULL_TO_REFRESH_STATE,
   PULL_TO_REFRESH_THRESHOLD,
+  pullToRefreshOffset,
+  TIMELINE_RELOAD_GAP,
   releasePullToRefresh,
 } from "@/components/timeline/mobile-pull-to-refresh";
 import { continueDesktopWheelReload, IDLE_DESKTOP_WHEEL_RELOAD_STATE } from "@/lib/ui/timeline-wheel-reload";
@@ -43,6 +45,19 @@ describe("mobile Timeline pull-to-refresh", () => {
     expect(releasePullToRefresh(pulling)).toEqual({ shouldRefresh: true });
     expect(claimPullToRefreshRequest(pulling, false)).toEqual({ shouldRefresh: true, isRefreshInFlight: true });
     expect(releasePullToRefresh(IDLE_PULL_TO_REFRESH_STATE)).toEqual({ shouldRefresh: false });
+  });
+
+  it("moves the page with growing resistance and meets the open gap near the threshold", () => {
+    expect(pullToRefreshOffset(8)).toBe(0);
+    const steps = [20, 60, 100, 200, 400].map(pullToRefreshOffset);
+    expect(steps).toEqual([...steps].sort((a, b) => a - b));
+    expect(steps[4]).toBeLessThan(140);
+    expect(Math.abs(pullToRefreshOffset(PULL_TO_REFRESH_THRESHOLD) - TIMELINE_RELOAD_GAP)).toBeLessThan(8);
+  });
+
+  it("does not refresh when a long pull returns to its start", () => {
+    const long = continuePullToRefresh(topMobilePull(), { x: 120, y: 220 });
+    expect(releasePullToRefresh(continuePullToRefresh(long, { x: 120, y: 24 }))).toEqual({ shouldRefresh: false });
   });
 
   it("registers non-passive touchmove and wheel listeners so preventDefault is honored", () => {

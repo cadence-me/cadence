@@ -31,7 +31,7 @@ export function ChatScreen({
   const conversationId = target.kind === "conversation" ? target.id : undefined;
   return (
     <div className="flex w-full flex-col">
-      <div className="w-full overflow-hidden bg-background pt-1">
+      <div className="hidden w-full overflow-hidden bg-background pt-1 lg:block">
         {/* Native builds bundle this image without a Next server. */}
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src="/brand/cadence-page-banner-lines-dots.png" width={1965} height={64} alt="" aria-hidden="true" className="block h-auto w-full" />

@@ -51,6 +51,33 @@ describe("Timeline reload boundary", () => {
     expect(container.textContent).toContain("Cadence and connectors reloaded.");
   });
 
+  it("opens the gap with the finger, gallops when ready, and reloads on release", async () => {
+    let finish!: (success: boolean) => void;
+    mocks.connectors.mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
+    await act(() => root.render(<MobileTimelinePullToRefresh><main>Timeline</main></MobileTimelinePullToRefresh>));
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: 390 });
+    const main = container.querySelector("main")!;
+    const line = container.querySelector<HTMLElement>("[data-timeline-reload-line]")!;
+    const touch = (type: string, y: number) => act(async () => {
+      const event = new Event(type, { bubbles: true, cancelable: true });
+      Object.assign(event, { touches: type === "touchend" ? [] : [{ clientX: 100, clientY: y }] });
+      main.dispatchEvent(event);
+    });
+    expect(line.style.height).toBe("0px");
+    await touch("touchstart", 100);
+    await touch("touchmove", 150);
+    expect(parseFloat(line.style.height)).toBeGreaterThan(30);
+    expect(line.textContent).toContain("Pull to refresh");
+    await touch("touchmove", 220);
+    expect(line.textContent).toContain("Release to refresh");
+    await touch("touchend", 220);
+    expect(mocks.refresh).toHaveBeenCalledOnce();
+    expect(line.style.height).toBe("72px");
+    expect(line.querySelector("[data-chat-thinking]")).not.toBeNull();
+    await act(async () => { finish(true); await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(line.textContent).toContain("Cadence and connectors reloaded.");
+  });
+
   it("keeps failure honest when a connector refresh is stale", async () => {
     mocks.connectors.mockResolvedValue(false);
     await act(() => root.render(<MobileTimelinePullToRefresh><main>Timeline</main></MobileTimelinePullToRefresh>));
