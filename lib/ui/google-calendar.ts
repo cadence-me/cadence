@@ -26,6 +26,8 @@ export type GoogleCalendarAiConnectionView = CalendarConnectionView & Readonly<{
 export type GoogleCalendarAiCoordinator = Readonly<{
   getConnection: () => Promise<GoogleCalendarAiConnectionView>;
   beginConnect: () => Promise<void>;
+  /** Ticket 417 (D42): native clients that can link Google in-app expose this alongside `add_on_web`. */
+  beginAddGoogleSignIn?: () => Promise<void>;
   listCalendars: () => Promise<readonly CalendarListEntry[]>;
   savePreferences: (preferences: CalendarPreferences) => Promise<CalendarConnectionView>;
   syncFromTimeline: () => Promise<Readonly<{ view: CalendarConnectionView; hiddenCalendarsSkipped: number }>>;
@@ -35,6 +37,8 @@ export type GoogleCalendarAiCoordinator = Readonly<{
 export type GoogleCalendarCoordinator = Readonly<{
   getConnection: () => Promise<CalendarConnectionView>;
   beginConnect: () => Promise<void>;
+  /** Ticket 417 (D42): native clients that can link Google in-app expose this alongside `add_on_web`. */
+  beginAddGoogleSignIn?: () => Promise<void>;
   listCalendars: () => Promise<readonly CalendarListEntry[]>;
   savePreferences: (preferences: CalendarPreferences) => Promise<CalendarConnectionView>;
   refreshEvents: (range: CalendarEventRange, options?: Readonly<{ force?: boolean }>) => Promise<ExternalEventSnapshotV1>;
@@ -42,6 +46,26 @@ export type GoogleCalendarCoordinator = Readonly<{
   /** Optional AI MCP grant coordinator (Q3/Q6 two-grant Settings home). */
   ai?: GoogleCalendarAiCoordinator;
 }>;
+
+/** Ticket 335 (D31.5) & Ticket 417 (D42): message after adding Google as a sign-in method before Calendar. */
+export function calendarAfterGoogleSignIn(result: string | null, method: string | null): string {
+  if (result === "added" && method === "google") {
+    return "Google added as a way to sign in. Select Connect Google Calendar to give Cadence access to your calendars.";
+  }
+  if (result === "taken") {
+    return "That Google account already signs in to a different Cadence account, so Google Calendar cannot connect it here. Cadence does not merge accounts. Choose another Google account.";
+  }
+  return "Google was not added, so Google Calendar did not connect. Try again.";
+}
+
+/** Maps typed Google Calendar connect / Google sign-in add errors to user-facing text. */
+export function googleCalendarConnectError(error: unknown, fallback: string): string {
+  const code = error && typeof error === "object" && "code" in error ? (error as { code?: unknown }).code : null;
+  if (code === "reauth_required") {
+    return "Sign in again in Account settings before adding Google. Cadence asks when the last sign-in was more than 15 minutes ago.";
+  }
+  return fallback;
+}
 
 export type WebCalendarTimelineState = Readonly<{
   state: "not_loaded" | "not_configured" | "disconnected" | "no_selected_calendars" | "empty" | "ready" | "stale" | "error";

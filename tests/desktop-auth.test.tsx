@@ -4,17 +4,36 @@ import { renderToStaticMarkup } from "react-dom/server";
 import React from "react";
 import { readFileSync } from "node:fs";
 import type { Session } from "@supabase/supabase-js";
-import { accountStateFromSession, cancelDesktopAccountLink, createKeychainStorage, DESKTOP_AUTH_CALLBACK, DesktopAuth, desktopAuthRedirect, disconnectDesktopAccount, parseDesktopAuthCallback, readDesktopAuthConfig, reconnectDesktopAccount } from "../apps/desktop/src/account/auth";
+import { accountStateFromSession, cancelDesktopAccountLink, createKeychainStorage, DESKTOP_AUTH_CALLBACK, DesktopAuth, DesktopGoogleLinkError, desktopAuthRedirect, disconnectDesktopAccount, parseDesktopAuthCallback, readDesktopAuthConfig, reconnectDesktopAccount, type DesktopAccountState, type DesktopGoogleLinkEvent } from "../apps/desktop/src/account/auth";
 import { localErrorMessage } from "../apps/desktop/src/local-actions";
 import { AccountPanel } from "../apps/desktop/src/account/account-panel";
 
 // A Keychain stand-in that accepts only the item names the native layer stores and counts reads.
-const native = vi.hoisted(() => ({ items: new Map<string, string>(), names: [] as string[], opened: [] as string[], reads: 0 }));
+const native = vi.hoisted(() => ({
+  items: new Map<string, string>(),
+  names: [] as string[],
+  opened: [] as string[],
+  reads: 0,
+  metadata: null as { hostedUserId: string } | null,
+  deepLinkListener: null as ((urls: string[]) => void) | null,
+}));
+vi.mock("@tauri-apps/plugin-deep-link", () => ({
+  getCurrent: vi.fn(async () => []),
+  onOpenUrl: vi.fn(async (listener: (urls: string[]) => void) => {
+    native.deepLinkListener = listener;
+    return () => { native.deepLinkListener = null; };
+  }),
+}));
 vi.mock("@tauri-apps/api/core", () => ({
   isTauri: () => true,
-  invoke: vi.fn(async (command: string, args: { name?: string; value?: string; url?: string }) => {
+  invoke: vi.fn(async (command: string, args: { name?: string; value?: string; url?: string; hostedUserId?: string }) => {
     if (command === "auth_open_url") { native.opened.push(args.url!); return; }
-    if (!["supabase-session", "supabase-pkce", "pending-state"].includes(args.name ?? "")) throw new Error("Unexpected secure key");
+    if (command === "auth_account_metadata") return native.metadata;
+    if (command === "auth_record_account_metadata") { native.metadata = { hostedUserId: args.hostedUserId! }; return; }
+    if (command === "calendar_cache_clear" || command === "connector_cache_clear") return;
+    if (!["supabase-session", "supabase-pkce", "pending-state", "pending-calendar-state", "pending-ai-calendar-state", "pending-calendar-agent-state", "pending-outlook-calendar-attempt"].includes(args.name ?? "")) {
+      throw new Error("Unexpected secure key");
+    }
     native.names.push(args.name!);
     if (command === "auth_secret_get") { native.reads++; return native.items.get(args.name!) ?? null; }
     if (command === "auth_secret_set") { native.items.set(args.name!, args.value!); return; }
@@ -23,7 +42,16 @@ vi.mock("@tauri-apps/api/core", () => ({
   }),
 }));
 
-afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); native.items.clear(); native.names = []; native.opened = []; native.reads = 0; });
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  native.items.clear();
+  native.names = [];
+  native.opened = [];
+  native.reads = 0;
+  native.metadata = null;
+  native.deepLinkListener = null;
+});
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 const newAuth = () => new DesktopAuth({ url: "https://example.invalid", key: "synthetic-public-key" }, () => {});
 
@@ -239,5 +267,179 @@ describe("desktop auth idle", () => {
       await auth.dispose();
     }
     expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+function fakeJwt(signedInSecondsAgo: number, userId = "apple-user"): string {
+  const payload = {
+    sub: userId,
+    amr: [{ method: "oauth", timestamp: Math.floor(Date.now() / 1000) - signedInSecondsAgo }],
+  };
+  return `eyJhbGciOiJFUzI1NiJ9.${Buffer.from(JSON.stringify(payload)).toString("base64url")}.c2ln`;
+}
+
+function seedLinkedSession(input: { signedInSecondsAgo?: number; userId?: string } = {}) {
+  const userId = input.userId ?? "apple-user";
+  const session = {
+    access_token: fakeJwt(input.signedInSecondsAgo ?? 60, userId),
+    refresh_token: "synthetic-refresh",
+    expires_at: Math.floor(Date.now() / 1000) + 3600,
+    expires_in: 3600,
+    token_type: "bearer",
+    user: { id: userId, aud: "authenticated", email: "person@privaterelay.appleid.com", identities: [{ provider: "apple" }] },
+  };
+  native.items.set("supabase-session", JSON.stringify(session));
+  native.metadata = { hostedUserId: userId };
+  return session;
+}
+
+describe("desktop add Google sign-in for Calendar (Ticket 417)", () => {
+  it("preserves error_code when parsing a callback error", () => {
+    expect(
+      parseDesktopAuthCallback(
+        `${DESKTOP_AUTH_CALLBACK}?state=expected&error=server_error&error_code=identity_already_exists`,
+        "expected",
+        20_000,
+        10_000,
+      ),
+    ).toEqual({ error: "Sign-in did not complete.", errorCode: "identity_already_exists" });
+  });
+
+  it("rejects linking Google with reauth_required when the last sign-in is over 15 minutes old", async () => {
+    seedLinkedSession({ signedInSecondsAgo: 16 * 60 });
+    const fetchSpy = vi.fn();
+    vi.stubGlobal("fetch", fetchSpy);
+    const auth = newAuth();
+    try {
+      await expect(auth.beginLinkGoogle("standard")).rejects.toMatchObject({
+        name: "DesktopGoogleLinkError",
+        code: "reauth_required",
+      });
+      expect(fetchSpy).not.toHaveBeenCalled();
+      expect(native.opened).toEqual([]);
+      expect(native.items.has("supabase-session")).toBe(true);
+    } finally {
+      await auth.dispose();
+    }
+  });
+
+  it("rejects linking Google with already_added when the account already has a Google identity", async () => {
+    const session = seedLinkedSession();
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input).endsWith("/auth/v1/user")) {
+        return json({ ...session.user, identities: [{ provider: "apple" }, { provider: "google" }] });
+      }
+      throw new Error(`Unexpected fetch: ${String(input)}`);
+    }));
+    const auth = newAuth();
+    try {
+      await expect(auth.beginLinkGoogle("standard")).rejects.toBeInstanceOf(DesktopGoogleLinkError);
+      await expect(auth.beginLinkGoogle("standard")).rejects.toMatchObject({ code: "already_added" });
+      expect(native.opened).toEqual([]);
+    } finally {
+      await auth.dispose();
+    }
+  });
+
+  it("links Google via PKCE, completes the callback, keeps the linked session, and notifies Calendar", async () => {
+    const session = seedLinkedSession();
+    const states: DesktopAccountState[] = [];
+    const events: DesktopGoogleLinkEvent[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith("/auth/v1/user")) return json(session.user);
+      if (url.includes("/auth/v1/user/identities/authorize")) {
+        return json({ url: "https://accounts.google.example/link?redirect=ok" });
+      }
+      if (url.includes("/auth/v1/token?grant_type=pkce")) {
+        return json({
+          ...session,
+          user: { ...session.user, identities: [{ provider: "apple" }, { provider: "google" }] },
+        });
+      }
+      throw new Error(`Unexpected fetch: ${url}`);
+    }));
+    const auth = new DesktopAuth({ url: "https://example.invalid", key: "synthetic-public-key" }, (state) => states.push(state));
+    const unsub = auth.onGoogleLinkResult((event) => events.push(event));
+    const stop = await auth.initialize();
+    try {
+      await auth.beginLinkGoogle("ai");
+      expect(native.opened).toEqual(["https://accounts.google.example/link?redirect=ok"]);
+      const pendingState = JSON.parse(native.items.get("pending-state")!) as { state: string; purpose: string; linkTarget: string };
+      expect(pendingState.purpose).toBe("link_google");
+      expect(pendingState.linkTarget).toBe("ai");
+
+      native.deepLinkListener!([`${DESKTOP_AUTH_CALLBACK}?state=${encodeURIComponent(pendingState.state)}&code=google-link-code`]);
+      await vi.waitFor(() => expect(events).toEqual([{ accountId: "apple-user", target: "ai", result: "added" }]));
+      expect(states.at(-1)).toMatchObject({ status: "linked", userId: "apple-user" });
+      expect(native.items.has("pending-state")).toBe(false);
+    } finally {
+      unsub();
+      stop();
+      await auth.dispose();
+    }
+  });
+
+  it.each([
+    ["identity_already_exists", "taken"],
+    ["access_denied", "add_failed"],
+  ] as const)("keeps the linked session intact when the link callback returns %s", async (errorCode, expected) => {
+    const session = seedLinkedSession();
+    const states: DesktopAccountState[] = [];
+    const events: DesktopGoogleLinkEvent[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith("/auth/v1/user")) return json(session.user);
+      if (url.includes("/auth/v1/user/identities/authorize")) {
+        return json({ url: "https://accounts.google.example/link" });
+      }
+      throw new Error(`Unexpected fetch: ${url}`);
+    }));
+    const auth = new DesktopAuth({ url: "https://example.invalid", key: "synthetic-public-key" }, (state) => states.push(state));
+    const unsub = auth.onGoogleLinkResult((event) => events.push(event));
+    const stop = await auth.initialize();
+    try {
+      await auth.beginLinkGoogle("standard");
+      const pendingState = JSON.parse(native.items.get("pending-state")!) as { state: string };
+      native.deepLinkListener!([`${DESKTOP_AUTH_CALLBACK}?state=${encodeURIComponent(pendingState.state)}&error=server_error&error_code=${errorCode}`]);
+      await vi.waitFor(() => expect(events).toEqual([{ accountId: "apple-user", target: "standard", result: expected }]));
+      expect(states.at(-1)).toMatchObject({ status: "linked", userId: "apple-user" });
+      expect(native.items.has("supabase-session")).toBe(true);
+    } finally {
+      unsub();
+      stop();
+      await auth.dispose();
+    }
+  });
+
+  it("clears the local session if code exchange ever returns a different user", async () => {
+    const session = seedLinkedSession();
+    const states: DesktopAccountState[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith("/auth/v1/user")) return json(session.user);
+      if (url.includes("/auth/v1/user/identities/authorize")) {
+        return json({ url: "https://accounts.google.example/link" });
+      }
+      if (url.includes("/auth/v1/token?grant_type=pkce")) {
+        return json({
+          ...session,
+          user: { ...session.user, id: "other-user" },
+        });
+      }
+      return json({});
+    }));
+    const auth = new DesktopAuth({ url: "https://example.invalid", key: "synthetic-public-key" }, (state) => states.push(state));
+    const stop = await auth.initialize();
+    try {
+      await auth.beginLinkGoogle("standard");
+      const pendingState = JSON.parse(native.items.get("pending-state")!) as { state: string };
+      native.deepLinkListener!([`${DESKTOP_AUTH_CALLBACK}?state=${encodeURIComponent(pendingState.state)}&code=wrong-user-code`]);
+      await vi.waitFor(() => expect(states.at(-1)).toMatchObject({ status: "error", message: expect.stringContaining("Disconnect the current account") }));
+      expect(native.items.has("supabase-session")).toBe(false);
+    } finally {
+      stop();
+      await auth.dispose();
+    }
   });
 });

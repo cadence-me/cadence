@@ -267,6 +267,17 @@ browser. That page passes Turnstile, when the
 4. **Guard.** Every method finishes through one step: a session for a different
    hosted user than the linked profile is removed and refused, and local data,
    baseline and outbox stay unchanged.
+5. **Adding Google from Calendar settings (Ticket 417, D42).** For a linked Apple-only
+   or email-only account, `GET /api/google-calendar/connection` continues returning
+   `googleSignIn: "add_on_web"` for bearer callers so published `0.1.21` Macs remain safe
+   and never attempt Calendar OAuth without a Google identity. Mac builds from Ticket 417
+   onward supply `beginAddGoogleSignIn` on the Calendar coordinator, rendering the same
+   Connect button and hint as web. Clicking Connect checks the 15-minute recent-sign-in
+   bound (`AUTH-01`) and one-Google-identity limit, then runs `supabase.auth.linkIdentity`
+   for Google via PKCE to `cadence://auth/callback?state=…`. On return, `DesktopAuth`
+   exchanges the code, verifies the linked user ID matches, refreshes the panel with the
+   web-parity prompt (`calendarAfterGoogleSignIn`), and lets the next click start standard
+   Google Calendar consent.
 
 Why the browser for the email code request: CAPTCHA in Supabase Auth applies to every
 client of the project, so the request must carry a Turnstile token. The token can only
