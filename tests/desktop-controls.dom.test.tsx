@@ -277,7 +277,7 @@ describe("desktop preference and dialog side effects", () => {
     await render(<DesktopApp activeScreen="timeline" availableScreens={["timeline", "behaviors", "settings"]} conflictCount={2} onNavigate={navigate}>Content</DesktopApp>);
     const cue = button("Review 2 sync conflicts");
     expect(cue.parentElement?.className).toContain("sticky");
-    expect(cue.parentElement?.className).toContain("top-16");
+    expect(cue.parentElement?.className).toContain("top-24");
     expect(cue.parentElement?.className).toContain("z-20");
     expect(cue.className).not.toContain("fixed");
     await click(cue);

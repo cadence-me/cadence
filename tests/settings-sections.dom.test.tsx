@@ -196,7 +196,7 @@ describe("Settings page frame", () => {
     </SettingsSections>);
     const index = html.slice(html.indexOf('<nav aria-label="Settings sections"'), html.indexOf("</nav>"));
     expect([...index.matchAll(/href="(#[^"]+)"/g)].map((match) => match[1])).toEqual(["#settings-general", "#settings-connections", "#settings-planning", "#settings-account"]);
-    expect(index).toContain("sticky top-16");
+    expect(index).toContain("sticky top-24");
     expect(html).toContain('<h2 id="settings-account-title" class="border-b border-line pb-4 text-2xl leading-tight">Account and data</h2>');
     const footer = html.slice(html.indexOf("<footer"));
     expect([...footer.matchAll(/href="(\/[^"]+)"/g)].map((match) => match[1])).toEqual(["/privacy", "/terms", "/trust"]);

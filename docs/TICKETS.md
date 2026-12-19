@@ -22013,6 +22013,44 @@ Verification: `npm run verify` passed.
 
 ---
 
+## Ticket 419: Phone top bar with the menu on the left and the agent in the centre
+
+Status: in_progress. December 19, 2026. Owner request (`docs/DECISIONS.md`, 2026-12-19). Under
+1024px, `MobileTopBar` replaces the logo header on the web and the Mac. Timeline and Chat put
+their live avatar in it through `MobileAgentPortal`. Sticky offsets below the bar move from 4rem
+to 6rem. The closed drawer's backdrop is now `invisible`, so it no longer covers the page for
+element pickers.
+
+| Platform | Impact |
+| --- | --- |
+| Web | New top bar under 1024px; the wave line is centred on the horse at every width. |
+| Desktop | Same bar in a narrow window, with no avatar on a Mac with no account. Ships in the next release; not checked on an installed build. |
+| Marketing | None. |
+| Future mobile | The native top bar should follow this layout. |
+
+Messaging impact: `P-111`.
+
+Rules: none new.
+
+---
+
+## Ticket 420: Pull to refresh moves the page and shows the galloping horse
+
+Status: in_progress. December 19, 2026. Owner request. `TimelineReloadLine` is now a gap above
+the page, in place of a floating box that sat partly behind the top bar. The finger threshold
+goes from 72px to 100px, because the page now moves with resistance. Success feedback shows for
+1.4 s and failures for 2.4 s.
+
+| Platform | Impact |
+| --- | --- |
+| Web | Pull and wheel reloads open the gap with the horse. |
+| Desktop | Wheel and Refresh reloads open the same gap. Ships in the next release; not checked on an installed build. |
+| Marketing | None. |
+| Future mobile | Native pull to refresh should use the same horse. |
+
+Messaging impact: none. The words are unchanged.
+
+Rules: none new.
 ## Ticket 416: Pre-iOS program owner decisions (D42) and account deletion parity
 
 Status: complete. December 19, 2026. Records all owner decisions on the Pre-iOS foundation program open questions (`docs/DECISIONS.md` D42, resolving `docs/qa/2026-12-14-pre-ios-foundation-report.md` §7, `docs/IOS_PLAN.md` Q3 & Q4, and `docs/plans/2026-12-10-incremental-delta-sync.md` §11 & §12) and implements the web/API account deletion parity changes directed in D42:

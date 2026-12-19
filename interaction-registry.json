@@ -2349,10 +2349,10 @@
       "triggers": [
         {
           "kind": "activate",
-          "control": "Cadence brand link"
+          "control": "Cadence brand link, or the agent avatar in the mobile top bar outside Timeline and Chat"
         }
       ],
-      "availability": "Available in the desktop rail, mobile header, and mobile drawer.",
+      "availability": "Brand link in the desktop rail and mobile drawer. Agent avatar in the mobile top bar; not on a Mac with no account.",
       "success_result": "Navigates to /timeline and closes or expands the relevant navigation shell state.",
       "failure_result": "Normal navigation failure behavior applies.",
       "effects": [
@@ -2640,6 +2640,7 @@
       "risk": "low",
       "confirmation": "none",
       "implementation": [
+        "components/layout/MobileTopBar.tsx",
         "components/layout/AppShell.tsx",
         "apps/desktop/src/desktop-app.tsx"
       ],
@@ -18482,7 +18483,7 @@
       "triggers": [
         {
           "kind": "activate",
-          "control": "The horse at the top centre of the Timeline (Advisor or Advisor · 1 new)"
+          "control": "The horse at the top centre of the Timeline (in the sticky top bar under 1024px), or its speech pill"
         },
         {
           "kind": "activate",

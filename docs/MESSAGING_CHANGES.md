@@ -2824,4 +2824,13 @@ cite has not changed.
 - Change: Account and data replaces Export & Import. Cadence offers four file
   formats. The manual Markdown summary and prepared prompts have retired.
 - Update needed: use Settings and the four formats in future screenshots and listings.
+
+## P-111 — The advisor in the phone top bar
+
+- Source: Ticket 419, December 19, 2026.
+- Surfaces: User guide, screenshots of the phone layout.
+- Change: on phones the menu button is at the top left, the advisor is at the top centre and
+  stays in view, and the logo is only in the menu.
+- Update needed: `docs/user-guide/timeline.md` should say where the advisor sits on phones and
+  on wide screens; replace phone screenshots that show the old header.
 - Status: logged.

@@ -11,7 +11,6 @@ import {
   ListChecks,
   LogIn,
   LogOut,
-  Menu,
   Settings,
   X,
   type LucideIcon,
@@ -26,6 +25,12 @@ import {
   DockableSidebar,
   useDockableSidebar,
 } from "@/components/layout/DockableSidebar";
+import { AdvisorAvatar } from "@/components/advisor/AdvisorAvatar";
+import {
+  MOBILE_AGENT_CLASS,
+  MOBILE_AGENT_SIZE,
+  MobileTopBar,
+} from "@/components/layout/MobileTopBar";
 import { WebRuntimeProvider } from "@/components/layout/WebRuntimeProvider";
 import {
   ChatNavRecents,
@@ -374,7 +379,7 @@ export function AppShell({
   defaultMobileNavOpen?: boolean;
   /** Advisor plan 4D bench: an extra line under the primary navigation (both sidebars). */
   navAccessory?: (isCollapsed: boolean) => React.ReactNode;
-  /** Advisor plan 4D bench: an extra control in the mobile header, left of the menu button. */
+  /** Advisor plan 4D bench: an extra control at the right of the mobile top bar. */
   mobileHeaderAccessory?: React.ReactNode;
 }>) {
   const pathname = usePathname();
@@ -625,43 +630,31 @@ export function AppShell({
 
   return (
     <div className="min-h-dvh bg-background text-foreground">
-      <header className={["sticky top-0 z-40 grid h-16 bg-card lg:hidden", mobileHeaderAccessory ? "grid-cols-[minmax(0,1fr)_auto_4rem]" : "grid-cols-[minmax(0,1fr)_4rem]"].join(" ")}>
-        <Link
-          href={DEFAULT_APP_ROUTE}
-          aria-label="Open Timeline"
-          onClick={handleMobileBrandNavigate}
-          className="grid h-16 min-w-0 grid-cols-[4rem_1fr] items-center text-left transition-opacity duration-150 ease-out hover:opacity-70 active:opacity-70 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
-        >
-          <span className="flex h-16 w-16 items-center justify-center">
-            <BrandMark />
-          </span>
-          <span className="truncate text-lg">Cadence</span>
-        </Link>
-        {mobileHeaderAccessory}
-        <button
-          type="button"
-          aria-label="Open navigation"
-          aria-expanded={isMobileOpen}
-          aria-controls="mobile-navigation"
-          onClick={(event) => { event.currentTarget.focus(); setIsMobileOpen(true); }}
-          className="flex h-16 w-16 items-center justify-center transition-colors hover:bg-surface focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
-        >
-          <Menu aria-hidden="true" className="h-4 w-4" strokeWidth={2} />
-        </button>
-        <span
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-x-0 bottom-0 h-px bg-line transition-opacity duration-150 ease-out motion-reduce:transition-none"
-          style={{ opacity: mobileHeaderBorderOpacity }}
-        />
-      </header>
+      <MobileTopBar
+        menuOpen={isMobileOpen}
+        menuId="mobile-navigation"
+        onOpenMenu={() => setIsMobileOpen(true)}
+        dividerOpacity={mobileHeaderBorderOpacity}
+        accessory={mobileHeaderAccessory}
+        agent={
+          <Link
+            href={DEFAULT_APP_ROUTE}
+            aria-label="Open Timeline"
+            onClick={handleMobileBrandNavigate}
+            className={MOBILE_AGENT_CLASS}
+          >
+            <AdvisorAvatar size={MOBILE_AGENT_SIZE} />
+          </Link>
+        }
+      />
 
       <div>
         <div
           aria-hidden="true"
           onClick={closeMobileNav}
           className={[
-            "fixed inset-0 z-[70] bg-foreground/25 transition-opacity duration-200 ease-out motion-reduce:transition-none lg:hidden",
-            isMobileOpen ? "opacity-100" : "pointer-events-none opacity-0",
+            "fixed inset-0 z-[70] bg-foreground/25 transition-[opacity,visibility] duration-200 ease-out motion-reduce:transition-none lg:hidden",
+            isMobileOpen ? "visible opacity-100" : "pointer-events-none invisible opacity-0",
           ].join(" ")}
         />
 

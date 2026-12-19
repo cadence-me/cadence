@@ -106,6 +106,14 @@ Check the cited entry before acting on a row.
 
 ## Recent entries
 
+## Ticket 420 in progress: pull to refresh moves the page — December 19, 2026
+
+Owner request. The Timeline follows the finger and opens a gap with the galloping horse while it reloads, on the web and the Mac (`components/timeline/TimelineReloadLine.tsx`). Remaining: merge, a check on a real phone and an installed Mac build.
+
+## Ticket 419 in progress: phone top bar with the agent in the centre — December 19, 2026
+
+Owner request. Under 1024px the web and the Mac's narrow window share `components/layout/MobileTopBar.tsx`: menu on the left, 72px advisor avatar in the centre on the wave line, no logo. Remaining: merge, and a check on an installed Mac build.
+
 ## Ticket 418 complete — December 19, 2026
 
 Web and Mac share Export data, Import data and Restore data under Settings → Account and data.

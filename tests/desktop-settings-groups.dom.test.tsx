@@ -84,7 +84,7 @@ describe("desktop Settings groups (Ticket 302)", () => {
       ["General", "#settings-general"], ["Connections", "#settings-connections"], ["Planning", "#settings-planning"],
       ["Account", "#settings-account"], ["Mac", "#settings-mac"],
     ]);
-    expect(index.className).toContain("sticky top-16");
+    expect(index.className).toContain("sticky top-24");
     expect([...container.querySelectorAll("h2")].map((heading) => heading.textContent))
       .toEqual(["General", "Connections", "Planning", "Account and data", "This Mac"]);
   });
@@ -125,8 +125,8 @@ describe("desktop Settings groups (Ticket 302)", () => {
     await render({ shellCue: true, accountState: { text: "2 sync conflicts to review", attention: true, on: true },
       accountControls: <section id="account-conflicts"><p>Review conflicts</p></section> });
     expect(drawer("Cadence account").querySelector("details")?.open).toBe(true);
-    expect(container.querySelector('nav[aria-label="Settings sections"]')?.className).toContain("sticky top-32");
-    expect(group("settings-general").className).toContain("scroll-mt-48");
+    expect(container.querySelector('nav[aria-label="Settings sections"]')?.className).toContain("sticky top-40");
+    expect(group("settings-general").className).toContain("scroll-mt-56");
   });
 
   it.each([

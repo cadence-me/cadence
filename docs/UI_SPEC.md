@@ -46,12 +46,16 @@ in expanded, collapsed, and narrow navigation. Local mode keeps Local profile.
 Desktop disconnect remains in Settings with Keep a local copy and Remove account
 data choices; the web-only Sign out POST control does not apply to desktop.
 
-On mobile, do not use the collapsed rail. Use a sticky 64px top header that
-opens a left drawer. At the top of a page, the header does not draw a bottom
+On mobile, do not use the collapsed rail. Use a sticky 96px top bar
+(`components/layout/MobileTopBar.tsx`, shared with the Mac's narrow window): the menu
+button in a 44px circle on the left, and the 72px agent avatar in the centre (16px above it, 8px below), centred on
+the wave line that runs across the bar. The logo is not in the bar. The avatar opens the
+advisor on Timeline, shows the reply state on Chat, and links to `/timeline` elsewhere. A
+Mac with no account shows no avatar. The menu button opens a left drawer. At the top of a page, the header does not draw a bottom
 divider; as the page scrolls, a 1px Ash Line divider fades in over the first
 short scroll distance so sticky-header separation appears only when content is
-moving underneath it. The Cadence mark and name in the sticky header and drawer
-header link to `/timeline`; the hamburger button remains the drawer opener. The
+moving underneath it. The Cadence mark and name in the drawer
+header link to `/timeline`. The
 brand link uses a 70% opacity state on hover and press. The drawer is 60vw wide,
 max 60vw, and closes from its backdrop, Escape, the close button, navigation, or
 a left swipe. Opening from the first 20px viewport edge is supported. While
@@ -430,7 +434,8 @@ feed down while required launch setup items remain incomplete.
 
 On mobile, a downward pull that starts while the Timeline is already at its
 top should refresh the current Timeline data after the user crosses and
-releases a clear pull threshold. One completed pull should cause one refresh.
+releases a clear pull threshold. The page moves down with the finger and shows the
+galloping horse in the gap while the reload runs. One completed pull should cause one refresh.
 Short, horizontal, or below-the-top drags should preserve normal scrolling and
 must not refresh or mutate an occurrence. This is an online refresh interaction,
 not offline/PWA caching or an offline mutation queue. Desktop upward overscroll
