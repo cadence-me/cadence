@@ -3630,3 +3630,22 @@ Periods (D35), tracked time (D34) and sign-in (D31) as claims; and alongside Beh
 Platform impact: web, desktop and future mobile, none (no product change). Marketing:
 the narrative revision; the site rewrite follows under Ticket 246. Messaging impact:
 P-108.
+## 2026-12-19: Service-role functions for Apple notifications and sync tombstone purge (Tickets 404 and 410)
+
+The owner said yes on December 19, 2026 (in chat, answering Ticket 411 handoff report §7 item 10)
+to pushing the migrations that grant `execute` to `service_role` on three functions:
+
+- `public.apple_sign_in_forget_subject_tokens` and `public.apple_sign_in_receive_notification`
+  in `20261210174800_apple_sign_in_notification_receipts.sql` (Ticket 404), so verified Apple
+  `consent-revoked` and `account-delete` notices forget the kept refresh token once.
+- `public.purge_account_sync_tombstones(integer)` in `20261213120000_account_sync_change_index.sql`
+  (Ticket 410 Part A), so the daily `/api/occurrences/sync` maintenance route purges sync
+  tombstones older than 90 days in batches.
+
+The 2026-11-10 standing approval excludes grants to `service_role`, and the merged migration
+files cannot carry a dated approval line in their headers (`migrations:check`). This entry
+records the explicit owner approval for these three functions only. The push still verifies
+RLS and reads back the grants afterwards.
+
+Platform impact: web hosted database only. Desktop, marketing and future mobile: not
+applicable. Messaging impact: none.

@@ -22022,3 +22022,22 @@ Messaging impact: none. No person-visible string.
 Rules: none new (`docs/RULES_REGISTER.md` untouched).
 
 Verification: `tests/sync-delta-scenarios.sim.test.ts` 12/12 passed; all 13 `tests/sync-known-bugs.*.sim.test.ts` files 65/65 passed in `delta` mode and 65/65 passed in `full` mode; `--seeds 0-29 --mode both` 30/30 converged (0 `mode-divergence`, 0 `delta-i1`, 0 `delta-i2`, 0 `divergence`, re-verified after relationship-preserving canonical UUID labeling); `tests/sync-chaos-runner.test.mjs` + `tests/sync-chaos-invariants.test.ts` 9/9 passed; Wave 5 500-seed gate (`--seeds 0-499 --mode delta`, run in five 100-seed batches) 498/500 converged on first pass (seeds 80 and 363 hit transient local Kong gateway 502s and both converged 1/1 when replayed alone -> 500/500 converged, 0 `divergence`, 0 `delta-i1`, 0 `delta-i2`, 0 `stall`, 0 `deadlock`, 0 `error-class`, 0 `sqlite-integrity`; 42,025 steps, 28,448 actions, 25,013 syncs, 1,604 injected faults, 1,787 conflict reviews, 1,066,711 requests; rounds: 12,365 `delta:current`, 8,869 `full:working_set_large`, 1,613 `delta:failed`, 632 `full:no_cursor`, 246 `full:force_full`, 108 `full:local_finish_refused`, 68 `delta:conflict`, 31 `full:planner_error`); `npm run desktop:contract:test` (6 files, 102 passed, 1 skipped), `npm run desktop:native:test` (254 passed), `npm run local -- rehearse` (12 phases in 82.0 s), `npm run local:mcp -- smoke` (30/30 tools, 5/5 probes, 3.6 s), `npm run public-source:check` (clean clone without local `refs/t3/*`, 2,689 tracked text files, 0 findings), and `npm run verify` passed.
+
+---
+
+## Ticket 411: Pre-iOS foundation program handoff report
+
+Status: complete. December 19, 2026. Wave 5 close-out record for the Pre-iOS foundation program (`docs/qa/2026-12-14-pre-ios-foundation-report.md`). Records every ticket minted (Tickets 398–412, 414), the B1–B38 disposition (with B39 deferred to the owner's UI pass), `IOS-190a`–`IOS-190f` status, full `sync:chaos` convergence history through the Wave 5 500-seed delta gate, the complete Wave 5 verification suite, the six hosted migrations awaiting the owner's push, every open owner question, remaining items before M0/M1 Xcode activation, and verified open follow-ups on `main`.
+
+| Platform | Impact |
+| --- | --- |
+| Web | None (records only). |
+| Desktop | None (records only). |
+| Marketing | None (records only). |
+| Future mobile | None (records only; summarizes readiness before M0/M1 activation). |
+
+Messaging impact: none.
+
+Rules: none new.
+
+Verification: `npm run verify` passed.
