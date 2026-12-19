@@ -93,57 +93,24 @@ These rules keep every-other-day refreshes automatic and low-noise:
 
 ## 4. Open Questions Inbox
 
-**Current open product questions: 2.**
-
-### Q3. Periods on Siri, Shortcuts and Spotlight (opened 2026-11-27)
-
-- **Web change:** Periods (D35, Tickets 367–373, live on web November 26, 2026). The
-  person labels a range of days for the whole account, such as "Sick". Chat and MCP
-  clients can create, edit and end a Period, but not remove one.
-- **iOS surface:** Siri, App Shortcuts and Spotlight. The locked v1.0 Siri set (Section
-  2, item 4) predates Periods and does not name them.
-- **Options:**
-  1. **Add two intents, index nothing (recommended).** "Start a period in Cadence"
-     (asks for a label, starts today, no last day) and "End {label} today in Cadence".
-     No remove intent, matching the MCP rule. Spotlight never indexes Period labels,
-     because labels such as "Sick" can be sensitive. No Widget, Live Activity or Watch
-     surface.
-  2. **App only in v1.0.** Periods work only inside the Timeline and Behaviors screens.
-     Siri and Shortcuts add them later, if asked.
-  3. **Full set.** Option 1 plus a "What periods are active?" query and Spotlight
-     results for Period labels.
-- **Until answered:** the blueprint follows option 2 (`ios-plan/02-iphone-native.md`,
-  Section 2.2).
-
-### Q4. In-app account deletion on iPhone: confirmation and Apple notices (opened 2026-12-12)
-
-- **Web change:** Ticket 404 (December 10, 2026) added `POST /api/account/delete`, the
-  hosted deletion a native app calls (App Store guideline 5.1.1(v)), and an endpoint for
-  Sign in with Apple server notifications. Ticket 404 lists these as open owner questions
-  (1 and 3); no decision is recorded.
-- **iOS surface:** the required in-app deletion flow and Sign in with Apple (App Store
-  compliance: auth and deletion).
-- **Options:**
-  1. **Type `DELETE` on iPhone, forget the token only (recommended).** The iPhone asks
-     for `DELETE`, as the API does, because relay addresses make the email address
-     unreliable to type. When Apple reports `account-delete` or `consent-revoked`,
-     Cadence forgets the kept token and changes nothing else; the person can still
-     delete the account in Settings.
-  2. **Match the web exactly.** The iPhone asks for the account's email address (or
-     `DELETE` for relay and address-less accounts), and the API changes to accept the
-     same.
-  3. **Option 1, and delete Apple-only accounts on Apple's notice.** When Apple was the
-     only sign-in method, an `account-delete` notice deletes the Cadence account too.
-- **Until answered:** the blueprint follows option 1 (`ios-plan/04-accounts-sync-offline.md`,
-  Section 4), which is what Ticket 404 built.
+**Current open product questions: 0.**
 
 ### Resolved
 
-All 19 prior open decisions from the October/November
-18 plan—plus the two Mac/iOS App Store identifier questions (Q1: separate iPhone/Watch
-`app.cadence.ios` and Mac `app.cadence.desktop` listings; Q2: one shared
-`app.cadence.desktop` bundle ID across both Mac channels)—were resolved on November 25,
-2026 (`docs/DECISIONS.md`) or assigned to engineering evaluation at activation (`IOS-189`).
+- **Q3. Periods on Siri, Shortcuts and Spotlight (resolved 2026-12-19, D42):** Option 1 —
+  v1.0 adds two Siri/Shortcuts intents (*"Start a period in Cadence"* and *"End {label}
+  today in Cadence"*), no remove intent (matching MCP), and Spotlight never indexes Period
+  labels (`ios-plan/02-iphone-native.md`, Sections 2.2–2.3).
+- **Q4. In-app account deletion on iPhone: confirmation and Apple notices (resolved 2026-12-19, D42):**
+  Both web and iPhone/API require typing `DELETE` and a sign-in within the last 15 minutes
+  (`AUTH-01`); Sequenzy subscriber cleanup runs best-effort after Auth deletion; Apple
+  `consent-revoked` and `account-delete` server notifications forget the kept refresh token
+  only (`ios-plan/04-accounts-sync-offline.md`, Section 4).
+- All 19 prior open decisions from the October/November 18 plan—plus the two Mac/iOS App
+  Store identifier questions (Q1: separate iPhone/Watch `app.cadence.ios` and Mac
+  `app.cadence.desktop` listings; Q2: one shared `app.cadence.desktop` bundle ID across
+  both Mac channels)—were resolved on November 25, 2026 (`docs/DECISIONS.md`) or assigned
+  to engineering evaluation at activation (`IOS-189`).
 
 Non-code owner action items that can be started anytime before activation (not blocking
 planning) are tracked in [06-app-store-readiness.md](ios-plan/06-app-store-readiness.md):
