@@ -5,6 +5,7 @@ import { clearTravelSession } from "@/lib/ui/travel";
 import {
   DESKTOP_APPLE_TOKEN_ROUTE, DESKTOP_AUTH_CALLBACK, EMAIL_CODE_SENT_PARAM, desktopEmailPageUrl,
 } from "@/lib/auth/desktop-sign-in";
+import { signedInRecently } from "@/lib/auth/account-sign-in-methods";
 import { EMAIL_SIGN_IN_CODE_LENGTH, EMAIL_SIGN_IN_TTL_SECONDS, normalizeEmailAddress, normalizeEmailCode } from "@/lib/auth/email-sign-in";
 import type { DesktopSignInMethodId } from "./sign-in-methods";
 export * from "./sign-in-methods";
@@ -21,8 +22,29 @@ export { DESKTOP_AUTH_CALLBACK };
 const MAX_FLOW_AGE_MS = 5 * 60_000;
 const MAX_EMAIL_FLOW_AGE_MS = EMAIL_SIGN_IN_TTL_SECONDS * 1000;
 const STATE_KEY = "pending-state";
+export type DesktopGoogleLinkTarget = "standard" | "ai";
+export type DesktopGoogleLinkResult = "added" | "taken" | "add_failed";
+export type DesktopGoogleLinkEvent = Readonly<{
+  accountId: string;
+  target: DesktopGoogleLinkTarget;
+  result: DesktopGoogleLinkResult;
+}>;
+export class DesktopGoogleLinkError extends Error {
+  constructor(readonly code: "reauth_required" | "already_added") {
+    super(code);
+    this.name = "DesktopGoogleLinkError";
+  }
+}
 /** `method` is absent in flows saved by builds before Ticket 336; they were Google. */
-type Pending = { state: string; createdAt: number; method?: DesktopSignInMethodId; email?: string };
+type Pending = {
+  state: string;
+  createdAt: number;
+  method?: DesktopSignInMethodId;
+  email?: string;
+  purpose?: "sign_in" | "link_google";
+  linkTarget?: DesktopGoogleLinkTarget;
+  expectedUserId?: string;
+};
 
 export type DesktopAccountState =
   | { status: "local" }
@@ -33,6 +55,7 @@ export type DesktopAccountState =
 
 const DIFFERENT_ACCOUNT = "Disconnect the current account before signing in with a different account.";
 const CODE_REJECTED = "That code did not work. It may be mistyped, used or more than an hour old. Check it, or send a new code.";
+const REAUTH_FOR_GOOGLE_LINK = "Sign in again before adding Google. Cadence asks when the last sign-in was more than 15 minutes ago.";
 
 type SecureStorage = {
   getItem(key: string): Promise<string | null>;
@@ -111,16 +134,36 @@ export function readDesktopAuthConfig(env: DesktopAuthEnv = {
 }
 
 export function parseDesktopAuthCallback(value: string, expectedState: string, now: number, createdAt: number, maxAgeMs = MAX_FLOW_AGE_MS):
-  { code: string } | { error: string } {
+  { code: string } | { error: string; errorCode?: string } {
   let url: URL;
   try { url = new URL(value); } catch { return { error: "Cadence received an invalid authentication callback." }; }
   if (`${url.protocol}//${url.host}${url.pathname}` !== DESKTOP_AUTH_CALLBACK) return { error: "Cadence ignored an unknown authentication callback." };
   if (now - createdAt > maxAgeMs || now < createdAt) return { error: "This sign-in request expired. Start again." };
   if (url.searchParams.get("state") !== expectedState) return { error: "Cadence rejected an authentication callback with the wrong state." };
-  const providerError = url.searchParams.get("error_description") || url.searchParams.get("error");
-  if (providerError) return { error: providerError === "access_denied" ? "Sign-in was cancelled or denied." : "Sign-in did not complete." };
+  const errorCode = url.searchParams.get("error_code") || undefined;
+  const providerError = url.searchParams.get("error_description") || url.searchParams.get("error") || errorCode;
+  if (providerError) {
+    return {
+      error: providerError === "access_denied" ? "Sign-in was cancelled or denied." : "Sign-in did not complete.",
+      ...(errorCode ? { errorCode } : {}),
+    };
+  }
   const code = url.searchParams.get("code");
   return code ? { code } : { error: "The authentication callback did not contain a code." };
+}
+
+function decodeJwtPayload(token: string): unknown {
+  try {
+    const part = token.split(".")[1];
+    if (!part) return null;
+    const base64 = part.replaceAll("-", "+").replaceAll("_", "/");
+    const padded = base64.padEnd(Math.ceil(base64.length / 4) * 4, "=");
+    const binary = atob(padded);
+    const bytes = Uint8Array.from(binary, (char) => char.charCodeAt(0));
+    return JSON.parse(new TextDecoder().decode(bytes));
+  } catch {
+    return null;
+  }
 }
 
 function emailFlowExpired(flow: Pending, now: number): boolean {
@@ -155,6 +198,7 @@ function client(config: { url: string; key: string }): SupabaseClient {
 export class DesktopAuth {
   private readonly supabase: SupabaseClient;
   private readonly changed: (state: DesktopAccountState) => void;
+  private readonly googleLinkListeners = new Set<(event: DesktopGoogleLinkEvent) => void>();
   private current: DesktopAccountState | null = null;
   constructor(config: { url: string; key: string }, changed: (state: DesktopAccountState) => void,
     private readonly disconnectChatGpt: () => Promise<unknown> = () => invoke("chatgpt_disconnect"),
@@ -163,6 +207,15 @@ export class DesktopAuth {
     private readonly fetcher: typeof fetch = (input, init) => fetch(input, init)) {
     this.supabase = client(config);
     this.changed = (state) => { this.current = state; changed(state); };
+  }
+
+  onGoogleLinkResult(listener: (event: DesktopGoogleLinkEvent) => void): () => void {
+    this.googleLinkListeners.add(listener);
+    return () => { this.googleLinkListeners.delete(listener); };
+  }
+
+  private emitGoogleLinkResult(event: DesktopGoogleLinkEvent): void {
+    for (const listener of this.googleLinkListeners) listener(event);
   }
 
   async initialize(): Promise<() => void> {
@@ -203,6 +256,59 @@ export class DesktopAuth {
     if (error || !data.url) { await this.cancel(); throw new Error("Sign-in could not start."); }
     await invoke("auth_open_url", { url: data.url });
     this.changed({ status: "waiting", method });
+  }
+
+  /**
+   * Ticket 417 (D42): add Google as a sign-in method on a linked Apple/email-only Mac
+   * account so Google Calendar can connect directly from Mac Settings (web parity).
+   * Enforces AUTH-01 (sign-in within 15 minutes) and one-Google-identity-per-account.
+   */
+  async beginLinkGoogle(target: DesktopGoogleLinkTarget = "standard"): Promise<void> {
+    const { data: current } = await this.supabase.auth.getSession();
+    const session = current.session;
+    if (!session) throw new Error("Sign in before adding Google.");
+    const claims = decodeJwtPayload(session.access_token);
+    if (!signedInRecently(claims, Math.floor(Date.now() / 1000))) {
+      // Clear only the local auth session (keeping SQLite, account metadata and sync
+      // baseline intact) so AccountPanel renders the sign-in controls for same-account
+      // re-authentication, mirroring web's `endSessionForRecentSignIn`.
+      await reconnectDesktopAccount(
+        () => this.clearLocalSession(),
+        async () => { this.changed({ status: "error", message: REAUTH_FOR_GOOGLE_LINK }); },
+      );
+      throw new DesktopGoogleLinkError("reauth_required");
+    }
+    const { data: userData, error: userError } = await this.supabase.auth.getUser();
+    if (userError || !userData.user || userData.user.id !== session.user.id) {
+      throw new Error("Sign in before adding Google.");
+    }
+    if ((userData.user.identities ?? []).some((identity) => identity.provider === "google")) {
+      throw new DesktopGoogleLinkError("already_added");
+    }
+    const state = crypto.randomUUID();
+    await pending("get", {
+      state,
+      createdAt: Date.now(),
+      method: "google",
+      purpose: "link_google",
+      linkTarget: target,
+      expectedUserId: session.user.id,
+    });
+    const redirectTo = desktopAuthRedirect(state);
+    const { data, error } = await this.supabase.auth.linkIdentity({
+      provider: "google",
+      options: { redirectTo, skipBrowserRedirect: true },
+    });
+    if (error || !data?.url) {
+      await Promise.all([pending("remove"), invoke("auth_secret_remove", { name: "supabase-pkce" })]);
+      throw new Error("Google sign-in could not start.");
+    }
+    try {
+      await invoke("auth_open_url", { url: data.url });
+    } catch (openError) {
+      await Promise.all([pending("remove"), invoke("auth_secret_remove", { name: "supabase-pkce" })]);
+      throw openError;
+    }
   }
 
   /**
@@ -311,6 +417,10 @@ export class DesktopAuth {
     }
     const result = parseDesktopAuthCallback(value, flow.state, Date.now(), flow.createdAt);
     await pending("remove"); // Consume before exchange. Supabase authorization codes are single-use.
+    if (flow.purpose === "link_google") {
+      await this.completeLinkGoogle(flow, result);
+      return;
+    }
     if ("error" in result) { await invoke("auth_secret_remove", { name: "supabase-pkce" }); this.rejectCallback(result.error); return; }
     const current = await this.supabase.auth.getSession();
     if (current.data.session) {
@@ -323,6 +433,40 @@ export class DesktopAuth {
     if (error || !data.session) { this.changed({ status: "error", message: "Sign-in could not be completed. Start again." }); return; }
     if (!(await this.finishSignIn(data.session, metadata))) return;
     if (flow.method === "apple") await this.handOverAppleToken(data.session);
+  }
+
+  private async completeLinkGoogle(
+    flow: Pending,
+    result: { code: string } | { error: string; errorCode?: string },
+  ): Promise<void> {
+    const target: DesktopGoogleLinkTarget = flow.linkTarget === "ai" ? "ai" : "standard";
+    const expectedUserId = flow.expectedUserId ?? "";
+    if ("error" in result) {
+      await invoke("auth_secret_remove", { name: "supabase-pkce" });
+      const outcome: DesktopGoogleLinkResult =
+        result.errorCode === "identity_already_exists" ? "taken" : "add_failed";
+      if (expectedUserId) this.emitGoogleLinkResult({ accountId: expectedUserId, target, result: outcome });
+      return;
+    }
+    const current = await this.supabase.auth.getSession();
+    if (!current.data.session || !expectedUserId || current.data.session.user.id !== expectedUserId) {
+      await invoke("auth_secret_remove", { name: "supabase-pkce" });
+      if (expectedUserId) this.emitGoogleLinkResult({ accountId: expectedUserId, target, result: "add_failed" });
+      return;
+    }
+    const { data, error } = await this.supabase.auth.exchangeCodeForSession(result.code);
+    if (data.session && data.session.user.id !== expectedUserId) {
+      await this.clearLocalSession();
+      this.changed({ status: "error", message: DIFFERENT_ACCOUNT });
+      return;
+    }
+    if (error || !data.session) {
+      this.emitGoogleLinkResult({ accountId: expectedUserId, target, result: "add_failed" });
+      return;
+    }
+    await this.record(data.session).catch(() => undefined);
+    this.changed(accountStateFromSession(data.session));
+    this.emitGoogleLinkResult({ accountId: expectedUserId, target, result: "added" });
   }
 
   /** The different-account guard, then the Keychain session and local metadata. */

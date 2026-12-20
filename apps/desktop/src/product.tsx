@@ -81,7 +81,7 @@ const alongsideSwitch = alongsideSwitchOn();
 const chatGptPlan = chatGptPlanSwitchOn() && isTauri() ? createChatGptConnection() : null;
 const openChatGptUsage = () => { void openCalendarSourceUrl(CHATGPT_USAGE_URL).catch(() => undefined); };
 import { AccountConflictReview, AccountDisconnectPanel, AccountPanel, AccountSyncPanel, FirstAccountLinkChoice } from "./account/account-panel";
-import { DesktopAuth, readDesktopAuthConfig, type DesktopAccountState } from "./account/auth";
+import { DesktopAuth, DesktopGoogleLinkError, readDesktopAuthConfig, type DesktopAccountState } from "./account/auth";
 import { fetchDesktopSignInMethods, GOOGLE_ONLY_SIGN_IN, type DesktopSignInMethods } from "./account/sign-in-methods";
 import { forgetPendingAccountSyncApply, planAccountSync, synchronizeAccount, synchronizeReviewedAccount, type AccountSyncInputs } from "./account/account-sync";
 import { ACCOUNT_DELETED_MESSAGE, accountSyncReviewKey, type AccountSyncLoopOperations, type SyncStatus } from "./sync-engine";
@@ -136,6 +136,7 @@ export function Product() {
   const auth = useRef<DesktopAuth | null>(null);
   const [travelCorrections, setTravelCorrections] = useState<{ accountId: string | null; items: readonly TravelCorrection[] }>({ accountId: null, items: [] });
   const [calendarClient, setCalendarClient] = useState<ReturnType<DesktopAuth["accountClient"]> | null>(null);
+  const [calendarAuth, setCalendarAuth] = useState<DesktopAuth | null>(null);
   const [notificationTarget, setNotificationTarget] = useState<NotificationTarget | null>(null);
   const [leaveActivation, setLeaveActivation] = useState<{ digest: string; requestKey: number } | null>(null);
   const handledLeaveActivation = useRef<number | null>(null);
@@ -306,7 +307,15 @@ export function Product() {
       chatGptAccountScope.setAccount(state.status === "linked" ? state.userId : null);
       setAccount(state); setAccountKnown(true);
       // Advisor Phase 5C: Chat needs the account, so a Mac that signs out while Chat is open goes back to the Timeline.
-      if (state.status !== "linked") setActiveScreen((screen) => screen === "chat" ? "timeline" : screen); setCalendarClient(state.status === "linked" ? service.accountClient() : null);
+      if (state.status !== "linked") setActiveScreen((screen) => screen === "chat" ? "timeline" : screen);
+      setCalendarClient(state.status === "linked" ? service.accountClient() : null);
+      setCalendarAuth(
+        state.status === "linked"
+        && typeof service.beginLinkGoogle === "function"
+        && typeof service.onGoogleLinkResult === "function"
+          ? service
+          : null,
+      );
     }, chatGptPlan?.disconnect, readDesktopCalendarBrokerOrigin());
     auth.current = service;
     let stop: (() => void) | undefined;
@@ -513,11 +522,31 @@ export function Product() {
     startLocalDate: bundle?.timeline.timeline.todayLocalDate ?? "1970-01-01",
     endLocalDate: bundle?.timeline.timeline.daySections.at(-1)?.localDate ?? "1970-01-01",
   };
+  const beginAddGoogleSignIn = useCallback(
+    async (target: "standard" | "ai") => {
+      if (!calendarAuth) throw new Error("Sign in before adding Google.");
+      try {
+        await calendarAuth.beginLinkGoogle(target);
+      } catch (caught) {
+        if (caught instanceof DesktopGoogleLinkError && caught.code === "reauth_required") {
+          setNavigationRequest({ anchor: "account" });
+        }
+        throw caught;
+      }
+    },
+    [calendarAuth],
+  );
+  const onGoogleLinkResult = useCallback(
+    (listener: Parameters<DesktopAuth["onGoogleLinkResult"]>[0]) => calendarAuth ? calendarAuth.onGoogleLinkResult(listener) : () => undefined,
+    [calendarAuth],
+  );
   const calendar = useDesktopGoogleCalendar({
     client: calendarClient,
     screen: activeScreen === "timeline" || activeScreen === "settings" ? activeScreen : null,
     accountId: accountUserId, timezone: profile?.timezone ?? "America/New_York", range: calendarRange,
     enabled: isTauri() && Boolean(bundle && accountUserId) && (activeScreen === "timeline" || activeScreen === "settings"),
+    beginAddGoogleSignIn: calendarAuth ? beginAddGoogleSignIn : undefined,
+    onGoogleLinkResult: calendarAuth ? onGoogleLinkResult : undefined,
   });
   const connectors = useDesktopConnectors({
     client: calendarClient,

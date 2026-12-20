@@ -7,7 +7,8 @@ import { GoogleCalendarPanel } from "./GoogleCalendarPanel";
 import { SIGN_IN_METHODS_METHOD_PARAM, SIGN_IN_METHODS_RESULT_PARAM } from "@/lib/auth/account-sign-in-methods";
 import { CALENDAR_AFTER_GOOGLE_SIGN_IN } from "@/lib/types/google-calendar";
 import { createWebDailyBriefClient } from "@/lib/ui/daily-brief";
-import { calendarRangeForToday, webGoogleCalendarCoordinator } from "@/lib/ui/google-calendar";
+import { calendarAfterGoogleSignIn, calendarRangeForToday, webGoogleCalendarCoordinator } from "@/lib/ui/google-calendar";
+export { calendarAfterGoogleSignIn };
 
 export function WebGoogleCalendarPanel({
   timezone,
@@ -93,15 +94,6 @@ export function WebGoogleCalendarPanel({
       nested={nested}
     />
   );
-}
-
-/** Ticket 335 (D31.5): the message on return from adding Google as a sign-in method before Calendar. */
-export function calendarAfterGoogleSignIn(result: string | null, method: string | null): string {
-  if (result === "added" && method === "google") return "Google added as a way to sign in. Select Connect Google Calendar to give Cadence access to your calendars.";
-  if (result === "taken") {
-    return "That Google account already signs in to a different Cadence account, so Google Calendar cannot connect it here. Cadence does not merge accounts. Choose another Google account.";
-  }
-  return "Google was not added, so Google Calendar did not connect. Try again.";
 }
 
 export function calendarCallbackMessage(code: string | null): string | undefined {
