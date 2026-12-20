@@ -583,11 +583,11 @@ function NoteStatusMessage({
   isPending: boolean;
   isDirty: boolean;
 }>) {
-  const isError = state.status === "error" && Boolean(state.message);
-  const noticeId = isError
-    ? undefined
-    : isPending
-      ? "timeline.note-saving"
+  const isError = !isPending && state.status === "error" && Boolean(state.message);
+  const noticeId = isPending
+    ? "timeline.note-saving"
+    : isError
+      ? undefined
       : state.status === "success" && !isDirty
         ? "timeline.note-saved"
         : undefined;

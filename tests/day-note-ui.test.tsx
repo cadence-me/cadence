@@ -7,7 +7,7 @@ import { RefreshProvider } from "@cadence/ui/runtime";
 import { NOTE_AUTO_SAVE_DELAY_MS, NOTE_CLOSED_SAVED_MS } from "../components/notes/NoteEditor";
 import { DayNoteControl } from "../components/timeline/DayNoteControl";
 import { TimelineGroup } from "../components/timeline/TimelineGroup";
-import type { OccurrenceFormAction, TimelineDaySection } from "../lib/types/timeline";
+import type { OccurrenceActionState, OccurrenceFormAction, TimelineDaySection } from "../lib/types/timeline";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -141,6 +141,39 @@ describe("Day note control", () => {
       expect(alertEl.className).not.toContain("italic");
       expect(textarea.value).toBe("Conflicting draft");
       expect([...view.container.querySelectorAll("button")].some((b) => b.textContent === "Try again")).toBe(true);
+    } finally {
+      await view.unmount();
+    }
+  });
+
+  it("shows Saving... while retrying after a failed save", async () => {
+    let finishRetry: ((state: OccurrenceActionState) => void) | undefined;
+    let attempt = 0;
+    const action: OccurrenceFormAction = async () => {
+      attempt += 1;
+      if (attempt === 1) return { status: "error", message: "Could not save note." };
+      return new Promise<OccurrenceActionState>((resolve) => {
+        finishRetry = resolve;
+      });
+    };
+    const view = await render(<DayNoteControl localDate="2026-11-10" dayLabel="Tuesday, November 10" note="" action={action} />);
+    try {
+      await act(async () => view.container.querySelector("summary")!.click());
+      const textarea = view.container.querySelector("textarea")!;
+      await act(async () => setTextareaValue(textarea, "Retry draft"));
+      const doneButton = [...view.container.querySelectorAll("button")].find((b) => b.textContent === "Done")!;
+      await act(async () => doneButton.click());
+      expect(view.container.querySelector('[role="alert"]')?.textContent).toBe("Could not save note.");
+
+      const retryButton = [...view.container.querySelectorAll("button")].find((b) => b.textContent === "Try again")!;
+      await act(async () => retryButton.click());
+      expect(finishRetry).toBeDefined();
+      expect(retryButton.disabled).toBe(true);
+      expect(view.container.querySelector('[role="status"]')?.textContent).toBe("Saving...");
+      expect(view.container.querySelector('[role="alert"]')).toBeNull();
+
+      await act(async () => finishRetry!({ status: "success", message: "Day note saved." }));
+      expect(view.container.querySelector('[role="status"]')?.textContent).toBe("Saved");
     } finally {
       await view.unmount();
     }
