@@ -75,7 +75,13 @@ describe("Day note control", () => {
       expect(submissions[0]?.get("expected_note")).toBe("");
       expect(stored).toBe("Travel day, slept badly.");
       expect(details.open).toBe(true);
-      expect(view.container.querySelector('[role="status"]')?.textContent).toBe("Saved");
+      const statusEl = view.container.querySelector('[role="status"]')!;
+      expect(statusEl.textContent).toBe("Saved");
+      expect(statusEl.className).toContain("italic");
+      expect(statusEl.className).toContain("text-muted-readable");
+      expect(statusEl.parentElement?.className).toContain("flex-wrap");
+      expect(statusEl.parentElement?.className).toContain("items-center");
+      expect(statusEl.parentElement?.className).not.toContain("flex-col");
       expect(summary.getAttribute("aria-label")).toBe("Edit day note for Tuesday, November 10");
 
       // Clicking Done collapses back to the 1-line summary with a fading Saved indicator.
@@ -83,6 +89,9 @@ describe("Day note control", () => {
       await act(async () => doneButton.click());
       expect(details.open).toBe(false);
       expect(summary.textContent).toBe("Day noteTravel day, slept badly.Saved");
+      const closedSaved = summary.querySelector('[data-note-saved="true"]')!;
+      expect(closedSaved.className).toContain("italic");
+      expect(closedSaved.className).toContain("text-muted-readable");
 
       await act(async () => {
         await vi.advanceTimersByTimeAsync(NOTE_CLOSED_SAVED_MS);
@@ -126,7 +135,10 @@ describe("Day note control", () => {
       await act(async () => doneButton.click());
 
       expect(details.open).toBe(true);
-      expect(view.container.querySelector('[role="alert"]')?.textContent).toBe("This day note changed elsewhere.");
+      const alertEl = view.container.querySelector('[role="alert"]')!;
+      expect(alertEl.textContent).toBe("This day note changed elsewhere.");
+      expect(alertEl.className).toContain("basis-full");
+      expect(alertEl.className).not.toContain("italic");
       expect(textarea.value).toBe("Conflicting draft");
       expect([...view.container.querySelectorAll("button")].some((b) => b.textContent === "Try again")).toBe(true);
     } finally {

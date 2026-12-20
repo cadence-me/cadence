@@ -28,6 +28,24 @@ import { DesktopDraftGuard } from "@/lib/desktop-draft";
 
 export const NOTE_AUTO_SAVE_DELAY_MS = 750;
 export const NOTE_CLOSED_SAVED_MS = 2_500;
+export const NOTE_ACTION_FOOTER_CLASS = "flex flex-wrap items-center gap-x-3 gap-y-1";
+export const NOTE_SAVED_STATUS_CLASS = "italic text-muted-readable";
+
+/**
+ * Shared inline "Saved" indicator for collapsed note summaries (`OccurrenceNoteForm`,
+ * `DayNoteControl`) so closed and open states use the exact same Readable Ash italic style.
+ */
+export function NoteSavedIndicator() {
+  return (
+    <span
+      className={`shrink-0 text-xs font-normal ${NOTE_SAVED_STATUS_CLASS}`}
+      data-notice="timeline.note-saved"
+      data-note-saved="true"
+    >
+      {noticeText("timeline.note-saved")}
+    </span>
+  );
+}
 
 export type NoteShortcutDismissHandler = (poolId: string, key: string) => Promise<void> | void;
 
@@ -384,41 +402,24 @@ export function NoteEditor({
         onKeyDown={handleKeyDown}
       />
 
-      <div
-        className={[
-          "flex flex-col gap-2 sm:flex-row sm:items-baseline",
-          compact ? "items-start" : null,
-        ]
-          .filter(Boolean)
-          .join(" ")}
-      >
+      <div className={NOTE_ACTION_FOOTER_CLASS}>
         {state.status === "error" ? (
           <button
             type="button"
             disabled={isPending}
             onClick={submitCurrentDraft}
-            className={[
-              "timeline-status-action product-action product-action-primary min-h-11 py-1 text-sm font-bold sm:min-h-8",
-              compact ? "!items-start !pb-0 !pt-0" : null,
-            ]
-              .filter(Boolean)
-              .join(" ")}
+            className="timeline-status-action product-action product-action-primary min-h-11 py-1 text-sm font-bold sm:min-h-8"
           >
-            {isPending ? "Saving..." : "Try again"}
+            Try again
           </button>
         ) : showDone ? (
           <button
             type="button"
             disabled={isPending}
             onClick={handleDone}
-            className={[
-              "timeline-status-action product-action product-action-primary min-h-11 py-1 text-sm font-bold sm:min-h-8",
-              compact ? "!items-start !pb-0 !pt-0" : null,
-            ]
-              .filter(Boolean)
-              .join(" ")}
+            className="timeline-status-action product-action product-action-primary min-h-11 py-1 text-sm font-bold sm:min-h-8"
           >
-            {isPending ? "Saving..." : "Done"}
+            Done
           </button>
         ) : null}
         {state.status === "error" && onDone ? (
@@ -430,12 +431,7 @@ export function NoteEditor({
               savedSinceOpenRef.current = false;
               onDoneRef.current?.({ saved: false });
             }}
-            className={[
-              "timeline-status-action product-action product-action-secondary min-h-11 py-1 text-sm font-bold sm:min-h-8",
-              compact ? "!items-start !pb-0 !pt-0" : null,
-            ]
-              .filter(Boolean)
-              .join(" ")}
+            className="timeline-status-action product-action product-action-secondary min-h-11 py-1 text-sm font-bold sm:min-h-8"
           >
             Close
           </button>
@@ -609,7 +605,7 @@ function NoteStatusMessage({
     <p
       className={[
         "text-sm leading-6",
-        isError ? "text-alert-signal" : "text-muted-readable",
+        isError ? "basis-full text-alert-signal" : NOTE_SAVED_STATUS_CLASS,
       ].join(" ")}
       data-notice={noticeId}
       role={isError ? "alert" : "status"}

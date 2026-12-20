@@ -35,6 +35,7 @@ import {
 } from "@/components/behaviors/behavior-list-state";
 import { SubBehaviorManager, type SubBehaviorManageActions } from "@/components/behaviors/SubBehaviorEditor";
 import { behaviorViewFormData, newSubBehaviorFormData } from "@/components/behaviors/sub-behavior-form-data";
+import { NOTE_ACTION_FOOTER_CLASS, NOTE_SAVED_STATUS_CLASS } from "@/components/notes/NoteEditor";
 import { OccurrenceNoteForm } from "@/components/timeline/OccurrenceNoteForm";
 import { DesktopFormDraftGuard } from "@/lib/desktop-draft";
 import type { NoteShortcutAction } from "@/components/note-shortcuts/NoteShortcutControls";
@@ -1537,12 +1538,21 @@ function ArchiveNoteEntryForm({ behavior, archiveNote, action, result }: Readonl
           className="min-h-20 w-full border border-line bg-background px-3 py-2 text-foreground"
         />
       </label>
-      <ArchiveNoteButtons removable={archiveNote.note !== null} />
-      {matchingResult?.message ? (
-        <p className={matchingResult.status === "error" ? "text-sm text-accent" : "text-sm text-muted-readable"}>
-          {matchingResult.message}
-        </p>
-      ) : null}
+      <div className={NOTE_ACTION_FOOTER_CLASS}>
+        <ArchiveNoteButtons removable={archiveNote.note !== null} />
+        {matchingResult?.message ? (
+          <p
+            className={[
+              "text-sm leading-6",
+              matchingResult.status === "error"
+                ? "basis-full text-accent"
+                : NOTE_SAVED_STATUS_CLASS,
+            ].join(" ")}
+          >
+            {matchingResult.message}
+          </p>
+        ) : null}
+      </div>
     </form>
   );
 }
@@ -1550,7 +1560,7 @@ function ArchiveNoteEntryForm({ behavior, archiveNote, action, result }: Readonl
 function ArchiveNoteButtons({ removable }: Readonly<{ removable: boolean }>) {
   const { pending } = useFormStatus();
   return (
-    <div className="flex flex-wrap gap-2">
+    <>
       <button type="submit" disabled={pending} className="product-action product-action-primary min-h-11 py-2 text-sm">
         {pending ? "Saving..." : "Save note"}
       </button>
@@ -1560,7 +1570,7 @@ function ArchiveNoteButtons({ removable }: Readonly<{ removable: boolean }>) {
           Remove note
         </button>
       ) : null}
-    </div>
+    </>
   );
 }
 
@@ -1655,7 +1665,7 @@ function BehaviorStateForm({
             "max-w-48 border-t border-line pt-2 text-sm leading-6",
             matchingResult.status === "error"
               ? "text-accent"
-              : "text-muted-readable",
+              : NOTE_SAVED_STATUS_CLASS,
           ].join(" ")}
         >
           {matchingResult.message}
