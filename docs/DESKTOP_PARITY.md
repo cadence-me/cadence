@@ -85,7 +85,7 @@ are implemented. The registry is authoritative.
   is not an implemented parity requirement.
 - Analytics supports 7, 30, and 90-day ranges, selected-day correction, separate
   unresolved counts, and average tracked time derived from stopped sessions.
-- Export supports JSONL, CSV, full JSON, Markdown, and BehaviorLog. Notes and
+- Export supports JSONL, CSV, full JSON, and BehaviorLog. Notes and
   timing require explicit inclusion. Prompt tools copy text for an external
   assistant; Cadence does not call an AI service.
 - BehaviorLog supports validated previews, create-only import, approved merge,
@@ -199,7 +199,7 @@ marks remain. Font and icon notices remain required and are recorded in
   Notes, timing across quit/reopen, reset, archive/restore, selected-day review,
   Settings confirmation, and native pending-request cancellation.
 - Native Export proof covers save/cancel, privacy defaults, included Notes/time,
-  copied Markdown, file selection, preview, approved merge/replay, restore
+  file selection, preview, approved merge/replay, restore
   acknowledgments, and a completed destructive restore. The restore preserved
   the kept graph, Note, and timing while removing 31 reviewed future rows.
 - At 406×800, native navigation, disclosures, content width, and route scroll

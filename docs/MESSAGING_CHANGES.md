@@ -2831,6 +2831,14 @@ cite has not changed.
 - Update needed: rewrite these with the P-048 pass under Ticket 246.
 - Status: drafted. Rewritten in the Ticket 246 site rewrite (December 19, 2026); resolved once deployed.
 
+## P-110 — File portability in Settings
+
+- Source: Ticket 418, December 19, 2026.
+- Surfaces: Web, Mac, user guide, marketing, shared format list in Privacy and Terms.
+- Change: Account and data replaces Export & Import. Cadence offers four file
+  formats. The manual Markdown summary and prepared prompts have retired.
+- Update needed: use Settings and the four formats in future screenshots and listings.
+
 ## P-111 — The advisor in the phone top bar
 
 - Source: Ticket 419, December 19, 2026.

@@ -693,8 +693,7 @@ deployment. It does not follow an immutable deployment host across origins.
 
 Ticket 091 verified the active team is Pro on 2026-09-04. Current
 https://vercel.com/docs/cron-jobs/usage-and-pricing permits one-minute intervals
-on Pro, so five-minute reminder processing fits the existing plan. Deploy
-`get_export_page_summary` before this application revision. Verify an
+on Pro, so five-minute reminder processing fits the existing plan. Verify an
 authorized Preview before Production; Preview does not execute Vercel Cron.
 Production cadence acceptance requires the deployed schedule and a bounded
 owner-authorized delivery check.

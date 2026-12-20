@@ -5,7 +5,7 @@
  */
 export const BRIEFING_ANALYSIS_VERSION = "1.0" as const;
 
-/** Lane IDs reuse the export prompt IDs whose purpose they share. */
+/** Stable identifiers for the analysis lanes. */
 export const BRIEFING_ANALYSIS_LANE_IDS = [
   "weekday-time-dips",
   "realistic-timing",

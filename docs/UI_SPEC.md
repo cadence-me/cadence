@@ -63,13 +63,12 @@ open, the drawer traps focus and locks body scrolling. A narrow drawer shadow
 is allowed for separation from the backdrop. The mobile drawer header does not
 draw a bottom divider.
 
-Use five primary screens:
+Use four primary screens:
 
 1. Timeline
 2. Chat (advisor plan Phase 5; on Cadence for Mac only when the Mac is linked to an account, Phase 5C)
 3. Behaviors
-4. Export & Import
-5. Settings
+4. Settings
 
 The Timeline screen is the default screen after login.
 
@@ -78,7 +77,7 @@ Route:
 
 Categories should not appear in navigation or timeline filtering.
 
-Behaviors, Export, and Settings may start with the shared decorative page
+Behaviors and Settings may start with the shared decorative page
 banner image as a full app-content-width banner. It may have a tiny top inset,
 but should not add bottom margin. Timeline keeps its own decorative image
 treatment and hides its visible page title so the current day remains first in
@@ -1227,84 +1226,22 @@ Overall and behavior calendar cells show a compact date label on hover or
 keyboard focus while preserving the longer accessible label for screen readers
 and native titles.
 
-## Export & Import screen
+## Data controls in Settings
 
-Route:
-`/export`
+Account and data uses three closed disclosure rows, in order: Export data,
+Import data and Restore data. Use the Settings indicator and level-three
+headings. Keep all three independent. Load history on first open, preserve
+previews when collapsed, and offer a retry when history fails.
 
-The screen label is Export & Import. Keep `/export` as the stable route.
+Export data has one format selector, format guidance, Export options and one
+Download action. BehaviorLog is first and supports import and restore.
+CSV and JSONL offer snapshots. App JSON includes saved locations. Before
+BehaviorLog or App JSON downloads, disclose title, description, schedule and
+reminder history. Export options holds the range (All time by default, 7,
+30 or 90 days) and unchecked archived behaviors, notes and exact timestamps.
+Download uses the current controls directly. Opening Settings reads no export.
 
-Top-level sections:
-- Export
-- Import
-
-Export options should appear before download links and the AI summary so every
-output reflects the same selected state. The selected range scope counts belong
-inside Options rather than a separate Current export section.
-
-Export options:
-- Last 7 days
-- Last 30 days
-- Last 90 days
-- All time
-- Include archived behaviors
-- Include occurrence notes, off by default
-- Include time tracking, off by default, with factual copy that exact session
-  timestamps can reveal activity patterns and remain omitted unless selected
-- Selected range scope: behavior count, occurrence count, and default adherence
-
-Export outputs:
-- Export JSONL
-- Export CSV
-- Export app JSON snapshot
-- Export BehaviorLog bundle
-- Copy AI summary
-- Download AI summary as `.md`
-
-Downloads should render as compact label/action rows. Put the extension next to
-the format name, keep the Download action on the same row when space allows,
-and include one concise task-based guidance line per format: JSONL for scripts
-and agents, CSV for spreadsheet review, app JSON for app-native snapshots, and
-BehaviorLog for complete portability and restore-oriented status history. Omit
-icons and row borders. Do not render download actions as explanatory card
-grids.
-
-App JSON guidance must name complete behavior definition, schedule, and
-reminder history. BehaviorLog guidance must name Cadence definition, schedule,
-reminder, and status history. Before Downloads, disclose that Full JSON and
-BehaviorLog include complete prior/next titles and descriptions plus schedule
-and reminder history by default. State that historical definition and
-configuration can contain sensitive context. Do not add a history checkbox.
-
-The Import section must state that definition and configuration revisions are
-not replayed. Import and restore use the current snapshot and keep historical
-Occurrence snapshots portable without activating prior schedules.
-
-Exports should support both download and copy where practical.
-
-The AI summary is an export artifact, not an in-app coaching feature. It should
-state whether notes are included and should show notes only when the user opts
-into occurrence notes.
-
-Only an applied time-tracking option may show a Timing sessions count in the
-selected-range scope. Enabled download filenames identify the sensitive choice
-with `with-time-tracking`.
-
-Analysis prompts appears after the AI summary inside the Export section. It is
-a static, single-column library of native disclosure rows. Collapsed rows show
-the prompt title and one factual purpose sentence. Expanded rows show the
-required export format or options, the full prompt in a preformatted Cold
-Surface panel, and an underlined Copy prompt text action. Copy feedback appears
-next to the action through an `aria-live="polite"` status with Copied or Copy
-unavailable. Keep all copy in sentence case and factual, with no icons, warning
-box, or caution chrome. The muted intro includes the plain sensitivity
-disclosure that whatever the export contains becomes visible to the assistant
-the user pastes it into.
-
-Do not use icons in Export & Import page controls unless a later design-system
-ticket reintroduces a specific icon affordance.
-
-BehaviorLog import should live in the Import section as a sparse ledger panel.
+BehaviorLog import lives in Import data as a sparse ledger panel.
 The section accepts `.behaviorlog.zip` uploads, shows validation errors and
 warnings before any product write, shows dry-run counts, privacy notes, note
 sensitivity warnings, intervention preview counts, passive imported
@@ -1316,11 +1253,9 @@ If high or restricted sensitivity notes would be imported, apply controls must
 also require a dedicated privacy acknowledgement. Do not add generalized notes
 browsing or intervention-to-reminder writes in this screen.
 
-Import and restore show and enforce a 2 MB bundle limit before submission and
-on the server, plus bounded archive-entry, extracted-size, and compression-ratio
-safety limits. The Next.js Server Action ceiling is 4 MB: a 2 MB ZIP is about
-2.7 MB after base64 encoding, leaving margin below Vercel's 4.5 MB Function
-request cap. Apply submits the base64 archive once. Action state carries only
+Import and restore enforce the 3 MiB bundle limit before submission and on
+the server. See `docs/EXPORT_FORMATS.md` for entry and compression limits.
+Apply submits the base64 archive once. Action state carries only
 the SHA-256 fingerprint of the exact previewed archive bytes.
 
 Import apply controls must remain bound to the persisted accepted merge-preview
@@ -1335,8 +1270,7 @@ global bypass. Keep each Apply control disabled until the user has reviewed the
 exact preview and completed every sensitivity acknowledgement required for that
 preview; native required validation remains a secondary safeguard.
 
-BehaviorLog restore preview may also appear in the Import section when a restore
-ticket is active. It should stay separate from create-only and merge import,
+Restore data shows its own preview. Keep it separate from create-only and merge import,
 show create/replace/archive/delete/keep/skip counts, highlight destructive
 replace/archive/delete actions, show non-restorable account/provider/browser
 fields, show note sensitivity and intervention redaction warnings, and display
@@ -1362,14 +1296,14 @@ Show:
 - Global browser notification setting
 - Global email notification setting if needed
 - Lightweight category editing
-- Export/backup links if not on Export page
+- Data controls under Account and data
 - Trust, Privacy, and Terms links for public-product account context
 - Account deletion with export acknowledgement and typed confirmation
 
 Web layout (Ticket 301, `docs/DECISIONS.md`, 2026-11-10). Settings has four
 groups, in this order, each with a `text-2xl` title: General (Profile, Timezone,
 Notifications, Categories), Connections (Connected sources, Connected apps),
-Planning (Travel, Daily Brief) and Account and data (Export). A four-link section
+Planning (Travel, Daily Brief) and Account and data (sign-in methods and data controls). A four-link section
 index (General, Connections, Planning, Account) stays in view while the page
 scrolls; on small screens it sits below the app header.
 
@@ -1389,8 +1323,7 @@ scrolls; on small screens it sits below the app header.
   function in `lib/ui/settings-sections.ts`.
 - Each section has one heading: a row or drawer that shows the title hides the
   panel's own heading.
-- Account and data has one Export entry: "Download your history as JSONL, CSV,
-  full JSON, or a BehaviorLog bundle." with **Open Export**.
+- Account and data includes the three data controls described above.
 - Ticket 334, behind `CADENCE_SIGN_IN_LINKING`: Account and data starts with a
   Sign-in methods row ("Ways to sign in to this account"; state names the methods,
   such as "Google and email"). It lists each Google or Apple account and the email
@@ -1425,7 +1358,7 @@ fifth group, This Mac (index link "Mac"), after Account and data.
   Categories.
 - Connections: Connected sources as closed rows. Connected apps stays web-only.
 - Planning: Travel and Daily Brief drawers.
-- Account and data: the Export entry; **Open Export** opens the Mac's Export screen.
+- Account and data uses the same three disclosures with native file saving.
 - This Mac: Local database, App updates and Setup guide.
 - On a local Mac each source that needs an account is a closed row whose state is
   "Link a Cadence account" ("Not in this version" when the build has no
@@ -1510,12 +1443,6 @@ and successful saves use status semantics.
 Offline support is not part of v1.
 
 Future offline behavior is tracked in `/docs/FUTURE_UPDATES.md`.
-
-Ticket 091: web Export initially shows scoped counts and Generate summary.
-Generation reveals the existing Markdown preview, Copy summary, and Download
-.md controls. Errors preserve retry. Applying new options clears the summary.
-Desktop keeps its local summary behavior.
-
 
 ## Retained archive notes (Ticket 125)
 

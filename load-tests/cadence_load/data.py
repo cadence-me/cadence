@@ -92,14 +92,6 @@ PROTECTED_DOCUMENT_REQUESTS = (
         requires_owned_behavior_marker=True,
     ),
     ReadRequest(
-        key="export_page",
-        method="GET",
-        path="/export",
-        name="INT-SHELL-001 GET /export protected-document",
-        heading="Export & Import",
-        marker="Downloads",
-    ),
-    ReadRequest(
         key="settings",
         method="GET",
         path="/settings",

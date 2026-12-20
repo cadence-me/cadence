@@ -94,7 +94,7 @@ class ReadWorkloadTests(unittest.TestCase):
             self.assertFalse(request.path.startswith("/api/occurrences/"))
 
         self.assertEqual(len(PUBLIC_DOCUMENT_REQUESTS), 4)
-        self.assertEqual(len(PROTECTED_DOCUMENT_REQUESTS), 7)
+        self.assertEqual(len(PROTECTED_DOCUMENT_REQUESTS), 6)
         self.assertEqual(len(EXPORT_REQUESTS), 4)
 
     def test_read_specs_match_the_companion_manifest(self):
@@ -256,31 +256,30 @@ class ReadWorkloadTests(unittest.TestCase):
 
     def test_marker_free_protected_pages_reject_foreign_but_not_missing_owner(self):
         identity = self._identity()
-        for request_key in ("export_page", "settings"):
-            request = next(
-                request
-                for request in PROTECTED_DOCUMENT_REQUESTS
-                if request.key == request_key
-            )
-            body = (
-                f"<html><h1>{request.heading}</h1>{request.marker}</html>"
-            ).encode()
+        request = next(
+            request
+            for request in PROTECTED_DOCUMENT_REQUESTS
+            if request.key == "settings"
+        )
+        body = (
+            f"<html><h1>{request.heading}</h1>{request.marker}</html>"
+        ).encode()
 
-            with self.subTest(request=request.key, case="missing-allowed"):
+        with self.subTest(request=request.key, case="missing-allowed"):
+            assert_protected_read_response(
+                FakeResponse(body=body),
+                request,
+                identity=identity,
+            )
+        with self.subTest(request=request.key, case="foreign-rejected"):
+            with self.assertRaises(CriticalSemanticAssertionError):
                 assert_protected_read_response(
-                    FakeResponse(body=body),
+                    FakeResponse(
+                        body=body + self.UNLISTED_MARKER.encode()
+                    ),
                     request,
                     identity=identity,
                 )
-            with self.subTest(request=request.key, case="foreign-rejected"):
-                with self.assertRaises(CriticalSemanticAssertionError):
-                    assert_protected_read_response(
-                        FakeResponse(
-                            body=body + self.UNLISTED_MARKER.encode()
-                        ),
-                        request,
-                        identity=identity,
-                    )
 
     def test_public_protected_and_export_5xx_failures_are_distinct(self):
         terms = next(

@@ -3724,3 +3724,12 @@ implements item 4 in Ticket 417 (and already ships items 5–7 in `0.1.21`); mar
 not applicable (user-guide follow-ups logged in `P-107` and `P-109`); future mobile records
 items 1–3, 5–6, 8–10 in `docs/IOS_PLAN.md` and `docs/ios-plan/*.md`. Messaging impact:
 `P-107` confirmed; `P-109` logged for web account deletion parity.
+
+## 2026-12-19 — Data portability belongs in Settings (D43)
+
+Ticket 418 supersedes the dedicated navigation destination, including the
+future iOS tab in the earlier port decision. Chat and MCP support analysis.
+Retire the prepared prompts and Markdown summary. Keep file access independent
+of AI and account linking. Web and Mac share Export data, Import data and
+Restore data in Account and data. Preserve four structured formats and keep
+destructive restore separate from import. Old web links redirect to Settings.

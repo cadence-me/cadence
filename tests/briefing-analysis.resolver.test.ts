@@ -11,7 +11,6 @@ import type {
   BriefingAnalysisStatusEvent,
   BriefingFinding,
 } from "@cadence/core/types/briefing-analysis";
-import { EXPORT_PROMPT_TEMPLATES } from "@cadence/core/export-prompts";
 
 // Every expected value below is counted by hand from the fixture description,
 // not read back from the implementation.
@@ -62,10 +61,8 @@ function analyze(value: BriefingAnalysisSource, lanes: BriefingAnalysisLaneId[],
 }
 
 describe("lane contracts", () => {
-  it("reuses export prompt IDs and declares every contract field", () => {
-    const prompts = new Set(EXPORT_PROMPT_TEMPLATES.map((prompt) => prompt.id));
+  it("declares every contract field", () => {
     for (const lane of BRIEFING_ANALYSIS_LANES) {
-      expect(prompts.has(lane.id)).toBe(true);
       expect(lane.question.length).toBeGreaterThan(10);
       expect(lane.requiredInputs.length).toBeGreaterThan(0);
       expect(lane.sufficiency.length).toBeGreaterThan(10);

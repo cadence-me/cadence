@@ -1,9 +1,9 @@
 "use client";
 
+import { DataSettings } from "@/components/settings/DataSettings";
 import { SettingsPanel } from "@/components/settings/SettingsPanels";
 import {
   SettingsDrawer,
-  SettingsExportEntry,
   SettingsGroup,
   SettingsPageEnd,
   SettingsRow,
@@ -58,7 +58,7 @@ export function SettingsDrawerBench() {
 export function SettingsSectionsBench() {
   return (
     <div className="grid max-w-xl gap-12">
-      <SettingsGroup id="settings-account"><SettingsExportEntry /></SettingsGroup>
+      <SettingsGroup id="settings-account"><DataSettingsBench /></SettingsGroup>
       <SettingsPageEnd deleteAccount={<p className="text-sm text-muted-readable">The existing Delete account form opens here.</p>} />
       <p className="text-sm text-muted-readable">The full page with the sticky index: /design-system?preview=settings-regroup.</p>
     </div>
@@ -83,4 +83,10 @@ export function SettingsSavingBench() {
       </SettingsPanel>
     </div>
   );
+}
+
+export function DataSettingsBench() {
+  return <DataSettings timezone="America/New_York" save={async () => "Preview only. No file was written."}
+    loadImport={async () => ({ recentRuns: [] })} loadRestore={async () => ({ recentRuns: [] })}
+    importAction={async state => state} restoreAction={async state => state} />;
 }

@@ -132,24 +132,9 @@ export function BehaviorLogImportPanel({
   }
 
   return (
-    <section
-      id="behaviorlog-import"
-      className="scroll-mt-20 bg-background"
-      aria-labelledby="behaviorlog-import-title"
-    >
-      <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
-        <div>
-          <h3
-            id="behaviorlog-import-title"
-            className="text-xl leading-tight"
-          >
-            BehaviorLog import
-          </h3>
-          <p className="mt-3 text-sm text-muted-readable">
-            Preview a bundle, review safety details, and apply supported
-            create or merge actions.
-          </p>
-        </div>
+    <section aria-label="BehaviorLog import">
+      <div className="grid gap-2">
+        <p className="text-sm text-muted-readable">Add or merge records from a BehaviorLog file. Review changes before applying them.</p>
         {state.upload ? (
           <p className="break-all text-sm font-bold text-muted-readable">
             {state.upload.fileName} · {formatBytes(state.upload.fileSize)}

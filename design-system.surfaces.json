@@ -46,7 +46,7 @@
       ],
       "nativeBench": "apps/desktop/src/main.tsx",
       "inventory": null,
-      "notes": "The product uses shared tokens and UI across Timeline, Behaviors, Export & Import, and Settings over local services. Actual native create/status/Note/timer and Settings readback proof is recorded. Full native parity remains under verification. The operator bench remains separate."
+      "notes": "The product uses shared tokens and UI across Timeline, Behaviors and Settings over local services. Actual native create/status/Note/timer and Settings readback proof is recorded. Full native parity remains under verification. The operator bench remains separate."
     },
     {
       "id": "mobile",
@@ -999,7 +999,7 @@
       "id": "module.export-portability",
       "name": "Export and portability",
       "tier": "module",
-      "definition": "Export downloads, BehaviorLog import/restore, Markdown summary, and marketing bundle/documentation captures.",
+      "definition": "Export downloads, BehaviorLog import/restore, and marketing bundle/documentation captures.",
       "sharedContract": [
         "Portability remains factual and inspectable",
         "Downloads and restore/import actions must be explicit",
@@ -1020,8 +1020,7 @@
             "module.export-panel",
             "module.export-range-selector",
             "module.behavior-log-import-panel",
-            "module.behavior-log-restore-panel",
-            "module.markdown-summary-actions"
+            "module.behavior-log-restore-panel"
           ],
           "notes": "Current export/import/restore modules are in the web app manifest and bench."
         },
@@ -1042,7 +1041,7 @@
           "status": "planned",
           "parity": "planned",
           "sources": [
-            "apps/desktop/src/export-screen.tsx",
+            "apps/desktop/src/local-data-settings.tsx",
             "components/export/ExportPanel.tsx",
             "docs/qa/2026-08-30-desktop-native-boundary.md"
           ],

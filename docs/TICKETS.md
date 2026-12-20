@@ -22113,3 +22113,39 @@ Messaging impact: `P-107` confirmed; `P-109` logged for web account deletion `DE
 Rules: `AUTH-01` in `docs/RULES_REGISTER.md` updated to cover web account deletion alongside `POST /api/account/delete` and sign-in method changes.
 
 Verification: `npm run verify` passed, including updated unit/service/API/UI tests (`tests/account-sign-in-methods.test.ts`, `tests/settings.service.test.ts`, `tests/account-deletion.service.test.ts`, `tests/account-deletion-api.test.ts`, `tests/login-interactions-ui.test.tsx`).
+
+## Ticket 418: Move data portability into Account and data
+
+Web and desktop share three Settings disclosures. Download on demand. Keep
+BehaviorLog previews, history and confirmation checks. Remove the separate
+destination, summary generation and prepared prompts. Preserve old web links.
+Marketing and messaging (P-110): remove retired features from the user guide,
+README, marketing site, shared Privacy and Terms export descriptions and
+public content tests. Keep past decisions and audits in their logs.
+Future mobile follows Settings at the next iOS plan sync. No new rules,
+database changes or agent permissions.
+
+Verification: `VITEST_MAX_WORKERS=6 npm run verify`, `npm run design-system:check`
+and `npm run load:python:test` passed. Checked the Settings bench at 390 and 1280 pixels.
+---
+
+## Ticket 417: Mac Google Calendar "Add Google" sign-in parity (D42)
+
+Status: complete in source. December 19, 2026 (ships in the next Cadence for Mac release after `0.1.21`). Implements D42 item 4 so linked Apple-only and email-only accounts on Cadence for Mac can add Google as a sign-in method directly from Calendar settings instead of being sent to the web, matching web parity while keeping already-published `0.1.21` Macs safe:
+
+- **Backwards-compatible server contract**: `GET /api/google-calendar/connection` keeps returning `googleSignIn: "add_on_web"` for bearer callers, and `POST /api/google-calendar/connection` continues requiring exactly one Google identity before starting desktop Calendar OAuth. Published `0.1.21` Macs keep their web-hint fallback and cannot hit `same_account_required`.
+- **Shared panel & error mapping** (`lib/ui/google-calendar.ts`, `components/settings/GoogleCalendarPanel.tsx`, `components/settings/WebGoogleCalendarPanel.tsx`, `components/briefing/DailyBriefSettingsPanel.tsx`): adds optional `beginAddGoogleSignIn` to `GoogleCalendarCoordinator` and `GoogleCalendarAiCoordinator`, shares `calendarAfterGoogleSignIn` between web and desktop, and adds `googleCalendarConnectError` to surface the `reauth_required` 15-minute prompt cleanly. When `beginAddGoogleSignIn` is present, `add_on_web` renders the exact `"add"` hint and enables **Connect Google Calendar** / **Connect Google Calendar for AI**.
+- **Desktop PKCE identity linking** (`apps/desktop/src/account/auth.ts`, `apps/desktop/src/calendar/google-calendar.ts`, `apps/desktop/src/calendar/use-google-calendar.ts`, `apps/desktop/src/product.tsx`): `DesktopAuth.beginLinkGoogle` enforces `AUTH-01` (15-minute recent sign-in from `amr` claims; if stale, clears only the local session while preserving SQLite, account metadata, and sync baseline, then opens `#account` so the person can re-authenticate to the same account without disconnecting) and one-Google-identity-per-account, starts `supabase.auth.linkIdentity({ provider: "google" })` with PKCE to `cadence://auth/callback?state=…`, preserves the linked session on provider error / `identity_already_exists` (`"taken"`), clears the session if code exchange ever returns a different user, and notifies `useDesktopGoogleCalendar` so the panel shows the exact web-parity next-step message and refreshes `getConnection()`.
+
+| Platform | Impact |
+| --- | --- |
+| Web | Shared `calendarAfterGoogleSignIn` and `googleCalendarConnectError` helpers extracted to `lib/ui/google-calendar.ts`; no visible web behavior change. |
+| Desktop | Apple-only and email-only linked Macs can add Google from Calendar settings (Timeline and AI grants) and then connect Google Calendar without switching to the web. Ships in the next Mac release after `0.1.21`. |
+| Marketing | Not applicable. |
+| Future mobile | Shared `GoogleCalendarCoordinator` capability and `calendarAfterGoogleSignIn` helper remain reusable; native iPhone flow follows the same Supabase `linkIdentity` contract at activation. |
+
+Messaging impact: none (reuses existing web Calendar add-Google messages from Ticket 335 and the `AUTH-01` 15-minute re-sign-in guidance).
+
+Rules: reuses `AUTH-01` (`docs/RULES_REGISTER.md`); no new numeric threshold.
+
+Verification: `npm run verify` (including `tests/desktop-auth.test.tsx`, `tests/desktop-calendar.test.ts`, `tests/calendar-google-sign-in.dom.test.tsx`, `tests/google-calendar-panel.dom.test.tsx`, `tests/calendar-identity-audit.test.ts`, and `desktop:build`) passed.

@@ -38,7 +38,7 @@ const DESTINATIONS: Record<
   behavior: { screen: "behaviors", anchor: "create-behavior" },
   notifications: { screen: "settings", anchor: "notifications" },
   timezone: { screen: "settings", anchor: "timezone" },
-  import: { screen: "export", anchor: "behaviorlog-import" },
+  import: { screen: "settings", anchor: "behaviorlog-import" },
   travel: { screen: "settings", anchor: "travel" },
 };
 export type DesktopOnboardingGuideProps = Readonly<{
@@ -154,7 +154,7 @@ export function DesktopOnboardingGuide({
           </h2>
           <p className="mt-2 text-sm leading-6 text-muted-readable">
             Start with one behavior. The other steps use existing Settings and
-            Export controls.
+            import controls.
           </p>
         </div>
         <button

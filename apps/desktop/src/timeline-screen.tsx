@@ -68,7 +68,7 @@ export type TimelineScreenProps = Readonly<{
 type NavigateScreen = (screen: DesktopScreen, anchor?: string) => void;
 const ScreenNavigation = createContext<NavigateScreen | undefined>(undefined);
 const DESKTOP_SCREENS: Readonly<Record<string, DesktopScreen>> = {
-  "/timeline": "timeline", "/behaviors": "behaviors", "/export": "export", "/settings": "settings",
+  "/timeline": "timeline", "/behaviors": "behaviors", "/settings": "settings",
 };
 
 function desktopScreenForHref(href: string): { screen: DesktopScreen; anchor?: string } | null {

@@ -107,6 +107,7 @@ export type CalendarEventRange = Readonly<{ startLocalDate: string; endLocalDate
 
 export class DesktopGoogleCalendarPanelCoordinator implements GoogleCalendarCoordinator {
   readonly ai: GoogleCalendarAiCoordinator;
+  readonly beginAddGoogleSignIn?: () => Promise<void>;
 
   constructor(
     private readonly broker: DesktopCalendarBroker,
@@ -115,13 +116,33 @@ export class DesktopGoogleCalendarPanelCoordinator implements GoogleCalendarCoor
     private readonly connectionFlow = new DesktopCalendarConnection(broker),
     private readonly changed?: (view: CalendarConnectionView | null, snapshot?: ExternalEventSnapshotV1) => void,
     private readonly aiConnectionFlow = new DesktopAiCalendarConnection(broker),
+    private readonly addGoogleSignIn?: (target: "standard" | "ai") => Promise<void>,
   ) {
+    if (addGoogleSignIn) {
+      this.beginAddGoogleSignIn = () => this.beginConnect();
+    }
     this.ai = {
       getConnection: () => this.broker.aiConnection(),
       beginConnect: async () => {
         const view = await this.broker.aiConnection();
+        if (view.googleSignIn === "add_on_web" && this.addGoogleSignIn) {
+          await this.addGoogleSignIn("ai");
+          return;
+        }
         await this.aiConnectionFlow.begin(view.accountId);
       },
+      ...(addGoogleSignIn
+        ? {
+            beginAddGoogleSignIn: async () => {
+              const view = await this.broker.aiConnection();
+              if (view.googleSignIn === "add_on_web") {
+                await addGoogleSignIn("ai");
+                return;
+              }
+              await this.aiConnectionFlow.begin(view.accountId);
+            },
+          }
+        : {}),
       listCalendars: () => this.broker.aiCalendars(),
       savePreferences: (preferences) => this.broker.aiUpdatePreferences(preferences),
       syncFromTimeline: () => this.broker.aiSyncFromTimeline(),
@@ -150,6 +171,10 @@ export class DesktopGoogleCalendarPanelCoordinator implements GoogleCalendarCoor
 
   async beginConnect(): Promise<void> {
     const view = await this.broker.connection();
+    if (view.googleSignIn === "add_on_web" && this.addGoogleSignIn) {
+      await this.addGoogleSignIn("standard");
+      return;
+    }
     await this.snapshots.clear();
     this.changed?.(null);
     await this.connectionFlow.begin(view.accountId);

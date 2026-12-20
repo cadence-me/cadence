@@ -4137,7 +4137,7 @@
       "id": "config.analysis.lanes",
       "label": "Selected lanes",
       "category": "Configuration",
-      "definition": "Lists analysis lanes, by export prompt ID, that may produce findings. Order is normalized, so equivalent selections share a configuration revision.",
+      "definition": "Lists analysis lanes, by lane ID, that may produce findings. Order is normalized, so equivalent selections share a configuration revision.",
       "contracts": [
         {
           "path": "packages/core/src/types/briefing-config.ts",

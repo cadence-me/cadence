@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { ExternalEventSnapshotV1 } from "@cadence/core/types/external-event";
 import { DesktopCalendarCoordinator, shouldRefresh } from "../apps/desktop/src/calendar/coordinator";
 import { assertSnapshotMatches, type CalendarCacheRequest, DesktopCalendarCache } from "../apps/desktop/src/calendar/cache";
-import { DesktopCalendarBroker, DesktopCalendarConnection, isDesktopCalendarCallback, parseDesktopCalendarCallback, readDesktopCalendarBrokerOrigin } from "../apps/desktop/src/calendar/google-calendar";
+import { DesktopCalendarBroker, DesktopCalendarConnection, DesktopGoogleCalendarPanelCoordinator, isDesktopCalendarCallback, parseDesktopCalendarCallback, readDesktopCalendarBrokerOrigin } from "../apps/desktop/src/calendar/google-calendar";
 import { clearDesktopCalendarClientState, isDesktopAuthCallback } from "../apps/desktop/src/account/auth";
 import { Temporal } from "@js-temporal/polyfill";
 import { validateRecordedActivitySnapshot } from "@cadence/core/services/recorded-activity-validation";
@@ -461,5 +461,50 @@ describe("desktop Timeline freshness (Ticket 238 review)", () => {
     const failing = desktopTimelineFreshness({ snapshot: snapshot(), stale: false, label: "Fresh" }, { ...notLoaded, state: "error", error: "timeout" });
     expect(failing.freshness).toMatchObject({ state: "unavailable", canAssertNoOverlap: false });
     expect(failing.sourceMessages).toEqual(["Outlook Calendar context could not refresh: timeout."]);
+  });
+});
+
+describe("desktop Google Calendar add-Google sign-in parity (Ticket 417)", () => {
+  it("delegates add_on_web connect calls to addGoogleSignIn for both Timeline and AI", async () => {
+    const view = {
+      accountId: "apple-user",
+      status: "disconnected" as const,
+      generation: 0,
+      selectionRevision: 0,
+      preferences: { selectedCalendarIds: [], hiddenCalendarIds: [], visible: true, showAllDay: true },
+      googleSignIn: "add_on_web" as const,
+    };
+    const broker = {
+      connection: vi.fn(async () => view),
+      aiConnection: vi.fn(async () => view),
+    } as unknown as DesktopCalendarBroker;
+    const connectionFlow = { begin: vi.fn(), cancel: vi.fn() } as unknown as DesktopCalendarConnection;
+    const aiConnectionFlow = { begin: vi.fn(), cancel: vi.fn() } as unknown as never;
+    const snapshots = { clear: vi.fn() } as unknown as DesktopCalendarCoordinator;
+    const addGoogleSignIn = vi.fn(async () => undefined);
+
+    const coordinator = new DesktopGoogleCalendarPanelCoordinator(
+      broker,
+      () => "America/New_York",
+      snapshots,
+      connectionFlow,
+      undefined,
+      aiConnectionFlow,
+      addGoogleSignIn,
+    );
+
+    expect(coordinator.beginAddGoogleSignIn).toBeTypeOf("function");
+    expect(coordinator.ai.beginAddGoogleSignIn).toBeTypeOf("function");
+
+    await coordinator.beginConnect();
+    await coordinator.ai.beginConnect();
+    expect(addGoogleSignIn).toHaveBeenNthCalledWith(1, "standard");
+    expect(addGoogleSignIn).toHaveBeenNthCalledWith(2, "ai");
+    expect(connectionFlow.begin).not.toHaveBeenCalled();
+
+    // If Google was added elsewhere before clicking, beginAddGoogleSignIn proceeds straight to Calendar OAuth.
+    vi.mocked(broker.connection).mockResolvedValueOnce({ ...view, googleSignIn: undefined });
+    await coordinator.beginAddGoogleSignIn!();
+    expect(connectionFlow.begin).toHaveBeenCalledWith("apple-user");
   });
 });

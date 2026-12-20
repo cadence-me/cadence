@@ -130,7 +130,7 @@ describe('planArchive', () => {
 describe('index', () => {
   const files = [
     { name: '2026-10.md', text: '# Status archive — October 2026\n\n## Ticket 186: rename — completed October 9, 2026\n\nText.\n\n## Function\n\nText.\n\n## Tickets 233–235 connectors — October 18, 2026\n\n### Ticket 240 | iCloud\n' },
-    { name: 'legacy-current-repository-state.md', text: '# Legacy\n\n## Current repository state\n\n## Export prompt library (Ticket 061)\n' },
+    { name: 'legacy-current-repository-state.md', text: '# Legacy\n\n## Current repository state\n\n## Early feature (Ticket 061)\n' },
     { name: '2026-11.md', text: '# Status archive — November 2026\n\n## Ticket 285: run — November 6–7, 2026\n' },
   ];
 
@@ -139,7 +139,7 @@ describe('index', () => {
     expect(index).toContain('| [2026-10.md](archive/2026-10.md) | 2026-10-09 to 2026-10-18 | 2 |');
     expect(index.indexOf('2026-11.md')).toBeLessThan(index.indexOf('2026-10.md'));
     expect(index).toContain('| [legacy-current-repository-state.md](archive/legacy-current-repository-state.md) | legacy, mostly undated | 2 sections |');
-    expect(index).toContain('| 061 | legacy-current-repository-state.md | Export prompt library (Ticket 061) |');
+    expect(index).toContain('| 061 | legacy-current-repository-state.md | Early feature (Ticket 061) |');
     expect(index).toContain('| 234 | 2026-10.md | Tickets 233–235 connectors — October 18, 2026 |');
     expect(index).toContain('| 240 | 2026-10.md | Ticket 240 \\| iCloud |');
     const rows = index.split('\n').filter((l) => /^\| \d{3} \|/.test(l)).map((l) => Number(l.slice(2, 5)));

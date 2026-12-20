@@ -63,7 +63,6 @@ async function render(overrides: Partial<SettingsScreenProps> = {}) {
     databaseControls: <LocalDatabaseSection info={{ path: "/Application Support/cadence.sqlite3", localMode: true }} confirmation="" busy={false} message=""
       onConfirmationChange={vi.fn()} onReveal={vi.fn()} onBackup={vi.fn()} onRestore={vi.fn()} />,
     updates: <div id="app-updates"><section><h3>App updates</h3></section></div>,
-    onOpenExport: vi.fn(),
     ...overrides,
   };
   await act(() => root.render(<SettingsScreen {...props} />));
@@ -97,16 +96,9 @@ describe("desktop Settings groups (Ticket 302)", () => {
     expect(group("settings-general").querySelector("h4")?.textContent).toBe("Reminder coverage");
     expect(titles("settings-connections")[0]).toBe("Connected sources");
     expect(titles("settings-planning")).toEqual(["Travel", "AI features"]);
-    expect(titles("settings-account")).toEqual(["Export"]);
+    expect(titles("settings-account")).toEqual(["Export data", "Import data", "Restore data"]);
     expect(titles("settings-mac")).toEqual(["Local database", "App updates", "Setup guide"]);
     expect(container.textContent).not.toContain("Note shortcuts");
-  });
-
-  it("opens the Export screen from Account and data", async () => {
-    const props = await render();
-    const open = [...group("settings-account").querySelectorAll("button")].find((button) => button.textContent === "Open Export")!;
-    await act(async () => open.click());
-    expect(props.onOpenExport).toHaveBeenCalledOnce();
   });
 
   it("shows each source that needs a linked account as a closed row with that state", async () => {

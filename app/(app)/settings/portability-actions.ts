@@ -3,11 +3,14 @@
 import { revalidatePath } from "next/cache";
 
 import {
+  createBehaviorLogImportPageDataFromRuns,
+  listCurrentUserBehaviorLogImportRuns,
   applyBehaviorLogImportUploadFromFormData,
   behaviorLogImportErrorToActionState,
   previewBehaviorLogImportUploadFromFormData,
 } from "@/lib/services/behaviorlog-import.service";
 import {
+  createBehaviorLogRestorePageDataFromRuns,
   applyBehaviorLogRestoreUploadFromFormData,
   behaviorLogRestoreErrorToActionState,
   previewBehaviorLogRestoreUploadFromFormData,
@@ -62,7 +65,7 @@ export async function previewBehaviorLogImportAction(
   try {
     const state = await previewBehaviorLogImportUploadFromFormData(formData);
 
-    revalidatePath("/export");
+    revalidatePath("/settings");
 
     return state;
   } catch (error) {
@@ -77,7 +80,7 @@ export async function applyBehaviorLogImportAction(
   try {
     const state = await applyBehaviorLogImportUploadFromFormData(formData);
 
-    revalidatePath("/export");
+    revalidatePath("/settings");
     revalidatePath("/behaviors");
     revalidatePath("/timeline");
 
@@ -94,7 +97,7 @@ export async function previewBehaviorLogRestoreAction(
   try {
     const state = await previewBehaviorLogRestoreUploadFromFormData(formData);
 
-    revalidatePath("/export");
+    revalidatePath("/settings");
 
     return state;
   } catch (error) {
@@ -109,7 +112,7 @@ export async function applyBehaviorLogRestoreAction(
   try {
     const state = await applyBehaviorLogRestoreUploadFromFormData(formData);
 
-    revalidatePath("/export");
+    revalidatePath("/settings");
     revalidatePath("/behaviors");
     revalidatePath("/timeline");
     revalidatePath("/settings");
@@ -118,4 +121,12 @@ export async function applyBehaviorLogRestoreAction(
   } catch (error) {
     return behaviorLogRestoreErrorToActionState(error, previousState);
   }
+}
+
+export async function loadImportHistory() {
+  return createBehaviorLogImportPageDataFromRuns(await listCurrentUserBehaviorLogImportRuns(12));
+}
+
+export async function loadRestoreHistory() {
+  return createBehaviorLogRestorePageDataFromRuns(await listCurrentUserBehaviorLogImportRuns(12));
 }

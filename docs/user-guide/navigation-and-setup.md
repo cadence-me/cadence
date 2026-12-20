@@ -1,7 +1,7 @@
 # App navigation and first-run setup
 
-The authenticated app has four primary screens: **Timeline**, **Behaviors**,
-**Export & Import**, and **Settings**. Timeline is the default screen after
+The authenticated app has four primary screens: **Timeline**, **Chat**,
+**Behaviors**, and **Settings**. Timeline is the default screen after
 sign-in.
 
 ## Move between app screens
@@ -12,11 +12,10 @@ sign-in.
    **Needs decision**.
 2. Choose **Behaviors** to create or edit Behaviors, review adherence, inspect a
    dated record, archive, or restore.
-3. Choose **Export & Import** for downloads, AI-readable Markdown, BehaviorLog
-   import, and restore.
+3. Choose **Chat** to ask about your records.
 4. Choose **Settings** for the profile timezone, this device's browser
    notifications, optional Google Calendar controls when configured, public
-   account information, and account deletion.
+   account information, export, import, restore and account deletion.
 5. In the expanded desktop rail or mobile navigation, choose the **Cadence**
    brand, whose accessible name is **Open Timeline**, to return to Timeline.
 6. Choose the account row, whose accessible name is
@@ -71,7 +70,7 @@ transition. Mobile does not use this collapsed rail.
 1. Choose **Open navigation** in the sticky header. You can also swipe right
    from the first 20 pixels of the viewport edge.
 2. Choose a destination in the drawer. Selecting **Timeline**, **Behaviors**,
-   **Export & Import**, **Settings**, the **Cadence** brand, or the account row
+   **Chat**, **Settings**, the **Cadence** brand, or the account row
    closes the drawer as navigation begins.
 3. Without navigating, close the drawer with **Close navigation**, Escape, the
    shaded backdrop, or a left swipe while the drawer is open.
@@ -113,7 +112,7 @@ are incomplete, and this browser has not dismissed the setup pop-up.
 
 **Result and persistence:** Task links navigate to
 `/behaviors#create-behavior`, `/settings#notifications`,
-`/settings#timezone`, `/export#behaviorlog-import`, or `/settings#travel`.
+`/settings#timezone`, `/settings#behaviorlog-import`, or `/settings#travel`.
 Saving Home and usual travel sends nothing to Google, asks for no location and
 does not turn on travel estimates. Dismissing the pop-up
 stores a local `cadence-first-run-dismissed` preference when browser storage is
@@ -121,8 +120,7 @@ available. Completing required tasks causes the pop-up to stop appearing based
 on current account and device state. Import and Home and travel are optional.
 
 **Recovery or undo:** A dismissed pop-up has no in-app restore control. You can
-still open every task directly from **Behaviors**, **Settings**, or
-**Export & Import**. Removing the `cadence-first-run-dismissed` local-storage
+still open every task directly from **Behaviors** or **Settings**. Removing the `cadence-first-run-dismissed` local-storage
 entry restores the prompt without changing hosted data. Using the browser's
 broader **Clear site data** action may also remove other preferences and the
 authentication session.

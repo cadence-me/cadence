@@ -131,23 +131,9 @@ export function BehaviorLogRestorePanel({
   }
 
   return (
-    <section
-      id="behaviorlog-restore"
-      className="scroll-mt-20 bg-background"
-      aria-labelledby="behaviorlog-restore-title"
-    >
-      <div className="flex flex-col gap-4 border-b border-line pb-4 lg:flex-row lg:items-end lg:justify-between">
-        <div>
-          <h3
-            id="behaviorlog-restore-title"
-            className="text-xl leading-tight"
-          >
-            BehaviorLog restore
-          </h3>
-          <p className="mt-3 text-sm text-muted-readable">
-            Preview a trusted bundle before any restore apply confirmation.
-          </p>
-        </div>
+    <section aria-label="BehaviorLog restore">
+      <div className="grid gap-2">
+        <p className="text-sm text-muted-readable">Restore can replace, archive or delete records. Use a trusted BehaviorLog file and make a fresh backup first.</p>
         {state.upload ? (
           <p className="break-all text-sm font-bold text-muted-readable">
             {state.upload.fileName} · {formatBytes(state.upload.fileSize)}

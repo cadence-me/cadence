@@ -56,7 +56,6 @@ import type { NoteShortcutAction } from "@/components/note-shortcuts/NoteShortcu
 import { NoteShortcutDismissProvider } from "@/components/notes/NoteEditor";
 import { DAY_NOTE_SHORTCUT_POOL_ID } from "@cadence/core/resolvers/day-note.resolver";
 import { SettingsScreen } from "./settings-screen";
-import { LocalExportScreen } from "./export-screen";
 import { hasPendingLocalCommands, localCommand } from "./local-store";
 import { DesktopOnboardingGuide } from "./onboarding-guide";
 import { DesktopUpdateNotice, DesktopUpdatePanel } from "./desktop-update-panel";
@@ -82,7 +81,7 @@ const alongsideSwitch = alongsideSwitchOn();
 const chatGptPlan = chatGptPlanSwitchOn() && isTauri() ? createChatGptConnection() : null;
 const openChatGptUsage = () => { void openCalendarSourceUrl(CHATGPT_USAGE_URL).catch(() => undefined); };
 import { AccountConflictReview, AccountDisconnectPanel, AccountPanel, AccountSyncPanel, FirstAccountLinkChoice } from "./account/account-panel";
-import { DesktopAuth, readDesktopAuthConfig, type DesktopAccountState } from "./account/auth";
+import { DesktopAuth, DesktopGoogleLinkError, readDesktopAuthConfig, type DesktopAccountState } from "./account/auth";
 import { fetchDesktopSignInMethods, GOOGLE_ONLY_SIGN_IN, type DesktopSignInMethods } from "./account/sign-in-methods";
 import { forgetPendingAccountSyncApply, planAccountSync, synchronizeAccount, synchronizeReviewedAccount, type AccountSyncInputs } from "./account/account-sync";
 import { ACCOUNT_DELETED_MESSAGE, accountSyncReviewKey, type AccountSyncLoopOperations, type SyncStatus } from "./sync-engine";
@@ -104,7 +103,7 @@ const accountSyncLoop = (profileId: string, client: AccountClient): AccountSyncL
   plan: () => planAccountSync(profileId, client),
   answer: (inputs, decisions) => synchronizeReviewedAccount(profileId, client, inputs, decisions),
 });
-const AVAILABLE_SCREENS: DesktopScreen[] = ["timeline", "chat", "behaviors", "export", "settings"];
+const AVAILABLE_SCREENS: DesktopScreen[] = ["timeline", "chat", "behaviors", "settings"];
 
 export function Product() {
   const [activeScreen, setActiveScreen] = useState<DesktopScreen>("timeline");
@@ -137,6 +136,7 @@ export function Product() {
   const auth = useRef<DesktopAuth | null>(null);
   const [travelCorrections, setTravelCorrections] = useState<{ accountId: string | null; items: readonly TravelCorrection[] }>({ accountId: null, items: [] });
   const [calendarClient, setCalendarClient] = useState<ReturnType<DesktopAuth["accountClient"]> | null>(null);
+  const [calendarAuth, setCalendarAuth] = useState<DesktopAuth | null>(null);
   const [notificationTarget, setNotificationTarget] = useState<NotificationTarget | null>(null);
   const [leaveActivation, setLeaveActivation] = useState<{ digest: string; requestKey: number } | null>(null);
   const handledLeaveActivation = useRef<number | null>(null);
@@ -307,7 +307,15 @@ export function Product() {
       chatGptAccountScope.setAccount(state.status === "linked" ? state.userId : null);
       setAccount(state); setAccountKnown(true);
       // Advisor Phase 5C: Chat needs the account, so a Mac that signs out while Chat is open goes back to the Timeline.
-      if (state.status !== "linked") setActiveScreen((screen) => screen === "chat" ? "timeline" : screen); setCalendarClient(state.status === "linked" ? service.accountClient() : null);
+      if (state.status !== "linked") setActiveScreen((screen) => screen === "chat" ? "timeline" : screen);
+      setCalendarClient(state.status === "linked" ? service.accountClient() : null);
+      setCalendarAuth(
+        state.status === "linked"
+        && typeof service.beginLinkGoogle === "function"
+        && typeof service.onGoogleLinkResult === "function"
+          ? service
+          : null,
+      );
     }, chatGptPlan?.disconnect, readDesktopCalendarBrokerOrigin());
     auth.current = service;
     let stop: (() => void) | undefined;
@@ -514,11 +522,31 @@ export function Product() {
     startLocalDate: bundle?.timeline.timeline.todayLocalDate ?? "1970-01-01",
     endLocalDate: bundle?.timeline.timeline.daySections.at(-1)?.localDate ?? "1970-01-01",
   };
+  const beginAddGoogleSignIn = useCallback(
+    async (target: "standard" | "ai") => {
+      if (!calendarAuth) throw new Error("Sign in before adding Google.");
+      try {
+        await calendarAuth.beginLinkGoogle(target);
+      } catch (caught) {
+        if (caught instanceof DesktopGoogleLinkError && caught.code === "reauth_required") {
+          setNavigationRequest({ anchor: "account" });
+        }
+        throw caught;
+      }
+    },
+    [calendarAuth],
+  );
+  const onGoogleLinkResult = useCallback(
+    (listener: Parameters<DesktopAuth["onGoogleLinkResult"]>[0]) => calendarAuth ? calendarAuth.onGoogleLinkResult(listener) : () => undefined,
+    [calendarAuth],
+  );
   const calendar = useDesktopGoogleCalendar({
     client: calendarClient,
     screen: activeScreen === "timeline" || activeScreen === "settings" ? activeScreen : null,
     accountId: accountUserId, timezone: profile?.timezone ?? "America/New_York", range: calendarRange,
     enabled: isTauri() && Boolean(bundle && accountUserId) && (activeScreen === "timeline" || activeScreen === "settings"),
+    beginAddGoogleSignIn: calendarAuth ? beginAddGoogleSignIn : undefined,
+    onGoogleLinkResult: calendarAuth ? onGoogleLinkResult : undefined,
   });
   const connectors = useDesktopConnectors({
     client: calendarClient,
@@ -808,7 +836,7 @@ export function Product() {
         accountState={desktopAccountSectionState({ known: accountKnown, account, configured: readDesktopAuthConfig() !== null, connected: syncReady,
           syncStatus, conflictCount: conflictReview?.conflicts.length ?? 0, firstLinkPending: Boolean(firstLink && !firstLink.complete) })}
         categoryCount={bundle.timeline.categories.length}
-        onOpenExport={() => navigate("export")}
+        onDataChanged={refresh}
         categoryControls={<CategoryPanel categories={bundle.timeline.categories}
           assignments={bundle.timeline.behaviors.map((behavior) => ({ id: behavior.id, categoryId: behavior.category_id, active: behavior.active, updatedAt: behavior.updated_at }))} action={categoryAction} />}
         accountControls={completeAccountControls}
@@ -837,7 +865,6 @@ export function Product() {
         updateTimezoneAction={timezoneAction} permission={permission} coverage={coverage}
         busy={reminderBusy} error={reminderError} onRequestPermission={() => refreshReminders(true)}
         onReconcile={() => refreshReminders()} onShowOnboarding={() => { setGuideRequest((value) => value + 1); navigate("timeline"); }} /> : null}
-      {activeScreen === "export" ? <LocalExportScreen onChanged={refresh} /> : null}
       {activeScreen === "chat" && chatClient ? <ChatScreen client={chatClient} target={chatTarget.target} openRequest={chatTarget.request}
         onOpenSettings={() => navigate("settings", "settings-planning")} /> : null}
     </> : null}

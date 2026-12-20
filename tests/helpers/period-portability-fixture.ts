@@ -35,9 +35,9 @@ export function exportBundle(periods: PeriodRecord[] | undefined, extra: Partial
   return assembleExportBundle(exportInput(periods, extra));
 }
 
-/** Every exported byte: Full JSON, JSONL, CSV, Markdown and the BehaviorLog files. */
+/** Every exported byte: Full JSON, JSONL, CSV and the BehaviorLog files. */
 export function exportBytes(bundle: ReturnType<typeof assembleExportBundle>): string {
-  return JSON.stringify([bundle.json, bundle.jsonl, bundle.csv, bundle.markdownSummary, bundle.behaviorLog.files.map((file) => [file.path, file.content])]);
+  return JSON.stringify([bundle.json, bundle.jsonl, bundle.csv, bundle.behaviorLog.files.map((file) => [file.path, file.content])]);
 }
 
 export function reviews(files: Files): Row[] {

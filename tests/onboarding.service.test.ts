@@ -34,7 +34,7 @@ describe("resolveFirstRunOnboardingModel", () => {
         expect.objectContaining({ key: "behavior", complete: false, statusLabel: "Start here", href: "/behaviors#create-behavior" }),
         expect.objectContaining({ key: "notifications", complete: false, statusLabel: "Not enabled", href: "/settings#notifications" }),
         expect.objectContaining({ key: "timezone", complete: true, statusLabel: "Confirmed", href: "/settings#timezone" }),
-        expect.objectContaining({ key: "import", complete: false, optional: true, statusLabel: "Optional", href: "/export#behaviorlog-import" }),
+        expect.objectContaining({ key: "import", complete: false, optional: true, statusLabel: "Optional", href: "/settings#behaviorlog-import" }),
       ]),
     );
   });

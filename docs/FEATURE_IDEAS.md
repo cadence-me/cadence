@@ -449,7 +449,7 @@ Possible shape:
 
 - Create, rename, reorder, archive, or delete user-owned categories.
 - Add an optional category description or agent-facing context field.
-- Let BehaviorLog and AI-summary exports include category descriptions.
+- Let BehaviorLog exports include category descriptions.
 - Keep defaults editable or removable once category management is fully scoped.
 
 Current implementation notes:
@@ -472,7 +472,7 @@ controls, or complex tagging.
 
 ## Export Prompt Library For External AI Analysis
 
-Status: implemented by Ticket 061.
+Status: historical. Ticket 061 introduced this feature. Ticket 418 retired it.
 
 Promoted ticket:
 `docs/TICKETS.md` Ticket 061.

@@ -161,7 +161,7 @@ describe("sub-behavior export", () => {
     expect(records.schedules?.find(row => row.behaviorId === imported.behavior.id)?.anchorLocalDate).toBe("2026-05-01");
   });
 
-  it("emits the link in Full JSON, BehaviorLog and configuration history, and groups routines in Markdown", () => {
+  it("emits the link in Full JSON, BehaviorLog and configuration history", () => {
     const bundle = assembleExportBundle(exportInput());
     const json = new Map(bundle.jsonBackup.behaviors.map((row) => [row.id, row]));
     expect(json.get(CERAVE)).toMatchObject({ parent_behavior_id: PARENT, sub_behavior_sort_order: 0, inherit_parent_schedule: true });
@@ -177,15 +177,6 @@ describe("sub-behavior export", () => {
       .find((row) => row.behavior_id === CERAVE) as { next: { extensions: Record<string, Row> } };
     expect(configurationEvent.next.extensions["app.cadence"]).toMatchObject({ parent_behavior_id: PARENT, inherit_parent_schedule: true });
 
-    // Leaf counting: Cerave completed, Retinol not completed, Brush teeth completed. The
-    // parent's own row on the routine's day is left out.
-    expect(bundle.overallCounts).toMatchObject({ completedCount: 2, notCompletedCount: 1, unresolvedCount: 0 });
-    const summary = bundle.markdownSummary;
-    expect(summary).toContain("- Skin routine (routine, 2 sub-behaviors): 1 completed, 1 not completed, 0 unresolved");
-    expect(summary.indexOf("  - Cerave:")).toBeGreaterThan(summary.indexOf("- Skin routine"));
-    expect(summary.indexOf("  - Retinol:")).toBeGreaterThan(summary.indexOf("  - Cerave:"));
-    expect(summary).toContain("- Brush teeth: 1 completed, 0 not completed, 0 unresolved");
-    expect(summary).toContain("A routine's totals count each sub-behavior Occurrence once.");
   });
 
   it("keeps JSONL and CSV snapshots and a legacy export unchanged", () => {
@@ -196,7 +187,6 @@ describe("sub-behavior export", () => {
     expect(linked.csv.split("\n")[0]).toBe(legacy.csv.split("\n")[0]);
     // Rows read without the columns (older hosted rows) export as standalone.
     expect(legacy.jsonBackup.behaviors.every((row) => row.parent_behavior_id === null && row.inherit_parent_schedule === false)).toBe(true);
-    expect(legacy.markdownSummary).not.toContain("(routine");
   });
 });
 

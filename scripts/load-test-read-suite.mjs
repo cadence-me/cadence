@@ -97,7 +97,6 @@ export const REQUIRED_READ_REQUEST_NAMES = Object.freeze([
   "INT-LEGAL-001 GET /trust public-document",
   "INT-SHELL-001 GET /timeline protected-document",
   "INT-SHELL-001 GET /behaviors protected-document",
-  "INT-SHELL-001 GET /export protected-document",
   "INT-SHELL-001 GET /settings protected-document",
   "INT-TIMELINE-001 GET /timeline future-query",
   "INT-BEHAVIOR-001 GET /behaviors range-query",
@@ -558,11 +557,6 @@ async function verifyDeterministicRouteContract(session) {
       )}&day=${encodeURIComponent(selectors.local_date)}`,
       true,
       "Behaviors selected day",
-    ],
-    [
-      "/export?range=all&include_archived=1&include_notes=1",
-      false,
-      "Export page",
     ],
     ["/settings", false, "Settings"],
   ];

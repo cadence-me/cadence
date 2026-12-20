@@ -373,8 +373,6 @@
     "apps/desktop/src/desktop-update-panel.tsx button[onClick]",
     "apps/desktop/src/desktop-update-panel.tsx input[onChange]",
 
-    "apps/desktop/src/export-screen.tsx button[onClick]",
-
     "apps/desktop/src/local-database-controls.tsx button[onClick]",
     "apps/desktop/src/local-database-controls.tsx button[onClick]",
     "apps/desktop/src/local-database-controls.tsx button[onClick]",
@@ -785,23 +783,13 @@
     "components/export/BehaviorLogRestorePanel.tsx input[onChange]",
     "components/export/BehaviorLogRestorePanel.tsx input[onChange]",
 
-    "components/export/ExportPanel.tsx a",
     "components/export/ExportPanel.tsx button",
-    "components/export/ExportPanel.tsx button[onClick]",
-    "components/export/ExportPanel.tsx button[onClick]",
-    "components/export/ExportPanel.tsx form[onSubmit]",
+    "components/export/ExportPanel.tsx form[onChange,onSubmit]",
     "components/export/ExportPanel.tsx input",
-    "components/export/ExportPanel.tsx input",
-    "components/export/ExportPanel.tsx input",
+    "components/export/ExportPanel.tsx select[onChange]",
+    "components/export/ExportPanel.tsx summary",
 
     "components/export/ExportRangeSelector.tsx input[onChange]",
-
-    "components/export/MarkdownSummaryActions.tsx button[onClick]",
-    "components/export/MarkdownSummaryActions.tsx button[onClick]",
-
-    "components/export/PromptCopyAction.tsx button[onClick]",
-
-    "components/export/PromptLibraryPanel.tsx summary",
 
     "components/feedback/BottomDrawerNotice.tsx button[onClick]",
 
@@ -918,6 +906,8 @@
     "components/settings/ConnectedAppsPanel.tsx input",
     "components/settings/ConnectedAppsPanel.tsx summary",
 
+    "components/settings/DataSettings.tsx button[onClick]",
+
     "components/settings/GoogleCalendarPanel.tsx AiCalendarPicker[onChange]",
     "components/settings/GoogleCalendarPanel.tsx CalendarChoice[onChange]",
     "components/settings/GoogleCalendarPanel.tsx CalendarSelector[onChange]",
@@ -978,8 +968,7 @@
 
     "components/settings/SettingsSections.tsx a",
     "components/settings/SettingsSections.tsx a",
-    "components/settings/SettingsSections.tsx a",
-    "components/settings/SettingsSections.tsx button[onClick]",
+    "components/settings/SettingsSections.tsx details[onToggle]",
     "components/settings/SettingsSections.tsx summary",
     "components/settings/SettingsSections.tsx summary",
     "components/settings/SettingsSections.tsx summary",

@@ -5,7 +5,6 @@ import { USER_ID, BEHAVIOR_ID, storedBehavior, storedExportPageBehavior, storedC
 
 const mocks = vi.hoisted(() => ({
   consumeExportDownloadRateLimit: vi.fn(),
-  readExportPageSummary: vi.fn(),
   createClient: vi.fn(),
   requireCurrentUserId: vi.fn(),
   readCachedProfileTimezone: vi.fn(),
@@ -44,7 +43,6 @@ vi.mock("@/lib/db/behaviorConfigurationEvents.repo", () => ({
 
 vi.mock("@/lib/db/exportPageRead.repo", () => ({
   readExportPageBundle: mocks.readExportPageBundle,
-  readExportPageSummary: mocks.readExportPageSummary,
 }));
 
 vi.mock("@/lib/db/periods.repo", () => ({ listPeriods: mocks.listPeriods }));
@@ -108,25 +106,6 @@ describe("getUserExportBundle", () => {
     mocks.listTimeSessionHistory.mockResolvedValue([]);
   });
 
-  it("opens Export with counts only, without artifact reads or rate-limit consumption", async () => {
-    mocks.readExportPageSummary.mockResolvedValue({ behavior_count: 2, completed_count: 3,
-      not_completed_count: 1, unresolved_count: 6, time_session_count: 5 });
-    const { getExportPageData } = await import("../lib/services/export.service");
-    const page = await getExportPageData({ now: Temporal.Instant.from("2026-06-08T16:00:00Z"),
-      range: "all", includeTimeTracking: true });
-    expect(page).toMatchObject({ behaviorCount: 2, occurrenceCount: 10,
-      overallAdherenceLabel: "75%", timeSessionCount: 5 });
-    expect(page).not.toHaveProperty("markdownSummary");
-    expect(page).not.toHaveProperty("json");
-    for (const fn of [mocks.readExportPageBundle, mocks.listBehaviorDefinitionEvents,
-      mocks.listBehaviorConfigurationEvents, mocks.listTimeSessionHistory,
-      mocks.listAppliedBehaviorLogImportRuns, mocks.ensureUserOccurrencesFresh,
-      mocks.consumeExportDownloadRateLimit]) expect(fn).not.toHaveBeenCalled();
-    expect(mocks.readExportPageSummary).toHaveBeenCalledWith(expect.anything(), {
-      startLocalDate: null, endLocalDate: "9999-12-31", includeArchived: false, includeTimeTracking: true,
-      throughStartedAt: "2026-06-08T16:00:00Z",
-    });
-  });
 
   it("loads user-scoped definition events and maps them into every rich export", async () => {
     const { getUserExportBundle } =
@@ -160,9 +139,6 @@ describe("getUserExportBundle", () => {
       }),
     ]);
     expect(bundle.behaviorConfigurationEventCount).toBe(1);
-    expect(bundle.markdownSummary).toContain(
-      "Behavior definition history: included (1 event)",
-    );
     expect(
       bundle.behaviorLog.files.find(
         (file) => file.path === "data/behavior_definition_events.jsonl",

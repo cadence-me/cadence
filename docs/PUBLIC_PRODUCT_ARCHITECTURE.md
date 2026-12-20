@@ -277,7 +277,7 @@ license. The application origin is the only canonical host for `/trust`,
 `/privacy`, and `/terms`; the Astro marketing site must link to those routes
 and must not publish copies.
 
-Cadence provides exports and prepared prompts for services the user chooses.
+Users can share exported files with services they choose.
 Opt-in Daily Brief separately discloses selected tracking information to OpenAI;
 Calendar timing and other optional sources require separate choices, and every
 connector requires its own model-data choice. Authorized MCP clients receive
@@ -286,7 +286,7 @@ Calendar data remains excluded from MCP. Tickets 233–240 have local
 source/fixture verification only; Ticket 241 reconciles public disclosures.
 Live providers, installed desktop and release remain open; the owner accepted
 iCloud custody on 2026-10-19. Marketing must not equate local verification with public availability.
-Public copy names exactly five export formats: JSONL, JSON, CSV, Markdown, and
+Public copy names exactly four export formats: JSONL, JSON, CSV, and
 BehaviorLog bundle.
 
 Ticket 232 implements owner-approved Privacy, Terms and matching marketing copy

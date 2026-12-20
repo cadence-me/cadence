@@ -2,7 +2,6 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 
-import { SettingsPanel } from "@/components/settings/SettingsPanels";
 import { SettingsHeadingScope, useSettingsHeading } from "@/components/settings/settings-heading";
 import {
   SETTINGS_SECTION_CHECKING,
@@ -150,26 +149,31 @@ export function SettingsGroup({ id, children }: Readonly<{ id: SettingsGroupId; 
 /**
  * One closed disclosure row: icon, title, kind and state on the summary; the
  * existing panel inside. The panel drops its own heading. `state` is for a row
- * whose state is known up front; otherwise the panel reports it.
+ * whose state is known up front; otherwise the panel reports it. Data
+ * controls omit kind and state and can defer reads until first opened.
  */
-export function SettingsRow({ title, kind, icon, state: fixed, children }: Readonly<{
-  title: string; kind: string; icon?: ReactNode; state?: SettingsSectionState; children: ReactNode }>) {
+export function SettingsRow({ title, kind, icon, state: fixed, children, onOpen }: Readonly<{
+  title: string; kind?: string; onOpen?: () => void; icon?: ReactNode; state?: SettingsSectionState; children: ReactNode }>) {
   const heading = useSettingsHeading();
   const [state, report] = useSectionState(fixed);
   const details = useOpenOnAttention(state.attention);
   const anchor = useAnchorOffset();
+  useEffect(() => {
+    if (details.current?.open) onOpen?.();
+  }, [details, onOpen]);
   return (
     // The browser opens a row itself when a link targets an anchor inside it, before hydration.
-    <details ref={details} data-settings-row suppressHydrationWarning className={["min-w-0", anchor].join(" ")}>
+    <details ref={details} data-settings-row suppressHydrationWarning className={["min-w-0", anchor].join(" ")}
+      onToggle={onOpen && ((event) => { if (event.currentTarget.open) onOpen(); })}>
       <summary className="product-disclosure-trigger flex min-h-11 items-start gap-2 py-4">
         <span aria-hidden="true" className="product-disclosure-indicator mt-2" />
         {icon}
         <span className="grid min-w-0 flex-1 gap-1 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-baseline sm:gap-x-6">
           <span className="grid min-w-0 gap-1">
             <heading.Tag className={heading.level >= 4 ? "text-lg leading-tight" : "text-xl leading-tight"}>{title}</heading.Tag>
-            <span className="text-sm leading-6 text-muted-readable">{kind}</span>
+            {kind && <span className="text-sm leading-6 text-muted-readable">{kind}</span>}
           </span>
-          <StateText state={state} />
+          {kind && <StateText state={state} />}
         </span>
       </summary>
       <div className="min-w-0 pb-6 pl-4">
@@ -221,16 +225,6 @@ export function SettingsSourceIcon({ src }: Readonly<{ src: string }>) {
   // The product already serves a bundled provider mark as a plain image (DayProgressTimeline).
   // eslint-disable-next-line @next/next/no-img-element
   return <img src={src} alt="" width={20} height={20} className="mt-1 h-5 w-5 shrink-0" />;
-}
-
-/** Account and data: the way to Export from Settings. The Mac passes `onOpen` to switch to its Export screen. */
-export function SettingsExportEntry({ onOpen }: Readonly<{ onOpen?: () => void }>) {
-  return (
-    <SettingsPanel title="Export" description="Download your history as JSONL, CSV, full JSON, or a BehaviorLog bundle.">
-      {onOpen ? <button type="button" onClick={onOpen} className="product-action product-action-primary min-h-11 text-sm">Open Export</button>
-        : <a href="/export" className="product-action product-action-primary min-h-11 text-sm">Open Export</a>}
-    </SettingsPanel>
-  );
 }
 
 const LEGAL_LINKS = [["/privacy", "Privacy"], ["/terms", "Terms"], ["/trust", "Trust"]] as const;
