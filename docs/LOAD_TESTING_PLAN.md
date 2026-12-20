@@ -454,7 +454,7 @@ target, identity, integrity, or cleanup guards.
 | Empty | `empty` | Profile and default categories; no behaviors or occurrences. | 10% of active identities. |
 | Typical daily | `typical_daily` | 8-12 active and 1-2 archived behaviors; all supported recurrence families; exact/range slots; current Completed, Not Completed, and Unresolved occurrences; prior Unresolved Needs decision items; sparse synthetic notes; email off and no push. | 60% of active identities. |
 | Review-heavy | `review_heavy` | At least 90 local days; valid status-correction `revises_event_id` chains; definition history; 7/30/90-day and selected-day review data. | 20% of active identities. |
-| Export-heavy | `export_heavy` | Active/archived behaviors; one bounded year of synthetic history; non-trivial event, note, reminder, and definition history for JSONL, CSV, full JSON, BehaviorLog, and Markdown outputs. | 10% of active identities. |
+| Export-heavy | `export_heavy` | Active/archived behaviors; one bounded year of synthetic history; non-trivial event, note, reminder, and definition history for JSONL, CSV, full JSON and BehaviorLog outputs. | 10% of active identities. |
 | Heavy schedule | `heavy_schedule` | 30-50 behaviors with multiple supported schedule slots. | 0% in the default mix; dedicated tagged capacity profile only. |
 
 All fixture text is bounded and synthetic. Default fixtures disable email
@@ -483,8 +483,7 @@ Initial task selection:
 | Behaviors | 12 |
 | Behavior review range | 10 |
 | Selected-day review | 7 |
-| Export page | 4 |
-| Settings | 6 |
+| Settings | 10 |
 | JSONL download | 3 |
 | CSV download | 2 |
 | Full JSON download | 2 |

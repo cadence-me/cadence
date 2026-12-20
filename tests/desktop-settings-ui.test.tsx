@@ -117,7 +117,7 @@ describe("native Settings coverage", () => {
 });
 
 describe("native setup guide", () => {
-  it("keeps current task intents and leaves unavailable import disabled", () => {
+  it("keeps current task intents and opens import in Settings", () => {
     const onNavigate = vi.fn();
     const html = renderToStaticMarkup(
       <DesktopOnboardingGuide
@@ -136,7 +136,7 @@ describe("native setup guide", () => {
     expect(html).toContain("Blocked");
     expect(html).toContain("Create behavior");
     expect(html).toContain("Review timezone");
-    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Open import<\/button>/);
+    expect(html).toMatch(/<button(?![^>]*disabled)[^>]*>Open import<\/button>/);
     expect(html).toContain("Dismiss setup");
     expect(html).toContain("Skip setup");
     expect(onNavigate).not.toHaveBeenCalled();
@@ -213,9 +213,8 @@ describe("desktop UI adapters", () => {
     );
     expect(html).toContain("Local Timeline");
     expect(html).toContain("Local profile");
-    expect(html).toContain('aria-label="Export &amp; Import unavailable"');
     expect(html).toContain('aria-label="Settings unavailable"');
-    expect(html.match(/disabled=""/g)).toHaveLength(4);
+    expect(html.match(/disabled=""/g)).toHaveLength(2);
     expect(html).not.toContain("Sign out");
     expect(html).not.toContain("Google");
   });
@@ -225,7 +224,7 @@ describe("desktop UI adapters", () => {
       <DesktopApp
         activeScreen="settings"
         onNavigate={vi.fn()}
-        availableScreens={["timeline", "behaviors", "export", "settings"]}
+        availableScreens={["timeline", "behaviors", "settings"]}
       >
         <h1>Local Settings</h1>
       </DesktopApp>,

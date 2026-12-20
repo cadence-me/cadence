@@ -135,7 +135,6 @@ describe("resolveExportDateRange", () => {
   it("defaults to the last 30 local days ending today", () => {
     expect(resolveExportDateRange({ now: NOW, timezone: DEFAULT_TIMEZONE })).toEqual({
       key: "30", label: "30 days", startLocalDate: "2026-05-10", endLocalDate: "2026-06-08",
-      summaryLabel: "2026-05-10 to 2026-06-08",
     });
   });
 
@@ -156,7 +155,6 @@ describe("resolveExportBundle", () => {
     expect(bundle.jsonl).not.toContain("time_session");
     expect(bundle.csv).not.toContain("tracked_duration_seconds");
     expect(bundle.fileBaseName).not.toContain("with-time-tracking");
-    expect(bundle.markdownSummary).not.toContain("tracked time");
     expect(bundle.behaviorLog.files.some((file) => file.path.includes("occurrence_time_sessions"))).toBe(false);
     expect(JSON.stringify(bundle.behaviorLog.files[0])).not.toContain("occurrence_time_sessions");
   });
@@ -181,8 +179,6 @@ describe("resolveExportBundle", () => {
     ]);
     expect(bundle.jsonl).toContain('"type":"time_session"');
     expect(bundle.csv.split("\n")[0]).toContain("tracked_duration_seconds");
-    expect(bundle.markdownSummary).toContain("## Time tracking");
-    expect(bundle.markdownSummary).toContain("2m 14s average tracked time");
     expect(files.content("data/time_sessions.jsonl")).toContain("session-running");
     expect(files.content("data/time_sessions.jsonl")).not.toContain("duration_seconds");
     expect(manifest.privacy.contains_time_tracking).toBe(true);
@@ -228,25 +224,7 @@ describe("resolveExportBundle", () => {
     expect(bundle.jsonBackup.time_sessions).toEqual([expect.objectContaining({ id: "session-included" })]);
   });
 
-  it("averages summed stopped sessions by timed occurrence in Markdown", () => {
-    const bundle = resolve({
-      includeTimeTracking: true,
-      occurrences: [occurrence({ id: "occurrence-1" }), occurrence({ id: "occurrence-2" })],
-      timeSessions: [
-        timeSession({ id: "session-1", occurrenceId: "occurrence-1" }),
-        timeSession({ id: "session-2", startedAt: "2026-06-08T13:05:00Z", stoppedAt: "2026-06-08T13:06:00Z" }),
-        timeSession({ id: "session-3", occurrenceId: "occurrence-2", startedAt: "2026-06-08T14:00:00Z", stoppedAt: "2026-06-08T14:01:00Z" }),
-      ],
-    });
 
-    expect(bundle.markdownSummary).toContain("3 stopped sessions, 4m 14s recorded, 2m 7s average tracked time");
-  });
-
-  it("labels a running-only Markdown export without inventing a stopped session", () => {
-    const bundle = resolve({ includeTimeTracking: true, timeSessions: [timeSession({ id: "session-running", stoppedAt: null })] });
-
-    expect(bundle.markdownSummary).toContain("No stopped timing sessions in this export range.");
-  });
 
   it("emits valid JSONL with one category, behavior, or occurrence per line", () => {
     const records = jsonlRecords(resolve());
@@ -324,9 +302,6 @@ describe("resolveExportBundle", () => {
     expect(files.has("data/notes.jsonl")).toBe(false);
     expect(manifest.privacy.contains_notes).toBe(false);
     expect(manifest.profiles).toEqual(["core", "intervention", "definition_history"]);
-    expect(bundle.markdownSummary).toContain("Occurrence notes: excluded");
-    expect(bundle.markdownSummary).not.toContain("## Notes");
-    expect(bundle.markdownSummary).not.toContain("Private note");
   });
 
   it("preserves occurrence notes when includeNotes is selected", () => {
@@ -343,9 +318,6 @@ describe("resolveExportBundle", () => {
     expect(manifest.profiles).toEqual(["core", "intervention", "definition_history"]);
     expect(files.jsonl("data/notes.jsonl")).toEqual([expect.objectContaining({
       record_type: "note", attached_to_type: "occurrence", attached_to_id: "occurrence-1", body_markdown: note })]);
-    expect(bundle.markdownSummary).toContain("## Notes");
-    expect(bundle.markdownSummary).toContain("Occurrence notes: included");
-    expect(bundle.markdownSummary).toContain('- 2026-06-08 - Brush teeth - 9:00 AM - completed: Line one Line "two", more');
   });
 
   it("exports preset time range labels and snapshots", () => {
@@ -485,9 +457,6 @@ describe("resolveExportBundle", () => {
     expect(manifest.profiles).toContain("definition_history");
     expect(manifest.rules.definition_history_policy).toBe("event_sourced");
     expect(manifest.extensions["app.cadence"]).not.toHaveProperty("behavior_definition_history");
-    expect(bundle.markdownSummary).toContain("Behavior definition history: included (3 events)");
-    expect(bundle.markdownSummary).toContain("## Behavior definition history");
-    expect(bundle.markdownSummary).toContain("`data/behavior_definition_events.jsonl`");
     expect(resolve({ ...inputs, includeArchived: true }).jsonBackup.behavior_definition_events.map((event) => event.id))
       .toEqual(["definition-a", "definition-archived", "definition-b", "definition-z"]);
   });
@@ -498,7 +467,6 @@ describe("resolveExportBundle", () => {
     expect(bundle.jsonBackup.behavior_definition_events).toEqual([]);
     expect(behaviorLogFiles(bundle).has("data/behavior_definition_events.jsonl")).toBe(true);
     expect(behaviorLogFiles(bundle).content("data/behavior_definition_events.jsonl")).toBe("");
-    expect(bundle.markdownSummary).toContain("Behavior definition history: included (0 events)");
   });
 
   it("exports complete configuration history and segments BehaviorLog schedule periods", () => {
@@ -557,9 +525,6 @@ describe("resolveExportBundle", () => {
     ]);
     expect(bundle.jsonl).not.toContain("behavior_configuration_event_id");
     expect(bundle.csv.split("\n")[0]).not.toContain("behavior_configuration_event_id");
-    expect(bundle.markdownSummary).toContain("Behavior configuration history: included (3 events)");
-    expect(bundle.markdownSummary).toContain("does not establish causality");
-    expect(bundle.markdownSummary).toContain("does not provide clinical guidance");
   });
 
   it("uses one-day medium-confidence placeholders for null-lineage Occurrences", () => {
@@ -684,13 +649,6 @@ describe("resolveExportBundle", () => {
     })]);
   });
 
-  it("guides Markdown readers to use status history for corrections and logging", () => {
-    const { markdownSummary } = resolve();
-
-    for (const text of ["## Status history", "Occurrence rows are current snapshots.", "`recorded_at` is when Cadence logged",
-      "`revises_event_id` links a correction", "adherence-timing analysis",
-      "does not change Cadence's stored status or default adherence calculation"]) expect(markdownSummary).toContain(text);
-  });
 
   it("exports connector completions with their D28.7 provenance unchanged (Ticket 322)", () => {
     const bundle = resolve({
@@ -855,21 +813,6 @@ describe("resolveExportBundle", () => {
     expect(statusEvents).toEqual([derived("completed-without-event", "completed"), derived("not-completed-without-event", "not_completed")]);
   });
 
-  it("calculates Markdown adherence with unresolved excluded", () => {
-    const bundle = resolve({
-      occurrences: [
-        occurrence({ id: "completed-1" }),
-        occurrence({ id: "completed-2", scheduledFor: "2026-06-08T14:00:00Z" }),
-        occurrence({ id: "not-completed-1", status: "not_completed", scheduledFor: "2026-06-08T15:00:00Z", completedAt: null,
-          statusMarkedAt: "2026-06-08T15:03:00Z" }),
-        occurrence({ id: "unresolved-1", status: "unresolved", scheduledFor: "2026-06-08T16:00:00Z", completedAt: null, statusMarkedAt: null }),
-      ],
-    });
-
-    expect(bundle.markdownSummary).toContain("- Default adherence: 2 / (2 + 1) = 66.7%");
-    expect(bundle.markdownSummary).toContain("- Brush teeth: 2 completed, 1 not completed, 1 unresolved, 66.7% adherence");
-    expect(bundle.overallCounts).toMatchObject({ completedCount: 2, notCompletedCount: 1, unresolvedCount: 1, resolvedCount: 3, totalCount: 4 });
-  });
 
   const activeAndArchived = {
     behaviors: [behavior({ id: "behavior-active", title: "Active behavior" }),

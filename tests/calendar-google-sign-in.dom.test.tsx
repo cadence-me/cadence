@@ -60,19 +60,41 @@ describe("GoogleCalendarPanel without one Google sign-in", () => {
     container.remove();
   });
 
-  async function render(googleSignIn: CalendarGoogleSignIn | undefined) {
+  async function render(
+    googleSignIn: CalendarGoogleSignIn | undefined,
+    options: { beginAddGoogleSignIn?: () => Promise<void>; aiBeginAddGoogleSignIn?: () => Promise<void> } = {},
+  ) {
     const view: CalendarConnectionView = {
       accountId: "owner", status: "disconnected", generation: 0, selectionRevision: 0,
       preferences: { selectedCalendarIds: [], hiddenCalendarIds: [], visible: true, showAllDay: true },
       ...(googleSignIn ? { googleSignIn } : {}),
     };
+    const beginConnect = vi.fn(async () => undefined);
+    const aiBeginConnect = vi.fn(async () => undefined);
     const coordinator = {
-      getConnection: vi.fn(async () => view), beginConnect: vi.fn(async () => undefined),
+      getConnection: vi.fn(async () => view),
+      beginConnect,
+      ...(options.beginAddGoogleSignIn ? { beginAddGoogleSignIn: options.beginAddGoogleSignIn } : {}),
       listCalendars: vi.fn(), savePreferences: vi.fn(), refreshEvents: vi.fn(), disconnect: vi.fn(),
+      ...(options.aiBeginAddGoogleSignIn
+        ? {
+            ai: {
+              getConnection: vi.fn(async () => view),
+              beginConnect: aiBeginConnect,
+              beginAddGoogleSignIn: options.aiBeginAddGoogleSignIn,
+              listCalendars: vi.fn(),
+              savePreferences: vi.fn(),
+              syncFromTimeline: vi.fn(),
+              disconnect: vi.fn(),
+            },
+          }
+        : {}),
     } as unknown as GoogleCalendarCoordinator;
     await act(() => root.render(<GoogleCalendarPanel coordinator={coordinator} refreshRange={{ startLocalDate: "2026-11-13", endLocalDate: "2026-11-20" }} />));
-    const button = [...container.querySelectorAll("button")].find((item) => item.textContent === "Connect Google Calendar");
-    return { text: container.textContent ?? "", button };
+    const buttons = [...container.querySelectorAll("button")];
+    const button = buttons.find((item) => item.textContent === "Connect Google Calendar");
+    const aiButton = buttons.find((item) => item.textContent === "Connect Google Calendar for AI");
+    return { text: container.textContent ?? "", button, aiButton, beginConnect, aiBeginConnect };
   }
 
   it.each([
@@ -86,5 +108,36 @@ describe("GoogleCalendarPanel without one Google sign-in", () => {
     expect(Boolean(button)).toBe(connect);
     if (sentence) expect(text).toContain(sentence);
     else expect(text).not.toContain("way to sign in");
+  });
+
+  it("enables in-app Google sign-in linking for add_on_web when the host coordinator supports it (Ticket 417)", async () => {
+    const beginAddGoogleSignIn = vi.fn(async () => undefined);
+    const aiBeginAddGoogleSignIn = vi.fn(async () => undefined);
+    const { text, button, aiButton, beginConnect, aiBeginConnect } = await render("add_on_web", {
+      beginAddGoogleSignIn,
+      aiBeginAddGoogleSignIn,
+    });
+    expect(text).toContain("Connecting adds the Google account you choose as a way to sign in to Cadence.");
+    expect(text).not.toContain("Cadence on the web");
+    expect(button).toBeDefined();
+    expect(aiButton).toBeDefined();
+
+    await act(async () => { button!.click(); });
+    expect(beginAddGoogleSignIn).toHaveBeenCalledOnce();
+    expect(beginConnect).not.toHaveBeenCalled();
+    expect(container.textContent).toContain("Continue in your browser to add Google as a way to sign in.");
+
+    await act(async () => { aiButton!.click(); });
+    expect(aiBeginAddGoogleSignIn).toHaveBeenCalledOnce();
+    expect(aiBeginConnect).not.toHaveBeenCalled();
+  });
+
+  it("asks the person to sign in again when adding Google hits reauth_required (Ticket 417)", async () => {
+    const reauthError = Object.assign(new Error("reauth_required"), { code: "reauth_required" });
+    const { button } = await render("add_on_web", {
+      beginAddGoogleSignIn: vi.fn(async () => { throw reauthError; }),
+    });
+    await act(async () => { button!.click(); });
+    expect(container.textContent).toContain("Sign in again in Account settings before adding Google.");
   });
 });

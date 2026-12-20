@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-10-24T12:49:37.066Z",
+  "generatedAt": "2026-12-19T21:11:44.161110+00:00",
   "root": ".",
   "usages": [
     {
@@ -46,7 +46,7 @@
     {
       "componentId": "composite.behavior-form",
       "file": "tests/behavior-review-ui.test.tsx",
-      "line": 60,
+      "line": 23,
       "route": null,
       "usageKind": "render",
       "confidence": "exact"
@@ -54,7 +54,7 @@
     {
       "componentId": "composite.behavior-form",
       "file": "tests/behavior-review-ui.test.tsx",
-      "line": 92,
+      "line": 49,
       "route": null,
       "usageKind": "render",
       "confidence": "exact"
@@ -62,31 +62,7 @@
     {
       "componentId": "composite.behavior-form",
       "file": "tests/behavior-review-ui.test.tsx",
-      "line": 108,
-      "route": null,
-      "usageKind": "render",
-      "confidence": "exact"
-    },
-    {
-      "componentId": "composite.behavior-form",
-      "file": "tests/behavior-review-ui.test.tsx",
-      "line": 122,
-      "route": null,
-      "usageKind": "render",
-      "confidence": "exact"
-    },
-    {
-      "componentId": "composite.behavior-form",
-      "file": "tests/behavior-review-ui.test.tsx",
-      "line": 198,
-      "route": null,
-      "usageKind": "render",
-      "confidence": "exact"
-    },
-    {
-      "componentId": "composite.behavior-form",
-      "file": "tests/behavior-review-ui.test.tsx",
-      "line": 669,
+      "line": 208,
       "route": null,
       "usageKind": "render",
       "confidence": "exact"
@@ -366,7 +342,7 @@
     {
       "componentId": "flow.account-deletion-panel",
       "file": "app/(app)/settings/page.tsx",
-      "line": 116,
+      "line": 138,
       "route": "(app)/settings/page",
       "usageKind": "render",
       "confidence": "exact"
@@ -389,8 +365,16 @@
     },
     {
       "componentId": "flow.account-deletion-panel",
-      "file": "tests/settings-sections.dom.test.tsx",
-      "line": 181,
+      "file": "tests/settings-interactions-ui.test.tsx",
+      "line": 95,
+      "route": null,
+      "usageKind": "render",
+      "confidence": "exact"
+    },
+    {
+      "componentId": "flow.account-deletion-panel",
+      "file": "tests/settings-interactions-ui.test.tsx",
+      "line": 119,
       "route": null,
       "usageKind": "render",
       "confidence": "exact"
@@ -406,7 +390,7 @@
     {
       "componentId": "flow.account-deletion-panel",
       "file": "tests/settings-sections.dom.test.tsx",
-      "line": 194,
+      "line": 183,
       "route": null,
       "usageKind": "render",
       "confidence": "exact"
@@ -414,23 +398,15 @@
     {
       "componentId": "flow.account-deletion-panel",
       "file": "tests/settings-sections.dom.test.tsx",
-      "line": 227,
+      "line": 195,
       "route": null,
       "usageKind": "render",
       "confidence": "exact"
     },
     {
       "componentId": "flow.account-deletion-panel",
-      "file": "tests/settings-interactions-ui.test.tsx",
-      "line": 95,
-      "route": null,
-      "usageKind": "render",
-      "confidence": "exact"
-    },
-    {
-      "componentId": "flow.account-deletion-panel",
-      "file": "tests/settings-interactions-ui.test.tsx",
-      "line": 119,
+      "file": "tests/settings-sections.dom.test.tsx",
+      "line": 228,
       "route": null,
       "usageKind": "render",
       "confidence": "exact"
@@ -502,7 +478,7 @@
     {
       "componentId": "flow.sign-in-methods-settings",
       "file": "app/(app)/settings/page.tsx",
-      "line": 138,
+      "line": 124,
       "route": "(app)/settings/page",
       "usageKind": "render",
       "confidence": "exact"
@@ -518,7 +494,7 @@
     {
       "componentId": "layout.app-shell",
       "file": "tests/sign-out-shell.test.tsx",
-      "line": 15,
+      "line": 12,
       "route": null,
       "usageKind": "render",
       "confidence": "exact"
@@ -526,7 +502,7 @@
     {
       "componentId": "layout.app-shell",
       "file": "tests/sign-out-shell.test.tsx",
-      "line": 35,
+      "line": 32,
       "route": null,
       "usageKind": "render",
       "confidence": "exact"
@@ -534,7 +510,7 @@
     {
       "componentId": "layout.app-shell",
       "file": "tests/sign-out-shell.test.tsx",
-      "line": 83,
+      "line": 64,
       "route": null,
       "usageKind": "render",
       "confidence": "exact"
@@ -565,16 +541,8 @@
     },
     {
       "componentId": "layout.screen-frame",
-      "file": "app/(app)/export/page.tsx",
-      "line": 41,
-      "route": "(app)/export/page",
-      "usageKind": "render",
-      "confidence": "exact"
-    },
-    {
-      "componentId": "layout.screen-frame",
       "file": "app/(app)/settings/page.tsx",
-      "line": 41,
+      "line": 54,
       "route": "(app)/settings/page",
       "usageKind": "render",
       "confidence": "exact"
@@ -622,7 +590,7 @@
     {
       "componentId": "module.behavior-list",
       "file": "tests/behavior-review-ui.test.tsx",
-      "line": 275,
+      "line": 25,
       "route": null,
       "usageKind": "render",
       "confidence": "exact"
@@ -630,34 +598,10 @@
     {
       "componentId": "module.behavior-list",
       "file": "tests/behavior-review-ui.test.tsx",
-      "line": 275,
+      "line": 79,
       "route": null,
       "usageKind": "reference",
       "confidence": "heuristic"
-    },
-    {
-      "componentId": "module.behavior-list",
-      "file": "tests/behavior-review-ui.test.tsx",
-      "line": 315,
-      "route": null,
-      "usageKind": "render",
-      "confidence": "exact"
-    },
-    {
-      "componentId": "module.behavior-list",
-      "file": "tests/behavior-review-ui.test.tsx",
-      "line": 341,
-      "route": null,
-      "usageKind": "render",
-      "confidence": "exact"
-    },
-    {
-      "componentId": "module.behavior-list",
-      "file": "tests/behavior-review-ui.test.tsx",
-      "line": 388,
-      "route": null,
-      "usageKind": "render",
-      "confidence": "exact"
     },
     {
       "componentId": "module.behavior-list",
@@ -685,8 +629,8 @@
     },
     {
       "componentId": "module.behavior-log-import-panel",
-      "file": "components/export/ExportPanel.tsx",
-      "line": 312,
+      "file": "tests/behaviorlog-import-ui.test.tsx",
+      "line": 134,
       "route": null,
       "usageKind": "render",
       "confidence": "exact"
@@ -694,7 +638,7 @@
     {
       "componentId": "module.behavior-log-import-panel",
       "file": "tests/behaviorlog-import-ui.test.tsx",
-      "line": 196,
+      "line": 135,
       "route": null,
       "usageKind": "render",
       "confidence": "exact"
@@ -702,7 +646,7 @@
     {
       "componentId": "module.behavior-log-import-panel",
       "file": "tests/behaviorlog-import-ui.test.tsx",
-      "line": 197,
+      "line": 148,
       "route": null,
       "usageKind": "render",
       "confidence": "exact"
@@ -710,15 +654,7 @@
     {
       "componentId": "module.behavior-log-import-panel",
       "file": "tests/behaviorlog-import-ui.test.tsx",
-      "line": 211,
-      "route": null,
-      "usageKind": "render",
-      "confidence": "exact"
-    },
-    {
-      "componentId": "module.behavior-log-import-panel",
-      "file": "tests/behaviorlog-import-ui.test.tsx",
-      "line": 409,
+      "line": 238,
       "route": null,
       "usageKind": "render",
       "confidence": "exact"
@@ -726,15 +662,7 @@
     {
       "componentId": "module.behavior-log-import-panel",
       "file": "tests/settings-interactions-ui.test.tsx",
-      "line": 59,
-      "route": null,
-      "usageKind": "render",
-      "confidence": "exact"
-    },
-    {
-      "componentId": "module.behavior-log-restore-panel",
-      "file": "components/export/ExportPanel.tsx",
-      "line": 318,
+      "line": 169,
       "route": null,
       "usageKind": "render",
       "confidence": "exact"
@@ -766,7 +694,7 @@
     {
       "componentId": "module.behavior-log-restore-panel",
       "file": "tests/settings-interactions-ui.test.tsx",
-      "line": 74,
+      "line": 173,
       "route": null,
       "usageKind": "render",
       "confidence": "exact"
@@ -774,7 +702,7 @@
     {
       "componentId": "module.category-panel",
       "file": "app/(app)/settings/page.tsx",
-      "line": 78,
+      "line": 93,
       "route": "(app)/settings/page",
       "usageKind": "render",
       "confidence": "exact"
@@ -806,7 +734,7 @@
     {
       "componentId": "module.category-panel",
       "file": "tests/settings-sections.dom.test.tsx",
-      "line": 183,
+      "line": 184,
       "route": null,
       "usageKind": "render",
       "confidence": "exact"
@@ -814,7 +742,7 @@
     {
       "componentId": "module.category-panel",
       "file": "tests/settings-sections.dom.test.tsx",
-      "line": 185,
+      "line": 186,
       "route": null,
       "usageKind": "render",
       "confidence": "exact"
@@ -854,7 +782,7 @@
     {
       "componentId": "module.connected-apps-panel",
       "file": "app/(app)/settings/page.tsx",
-      "line": 84,
+      "line": 99,
       "route": "(app)/settings/page",
       "usageKind": "render",
       "confidence": "exact"
@@ -1054,7 +982,7 @@
     {
       "componentId": "module.daily-brief-settings-panel",
       "file": "app/(app)/settings/page.tsx",
-      "line": 102,
+      "line": 117,
       "route": "(app)/settings/page",
       "usageKind": "render",
       "confidence": "exact"
@@ -1277,104 +1205,16 @@
     },
     {
       "componentId": "module.export-panel",
-      "file": "app/(app)/export/page.tsx",
-      "line": 101,
-      "route": "(app)/export/page",
-      "usageKind": "render",
-      "confidence": "exact"
-    },
-    {
-      "componentId": "module.export-panel",
-      "file": "apps/desktop/src/export-screen.tsx",
-      "line": 99,
+      "file": "tests/export-panel-ui.test.tsx",
+      "line": 12,
       "route": null,
       "usageKind": "render",
       "confidence": "exact"
-    },
-    {
-      "componentId": "module.export-panel",
-      "file": "tests/export-panel-ui.test.tsx",
-      "line": 34,
-      "route": null,
-      "usageKind": "render",
-      "confidence": "exact"
-    },
-    {
-      "componentId": "module.export-panel",
-      "file": "tests/export-panel-ui.test.tsx",
-      "line": 59,
-      "route": null,
-      "usageKind": "render",
-      "confidence": "exact"
-    },
-    {
-      "componentId": "module.export-panel",
-      "file": "tests/export-panel-ui.test.tsx",
-      "line": 90,
-      "route": null,
-      "usageKind": "render",
-      "confidence": "exact"
-    },
-    {
-      "componentId": "module.export-panel",
-      "file": "tests/export-panel-ui.test.tsx",
-      "line": 90,
-      "route": null,
-      "usageKind": "reference",
-      "confidence": "heuristic"
-    },
-    {
-      "componentId": "module.export-panel",
-      "file": "tests/export-panel-ui.test.tsx",
-      "line": 108,
-      "route": null,
-      "usageKind": "render",
-      "confidence": "exact"
-    },
-    {
-      "componentId": "module.export-panel",
-      "file": "tests/export-panel-ui.test.tsx",
-      "line": 108,
-      "route": null,
-      "usageKind": "reference",
-      "confidence": "heuristic"
-    },
-    {
-      "componentId": "module.export-panel",
-      "file": "tests/export-panel-ui.test.tsx",
-      "line": 130,
-      "route": null,
-      "usageKind": "render",
-      "confidence": "exact"
-    },
-    {
-      "componentId": "module.export-panel",
-      "file": "tests/export-panel-ui.test.tsx",
-      "line": 130,
-      "route": null,
-      "usageKind": "reference",
-      "confidence": "heuristic"
-    },
-    {
-      "componentId": "module.export-panel",
-      "file": "tests/export-panel-ui.test.tsx",
-      "line": 182,
-      "route": null,
-      "usageKind": "render",
-      "confidence": "exact"
-    },
-    {
-      "componentId": "module.export-panel",
-      "file": "tests/export-panel-ui.test.tsx",
-      "line": 182,
-      "route": null,
-      "usageKind": "reference",
-      "confidence": "heuristic"
     },
     {
       "componentId": "module.export-range-selector",
       "file": "components/export/ExportPanel.tsx",
-      "line": 110,
+      "line": 76,
       "route": null,
       "usageKind": "render",
       "confidence": "exact"
@@ -1596,14 +1436,6 @@
       "confidence": "exact"
     },
     {
-      "componentId": "module.markdown-summary-actions",
-      "file": "components/export/ExportPanel.tsx",
-      "line": 412,
-      "route": null,
-      "usageKind": "render",
-      "confidence": "exact"
-    },
-    {
       "componentId": "module.mobile-timeline-pull-to-refresh",
       "file": "components/timeline/Timeline.tsx",
       "line": 43,
@@ -1655,14 +1487,6 @@
       "componentId": "module.needs-decision-dialog",
       "file": "components/timeline/Timeline.tsx",
       "line": 53,
-      "route": null,
-      "usageKind": "render",
-      "confidence": "exact"
-    },
-    {
-      "componentId": "module.needs-decision-dialog",
-      "file": "tests/settings-interactions-ui.test.tsx",
-      "line": 303,
       "route": null,
       "usageKind": "render",
       "confidence": "exact"
@@ -1726,7 +1550,7 @@
     {
       "componentId": "module.notification-permission-panel",
       "file": "app/(app)/settings/page.tsx",
-      "line": 71,
+      "line": 86,
       "route": "(app)/settings/page",
       "usageKind": "render",
       "confidence": "exact"
@@ -1820,30 +1644,6 @@
       "confidence": "exact"
     },
     {
-      "componentId": "module.prompt-copy-action",
-      "file": "components/export/PromptLibraryPanel.tsx",
-      "line": 42,
-      "route": null,
-      "usageKind": "render",
-      "confidence": "exact"
-    },
-    {
-      "componentId": "module.prompt-library-panel",
-      "file": "components/export/ExportPanel.tsx",
-      "line": 288,
-      "route": null,
-      "usageKind": "render",
-      "confidence": "exact"
-    },
-    {
-      "componentId": "module.prompt-library-panel",
-      "file": "tests/prompt-library-ui.test.tsx",
-      "line": 9,
-      "route": null,
-      "usageKind": "render",
-      "confidence": "exact"
-    },
-    {
       "componentId": "module.reminder-editor",
       "file": "components/behaviors/BehaviorForm.tsx",
       "line": 424,
@@ -1878,7 +1678,7 @@
     {
       "componentId": "module.settings-drawer",
       "file": "app/(app)/settings/page.tsx",
-      "line": 72,
+      "line": 87,
       "route": "(app)/settings/page",
       "usageKind": "render",
       "confidence": "exact"
@@ -1886,7 +1686,7 @@
     {
       "componentId": "module.settings-drawer",
       "file": "app/(app)/settings/page.tsx",
-      "line": 88,
+      "line": 103,
       "route": "(app)/settings/page",
       "usageKind": "render",
       "confidence": "exact"
@@ -1894,7 +1694,7 @@
     {
       "componentId": "module.settings-drawer",
       "file": "app/(app)/settings/page.tsx",
-      "line": 96,
+      "line": 111,
       "route": "(app)/settings/page",
       "usageKind": "render",
       "confidence": "exact"
@@ -1942,7 +1742,7 @@
     {
       "componentId": "module.settings-drawer",
       "file": "tests/settings-sections.dom.test.tsx",
-      "line": 225,
+      "line": 226,
       "route": null,
       "usageKind": "render",
       "confidence": "exact"
@@ -2070,7 +1870,7 @@
     {
       "componentId": "module.settings-row",
       "file": "tests/settings-sections.dom.test.tsx",
-      "line": 222,
+      "line": 223,
       "route": null,
       "usageKind": "render",
       "confidence": "exact"
@@ -2078,7 +1878,7 @@
     {
       "componentId": "module.settings-sections",
       "file": "app/(app)/settings/page.tsx",
-      "line": 64,
+      "line": 79,
       "route": "(app)/settings/page",
       "usageKind": "render",
       "confidence": "exact"
@@ -2086,7 +1886,7 @@
     {
       "componentId": "module.settings-sections",
       "file": "app/(app)/settings/page.tsx",
-      "line": 65,
+      "line": 80,
       "route": "(app)/settings/page",
       "usageKind": "render",
       "confidence": "exact"
@@ -2094,7 +1894,7 @@
     {
       "componentId": "module.settings-sections",
       "file": "app/(app)/settings/page.tsx",
-      "line": 82,
+      "line": 97,
       "route": "(app)/settings/page",
       "usageKind": "render",
       "confidence": "exact"
@@ -2102,7 +1902,7 @@
     {
       "componentId": "module.settings-sections",
       "file": "app/(app)/settings/page.tsx",
-      "line": 87,
+      "line": 102,
       "route": "(app)/settings/page",
       "usageKind": "render",
       "confidence": "exact"
@@ -2110,7 +1910,7 @@
     {
       "componentId": "module.settings-sections",
       "file": "app/(app)/settings/page.tsx",
-      "line": 110,
+      "line": 121,
       "route": "(app)/settings/page",
       "usageKind": "render",
       "confidence": "exact"
@@ -2118,15 +1918,7 @@
     {
       "componentId": "module.settings-sections",
       "file": "app/(app)/settings/page.tsx",
-      "line": 111,
-      "route": "(app)/settings/page",
-      "usageKind": "render",
-      "confidence": "exact"
-    },
-    {
-      "componentId": "module.settings-sections",
-      "file": "app/(app)/settings/page.tsx",
-      "line": 114,
+      "line": 136,
       "route": "(app)/settings/page",
       "usageKind": "render",
       "confidence": "exact"
@@ -2166,15 +1958,7 @@
     {
       "componentId": "module.settings-sections",
       "file": "tests/settings-sections.dom.test.tsx",
-      "line": 172,
-      "route": null,
-      "usageKind": "render",
-      "confidence": "exact"
-    },
-    {
-      "componentId": "module.settings-sections",
-      "file": "tests/settings-sections.dom.test.tsx",
-      "line": 192,
+      "line": 174,
       "route": null,
       "usageKind": "render",
       "confidence": "exact"
@@ -2198,7 +1982,7 @@
     {
       "componentId": "module.settings-sections",
       "file": "tests/settings-sections.dom.test.tsx",
-      "line": 220,
+      "line": 195,
       "route": null,
       "usageKind": "render",
       "confidence": "exact"
@@ -2214,7 +1998,7 @@
     {
       "componentId": "module.settings-sections",
       "file": "tests/settings-sections.dom.test.tsx",
-      "line": 224,
+      "line": 222,
       "route": null,
       "usageKind": "render",
       "confidence": "exact"
@@ -2222,7 +2006,15 @@
     {
       "componentId": "module.settings-sections",
       "file": "tests/settings-sections.dom.test.tsx",
-      "line": 227,
+      "line": 225,
+      "route": null,
+      "usageKind": "render",
+      "confidence": "exact"
+    },
+    {
+      "componentId": "module.settings-sections",
+      "file": "tests/settings-sections.dom.test.tsx",
+      "line": 228,
       "route": null,
       "usageKind": "render",
       "confidence": "exact"
@@ -2254,7 +2046,7 @@
     {
       "componentId": "module.status-buttons",
       "file": "tests/behavior-review-ui.test.tsx",
-      "line": 415,
+      "line": 135,
       "route": null,
       "usageKind": "render",
       "confidence": "exact"
@@ -2372,17 +2164,9 @@
       "confidence": "exact"
     },
     {
-      "componentId": "module.timeline-group",
-      "file": "tests/settings-interactions-ui.test.tsx",
-      "line": 320,
-      "route": null,
-      "usageKind": "render",
-      "confidence": "exact"
-    },
-    {
       "componentId": "module.timezone-panel",
       "file": "app/(app)/settings/page.tsx",
-      "line": 67,
+      "line": 82,
       "route": "(app)/settings/page",
       "usageKind": "render",
       "confidence": "exact"
@@ -2390,7 +2174,7 @@
     {
       "componentId": "module.timezone-panel",
       "file": "apps/desktop/src/settings-screen.tsx",
-      "line": 96,
+      "line": 131,
       "route": null,
       "usageKind": "render",
       "confidence": "exact"
@@ -2422,7 +2206,7 @@
     {
       "componentId": "module.travel-settings-panel",
       "file": "app/(app)/settings/page.tsx",
-      "line": 94,
+      "line": 109,
       "route": "(app)/settings/page",
       "usageKind": "render",
       "confidence": "exact"
@@ -2530,10 +2314,154 @@
       "route": null,
       "usageKind": "render",
       "confidence": "exact"
+    },
+    {
+      "componentId": "module.behavior-log-import-panel",
+      "file": "components/settings/DataSettings.tsx",
+      "line": 25,
+      "route": null,
+      "usageKind": "render",
+      "confidence": "exact"
+    },
+    {
+      "componentId": "module.behavior-log-restore-panel",
+      "file": "components/settings/DataSettings.tsx",
+      "line": 29,
+      "route": null,
+      "usageKind": "render",
+      "confidence": "exact"
+    },
+    {
+      "componentId": "module.export-panel",
+      "file": "components/settings/DataSettings.tsx",
+      "line": 23,
+      "route": null,
+      "usageKind": "render",
+      "confidence": "exact"
+    },
+    {
+      "componentId": "module.export-panel",
+      "file": "tests/settings-sections.dom.test.tsx",
+      "line": 174,
+      "route": null,
+      "usageKind": "render",
+      "confidence": "exact"
+    },
+    {
+      "componentId": "module.settings-drawer",
+      "file": "apps/desktop/src/settings-screen.tsx",
+      "line": 121,
+      "route": null,
+      "usageKind": "render",
+      "confidence": "exact"
+    },
+    {
+      "componentId": "module.settings-drawer",
+      "file": "apps/desktop/src/settings-screen.tsx",
+      "line": 145,
+      "route": null,
+      "usageKind": "render",
+      "confidence": "exact"
+    },
+    {
+      "componentId": "module.settings-drawer",
+      "file": "apps/desktop/src/settings-screen.tsx",
+      "line": 160,
+      "route": null,
+      "usageKind": "render",
+      "confidence": "exact"
+    },
+    {
+      "componentId": "module.settings-drawer",
+      "file": "apps/desktop/src/settings-screen.tsx",
+      "line": 170,
+      "route": null,
+      "usageKind": "render",
+      "confidence": "exact"
+    },
+    {
+      "componentId": "module.settings-sections",
+      "file": "apps/desktop/src/settings-screen.tsx",
+      "line": 111,
+      "route": null,
+      "usageKind": "render",
+      "confidence": "exact"
+    },
+    {
+      "componentId": "module.settings-sections",
+      "file": "apps/desktop/src/settings-screen.tsx",
+      "line": 112,
+      "route": null,
+      "usageKind": "render",
+      "confidence": "exact"
+    },
+    {
+      "componentId": "module.settings-sections",
+      "file": "apps/desktop/src/settings-screen.tsx",
+      "line": 156,
+      "route": null,
+      "usageKind": "render",
+      "confidence": "exact"
+    },
+    {
+      "componentId": "module.settings-sections",
+      "file": "apps/desktop/src/settings-screen.tsx",
+      "line": 158,
+      "route": null,
+      "usageKind": "render",
+      "confidence": "exact"
+    },
+    {
+      "componentId": "module.settings-sections",
+      "file": "apps/desktop/src/settings-screen.tsx",
+      "line": 183,
+      "route": null,
+      "usageKind": "render",
+      "confidence": "exact"
+    },
+    {
+      "componentId": "module.settings-sections",
+      "file": "apps/desktop/src/settings-screen.tsx",
+      "line": 187,
+      "route": null,
+      "usageKind": "render",
+      "confidence": "exact"
+    },
+    {
+      "componentId": "module.settings-row",
+      "file": "components/export/ExportPanel.tsx",
+      "line": 26,
+      "route": null,
+      "usageKind": "render",
+      "confidence": "exact"
+    },
+    {
+      "componentId": "module.settings-row",
+      "file": "components/settings/DataSettings.tsx",
+      "line": 64,
+      "route": null,
+      "usageKind": "render",
+      "confidence": "exact"
+    },
+    {
+      "componentId": "module.notice",
+      "file": "components/settings/DataSettings.tsx",
+      "line": 68,
+      "route": null,
+      "usageKind": "render",
+      "confidence": "exact"
+    },
+    {
+      "componentId": "module.notice",
+      "file": "components/settings/DataSettings.tsx",
+      "line": 70,
+      "route": null,
+      "usageKind": "render",
+      "confidence": "exact"
     }
   ],
   "summary": {
-    "productUsages": 303,
+    "productUsages": 307,
     "benchPreviews": 0
   }
 }

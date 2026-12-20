@@ -54,8 +54,8 @@ describe("account sign-in methods", () => {
     expect(signInMethodResultMessage("unknown", "apple")).toBeNull();
   });
 
-  it("asks for DELETE when the address is missing or an Apple relay", () => {
-    expect(accountDeletionConfirmationText("a@example.com")).toBe("a@example.com");
+  it("always asks for DELETE so web and native account deletion match (D42)", () => {
+    expect(accountDeletionConfirmationText("a@example.com")).toBe("DELETE");
     expect(accountDeletionConfirmationText("X@PrivateRelay.AppleID.com")).toBe("DELETE");
     expect(accountDeletionConfirmationText(" ")).toBe("DELETE");
     expect(accountDeletionConfirmationText(null)).toBe("DELETE");

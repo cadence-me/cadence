@@ -183,15 +183,15 @@ even with `store:false`. Withdrawal cannot recall input already sent.
 
 **Prerequisites:** You are signed in and considering account deletion.
 
-1. In **Delete account**, choose **Open Export**.
+1. In **Delete account**, choose **Export data**.
 2. Follow the procedure to
    [choose export options](data-portability.md#choose-export-options).
-3. Download **App JSON backup (.json)** and/or
-   **BehaviorLog bundle (.behaviorlog.zip)** and verify that the browser saved
+3. Download **App JSON (.json)** and/or
+   **BehaviorLog (.behaviorlog.zip)** and verify that the browser saved
    the file.
-4. Return to Settings only after deciding whether the backup is sufficient.
+4. Return to Delete account only after deciding whether the backup is sufficient.
 
-**Result and persistence:** **Open Export** only navigates. Downloading creates
+**Result and persistence:** **Export data** opens the download controls in Settings. Downloading creates
 a local artifact; it does not change hosted records. The deletion form does not
 detect whether the file is readable, complete for your needs, or stored safely.
 
@@ -204,8 +204,8 @@ descriptions, definition history, status history, reminders, and optional
 Notes. Store the backup securely. Full JSON is not accepted by the current
 restore uploader; BehaviorLog is the restore-oriented format.
 
-**Keyboard and mobile:** **Open Export** is a normal link. Use browser Back to
-return to Settings. On mobile, use the browser download manager to verify the
+**Keyboard and mobile:** **Export data** is a normal link. Use browser Back to
+return to Delete account. On mobile, use the browser download manager to verify the
 file before continuing.
 
 ## Complete or clear the deletion gates

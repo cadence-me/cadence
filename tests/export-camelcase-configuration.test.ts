@@ -30,7 +30,7 @@ describe("camelCase configuration history (defect D2)", () => {
     const mac = assembleExportBundle({ ...input, behaviorConfigurationEvents: [{
       ...storedConfigurationEvent(), next_configuration: macSnapshot({ locationText: undefined as never, whereKind: undefined as never }),
     }] });
-    expect([mac.json, mac.jsonl, mac.csv, mac.markdownSummary]).toEqual([hosted.json, hosted.jsonl, hosted.csv, hosted.markdownSummary]);
+    expect([mac.json, mac.jsonl, mac.csv]).toEqual([hosted.json, hosted.jsonl, hosted.csv]);
     expect(mac.behaviorLog.files).toEqual(hosted.behaviorLog.files);
   });
 

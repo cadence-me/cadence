@@ -228,7 +228,7 @@ is published; the site rewrite (Ticket 246) does that check for every claim it u
 | C7 | A Daily Brief that plans today and moves Unresolved items on a Yes | Tickets 146–148; D32 Phase 3A | Live. Sends disclosed context to a model provider; P-059 to P-061 open |
 | C8 | Claude, ChatGPT and other MCP clients read and change the record | MCP server | Live since October 29. Contract 1.9.0 and 30 tools seen by a QA connection on December 17 (host not confirmed as production). Writes need confirmation. No deletes. Calendar, travel and Daily Brief content excluded |
 | C9 | Cadence plugins for Claude and ChatGPT | `integrations/` | Packages built. Directory submission waits for the site rewrite (D36). Until approved, say "connect by URL" |
-| C10 | Complete exports in five formats | Export | Live |
+| C10 | Four tracking data formats | Settings | Live (D43, Ticket 418) |
 | C11 | Public source | MIT license | Live. Brand assets excluded. Do not headline (see "Open source") |
 | C12 | Free during the beta | No billing | True today |
 | C13 | iPhone app | `docs/IOS_PLAN.md` | Not built; planning only. No claim |

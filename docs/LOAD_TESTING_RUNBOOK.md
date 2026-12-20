@@ -125,7 +125,7 @@ are `empty`, `typical_daily`, `review_heavy`, `export_heavy`, and
 - Active and archived behaviors.
 - One bounded year of synthetic history.
 - Non-trivial status-event, note, reminder-history, and definition-history data
-  for JSONL, CSV, full JSON, BehaviorLog, and Markdown export generation.
+  for JSONL, CSV, full JSON and BehaviorLog export generation.
 - No real personal data and no provider data.
 
 ### Heavy schedule
@@ -173,8 +173,7 @@ The single reader uses a 2-6-second think time. Its initial task weights sum to
 | Behaviors | 12 |
 | Behavior review range | 10 |
 | Selected-day review | 7 |
-| Export page | 4 |
-| Settings | 6 |
+| Settings | 10 |
 | JSONL download | 3 |
 | CSV download | 2 |
 | Full JSON download | 2 |

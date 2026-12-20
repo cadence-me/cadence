@@ -1107,7 +1107,7 @@ product behavior:
 | `CADENCE_DISABLE_BROWSER_PUSH_SENDS=1`      | Web Push sends before due push rows are read or claimed  | Email, pending push rows, core tracking                            |
 | `CADENCE_DISABLE_REMINDER_BATCHES=1`        | The protected reminder batch before any channel work     | Pending rows and all ordinary app access                           |
 | `CADENCE_DISABLE_OCCURRENCE_SYNC_BATCHES=1` | The protected background occurrence batch before writes  | On-demand owner-scoped freshness and ordinary decisions            |
-| `CADENCE_DISABLE_EXPORT_DOWNLOADS=1`        | Structured export downloads before export reads          | Export page review, Timeline, status, Notes, account access        |
+| `CADENCE_DISABLE_EXPORT_DOWNLOADS=1`        | Structured export downloads before export reads          | Settings, Timeline, status, Notes, account access        |
 | `CADENCE_DISABLE_LEAVE_REMINDER_BATCHES=1`  | The leave reminder job (Ticket 277) before any account is read | Pending leave reminder rows, Behavior reminders, all app access |
 
 Set `CADENCE_LAUNCH_BREAKER_REASON_CODE` to one of `abuse`,
@@ -1126,7 +1126,7 @@ restoring the prior variables, deploying, and repeating those checks.
 Structured exports also use an atomic Supabase-backed limit of six downloads
 per account per 60 seconds across formats and application instances. The limit
 returns stable `429` and `Retry-After` guidance before export reads. It does not
-use IP address, block shared networks, or affect the Export page.
+use IP address, block shared networks, or affect Settings.
 
 After a clean local migration reset, verify the database-owned decision and
 direct-write boundary with:
@@ -1811,7 +1811,7 @@ owner.
 ### Naming the interaction in source (`data-interaction`)
 
 A control may name its interaction:
-`<button type="button" data-interaction="INT-EXPORT-009" onClick={copy}>`. It is
+`<button type="button" data-interaction="INT-EXPORT-005" onClick={copy}>`. It is
 optional, and no product file uses it today. Opt a file in when the owner asks,
 or when the file holds controls for several interactions and a reviewer must
 know which interaction each control belongs to. Leave a file out when it is a
@@ -1826,7 +1826,7 @@ To opt a file in:
    or more `INT-<DOMAIN>-NNN` ids separated by spaces.
 2. Make sure each named interaction cites the file in its `implementation` list.
 3. Run `npm run codegen` and commit the lock. The file's lines gain the ids, for
-   example `components/export/PromptCopyAction.tsx button[onClick]@INT-EXPORT-009`.
+   example `components/export/ExportPanel.tsx button@INT-EXPORT-005`.
 
 The opt-in covers the whole file. Once one control carries an id, a control
 without one fails the check, so every later control in that file must name its

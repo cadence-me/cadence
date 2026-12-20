@@ -18,7 +18,6 @@ describe("app-shell sign out control", () => {
       ["/timeline", "Timeline"],
       ["/chat", "Chat"],
       ["/behaviors", "Behaviors"],
-      ["/export", "Export &amp; Import"],
       ["/settings", "Settings"],
     ]) {
       expect(html).toContain(`href="${href}"`);

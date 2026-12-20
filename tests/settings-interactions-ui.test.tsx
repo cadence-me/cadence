@@ -54,7 +54,7 @@ describe("Settings interaction controls", () => {
 
   it("renders every account-deletion gate and the Export prerequisite", () => {
     const html = renderToStaticMarkup(<AccountDeletionPanel confirmationLabel="person@example.test" deleteAccountAction={deleteAccountAction} />);
-    for (const text of ['href="/export"', ">Open Export</a>", 'name="confirm_export"', "I downloaded an export or do not need one.",
+    for (const text of ['href="#export-data"', ">Export data</a>", 'name="confirm_export"', "I downloaded an export or do not need one.",
       'name="confirmation"', "Type person@example.test to confirm", ">Delete account</button>", "disabled",
       "Delete account turns on after you check the box and type the confirmation."]) expect(html).toContain(text);
   });

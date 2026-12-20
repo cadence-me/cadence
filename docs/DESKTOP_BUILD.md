@@ -89,7 +89,7 @@ inventory. Preserve current behavior rather than recreating an earlier v1:
 | Timeline | `docs/UI_SPEC.md`, `docs/USER_FLOWS.md` | Today/future grouping, Needs decision retention, manual statuses, Notes, timing, correction, and completion feedback |
 | Behaviors | `docs/PRODUCT_SPEC.md`, `docs/RECURRENCE_RULES.md` | Multiple schedules/time entries, exact/custom/preset ranges, recurrence, categories, edit/archive/restore, analytics, selected-day review |
 | History and identity | `docs/DATA_MODEL.md` | Definition/configuration history, status events, timing sessions, configuration lineage, range-aware Occurrence identity, stale-write guards, and protected Occurrences |
-| Portability | `docs/EXPORT_FORMATS.md` | All five formats, prompt tools, privacy defaults, BehaviorLog import/merge, destructive restore, and provenance |
+| Portability | `docs/EXPORT_FORMATS.md` | Four download formats, privacy defaults, BehaviorLog import/merge, destructive restore, and provenance |
 | Settings | `docs/USER_FLOWS.md`, `docs/NOTIFICATION_SPEC.md` | Local timezone, optional onboarding, native notification permission/readiness, and scheduled-through coverage |
 
 Definition-history and safely mapped time-session replay already exist in the
@@ -267,6 +267,20 @@ browser. That page passes Turnstile, when the
 4. **Guard.** Every method finishes through one step: a session for a different
    hosted user than the linked profile is removed and refused, and local data,
    baseline and outbox stay unchanged.
+5. **Adding Google from Calendar settings (Ticket 417, D42).** For a linked Apple-only
+   or email-only account, `GET /api/google-calendar/connection` continues returning
+   `googleSignIn: "add_on_web"` for bearer callers so published `0.1.21` Macs remain safe
+   and never attempt Calendar OAuth without a Google identity. Mac builds from Ticket 417
+   onward supply `beginAddGoogleSignIn` on the Calendar coordinator, rendering the same
+   Connect button and hint as web. Clicking Connect checks the 15-minute recent-sign-in
+   bound (`AUTH-01`) and one-Google-identity limit: if the last sign-in is older than
+   15 minutes, the Mac clears only the local auth session (keeping SQLite, local account
+   metadata, and sync baseline intact) and opens `#account` so the person can sign in
+   again to the same account without disconnecting. With a fresh sign-in, it runs
+   `supabase.auth.linkIdentity` for Google via PKCE to `cadence://auth/callback?state=…`. On return, `DesktopAuth`
+   exchanges the code, verifies the linked user ID matches, refreshes the panel with the
+   web-parity prompt (`calendarAfterGoogleSignIn`), and lets the next click start standard
+   Google Calendar consent.
 
 Why the browser for the email code request: CAPTCHA in Supabase Auth applies to every
 client of the project, so the request must carry a Turnstile token. The token can only
@@ -439,7 +453,7 @@ an unreviewed conflict decision.
 ## UI and cross-platform cascade
 
 Keep the current sparse design and four-screen structure: Timeline, Behaviors,
-Export & Import, and Settings. Desktop uses callbacks and client services
+and Settings. Desktop uses callbacks and client services
 instead of Server Actions. Product components must not own domain rules or
 database/native calls.
 

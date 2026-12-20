@@ -50,7 +50,7 @@ export function resolveFirstRunOnboardingModel(
       key: "import",
       label: "Import existing records",
       statusLabel: state.hasImportRuns ? "Started" : "Optional",
-      href: "/export#behaviorlog-import",
+      href: "/settings#behaviorlog-import",
       actionLabel: "Open import",
       complete: state.hasImportRuns,
       optional: true,

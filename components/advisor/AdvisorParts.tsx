@@ -15,6 +15,7 @@ import {
   evidenceStrengthLabel,
 } from "@/lib/ui/advisor";
 import { AlertNotice } from "@/components/feedback/AlertNotice";
+import { MOBILE_AGENT_CLASS, MOBILE_AGENT_SIZE, MobileAgentPortal } from "@/components/layout/MobileTopBar";
 import { AdvisorAvatar } from "./AdvisorAvatar";
 import { useAdvisor, useAdvisorBriefTarget } from "./AdvisorProvider";
 import windowStyles from "./advisor-window.module.css";
@@ -40,9 +41,9 @@ export function AdvisorHorse({ size }: Readonly<{ size: number }>) {
 }
 
 /**
- * Advisor header straddling the top wave banner, scrolling naturally with the page:
- * 72px on desktop and the Mac (speech pill side-by-side to the right), 60px on phones
- * (speech pill stacked directly below). When nothing waits (or the panel is open), the
+ * The 72px advisor horse on the wave line. On wide screens it straddles the banner and
+ * scrolls with the page, with the speech pill to its right. Under 1024px it sits in the
+ * centre of the sticky top bar, with the speech pill below the bar. When nothing waits (or the panel is open), the
  * speech pill disappears and the quiet "Advisor" label sits under the horse.
  */
 export function AdvisorWindow() {
@@ -59,25 +60,29 @@ export function AdvisorWindow() {
 
   return (
     <div className={[windowStyles.window, "relative z-10 flex justify-center px-4 pb-2 pt-2 lg:pt-3"].join(" ")}>
-      {/* Phones and narrow windows: 60px horse centered, speech pill stacked below. */}
-      <button
-        type="button"
-        onClick={toggle}
-        aria-expanded={panelOpen}
-        aria-label={ariaLabel}
-        className={[windowStyles.trigger, "flex flex-col items-center gap-2 lg:hidden"].join(" ")}
-        data-advisor-window
-      >
-        <AdvisorHorse size={60} />
-        {teaser ? (
+      {/* Phones and narrow windows: the horse is in the top bar and stays in view; its pill scrolls with the page. */}
+      <MobileAgentPortal>
+        <button
+          type="button"
+          onClick={toggle}
+          aria-expanded={panelOpen}
+          aria-label={ariaLabel}
+          className={MOBILE_AGENT_CLASS}
+          data-advisor-window
+        >
+          <AdvisorHorse size={MOBILE_AGENT_SIZE} />
+        </button>
+      </MobileAgentPortal>
+      {teaser ? (
+        <button type="button" onClick={openPanel} aria-label={ariaLabel} className={[windowStyles.trigger, "lg:hidden"].join(" ")}>
           <span className={[windowStyles.pill, windowStyles.tailTop].join(" ")} data-advisor-bubble={item!.kind}>
             <span>{teaser}</span>
             <span aria-hidden="true" className={windowStyles.arrow}>→</span>
           </span>
-        ) : (
-          <span className="bg-background px-1 text-xs leading-4 text-muted-readable">Advisor</span>
-        )}
-      </button>
+        </button>
+      ) : (
+        <span aria-hidden="true" className="text-xs leading-4 text-muted-readable lg:hidden">Advisor</span>
+      )}
 
       {/* Desktop and the Mac: 72px horse, always centered; the speech pill hangs off its right side when waiting. */}
       <button

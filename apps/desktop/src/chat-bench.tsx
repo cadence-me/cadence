@@ -40,7 +40,7 @@ export function ChatBench() {
   return (
     <DesktopApp
       activeScreen="chat"
-      availableScreens={["timeline", "chat", "behaviors", "export", "settings"]}
+      availableScreens={["timeline", "chat", "behaviors", "settings"]}
       account={{ status: "linked", userId: "fixture", email: "owner@example.test", name: "Cadence User" }}
       onNavigate={() => undefined}
       chat={{

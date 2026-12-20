@@ -22,8 +22,8 @@ describe("native reminder export extension", () => {
   it("keeps current formats exact and adds only filtered extension data with verified file hashes", () => {
     const web = assembleExportBundle(input);
     const desktop = assembleExportBundle({ ...input, nativeReminders: [native, { ...native, id: "excluded", occurrenceId: "other" }] });
-    expect([desktop.jsonl, desktop.csv, desktop.json, desktop.markdownSummary])
-      .toEqual([web.jsonl, web.csv, web.json, web.markdownSummary]);
+    expect([desktop.jsonl, desktop.csv, desktop.json])
+      .toEqual([web.jsonl, web.csv, web.json]);
     const file = desktop.behaviorLog.files.find(({ path }) => path === "raw/cadence/native_reminders.jsonl");
     expect(file).toBeDefined();
     const row = JSON.parse(file!.content);

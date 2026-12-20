@@ -3,7 +3,7 @@
   "schema_version": "1.5.0",
   "registry_id": "cadence.user-interactions",
   "product": "Cadence",
-  "updated": "2026-12-09",
+  "updated": "2026-12-19",
   "scope": {
     "unit": "One entry per meaningful user intent; equivalent controls with the same effect are represented as variants or multiple triggers.",
     "includes": [
@@ -66,7 +66,6 @@
       "routes": [
         "/timeline",
         "/behaviors",
-        "/export",
         "/settings"
       ]
     },
@@ -100,14 +99,6 @@
       "kind": "authenticated",
       "routes": [
         "/behaviors"
-      ]
-    },
-    {
-      "id": "export_import",
-      "label": "Export and Import",
-      "kind": "authenticated",
-      "routes": [
-        "/export"
       ]
     },
     {
@@ -268,7 +259,7 @@
     {
       "id": "app-navigation",
       "name": "App navigation",
-      "meaning": "Moving between Timeline, Behaviors, Export and Settings on desktop and mobile, and within Settings.",
+      "meaning": "Moving between Timeline, Chat, Behaviors and Settings on desktop and mobile, and within Settings.",
       "spec": "docs/PRODUCT_SPEC.md#core-screens"
     },
     {
@@ -352,7 +343,7 @@
     {
       "id": "export",
       "name": "Export",
-      "meaning": "Downloading tracking data in every format, plus the Markdown AI summary and analysis prompts.",
+      "meaning": "Downloading tracking data from Settings.",
       "spec": "docs/EXPORT_FORMATS.md"
     },
     {
@@ -691,20 +682,19 @@
       "routes": [
         "/timeline",
         "/behaviors",
-        "/export",
         "/settings"
       ],
       "journeys": [
         "J20"
       ],
-      "intent": "Retry opening local tracking data or the local Export screen after a loading error.",
+      "intent": "Retry opening local tracking data after a loading error.",
       "triggers": [
         {
           "kind": "activate",
           "control": "Try again"
         }
       ],
-      "availability": "Desktop product entry or Export screen after local data loading fails, or a desktop screen after it fails to render.",
+      "availability": "Desktop product entry after local data loading fails, or a desktop screen after it fails to render.",
       "success_result": "Reloads the local profile and requested views; normal Timeline generation may run when reloading the product entry. After a render failure, renders the screen again; opening another screen also clears the failure while navigation and account sync stay mounted.",
       "failure_result": "Keeps a factual error visible without clearing the local profile.",
       "effects": [
@@ -717,7 +707,7 @@
       "implementation": [
         "apps/desktop/src/product.tsx#Product",
         "apps/desktop/src/local-timeline.service.ts",
-        "apps/desktop/src/export-screen.tsx#LocalExportScreen",
+        "apps/desktop/src/local-data-settings.tsx#LocalDataSettings",
         "apps/desktop/src/desktop-error-boundary.tsx#DesktopErrorBoundary"
       ],
       "test_coverage": {
@@ -740,7 +730,7 @@
           "status": "implemented",
           "implementation": [
             "apps/desktop/src/product.tsx#Product",
-            "apps/desktop/src/export-screen.tsx#LocalExportScreen",
+            "apps/desktop/src/local-data-settings.tsx#LocalDataSettings",
             "apps/desktop/src/desktop-error-boundary.tsx#DesktopErrorBoundary"
           ],
           "evidence": [
@@ -748,7 +738,7 @@
             "tests/desktop-store-contract.test.ts",
             "tests/desktop-render-recovery.dom.test.tsx"
           ],
-          "reason": "Executed Product and Export retry controls recover after injected read failures, keep repeated errors visible, and retain the same profile without an import or restore mutation. Native SQLite tracking reads pass separately."
+          "reason": "Executed Product and download retry controls recover after injected read failures, keep repeated errors visible, and retain the same profile without an import or restore mutation. Native SQLite tracking reads pass separately."
         },
         "marketing": {
           "applicability": "not_applicable",
@@ -2225,7 +2215,6 @@
         "/timeline",
         "/chat",
         "/behaviors",
-        "/export",
         "/settings"
       ],
       "journeys": [
@@ -2257,11 +2246,6 @@
           "id": "behaviors",
           "label": "Behaviors",
           "result": "Navigate to /behaviors."
-        },
-        {
-          "id": "export",
-          "label": "Export & Import",
-          "result": "Navigate to /export."
         },
         {
           "id": "settings",
@@ -2365,10 +2349,10 @@
       "triggers": [
         {
           "kind": "activate",
-          "control": "Cadence brand link"
+          "control": "Cadence brand link, or the agent avatar in the mobile top bar outside Timeline and Chat"
         }
       ],
-      "availability": "Available in the desktop rail, mobile header, and mobile drawer.",
+      "availability": "Brand link in the desktop rail and mobile drawer. Agent avatar in the mobile top bar; not on a Mac with no account.",
       "success_result": "Navigates to /timeline and closes or expands the relevant navigation shell state.",
       "failure_result": "Normal navigation failure behavior applies.",
       "effects": [
@@ -2526,7 +2510,6 @@
       "routes": [
         "/timeline",
         "/behaviors",
-        "/export",
         "/settings"
       ],
       "journeys": [
@@ -2631,7 +2614,6 @@
       "routes": [
         "/timeline",
         "/behaviors",
-        "/export",
         "/settings"
       ],
       "journeys": [
@@ -2658,6 +2640,7 @@
       "risk": "low",
       "confirmation": "none",
       "implementation": [
+        "components/layout/MobileTopBar.tsx",
         "components/layout/AppShell.tsx",
         "apps/desktop/src/desktop-app.tsx"
       ],
@@ -2719,7 +2702,6 @@
       "routes": [
         "/timeline",
         "/behaviors",
-        "/export",
         "/settings"
       ],
       "journeys": [
@@ -2898,7 +2880,6 @@
       "routes": [
         "/timeline",
         "/behaviors",
-        "/export",
         "/settings"
       ],
       "journeys": [
@@ -3086,14 +3067,13 @@
       "surfaces": [
         "onboarding",
         "behaviors",
-        "settings",
-        "export_import"
+        "settings"
       ],
       "routes": [
         "/behaviors#create-behavior",
         "/settings#notifications",
         "/settings#timezone",
-        "/export#behaviorlog-import",
+        "/settings#behaviorlog-import",
         "/settings#travel"
       ],
       "journeys": [
@@ -3128,7 +3108,7 @@
         {
           "id": "import",
           "label": "Import data",
-          "result": "Navigate to /export#behaviorlog-import."
+          "result": "Navigate to /settings#behaviorlog-import."
         },
         {
           "id": "travel",
@@ -6310,10 +6290,10 @@
       },
       "status": "implemented",
       "surfaces": [
-        "export_import"
+        "settings"
       ],
       "routes": [
-        "/export"
+        "/settings#export-data"
       ],
       "journeys": [
         "J15"
@@ -6326,8 +6306,8 @@
         }
       ],
       "availability": "Always available in Export Options.",
-      "success_result": "Updates the local options draft; Apply export options commits the web URL query or desktop export selection.",
-      "failure_result": "Unsupported values normalize through the export resolver.",
+      "success_result": "The next download uses the selected options.",
+      "failure_result": "Changing an option writes no data.",
       "effects": [
         "form_draft"
       ],
@@ -6335,7 +6315,8 @@
       "confirmation": "none",
       "implementation": [
         "components/export/ExportRangeSelector.tsx",
-        "apps/desktop/src/export-screen.tsx"
+        "apps/desktop/src/local-data-settings.tsx",
+        "apps/desktop/src/settings-screen.tsx"
       ],
       "test_coverage": {
         "level": "direct",
@@ -6359,8 +6340,9 @@
           "applicability": "applicable",
           "status": "implemented",
           "implementation": [
-            "apps/desktop/src/export-screen.tsx",
-            "components/export/ExportRangeSelector.tsx"
+            "apps/desktop/src/local-data-settings.tsx",
+            "components/export/ExportRangeSelector.tsx",
+            "apps/desktop/src/settings-screen.tsx"
           ],
           "evidence": [
             "tests/export-panel-ui.test.tsx",
@@ -6368,7 +6350,7 @@
             "tests/desktop-portability-contract.test.ts",
             "docs/qa/2026-08-30-desktop-native-boundary.md"
           ],
-          "reason": "Shared Export/Import controls and real SQLite format/privacy/portability contracts pass. Native save/cancel, default and sensitive ZIP contents, clipboard, preview, approved merge/replay, and restore acknowledgements passed. Real SQL Keep-restore, partial schedule, and Note replacement contracts also pass."
+          "reason": "Shared Export/Import controls and real SQLite format/privacy/portability contracts pass. Native save/cancel, default and sensitive ZIP contents, preview, approved merge/replay, and restore acknowledgements passed. Real SQL Keep-restore, partial schedule, and Note replacement contracts also pass."
         },
         "marketing": {
           "applicability": "not_applicable",
@@ -6394,10 +6376,10 @@
       },
       "status": "implemented",
       "surfaces": [
-        "export_import"
+        "settings"
       ],
       "routes": [
-        "/export"
+        "/settings#export-data"
       ],
       "journeys": [
         "J15"
@@ -6410,8 +6392,8 @@
         }
       ],
       "availability": "Always available in Export Options.",
-      "success_result": "Updates the options draft; after apply, counts and all outputs use the selected inclusion rule.",
-      "failure_result": "The last applied query remains authoritative if option submission fails.",
+      "success_result": "The next download uses the selected options.",
+      "failure_result": "Changing an option writes no data.",
       "effects": [
         "form_draft"
       ],
@@ -6419,7 +6401,8 @@
       "confirmation": "none",
       "implementation": [
         "components/export/ExportPanel.tsx",
-        "apps/desktop/src/export-screen.tsx"
+        "apps/desktop/src/local-data-settings.tsx",
+        "apps/desktop/src/settings-screen.tsx"
       ],
       "test_coverage": {
         "level": "direct",
@@ -6443,8 +6426,9 @@
           "applicability": "applicable",
           "status": "implemented",
           "implementation": [
-            "apps/desktop/src/export-screen.tsx",
-            "components/export/ExportPanel.tsx"
+            "apps/desktop/src/local-data-settings.tsx",
+            "components/export/ExportPanel.tsx",
+            "apps/desktop/src/settings-screen.tsx"
           ],
           "evidence": [
             "tests/export-panel-ui.test.tsx",
@@ -6452,7 +6436,7 @@
             "tests/desktop-portability-contract.test.ts",
             "docs/qa/2026-08-30-desktop-native-boundary.md"
           ],
-          "reason": "Shared Export/Import controls and real SQLite format/privacy/portability contracts pass. Native save/cancel, default and sensitive ZIP contents, clipboard, preview, approved merge/replay, and restore acknowledgements passed. Real SQL Keep-restore, partial schedule, and Note replacement contracts also pass."
+          "reason": "Shared Export/Import controls and real SQLite format/privacy/portability contracts pass. Native save/cancel, default and sensitive ZIP contents, preview, approved merge/replay, and restore acknowledgements passed. Real SQL Keep-restore, partial schedule, and Note replacement contracts also pass."
         },
         "marketing": {
           "applicability": "not_applicable",
@@ -6478,10 +6462,10 @@
       },
       "status": "implemented",
       "surfaces": [
-        "export_import"
+        "settings"
       ],
       "routes": [
-        "/export"
+        "/settings#export-data"
       ],
       "journeys": [
         "J15"
@@ -6494,8 +6478,8 @@
         }
       ],
       "availability": "Always available in Export Options and off by default.",
-      "success_result": "Updates the options draft; after apply, counts, downloads, and Markdown summary use the selected note rule.",
-      "failure_result": "Notes remain excluded unless the applied query explicitly opts them in.",
+      "success_result": "The next download uses the selected options.",
+      "failure_result": "Changing an option writes no data.",
       "effects": [
         "form_draft",
         "sensitive_data_scope"
@@ -6504,7 +6488,8 @@
       "confirmation": "none",
       "implementation": [
         "components/export/ExportPanel.tsx",
-        "apps/desktop/src/export-screen.tsx"
+        "apps/desktop/src/local-data-settings.tsx",
+        "apps/desktop/src/settings-screen.tsx"
       ],
       "test_coverage": {
         "level": "direct",
@@ -6528,8 +6513,9 @@
           "applicability": "applicable",
           "status": "implemented",
           "implementation": [
-            "apps/desktop/src/export-screen.tsx",
-            "components/export/ExportPanel.tsx"
+            "apps/desktop/src/local-data-settings.tsx",
+            "components/export/ExportPanel.tsx",
+            "apps/desktop/src/settings-screen.tsx"
           ],
           "evidence": [
             "tests/export-panel-ui.test.tsx",
@@ -6537,7 +6523,7 @@
             "tests/desktop-portability-contract.test.ts",
             "docs/qa/2026-08-30-desktop-native-boundary.md"
           ],
-          "reason": "Shared Export/Import controls and real SQLite format/privacy/portability contracts pass. Native save/cancel, default and sensitive ZIP contents, clipboard, preview, approved merge/replay, and restore acknowledgements passed. Real SQL Keep-restore, partial schedule, and Note replacement contracts also pass."
+          "reason": "Shared Export/Import controls and real SQLite format/privacy/portability contracts pass. Native save/cancel, default and sensitive ZIP contents, preview, approved merge/replay, and restore acknowledgements passed. Real SQL Keep-restore, partial schedule, and Note replacement contracts also pass."
         },
         "marketing": {
           "applicability": "not_applicable",
@@ -6563,10 +6549,10 @@
       },
       "status": "implemented",
       "surfaces": [
-        "export_import"
+        "settings"
       ],
       "routes": [
-        "/export"
+        "/settings#export-data"
       ],
       "journeys": [
         "J15"
@@ -6579,8 +6565,8 @@
         }
       ],
       "availability": "Always available in Export Options and off by default.",
-      "success_result": "Updates the options draft; after apply, counts, downloads, Markdown, and filenames use the selected timing rule.",
-      "failure_result": "Time tracking remains excluded unless the applied query contains the exact value include_time_tracking=1.",
+      "success_result": "The next download uses the selected options.",
+      "failure_result": "Changing an option writes no data.",
       "effects": [
         "form_draft",
         "sensitive_data_scope"
@@ -6589,11 +6575,12 @@
       "confirmation": "none",
       "implementation": [
         "components/export/ExportPanel.tsx",
-        "app/(app)/export/page.tsx",
+        "app/(app)/settings/page.tsx",
         "app/api/export/_shared.ts",
         "lib/services/export.service.ts",
         "lib/resolvers/export.resolver.ts",
-        "apps/desktop/src/export-screen.tsx"
+        "apps/desktop/src/local-data-settings.tsx",
+        "apps/desktop/src/settings-screen.tsx"
       ],
       "test_coverage": {
         "level": "direct",
@@ -6608,7 +6595,7 @@
           "status": "implemented",
           "implementation": [
             "components/export/ExportPanel.tsx",
-            "app/(app)/export/page.tsx",
+            "app/(app)/settings/page.tsx",
             "app/api/export/_shared.ts",
             "lib/services/export.service.ts",
             "lib/resolvers/export.resolver.ts"
@@ -6621,97 +6608,9 @@
           "applicability": "applicable",
           "status": "implemented",
           "implementation": [
-            "apps/desktop/src/export-screen.tsx",
-            "components/export/ExportPanel.tsx"
-          ],
-          "evidence": [
-            "tests/export-panel-ui.test.tsx",
-            "tests/desktop-store-contract.test.ts",
-            "tests/desktop-portability-contract.test.ts",
-            "docs/qa/2026-08-30-desktop-native-boundary.md"
-          ],
-          "reason": "Shared Export/Import controls and real SQLite format/privacy/portability contracts pass. Native save/cancel, default and sensitive ZIP contents, clipboard, preview, approved merge/replay, and restore acknowledgements passed. Real SQL Keep-restore, partial schedule, and Note replacement contracts also pass."
-        },
-        "marketing": {
-          "applicability": "not_applicable",
-          "status": "not_applicable",
-          "reason": "Marketing consumes approved claims; it does not implement application tracking or account controls."
-        },
-        "mobile": {
-          "applicability": "deferred",
-          "status": "deferred",
-          "reason": "Future mobile implementation and parity remain unscheduled."
-        }
-      }
-    },
-    {
-      "id": "INT-EXPORT-004",
-      "name": "Apply export options",
-      "feature": "export",
-      "user_guidance": {
-        "audience": "user",
-        "references": [
-          "docs/user-guide/data-portability.md#choose-export-options",
-          "docs/user-guide/desktop-local.md#export-import-and-restore"
-        ]
-      },
-      "status": "implemented",
-      "surfaces": [
-        "export_import"
-      ],
-      "routes": [
-        "/export?range=..."
-      ],
-      "journeys": [
-        "J15"
-      ],
-      "intent": "Apply one range, archive, and note selection consistently to counts and all export artifacts.",
-      "triggers": [
-        {
-          "kind": "submit",
-          "control": "Apply export options"
-        }
-      ],
-      "availability": "Available in Export Options when no desktop export operation is pending.",
-      "success_result": "Applies the normalized export selection and reloads counts, downloads, import, and restore page data. Web resets the on-demand summary and uses a URL query; desktop uses a local callback.",
-      "failure_result": "Invalid query values normalize to safe defaults.",
-      "effects": [
-        "navigation",
-        "query_state",
-        "sensitive_data_scope"
-      ],
-      "risk": "moderate",
-      "confirmation": "none",
-      "implementation": [
-        "components/export/ExportPanel.tsx",
-        "lib/resolvers/export.resolver.ts",
-        "apps/desktop/src/export-screen.tsx"
-      ],
-      "test_coverage": {
-        "level": "direct",
-        "references": [
-          "tests/export-panel-ui.test.tsx"
-        ],
-        "notes": "The export-panel UI test renders Apply export options with the shared option form."
-      },
-      "platforms": {
-        "web": {
-          "applicability": "applicable",
-          "status": "implemented",
-          "implementation": [
+            "apps/desktop/src/local-data-settings.tsx",
             "components/export/ExportPanel.tsx",
-            "lib/resolvers/export.resolver.ts"
-          ],
-          "evidence": [
-            "tests/export-panel-ui.test.tsx"
-          ]
-        },
-        "desktop": {
-          "applicability": "applicable",
-          "status": "implemented",
-          "implementation": [
-            "apps/desktop/src/export-screen.tsx",
-            "components/export/ExportPanel.tsx"
+            "apps/desktop/src/settings-screen.tsx"
           ],
           "evidence": [
             "tests/export-panel-ui.test.tsx",
@@ -6719,7 +6618,7 @@
             "tests/desktop-portability-contract.test.ts",
             "docs/qa/2026-08-30-desktop-native-boundary.md"
           ],
-          "reason": "Shared Export/Import controls and real SQLite format/privacy/portability contracts pass. Native save/cancel, default and sensitive ZIP contents, clipboard, preview, approved merge/replay, and restore acknowledgements passed. Real SQL Keep-restore, partial schedule, and Note replacement contracts also pass."
+          "reason": "Shared Export/Import controls and real SQLite format/privacy/portability contracts pass. Native save/cancel, default and sensitive ZIP contents, preview, approved merge/replay, and restore acknowledgements passed. Real SQL Keep-restore, partial schedule, and Note replacement contracts also pass."
         },
         "marketing": {
           "applicability": "not_applicable",
@@ -6746,7 +6645,7 @@
       },
       "status": "implemented",
       "surfaces": [
-        "export_import"
+        "settings"
       ],
       "routes": [
         "/api/export/jsonl",
@@ -6760,8 +6659,12 @@
       "intent": "Download the currently scoped data in a supported machine-readable format.",
       "triggers": [
         {
+          "kind": "change",
+          "control": "File format"
+        },
+        {
           "kind": "activate",
-          "control": "Download link for a structured export"
+          "control": "Download button"
         }
       ],
       "variants": [
@@ -6786,8 +6689,8 @@
           "result": "Download the interoperability and restore-oriented ZIP bundle."
         }
       ],
-      "availability": "Available after the Export page loads successfully.",
-      "success_result": "The authenticated export API returns a downloadable artifact using the applied query options. Desktop delegates to a native save dialog and reports saved, cancelled, or failed without automatic writes.",
+      "availability": "Export data data in Settings.",
+      "success_result": "The authenticated export API returns a downloadable artifact using the selected options. Desktop delegates to a native save dialog and reports saved, cancelled, or failed without automatic writes.",
       "failure_result": "Invalid auth, a six-per-minute account limit, an open export circuit breaker, or export failure returns a stable HTTP error without a partial artifact. Rate limits include Retry-After guidance. Desktop cancellation is not success, and a save error is displayed.",
       "effects": [
         "file_download",
@@ -6804,7 +6707,8 @@
         "app/api/export/_shared.ts#exportDownloadResponse",
         "lib/services/export.service.ts#getExportDownload",
         "lib/db/launchRateLimits.repo.ts#consumeExportDownloadRateLimit",
-        "apps/desktop/src/export-screen.tsx"
+        "apps/desktop/src/local-data-settings.tsx",
+        "apps/desktop/src/settings-screen.tsx"
       ],
       "test_coverage": {
         "level": "direct",
@@ -6837,8 +6741,9 @@
           "applicability": "applicable",
           "status": "implemented",
           "implementation": [
-            "apps/desktop/src/export-screen.tsx",
-            "components/export/ExportPanel.tsx"
+            "apps/desktop/src/local-data-settings.tsx",
+            "components/export/ExportPanel.tsx",
+            "apps/desktop/src/settings-screen.tsx"
           ],
           "evidence": [
             "tests/export-panel-ui.test.tsx",
@@ -6848,352 +6753,7 @@
             "docs/qa/2026-08-30-desktop-native-boundary.md",
             "docs/qa/2026-08-30-desktop-0.3-acceptance.md"
           ],
-          "reason": "Shared Export/Import controls and real SQLite format/privacy/portability contracts pass. Native save/cancel, default and sensitive ZIP contents, clipboard, preview, approved merge/replay, and restore acknowledgements passed. Real SQL Keep-restore, partial schedule, and Note replacement contracts also pass."
-        },
-        "marketing": {
-          "applicability": "not_applicable",
-          "status": "not_applicable",
-          "reason": "Marketing consumes approved claims; it does not implement application tracking or account controls."
-        },
-        "mobile": {
-          "applicability": "deferred",
-          "status": "deferred",
-          "reason": "Future mobile implementation and parity remain unscheduled."
-        }
-      }
-    },
-    {
-      "id": "INT-EXPORT-006",
-      "name": "Copy the Markdown AI summary",
-      "feature": "export",
-      "user_guidance": {
-        "audience": "user",
-        "references": [
-          "docs/user-guide/data-portability.md#copy-or-download-the-markdown-ai-summary"
-        ]
-      },
-      "status": "implemented",
-      "surfaces": [
-        "export_import"
-      ],
-      "routes": [
-        "/export"
-      ],
-      "journeys": [
-        "J15"
-      ],
-      "intent": "Copy the currently scoped Markdown summary to the system clipboard.",
-      "triggers": [
-        {
-          "kind": "activate",
-          "control": "Copy summary"
-        }
-      ],
-      "availability": "Web: available after Generate summary succeeds for the applied options. Desktop: available when the local summary renders.",
-      "success_result": "Writes the summary to the clipboard and announces Copied.",
-      "failure_result": "Announces Copy unavailable without changing the clipboard.",
-      "effects": [
-        "clipboard_write",
-        "sensitive_data_disclosure",
-        "ui_state"
-      ],
-      "risk": "high",
-      "confirmation": "none",
-      "implementation": [
-        "components/export/MarkdownSummaryActions.tsx",
-        "apps/desktop/src/export-screen.tsx"
-      ],
-      "test_coverage": {
-        "level": "manual",
-        "references": [
-          "tests/export-panel-ui.test.tsx"
-        ],
-        "notes": "Rendered action is covered; clipboard permission behavior is browser-dependent."
-      },
-      "platforms": {
-        "web": {
-          "applicability": "applicable",
-          "status": "implemented",
-          "implementation": [
-            "components/export/MarkdownSummaryActions.tsx"
-          ],
-          "evidence": [
-            "tests/export-panel-ui.test.tsx"
-          ]
-        },
-        "desktop": {
-          "applicability": "applicable",
-          "status": "implemented",
-          "implementation": [
-            "apps/desktop/src/export-screen.tsx",
-            "components/export/MarkdownSummaryActions.tsx"
-          ],
-          "evidence": [
-            "tests/export-panel-ui.test.tsx",
-            "tests/desktop-store-contract.test.ts",
-            "tests/desktop-portability-contract.test.ts",
-            "docs/qa/2026-08-30-desktop-native-boundary.md"
-          ],
-          "reason": "Shared Export/Import controls and real SQLite format/privacy/portability contracts pass. Native save/cancel, default and sensitive ZIP contents, clipboard, preview, approved merge/replay, and restore acknowledgements passed. Real SQL Keep-restore, partial schedule, and Note replacement contracts also pass."
-        },
-        "marketing": {
-          "applicability": "not_applicable",
-          "status": "not_applicable",
-          "reason": "Marketing consumes approved claims; it does not implement application tracking or account controls."
-        },
-        "mobile": {
-          "applicability": "deferred",
-          "status": "deferred",
-          "reason": "Future mobile implementation and parity remain unscheduled."
-        }
-      }
-    },
-    {
-      "id": "INT-EXPORT-007",
-      "name": "Download the Markdown AI summary",
-      "feature": "export",
-      "user_guidance": {
-        "audience": "user",
-        "references": [
-          "docs/user-guide/data-portability.md#copy-or-download-the-markdown-ai-summary",
-          "docs/user-guide/desktop-local.md#export-import-and-restore"
-        ]
-      },
-      "status": "implemented",
-      "surfaces": [
-        "export_import"
-      ],
-      "routes": [
-        "/export"
-      ],
-      "journeys": [
-        "J15"
-      ],
-      "intent": "Save the currently scoped Markdown summary as a local .md file.",
-      "triggers": [
-        {
-          "kind": "activate",
-          "control": "Download .md"
-        }
-      ],
-      "availability": "Web: available after Generate summary succeeds for the applied options. Desktop: available when the local summary renders.",
-      "success_result": "Creates a temporary object URL and starts the .md file download. Desktop delegates to a native save dialog and reports saved, cancelled, or failed without automatic writes.",
-      "failure_result": "Browser download restrictions may prevent the save without changing product data. Desktop cancellation is not success, and a save error is displayed.",
-      "effects": [
-        "file_download",
-        "sensitive_data_disclosure"
-      ],
-      "risk": "high",
-      "confirmation": "none",
-      "implementation": [
-        "components/export/MarkdownSummaryActions.tsx",
-        "apps/desktop/src/export-screen.tsx"
-      ],
-      "test_coverage": {
-        "level": "manual",
-        "references": [
-          "tests/export-panel-ui.test.tsx"
-        ],
-        "notes": "Rendered action is covered; browser download behavior is manually verified."
-      },
-      "platforms": {
-        "web": {
-          "applicability": "applicable",
-          "status": "implemented",
-          "implementation": [
-            "components/export/MarkdownSummaryActions.tsx"
-          ],
-          "evidence": [
-            "tests/export-panel-ui.test.tsx"
-          ]
-        },
-        "desktop": {
-          "applicability": "applicable",
-          "status": "implemented",
-          "implementation": [
-            "apps/desktop/src/export-screen.tsx",
-            "components/export/MarkdownSummaryActions.tsx"
-          ],
-          "evidence": [
-            "tests/export-panel-ui.test.tsx",
-            "tests/desktop-store-contract.test.ts",
-            "tests/desktop-portability-contract.test.ts",
-            "docs/qa/2026-08-30-desktop-native-boundary.md"
-          ],
-          "reason": "Shared Export/Import controls and real SQLite format/privacy/portability contracts pass. Native save/cancel, default and sensitive ZIP contents, clipboard, preview, approved merge/replay, and restore acknowledgements passed. Real SQL Keep-restore, partial schedule, and Note replacement contracts also pass."
-        },
-        "marketing": {
-          "applicability": "not_applicable",
-          "status": "not_applicable",
-          "reason": "Marketing consumes approved claims; it does not implement application tracking or account controls."
-        },
-        "mobile": {
-          "applicability": "deferred",
-          "status": "deferred",
-          "reason": "Future mobile implementation and parity remain unscheduled."
-        }
-      }
-    },
-    {
-      "id": "INT-EXPORT-008",
-      "name": "Toggle an analysis prompt",
-      "feature": "export",
-      "user_guidance": {
-        "audience": "user",
-        "references": [
-          "docs/user-guide/data-portability.md#use-an-analysis-prompt"
-        ]
-      },
-      "status": "implemented",
-      "surfaces": [
-        "export_import"
-      ],
-      "routes": [
-        "/export"
-      ],
-      "journeys": [
-        "J15"
-      ],
-      "intent": "Reveal or hide one prompt's export requirements and full prompt text.",
-      "triggers": [
-        {
-          "kind": "activate",
-          "control": "Analysis prompt disclosure"
-        }
-      ],
-      "availability": "Available for each prompt in the static Analysis prompts library.",
-      "success_result": "Toggles the native disclosure without changing export data.",
-      "failure_result": "No product data side effect occurs.",
-      "effects": [
-        "ui_state"
-      ],
-      "risk": "low",
-      "confirmation": "none",
-      "implementation": [
-        "components/export/PromptLibraryPanel.tsx",
-        "apps/desktop/src/export-screen.tsx"
-      ],
-      "test_coverage": {
-        "level": "direct",
-        "references": [
-          "tests/prompt-library-ui.test.tsx"
-        ],
-        "notes": "The prompt-library UI test renders the prompt disclosure controls and content."
-      },
-      "platforms": {
-        "web": {
-          "applicability": "applicable",
-          "status": "implemented",
-          "implementation": [
-            "components/export/PromptLibraryPanel.tsx"
-          ],
-          "evidence": [
-            "tests/prompt-library-ui.test.tsx"
-          ]
-        },
-        "desktop": {
-          "applicability": "applicable",
-          "status": "implemented",
-          "implementation": [
-            "apps/desktop/src/export-screen.tsx",
-            "components/export/PromptLibraryPanel.tsx"
-          ],
-          "evidence": [
-            "tests/prompt-library-ui.test.tsx",
-            "tests/export-panel-ui.test.tsx",
-            "tests/desktop-store-contract.test.ts",
-            "tests/desktop-portability-contract.test.ts",
-            "docs/qa/2026-08-30-desktop-native-boundary.md"
-          ],
-          "reason": "Shared Export/Import controls and real SQLite format/privacy/portability contracts pass. Native save/cancel, default and sensitive ZIP contents, clipboard, preview, approved merge/replay, and restore acknowledgements passed. Real SQL Keep-restore, partial schedule, and Note replacement contracts also pass."
-        },
-        "marketing": {
-          "applicability": "not_applicable",
-          "status": "not_applicable",
-          "reason": "Marketing consumes approved claims; it does not implement application tracking or account controls."
-        },
-        "mobile": {
-          "applicability": "deferred",
-          "status": "deferred",
-          "reason": "Future mobile implementation and parity remain unscheduled."
-        }
-      }
-    },
-    {
-      "id": "INT-EXPORT-009",
-      "name": "Copy an analysis prompt",
-      "feature": "export",
-      "user_guidance": {
-        "audience": "user",
-        "references": [
-          "docs/user-guide/data-portability.md#use-an-analysis-prompt"
-        ]
-      },
-      "status": "implemented",
-      "surfaces": [
-        "export_import"
-      ],
-      "routes": [
-        "/export"
-      ],
-      "journeys": [
-        "J15"
-      ],
-      "intent": "Copy one static analysis prompt to the system clipboard.",
-      "triggers": [
-        {
-          "kind": "activate",
-          "control": "Copy prompt"
-        }
-      ],
-      "availability": "Available inside each expanded Analysis prompts disclosure.",
-      "success_result": "Writes the prompt to the clipboard and announces Copied.",
-      "failure_result": "Announces Copy unavailable without changing product data.",
-      "effects": [
-        "clipboard_write",
-        "ui_state"
-      ],
-      "risk": "low",
-      "confirmation": "none",
-      "implementation": [
-        "components/export/PromptCopyAction.tsx",
-        "lib/export-prompts.ts#copyPromptText",
-        "apps/desktop/src/export-screen.tsx"
-      ],
-      "test_coverage": {
-        "level": "direct",
-        "references": [
-          "tests/prompt-library-ui.test.tsx"
-        ],
-        "notes": "The prompt-library UI test renders the named Copy prompt control and status region."
-      },
-      "platforms": {
-        "web": {
-          "applicability": "applicable",
-          "status": "implemented",
-          "implementation": [
-            "components/export/PromptCopyAction.tsx",
-            "lib/export-prompts.ts#copyPromptText"
-          ],
-          "evidence": [
-            "tests/prompt-library-ui.test.tsx"
-          ]
-        },
-        "desktop": {
-          "applicability": "applicable",
-          "status": "implemented",
-          "implementation": [
-            "apps/desktop/src/export-screen.tsx",
-            "components/export/PromptCopyAction.tsx"
-          ],
-          "evidence": [
-            "tests/prompt-library-ui.test.tsx",
-            "tests/export-panel-ui.test.tsx",
-            "tests/desktop-store-contract.test.ts",
-            "tests/desktop-portability-contract.test.ts",
-            "docs/qa/2026-08-30-desktop-native-boundary.md"
-          ],
-          "reason": "Shared Export/Import controls and real SQLite format/privacy/portability contracts pass. Native save/cancel, default and sensitive ZIP contents, clipboard, preview, approved merge/replay, and restore acknowledgements passed. Real SQL Keep-restore, partial schedule, and Note replacement contracts also pass."
+          "reason": "Shared Export/Import controls and real SQLite format/privacy/portability contracts pass. Native save/cancel, default and sensitive ZIP contents, preview, approved merge/replay, and restore acknowledgements passed. Real SQL Keep-restore, partial schedule, and Note replacement contracts also pass."
         },
         "marketing": {
           "applicability": "not_applicable",
@@ -7220,10 +6780,10 @@
       },
       "status": "implemented",
       "surfaces": [
-        "export_import"
+        "settings"
       ],
       "routes": [
-        "/export#behaviorlog-import"
+        "/settings#behaviorlog-import"
       ],
       "journeys": [
         "J16",
@@ -7257,10 +6817,11 @@
       "confirmation": "none",
       "implementation": [
         "components/export/BehaviorLogImportPanel.tsx",
-        "app/(app)/export/actions.ts#submitBehaviorLogImportAction",
-        "apps/desktop/src/export-screen.tsx",
-        "apps/desktop/src/export-screen.tsx#LocalExportScreen",
-        "apps/desktop/src/local-import.service.ts"
+        "app/(app)/settings/portability-actions.ts#submitBehaviorLogImportAction",
+        "apps/desktop/src/local-data-settings.tsx",
+        "apps/desktop/src/local-data-settings.tsx#LocalDataSettings",
+        "apps/desktop/src/local-import.service.ts",
+        "apps/desktop/src/settings-screen.tsx"
       ],
       "test_coverage": {
         "level": "direct",
@@ -7277,7 +6838,7 @@
           "status": "implemented",
           "implementation": [
             "components/export/BehaviorLogImportPanel.tsx",
-            "app/(app)/export/actions.ts#submitBehaviorLogImportAction"
+            "app/(app)/settings/portability-actions.ts#submitBehaviorLogImportAction"
           ],
           "evidence": [
             "tests/behaviorlog-import-ui.test.tsx"
@@ -7287,8 +6848,9 @@
           "applicability": "applicable",
           "status": "implemented",
           "implementation": [
-            "apps/desktop/src/export-screen.tsx",
-            "components/export/BehaviorLogImportPanel.tsx"
+            "apps/desktop/src/local-data-settings.tsx",
+            "components/export/BehaviorLogImportPanel.tsx",
+            "apps/desktop/src/settings-screen.tsx"
           ],
           "evidence": [
             "tests/behaviorlog-import-ui.test.tsx",
@@ -7298,7 +6860,7 @@
             "docs/qa/2026-08-30-desktop-native-boundary.md",
             "docs/qa/2026-08-30-desktop-0.3-acceptance.md"
           ],
-          "reason": "Shared Export/Import controls and real SQLite format/privacy/portability contracts pass. Native save/cancel, default and sensitive ZIP contents, clipboard, preview, approved merge/replay, and restore acknowledgements passed. Real SQL Keep-restore, partial schedule, and Note replacement contracts also pass."
+          "reason": "Shared Export/Import controls and real SQLite format/privacy/portability contracts pass. Native save/cancel, default and sensitive ZIP contents, preview, approved merge/replay, and restore acknowledgements passed. Real SQL Keep-restore, partial schedule, and Note replacement contracts also pass."
         },
         "marketing": {
           "applicability": "not_applicable",
@@ -7324,10 +6886,10 @@
       },
       "status": "implemented",
       "surfaces": [
-        "export_import"
+        "settings"
       ],
       "routes": [
-        "/export#behaviorlog-import"
+        "/settings#behaviorlog-import"
       ],
       "journeys": [
         "J16"
@@ -7350,7 +6912,8 @@
       "confirmation": "acknowledgement",
       "implementation": [
         "components/export/BehaviorLogImportPanel.tsx",
-        "apps/desktop/src/export-screen.tsx"
+        "apps/desktop/src/local-data-settings.tsx",
+        "apps/desktop/src/settings-screen.tsx"
       ],
       "test_coverage": {
         "level": "direct",
@@ -7374,8 +6937,9 @@
           "applicability": "applicable",
           "status": "implemented",
           "implementation": [
-            "apps/desktop/src/export-screen.tsx",
-            "components/export/BehaviorLogImportPanel.tsx"
+            "apps/desktop/src/local-data-settings.tsx",
+            "components/export/BehaviorLogImportPanel.tsx",
+            "apps/desktop/src/settings-screen.tsx"
           ],
           "evidence": [
             "tests/behaviorlog-import-ui.test.tsx",
@@ -7384,7 +6948,7 @@
             "tests/desktop-portability-contract.test.ts",
             "docs/qa/2026-08-30-desktop-native-boundary.md"
           ],
-          "reason": "Shared Export/Import controls and real SQLite format/privacy/portability contracts pass. Native save/cancel, default and sensitive ZIP contents, clipboard, preview, approved merge/replay, and restore acknowledgements passed. Real SQL Keep-restore, partial schedule, and Note replacement contracts also pass."
+          "reason": "Shared Export/Import controls and real SQLite format/privacy/portability contracts pass. Native save/cancel, default and sensitive ZIP contents, preview, approved merge/replay, and restore acknowledgements passed. Real SQL Keep-restore, partial schedule, and Note replacement contracts also pass."
         },
         "marketing": {
           "applicability": "not_applicable",
@@ -7410,10 +6974,10 @@
       },
       "status": "implemented",
       "surfaces": [
-        "export_import"
+        "settings"
       ],
       "routes": [
-        "/export#behaviorlog-import"
+        "/settings#behaviorlog-import"
       ],
       "journeys": [
         "J16"
@@ -7437,7 +7001,8 @@
       "confirmation": "acknowledgement",
       "implementation": [
         "components/export/BehaviorLogImportPanel.tsx",
-        "apps/desktop/src/export-screen.tsx"
+        "apps/desktop/src/local-data-settings.tsx",
+        "apps/desktop/src/settings-screen.tsx"
       ],
       "test_coverage": {
         "level": "direct",
@@ -7461,8 +7026,9 @@
           "applicability": "applicable",
           "status": "implemented",
           "implementation": [
-            "apps/desktop/src/export-screen.tsx",
-            "components/export/BehaviorLogImportPanel.tsx"
+            "apps/desktop/src/local-data-settings.tsx",
+            "components/export/BehaviorLogImportPanel.tsx",
+            "apps/desktop/src/settings-screen.tsx"
           ],
           "evidence": [
             "tests/behaviorlog-import-ui.test.tsx",
@@ -7471,7 +7037,7 @@
             "tests/desktop-portability-contract.test.ts",
             "docs/qa/2026-08-30-desktop-native-boundary.md"
           ],
-          "reason": "Shared Export/Import controls and real SQLite format/privacy/portability contracts pass. Native save/cancel, default and sensitive ZIP contents, clipboard, preview, approved merge/replay, and restore acknowledgements passed. Real SQL Keep-restore, partial schedule, and Note replacement contracts also pass."
+          "reason": "Shared Export/Import controls and real SQLite format/privacy/portability contracts pass. Native save/cancel, default and sensitive ZIP contents, preview, approved merge/replay, and restore acknowledgements passed. Real SQL Keep-restore, partial schedule, and Note replacement contracts also pass."
         },
         "marketing": {
           "applicability": "not_applicable",
@@ -7498,10 +7064,10 @@
       },
       "status": "implemented",
       "surfaces": [
-        "export_import"
+        "settings"
       ],
       "routes": [
-        "/export#behaviorlog-import"
+        "/settings#behaviorlog-import"
       ],
       "journeys": [
         "J16"
@@ -7541,10 +7107,11 @@
       "confirmation": "acknowledgement",
       "implementation": [
         "components/export/BehaviorLogImportPanel.tsx",
-        "app/(app)/export/actions.ts#submitBehaviorLogImportAction",
-        "apps/desktop/src/export-screen.tsx",
-        "apps/desktop/src/export-screen.tsx#LocalExportScreen",
-        "apps/desktop/src/local-import.service.ts"
+        "app/(app)/settings/portability-actions.ts#submitBehaviorLogImportAction",
+        "apps/desktop/src/local-data-settings.tsx",
+        "apps/desktop/src/local-data-settings.tsx#LocalDataSettings",
+        "apps/desktop/src/local-import.service.ts",
+        "apps/desktop/src/settings-screen.tsx"
       ],
       "test_coverage": {
         "level": "direct",
@@ -7561,7 +7128,7 @@
           "status": "implemented",
           "implementation": [
             "components/export/BehaviorLogImportPanel.tsx",
-            "app/(app)/export/actions.ts#submitBehaviorLogImportAction"
+            "app/(app)/settings/portability-actions.ts#submitBehaviorLogImportAction"
           ],
           "evidence": [
             "tests/behaviorlog-import-ui.test.tsx"
@@ -7571,8 +7138,9 @@
           "applicability": "applicable",
           "status": "implemented",
           "implementation": [
-            "apps/desktop/src/export-screen.tsx",
-            "components/export/BehaviorLogImportPanel.tsx"
+            "apps/desktop/src/local-data-settings.tsx",
+            "components/export/BehaviorLogImportPanel.tsx",
+            "apps/desktop/src/settings-screen.tsx"
           ],
           "evidence": [
             "tests/behaviorlog-import-ui.test.tsx",
@@ -7582,7 +7150,7 @@
             "docs/qa/2026-08-30-desktop-native-boundary.md",
             "docs/qa/2026-08-30-desktop-0.3-acceptance.md"
           ],
-          "reason": "Shared Export/Import controls and real SQLite format/privacy/portability contracts pass. Native save/cancel, default and sensitive ZIP contents, clipboard, preview, approved merge/replay, and restore acknowledgements passed. Real SQL Keep-restore, partial schedule, and Note replacement contracts also pass."
+          "reason": "Shared Export/Import controls and real SQLite format/privacy/portability contracts pass. Native save/cancel, default and sensitive ZIP contents, preview, approved merge/replay, and restore acknowledgements passed. Real SQL Keep-restore, partial schedule, and Note replacement contracts also pass."
         },
         "marketing": {
           "applicability": "not_applicable",
@@ -7609,10 +7177,10 @@
       },
       "status": "implemented",
       "surfaces": [
-        "export_import"
+        "settings"
       ],
       "routes": [
-        "/export#behaviorlog-restore"
+        "/settings#behaviorlog-restore"
       ],
       "journeys": [
         "J17"
@@ -7645,8 +7213,9 @@
       "confirmation": "none",
       "implementation": [
         "components/export/BehaviorLogRestorePanel.tsx",
-        "app/(app)/export/actions.ts#submitBehaviorLogRestoreAction",
-        "apps/desktop/src/export-screen.tsx"
+        "app/(app)/settings/portability-actions.ts#submitBehaviorLogRestoreAction",
+        "apps/desktop/src/local-data-settings.tsx",
+        "apps/desktop/src/settings-screen.tsx"
       ],
       "test_coverage": {
         "level": "direct",
@@ -7661,7 +7230,7 @@
           "status": "implemented",
           "implementation": [
             "components/export/BehaviorLogRestorePanel.tsx",
-            "app/(app)/export/actions.ts#submitBehaviorLogRestoreAction"
+            "app/(app)/settings/portability-actions.ts#submitBehaviorLogRestoreAction"
           ],
           "evidence": [
             "tests/behaviorlog-restore-ui.test.tsx"
@@ -7671,8 +7240,9 @@
           "applicability": "applicable",
           "status": "implemented",
           "implementation": [
-            "apps/desktop/src/export-screen.tsx",
-            "components/export/BehaviorLogRestorePanel.tsx"
+            "apps/desktop/src/local-data-settings.tsx",
+            "components/export/BehaviorLogRestorePanel.tsx",
+            "apps/desktop/src/settings-screen.tsx"
           ],
           "evidence": [
             "tests/behaviorlog-restore-ui.test.tsx",
@@ -7682,7 +7252,7 @@
             "docs/qa/2026-08-30-desktop-native-boundary.md",
             "docs/qa/2026-08-30-desktop-0.3-acceptance.md"
           ],
-          "reason": "Shared Export/Import controls and real SQLite format/privacy/portability contracts pass. Native save/cancel, default and sensitive ZIP contents, clipboard, preview, approved merge/replay, and restore acknowledgements passed. Real SQL Keep-restore, partial schedule, and Note replacement contracts also pass."
+          "reason": "Shared Export/Import controls and real SQLite format/privacy/portability contracts pass. Native save/cancel, default and sensitive ZIP contents, preview, approved merge/replay, and restore acknowledgements passed. Real SQL Keep-restore, partial schedule, and Note replacement contracts also pass."
         },
         "marketing": {
           "applicability": "not_applicable",
@@ -7708,10 +7278,10 @@
       },
       "status": "implemented",
       "surfaces": [
-        "export_import"
+        "settings"
       ],
       "routes": [
-        "/export#behaviorlog-restore"
+        "/settings#behaviorlog-restore"
       ],
       "journeys": [
         "J17"
@@ -7734,7 +7304,8 @@
       "confirmation": "acknowledgement",
       "implementation": [
         "components/export/BehaviorLogRestorePanel.tsx",
-        "apps/desktop/src/export-screen.tsx"
+        "apps/desktop/src/local-data-settings.tsx",
+        "apps/desktop/src/settings-screen.tsx"
       ],
       "test_coverage": {
         "level": "direct",
@@ -7758,8 +7329,9 @@
           "applicability": "applicable",
           "status": "implemented",
           "implementation": [
-            "apps/desktop/src/export-screen.tsx",
-            "components/export/BehaviorLogRestorePanel.tsx"
+            "apps/desktop/src/local-data-settings.tsx",
+            "components/export/BehaviorLogRestorePanel.tsx",
+            "apps/desktop/src/settings-screen.tsx"
           ],
           "evidence": [
             "tests/behaviorlog-restore-ui.test.tsx",
@@ -7768,7 +7340,7 @@
             "tests/desktop-portability-contract.test.ts",
             "docs/qa/2026-08-30-desktop-native-boundary.md"
           ],
-          "reason": "Shared Export/Import controls and real SQLite format/privacy/portability contracts pass. Native save/cancel, default and sensitive ZIP contents, clipboard, preview, approved merge/replay, and restore acknowledgements passed. Real SQL Keep-restore, partial schedule, and Note replacement contracts also pass."
+          "reason": "Shared Export/Import controls and real SQLite format/privacy/portability contracts pass. Native save/cancel, default and sensitive ZIP contents, preview, approved merge/replay, and restore acknowledgements passed. Real SQL Keep-restore, partial schedule, and Note replacement contracts also pass."
         },
         "marketing": {
           "applicability": "not_applicable",
@@ -7794,10 +7366,10 @@
       },
       "status": "implemented",
       "surfaces": [
-        "export_import"
+        "settings"
       ],
       "routes": [
-        "/export#behaviorlog-restore"
+        "/settings#behaviorlog-restore"
       ],
       "journeys": [
         "J17"
@@ -7821,7 +7393,8 @@
       "confirmation": "acknowledgement",
       "implementation": [
         "components/export/BehaviorLogRestorePanel.tsx",
-        "apps/desktop/src/export-screen.tsx"
+        "apps/desktop/src/local-data-settings.tsx",
+        "apps/desktop/src/settings-screen.tsx"
       ],
       "test_coverage": {
         "level": "direct",
@@ -7845,8 +7418,9 @@
           "applicability": "applicable",
           "status": "implemented",
           "implementation": [
-            "apps/desktop/src/export-screen.tsx",
-            "components/export/BehaviorLogRestorePanel.tsx"
+            "apps/desktop/src/local-data-settings.tsx",
+            "components/export/BehaviorLogRestorePanel.tsx",
+            "apps/desktop/src/settings-screen.tsx"
           ],
           "evidence": [
             "tests/behaviorlog-restore-ui.test.tsx",
@@ -7855,7 +7429,7 @@
             "tests/desktop-portability-contract.test.ts",
             "docs/qa/2026-08-30-desktop-native-boundary.md"
           ],
-          "reason": "Shared Export/Import controls and real SQLite format/privacy/portability contracts pass. Native save/cancel, default and sensitive ZIP contents, clipboard, preview, approved merge/replay, and restore acknowledgements passed. Real SQL Keep-restore, partial schedule, and Note replacement contracts also pass."
+          "reason": "Shared Export/Import controls and real SQLite format/privacy/portability contracts pass. Native save/cancel, default and sensitive ZIP contents, preview, approved merge/replay, and restore acknowledgements passed. Real SQL Keep-restore, partial schedule, and Note replacement contracts also pass."
         },
         "marketing": {
           "applicability": "not_applicable",
@@ -7881,10 +7455,10 @@
       },
       "status": "implemented",
       "surfaces": [
-        "export_import"
+        "settings"
       ],
       "routes": [
-        "/export#behaviorlog-restore"
+        "/settings#behaviorlog-restore"
       ],
       "journeys": [
         "J17"
@@ -7907,7 +7481,8 @@
       "confirmation": "typed",
       "implementation": [
         "components/export/BehaviorLogRestorePanel.tsx",
-        "apps/desktop/src/export-screen.tsx"
+        "apps/desktop/src/local-data-settings.tsx",
+        "apps/desktop/src/settings-screen.tsx"
       ],
       "test_coverage": {
         "level": "direct",
@@ -7931,8 +7506,9 @@
           "applicability": "applicable",
           "status": "implemented",
           "implementation": [
-            "apps/desktop/src/export-screen.tsx",
-            "components/export/BehaviorLogRestorePanel.tsx"
+            "apps/desktop/src/local-data-settings.tsx",
+            "components/export/BehaviorLogRestorePanel.tsx",
+            "apps/desktop/src/settings-screen.tsx"
           ],
           "evidence": [
             "tests/behaviorlog-restore-ui.test.tsx",
@@ -7941,7 +7517,7 @@
             "tests/desktop-portability-contract.test.ts",
             "docs/qa/2026-08-30-desktop-native-boundary.md"
           ],
-          "reason": "Shared Export/Import controls and real SQLite format/privacy/portability contracts pass. Native save/cancel, default and sensitive ZIP contents, clipboard, preview, approved merge/replay, and restore acknowledgements passed. Real SQL Keep-restore, partial schedule, and Note replacement contracts also pass."
+          "reason": "Shared Export/Import controls and real SQLite format/privacy/portability contracts pass. Native save/cancel, default and sensitive ZIP contents, preview, approved merge/replay, and restore acknowledgements passed. Real SQL Keep-restore, partial schedule, and Note replacement contracts also pass."
         },
         "marketing": {
           "applicability": "not_applicable",
@@ -7968,10 +7544,10 @@
       },
       "status": "implemented",
       "surfaces": [
-        "export_import"
+        "settings"
       ],
       "routes": [
-        "/export#behaviorlog-restore"
+        "/settings#behaviorlog-restore"
       ],
       "journeys": [
         "J17"
@@ -7996,9 +7572,10 @@
       "confirmation": "acknowledgement_and_typed",
       "implementation": [
         "components/export/BehaviorLogRestorePanel.tsx",
-        "app/(app)/export/actions.ts#submitBehaviorLogRestoreAction",
-        "apps/desktop/src/export-screen.tsx",
-        "apps/desktop/src/local-restore.service.ts"
+        "app/(app)/settings/portability-actions.ts#submitBehaviorLogRestoreAction",
+        "apps/desktop/src/local-data-settings.tsx",
+        "apps/desktop/src/local-restore.service.ts",
+        "apps/desktop/src/settings-screen.tsx"
       ],
       "test_coverage": {
         "level": "direct",
@@ -8016,7 +7593,7 @@
           "status": "implemented",
           "implementation": [
             "components/export/BehaviorLogRestorePanel.tsx",
-            "app/(app)/export/actions.ts#submitBehaviorLogRestoreAction"
+            "app/(app)/settings/portability-actions.ts#submitBehaviorLogRestoreAction"
           ],
           "evidence": [
             "tests/behaviorlog-restore-ui.test.tsx"
@@ -8026,9 +7603,10 @@
           "applicability": "applicable",
           "status": "implemented",
           "implementation": [
-            "apps/desktop/src/export-screen.tsx",
+            "apps/desktop/src/local-data-settings.tsx",
             "apps/desktop/src/local-restore.service.ts",
-            "components/export/BehaviorLogRestorePanel.tsx"
+            "components/export/BehaviorLogRestorePanel.tsx",
+            "apps/desktop/src/settings-screen.tsx"
           ],
           "evidence": [
             "tests/desktop-portability-contract.test.ts",
@@ -8540,7 +8118,7 @@
     },
     {
       "id": "INT-SETTINGS-006",
-      "name": "Open Export before account deletion",
+      "name": "Export data before account deletion",
       "feature": "account-deletion",
       "user_guidance": {
         "audience": "user",
@@ -8550,26 +8128,24 @@
       },
       "status": "implemented",
       "surfaces": [
-        "settings",
-        "export_import"
+        "settings"
       ],
       "routes": [
-        "/settings",
-        "/export"
+        "/settings"
       ],
       "journeys": [
         "J15",
         "J19"
       ],
-      "intent": "Leave Settings to create a backup before deleting the account.",
+      "intent": "Download tracking data before account deletion.",
       "triggers": [
         {
           "kind": "activate",
-          "control": "Open Export"
+          "control": "Export data"
         }
       ],
       "availability": "Always available in Delete account guidance. On web the form opens from the Delete account link at the end of Settings (Ticket 301).",
-      "success_result": "Navigates to /export.",
+      "success_result": "Opens Export data within Settings.",
       "failure_result": "Normal navigation failure behavior applies.",
       "effects": [
         "navigation"
@@ -8584,7 +8160,7 @@
         "references": [
           "tests/settings-interactions-ui.test.tsx"
         ],
-        "notes": "The Settings UI test renders the Open Export prerequisite destination."
+        "notes": "The Settings UI test renders the Export data prerequisite destination."
       },
       "platforms": {
         "web": {
@@ -10314,90 +9890,6 @@
       }
     },
     {
-      "id": "INT-EXPORT-020",
-      "name": "Generate the Markdown AI summary",
-      "feature": "export",
-      "user_guidance": {
-        "audience": "user",
-        "references": [
-          "docs/user-guide/data-portability.md#copy-or-download-the-markdown-ai-summary"
-        ]
-      },
-      "status": "implemented",
-      "surfaces": [
-        "export_import"
-      ],
-      "routes": [
-        "/export"
-      ],
-      "journeys": [
-        "J15"
-      ],
-      "intent": "Prepare the Markdown summary only when requested for the applied export options.",
-      "triggers": [
-        {
-          "kind": "activate",
-          "control": "Generate summary"
-        }
-      ],
-      "availability": "Web Export page before a summary has been generated for the applied options.",
-      "success_result": "The authenticated Markdown export endpoint applies download guardrails and returns a summary. The page displays it with Copy summary and Download .md controls.",
-      "failure_result": "Displays an error and leaves Generate summary available for retry. Changing export options discards the prior summary.",
-      "effects": [
-        "ui_state",
-        "network_request",
-        "database_write",
-        "sensitive_data_disclosure"
-      ],
-      "risk": "high",
-      "confirmation": "none",
-      "implementation": [
-        "components/export/ExportPanel.tsx",
-        "app/api/export/markdown/route.ts",
-        "lib/services/export.service.ts"
-      ],
-      "test_coverage": {
-        "level": "direct",
-        "references": [
-          "tests/export-panel-ui.test.tsx",
-          "tests/export.service.test.ts",
-          "tests/export-download-route.test.ts"
-        ],
-        "notes": "Covers explicit generation, retry, option reset, summary-only page reads, and shared route guardrails."
-      },
-      "platforms": {
-        "web": {
-          "applicability": "applicable",
-          "status": "implemented",
-          "implementation": [
-            "components/export/ExportPanel.tsx",
-            "app/api/export/markdown/route.ts",
-            "lib/services/export.service.ts"
-          ],
-          "evidence": [
-            "tests/export-panel-ui.test.tsx",
-            "tests/export.service.test.ts",
-            "tests/export-download-route.test.ts"
-          ]
-        },
-        "desktop": {
-          "applicability": "not_applicable",
-          "status": "not_applicable",
-          "reason": "Desktop uses a local summary and native saves in apps/desktop/src/export-screen.tsx. It does not call hosted export endpoints."
-        },
-        "marketing": {
-          "applicability": "not_applicable",
-          "status": "not_applicable",
-          "reason": "Marketing consumes approved claims; it does not implement application tracking or account controls."
-        },
-        "mobile": {
-          "applicability": "deferred",
-          "status": "deferred",
-          "reason": "Future mobile implementation and parity remain unscheduled."
-        }
-      }
-    },
-    {
       "id": "INT-SETTINGS-010",
       "name": "Edit category drafts",
       "feature": "categories-and-filters",
@@ -11814,10 +11306,9 @@
       "feature": "export",
       "status": "implemented",
       "surfaces": [
-        "settings",
-        "export_import"
+        "settings"
       ],
-      "name": "Open Export from Account and data",
+      "name": "Open data controls in Settings",
       "user_guidance": {
         "audience": "user",
         "references": [
@@ -11825,45 +11316,53 @@
         ]
       },
       "routes": [
-        "/settings#settings-account",
-        "/export"
+        "/settings#settings-account"
       ],
       "journeys": [
         "J15"
       ],
-      "intent": "Go from Settings to Export to download history as JSONL, CSV, full JSON, or a BehaviorLog bundle.",
+      "intent": "Choose export, import or restore in Account and data.",
       "triggers": [
         {
           "kind": "activate",
-          "control": "Open Export"
+          "control": "Export data, Import data, Restore data or Export options"
+        },
+        {
+          "kind": "activate",
+          "control": "Try again after a history read fails"
         }
       ],
       "availability": "Always available in the Account and data group.",
-      "success_result": "Web navigates to /export; the Mac switches to its Export screen.",
-      "failure_result": "Normal navigation failure behavior applies.",
+      "success_result": "Opens the selected disclosure. Import and restore load their respective histories.",
+      "failure_result": "History errors offer a retry.",
       "effects": [
-        "navigation"
+        "form_draft"
       ],
       "risk": "low",
       "confirmation": "none",
       "implementation": [
-        "components/settings/SettingsSections.tsx#SettingsExportEntry",
-        "apps/desktop/src/settings-screen.tsx#SettingsScreen"
+        "components/export/ExportPanel.tsx#ExportPanel",
+        "apps/desktop/src/settings-screen.tsx#SettingsScreen",
+        "components/settings/DataSettings.tsx",
+        "components/settings/SettingsSections.tsx#SettingsRow"
       ],
       "test_coverage": {
         "level": "direct",
         "references": [
           "tests/settings-sections.dom.test.tsx",
-          "tests/desktop-settings-groups.dom.test.tsx"
+          "tests/desktop-settings-groups.dom.test.tsx",
+          "tests/export-panel-ui.test.tsx"
         ],
-        "notes": "Renders the Export entry text and its /export link."
+        "notes": "Checks the three disclosures and lazy history reads."
       },
       "platforms": {
         "web": {
           "applicability": "applicable",
           "status": "implemented",
           "implementation": [
-            "components/settings/SettingsSections.tsx#SettingsExportEntry"
+            "components/export/ExportPanel.tsx#ExportPanel",
+            "components/settings/DataSettings.tsx",
+            "components/settings/SettingsSections.tsx#SettingsRow"
           ],
           "evidence": [
             "tests/settings-sections.dom.test.tsx"
@@ -11874,13 +11373,15 @@
           "status": "implemented",
           "implementation": [
             "apps/desktop/src/settings-screen.tsx#SettingsScreen",
-            "components/settings/SettingsSections.tsx#SettingsExportEntry",
-            "apps/desktop/src/product.tsx#Product"
+            "components/export/ExportPanel.tsx#ExportPanel",
+            "apps/desktop/src/product.tsx#Product",
+            "components/settings/DataSettings.tsx",
+            "components/settings/SettingsSections.tsx#SettingsRow"
           ],
           "evidence": [
             "tests/desktop-settings-groups.dom.test.tsx"
           ],
-          "reason": "Ticket 302: the same entry in Account and data; Open Export is a button that opens the Mac's Export screen."
+          "reason": "The Mac shares the same disclosures with local actions."
         },
         "marketing": {
           "applicability": "not_applicable",
@@ -18982,7 +18483,7 @@
       "triggers": [
         {
           "kind": "activate",
-          "control": "The horse at the top centre of the Timeline (Advisor or Advisor · 1 new)"
+          "control": "The horse at the top centre of the Timeline (in the sticky top bar under 1024px), or its speech pill"
         },
         {
           "kind": "activate",

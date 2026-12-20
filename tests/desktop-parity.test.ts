@@ -132,9 +132,9 @@ describe("desktop interaction parity gate", () => {
   it("rejects a desktop record that cites a desktop screen which does not import the control", () => {
     const entry = (registry: Registry, id: string) => registry.interactions.find((interaction) => interaction.id === id)!.platforms.desktop;
     const [crossWired, falseClaim, unrenderedPanel, slotOnly] = [
-      // The Mac Export screen is cataloged, but it does not import the behavior list that INT-BEHAVIOR-001 renders.
+      // The Mac data settings module is cataloged, but it does not import the behavior list that INT-BEHAVIOR-001 renders.
       check((registry) => {
-        entry(registry, "INT-BEHAVIOR-001").implementation = ["apps/desktop/src/export-screen.tsx"];
+        entry(registry, "INT-BEHAVIOR-001").implementation = ["apps/desktop/src/settings-screen.tsx"];
       }),
       // A deferred interaction claimed as implemented by citing an unrelated desktop screen, at release.
       check((registry) => {
@@ -144,8 +144,8 @@ describe("desktop interaction parity gate", () => {
         Object.assign(platform, {
           applicability: "applicable",
           status: "implemented",
-          implementation: ["apps/desktop/src/export-screen.tsx"],
-          evidence: ["tests/prompt-library-ui.test.tsx"],
+          implementation: ["apps/desktop/src/settings-screen.tsx"],
+          evidence: ["tests/export-panel-ui.test.tsx"],
         });
       }, true),
       // The Mac's notification controls live in settings-screen.tsx; it never renders the web NotificationPermissionPanel.
@@ -159,9 +159,9 @@ describe("desktop interaction parity gate", () => {
       }),
     ];
     expect(crossWired.status).toBe(1);
-    expect(crossWired.output).toContain("INT-BEHAVIOR-001 desktop needs its cited apps/desktop files (apps/desktop/src/export-screen.tsx) to reach the control: they import none of the top-level implementation's interactive files");
+    expect(crossWired.output).toContain("INT-BEHAVIOR-001 desktop needs its cited apps/desktop files (apps/desktop/src/settings-screen.tsx) to reach the control: they import none of the top-level implementation's interactive files");
     expect(falseClaim.status).toBe(1);
-    expect(falseClaim.output).toContain("INT-AUTH-015 desktop needs its cited apps/desktop files (apps/desktop/src/export-screen.tsx) to reach the control");
+    expect(falseClaim.output).toContain("INT-AUTH-015 desktop needs its cited apps/desktop files (apps/desktop/src/settings-screen.tsx) to reach the control");
     expect(unrenderedPanel.status).toBe(1);
     expect(unrenderedPanel.output).toContain("INT-SETTINGS-004 desktop needs its cited apps/desktop files (apps/desktop/src/settings-screen.tsx) to reach the control: they do not import the desktop record's shared files components/settings/NotificationPermissionPanel.tsx");
     expect(slotOnly.status).toBe(1);
@@ -183,8 +183,8 @@ describe("desktop interaction parity gate", () => {
       // The docs tell an agent to add a Mac file to the top-level list only when it renders the control.
       check((registry) => {
         const entry = interaction(registry, "INT-BEHAVIOR-001");
-        entry.platforms.desktop.implementation = ["apps/desktop/src/export-screen.tsx"];
-        entry.implementation!.push("apps/desktop/src/export-screen.tsx");
+        entry.platforms.desktop.implementation = ["apps/desktop/src/settings-screen.tsx"];
+        entry.implementation!.push("apps/desktop/src/settings-screen.tsx");
       }),
     ];
     expect(typeOnly.status).toBe(1);

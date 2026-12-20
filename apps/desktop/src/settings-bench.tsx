@@ -12,7 +12,7 @@ export function SettingsBench() {
   const [restartBlocked, setRestartBlocked] = useState(false);
   const [message, setMessage] = useState("");
   const usage = { databaseBytes: 250000, walBytes: 4096, shmBytes: 32768, recoveryBytes: 6000000000, totalBytes: 6000286864 };
-  return <DesktopApp activeScreen="settings" availableScreens={["timeline", "behaviors", "export", "settings"]}
+  return <DesktopApp activeScreen="settings" availableScreens={["timeline", "behaviors", "settings"]}
     account={accountName ? { status: "linked", userId: "fixture", email: "owner@example.test", name: accountName } : { status: "local" }}
     onNavigate={(screen) => setMessage(`Fixture navigation: ${screen}`)}><main className="mx-auto max-w-3xl px-4 py-8">
     <h1 className="text-2xl">Desktop Settings fixtures</h1>

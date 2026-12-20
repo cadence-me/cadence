@@ -1,3 +1,4 @@
+import { LocalDataSettings } from "./local-data-settings";
 import { Temporal } from "@js-temporal/polyfill";
 import type { ReactNode } from "react";
 import type { NativeReminderCoverage } from "@cadence/core/resolvers/native-reminder.resolver";
@@ -15,7 +16,6 @@ import { SettingsPanel } from "@/components/settings/SettingsPanels";
 import {
   DESKTOP_SETTINGS_GROUPS,
   SettingsDrawer,
-  SettingsExportEntry,
   SettingsGroup,
   SettingsSections,
 } from "@/components/settings/SettingsSections";
@@ -62,7 +62,7 @@ export type SettingsScreenProps = Readonly<{
   dailyBriefState?: SettingsSectionState;
   /** The shell's sync-conflict cue is showing; the section index sits below it. */
   shellCue?: boolean;
-  onOpenExport?: () => void;
+  onDataChanged?: () => void;
 }>;
 
 /** Ticket 302: purposes for the Mac-only drawer and sections. */
@@ -101,7 +101,7 @@ export function SettingsScreen({
   accountState,
   dailyBriefState,
   shellCue = false,
-  onOpenExport,
+  onDataChanged,
 }: SettingsScreenProps) {
   // Ticket 302: the web groups, index, rows and drawers, plus a Mac group.
   // Native notifications sit where web shows Notifications.
@@ -180,7 +180,7 @@ export function SettingsScreen({
         </SettingsGroup>
 
         <SettingsGroup id="settings-account">
-          <SettingsExportEntry onOpen={onOpenExport} />
+          <LocalDataSettings timezone={currentTimezone} onChanged={onDataChanged} />
         </SettingsGroup>
 
         <SettingsGroup id="settings-mac">

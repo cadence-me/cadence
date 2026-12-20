@@ -1,9 +1,9 @@
-import { buildExportDownload } from "@cadence/core/services/export-download";
+import { buildExportDownload, type ExportDownloadFormat } from "@cadence/core/services/export-download";
 import { Temporal } from "@js-temporal/polyfill";
 import { assembleExportBundle, type ExportOptions } from "@cadence/core/services/export-assembly";
 export type { ExportOptions } from "@cadence/core/services/export-assembly";
 import type { AppSupabaseClient } from "@/lib/db/behaviors.repo";
-import { readExportPageSummary, readExportPageBundle, type ExportPageSyncStateRow } from "@/lib/db/exportPageRead.repo";
+import { readExportPageBundle, type ExportPageSyncStateRow } from "@/lib/db/exportPageRead.repo";
 import { listBehaviorDefinitionEvents } from "@/lib/db/behaviorDefinitionEvents.repo";
 import { listBehaviorConfigurationEvents } from "@/lib/db/behaviorConfigurationEvents.repo";
 import { consumeExportDownloadRateLimit } from "@/lib/db/launchRateLimits.repo";
@@ -14,19 +14,19 @@ import { listOccurrenceMovesForExport } from "@/lib/db/occurrenceMoves.repo";
 import { listAppliedBehaviorLogImportRuns, listBehaviorLogImportRecordMappings } from "@/lib/db/behaviorLogImports.repo";
 import { listImportedNotes } from "@/lib/db/notes.repo";
 import { listImportedInterventions } from "@/lib/db/importedInterventions.repo";
-import { resolveExportPageSummary, exportReadEndLocalDate, resolveExportDateRange } from "@/lib/resolvers/export.resolver";
+import { exportReadEndLocalDate, resolveExportDateRange } from "@/lib/resolvers/export.resolver";
 import { requireCurrentUserId } from "@/lib/auth/current-user";
 import { assertLaunchCircuitBreakerClosed } from "@/lib/security/launch-circuit-breakers";
 import { ensureUserOccurrencesFresh } from "@/lib/services/occurrence.service";
 import { createStoredZip } from "@/lib/services/zip";
 import { createClient } from "@/lib/supabase/server";
 import { readCachedProfileTimezone, readCachedUserBehaviors } from "@/lib/cache/stable-user-data.cache";
-import type { ExportPageData, ExportBundle } from "@/lib/types/export";
+import type { ExportBundle } from "@/lib/types/export";
 import type { OccurrenceSyncState } from "@/lib/types/database";
 import { DEFAULT_TIMEZONE } from "@/lib/types/recurrence";
 import { alongsideEnabled } from "@/lib/services/alongside-flag";
 
-export type ExportDownloadFormat = "jsonl" | "csv" | "json" | "behaviorlog" | "markdown";
+export type { ExportDownloadFormat } from "@cadence/core/services/export-download";
 
 export type ExportDownload = {
   content: BodyInit;
@@ -57,24 +57,6 @@ export class ExportRateLimitError extends Error {
     this.remaining = input.remaining;
     this.retryAfterSeconds = input.retryAfterSeconds;
   }
-}
-
-export async function getExportPageData(
-  options: ExportOptions = {},
-): Promise<ExportPageData> {
-  const supabase = await createClient();
-  const userId = await requireUserId(supabase);
-  const now = options.now ?? Temporal.Now.instant();
-  const timezone = (await readCachedProfileTimezone(supabase, userId)) ?? DEFAULT_TIMEZONE;
-  const range = resolveExportDateRange({ now, timezone, range: options.range });
-  const counts = await readExportPageSummary(supabase, {
-    startLocalDate: range.startLocalDate,
-    endLocalDate: exportReadEndLocalDate(range),
-    includeArchived: options.includeArchived ?? false,
-    includeTimeTracking: options.includeTimeTracking ?? false,
-    throughStartedAt: now.toString(),
-  });
-  return resolveExportPageSummary({ ...options, now, timezone, counts });
 }
 
 export async function getExportDownload(

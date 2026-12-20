@@ -105,12 +105,11 @@ describe("Period export (Ticket 373)", () => {
     expect(readBehaviorLogDayNoteReviews(files)).toEqual({ reviews: [{ externalId: DAY_NOTE.id, localDate: "2026-06-02", note: "Slept badly" }], skipped: [] });
   });
 
-  it("carries no Period in JSONL, CSV or Markdown", () => {
+  it("carries no Period in JSONL or CSV", () => {
     const withPeriod = exportBundle([period({ label: "Zzyzx", note: "Qwfp" })]);
     const without = exportBundle(undefined);
     expect(withPeriod.jsonl).toBe(without.jsonl);
     expect(withPeriod.csv).toBe(without.csv);
-    expect(withPeriod.markdownSummary).toBe(without.markdownSummary);
   });
 
   it("stays a valid BehaviorLog bundle for the importer and the vendored reference validator", async () => {

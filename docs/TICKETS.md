@@ -22041,3 +22041,101 @@ Messaging impact: none.
 Rules: none new.
 
 Verification: `npm run verify` passed.
+
+---
+
+## Ticket 419: Phone top bar with the menu on the left and the agent in the centre
+
+Status: in_progress. December 19, 2026. Owner request (`docs/DECISIONS.md`, 2026-12-19). Under
+1024px, `MobileTopBar` replaces the logo header on the web and the Mac. Timeline and Chat put
+their live avatar in it through `MobileAgentPortal`. Sticky offsets below the bar move from 4rem
+to 6rem. The closed drawer's backdrop is now `invisible`, so it no longer covers the page for
+element pickers.
+
+| Platform | Impact |
+| --- | --- |
+| Web | New top bar under 1024px; the wave line is centred on the horse at every width. |
+| Desktop | Same bar in a narrow window, with no avatar on a Mac with no account. Ships in the next release; not checked on an installed build. |
+| Marketing | None. |
+| Future mobile | The native top bar should follow this layout. |
+
+Messaging impact: `P-111`.
+
+Rules: none new.
+
+---
+
+## Ticket 420: Pull to refresh moves the page and shows the galloping horse
+
+Status: in_progress. December 19, 2026. Owner request. `TimelineReloadLine` is now a gap above
+the page, in place of a floating box that sat partly behind the top bar. The finger threshold
+goes from 72px to 100px, because the page now moves with resistance. Success feedback shows for
+1.4 s and failures for 2.4 s.
+
+| Platform | Impact |
+| --- | --- |
+| Web | Pull and wheel reloads open the gap with the horse. |
+| Desktop | Wheel and Refresh reloads open the same gap. Ships in the next release; not checked on an installed build. |
+| Marketing | None. |
+| Future mobile | Native pull to refresh should use the same horse. |
+
+Messaging impact: none. The words are unchanged.
+
+Rules: none new.
+## Ticket 416: Pre-iOS program owner decisions (D42) and account deletion parity
+
+Status: complete. December 19, 2026. Records all owner decisions on the Pre-iOS foundation program open questions (`docs/DECISIONS.md` D42, resolving `docs/qa/2026-12-14-pre-ios-foundation-report.md` §7, `docs/IOS_PLAN.md` Q3 & Q4, and `docs/plans/2026-12-10-incremental-delta-sync.md` §11 & §12) and implements the web/API account deletion parity changes directed in D42:
+
+- **Identical `DELETE` confirmation on web and native/API** (`lib/auth/account-sign-in-methods.ts`, `lib/services/account.service.ts`): `accountDeletionConfirmationText` always returns `"DELETE"` (`ACCOUNT_DELETION_API_CONFIRMATION`), matching `POST /api/account/delete`.
+- **15-minute recent-sign-in re-authentication on web account deletion** (`lib/services/account.service.ts`, `app/(app)/settings/actions.ts`, `lib/auth/redirects.ts`): `deleteCurrentAccountFromFormData` validates both confirmation and `getClaims()` through `resolveAccountDeletionRequest` (`AUTH-01`). When the sign-in is older than 15 minutes, it signs the browser out locally and redirects to `/login?next=%2Fsettings%23delete-account&error=delete_reauth_required` so signing in returns directly to the open Delete account drawer.
+- **Best-effort Sequenzy cleanup after Auth deletion** (`lib/services/account.service.ts`): moves `deleteEmailSubscriber` after `deleteAuthUser` succeeds on the shared web + bearer deletion path; non-2xx/404 and network errors log a privacy-safe warning (`account_deletion_email_subscriber_failed`, outcome `"failed"`) without blocking account deletion.
+- **Specifications and records**: `docs/DECISIONS.md` (D42), `docs/PRODUCT_SPEC.md`, `docs/USER_FLOWS.md`, `docs/RULES_REGISTER.md` (`AUTH-01`), `docs/plans/2026-12-10-incremental-delta-sync.md` (§11), `docs/MESSAGING_CHANGES.md` (`P-107` confirmed, `P-109` logged). The iOS blueprint (`docs/IOS_PLAN.md`, `docs/ios-plan/*`) updates in its own docs-only PR per `changes:check`.
+
+| Platform | Impact |
+| --- | --- |
+| Web | Account deletion in Settings requires typing `DELETE` and a sign-in within 15 minutes (`delete_reauth_required` redirect back to `/settings#delete-account`); Sequenzy subscriber deletion runs best-effort after Auth deletion on both web and `POST /api/account/delete`. |
+| Desktop | No runtime code change in this ticket (already uses `0.1.21` contract 15 and confirmed `P-107` deleted-account wording); Mac Google Calendar "Add Google" parity is tracked separately in Ticket 417. |
+| Marketing | Not applicable (user-guide follow-ups logged in `P-107` and `P-109`). |
+| Future mobile | D42 resolves iOS Q3 (Option 1: two Period Siri intents, no Spotlight indexing), Q4 (`DELETE` parity, token-only Apple notices, best-effort Sequenzy cleanup), and rare full rounds for v1.0; `docs/IOS_PLAN.md` and `docs/ios-plan/*` follow in a dedicated docs-only PR. |
+
+Messaging impact: `P-107` confirmed; `P-109` logged for web account deletion `DELETE` confirmation and recent-sign-in prompt.
+
+Rules: `AUTH-01` in `docs/RULES_REGISTER.md` updated to cover web account deletion alongside `POST /api/account/delete` and sign-in method changes.
+
+Verification: `npm run verify` passed, including updated unit/service/API/UI tests (`tests/account-sign-in-methods.test.ts`, `tests/settings.service.test.ts`, `tests/account-deletion.service.test.ts`, `tests/account-deletion-api.test.ts`, `tests/login-interactions-ui.test.tsx`).
+
+## Ticket 418: Move data portability into Account and data
+
+Web and desktop share three Settings disclosures. Download on demand. Keep
+BehaviorLog previews, history and confirmation checks. Remove the separate
+destination, summary generation and prepared prompts. Preserve old web links.
+Marketing and messaging (P-110): remove retired features from the user guide,
+README, marketing site, shared Privacy and Terms export descriptions and
+public content tests. Keep past decisions and audits in their logs.
+Future mobile follows Settings at the next iOS plan sync. No new rules,
+database changes or agent permissions.
+
+Verification: `VITEST_MAX_WORKERS=6 npm run verify`, `npm run design-system:check`
+and `npm run load:python:test` passed. Checked the Settings bench at 390 and 1280 pixels.
+---
+
+## Ticket 417: Mac Google Calendar "Add Google" sign-in parity (D42)
+
+Status: complete in source. December 19, 2026 (ships in the next Cadence for Mac release after `0.1.21`). Implements D42 item 4 so linked Apple-only and email-only accounts on Cadence for Mac can add Google as a sign-in method directly from Calendar settings instead of being sent to the web, matching web parity while keeping already-published `0.1.21` Macs safe:
+
+- **Backwards-compatible server contract**: `GET /api/google-calendar/connection` keeps returning `googleSignIn: "add_on_web"` for bearer callers, and `POST /api/google-calendar/connection` continues requiring exactly one Google identity before starting desktop Calendar OAuth. Published `0.1.21` Macs keep their web-hint fallback and cannot hit `same_account_required`.
+- **Shared panel & error mapping** (`lib/ui/google-calendar.ts`, `components/settings/GoogleCalendarPanel.tsx`, `components/settings/WebGoogleCalendarPanel.tsx`, `components/briefing/DailyBriefSettingsPanel.tsx`): adds optional `beginAddGoogleSignIn` to `GoogleCalendarCoordinator` and `GoogleCalendarAiCoordinator`, shares `calendarAfterGoogleSignIn` between web and desktop, and adds `googleCalendarConnectError` to surface the `reauth_required` 15-minute prompt cleanly. When `beginAddGoogleSignIn` is present, `add_on_web` renders the exact `"add"` hint and enables **Connect Google Calendar** / **Connect Google Calendar for AI**.
+- **Desktop PKCE identity linking** (`apps/desktop/src/account/auth.ts`, `apps/desktop/src/calendar/google-calendar.ts`, `apps/desktop/src/calendar/use-google-calendar.ts`, `apps/desktop/src/product.tsx`): `DesktopAuth.beginLinkGoogle` enforces `AUTH-01` (15-minute recent sign-in from `amr` claims; if stale, clears only the local session while preserving SQLite, account metadata, and sync baseline, then opens `#account` so the person can re-authenticate to the same account without disconnecting) and one-Google-identity-per-account, starts `supabase.auth.linkIdentity({ provider: "google" })` with PKCE to `cadence://auth/callback?state=…`, preserves the linked session on provider error / `identity_already_exists` (`"taken"`), clears the session if code exchange ever returns a different user, and notifies `useDesktopGoogleCalendar` so the panel shows the exact web-parity next-step message and refreshes `getConnection()`.
+
+| Platform | Impact |
+| --- | --- |
+| Web | Shared `calendarAfterGoogleSignIn` and `googleCalendarConnectError` helpers extracted to `lib/ui/google-calendar.ts`; no visible web behavior change. |
+| Desktop | Apple-only and email-only linked Macs can add Google from Calendar settings (Timeline and AI grants) and then connect Google Calendar without switching to the web. Ships in the next Mac release after `0.1.21`. |
+| Marketing | Not applicable. |
+| Future mobile | Shared `GoogleCalendarCoordinator` capability and `calendarAfterGoogleSignIn` helper remain reusable; native iPhone flow follows the same Supabase `linkIdentity` contract at activation. |
+
+Messaging impact: none (reuses existing web Calendar add-Google messages from Ticket 335 and the `AUTH-01` 15-minute re-sign-in guidance).
+
+Rules: reuses `AUTH-01` (`docs/RULES_REGISTER.md`); no new numeric threshold.
+
+Verification: `npm run verify` (including `tests/desktop-auth.test.tsx`, `tests/desktop-calendar.test.ts`, `tests/calendar-google-sign-in.dom.test.tsx`, `tests/google-calendar-panel.dom.test.tsx`, `tests/calendar-identity-audit.test.ts`, and `desktop:build`) passed.

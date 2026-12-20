@@ -5,7 +5,7 @@ import type { DailyBriefConnectedSource, DailyBriefSettings, DailyBriefSourceSta
 import { NO_DAILY_BRIEF_SOURCES } from "@cadence/core/services/daily-brief-sources";
 
 import { createWebDailyBriefClient, type AiSettingsInput, type DailyBriefClient, type DailyBriefPreferenceInput, type DailyBriefSettingsUpdate } from "@/lib/ui/daily-brief";
-import { webGoogleCalendarCoordinator } from "@/lib/ui/google-calendar";
+import { googleCalendarConnectError, webGoogleCalendarCoordinator } from "@/lib/ui/google-calendar";
 import {
   AI_FEATURE_COPY, AI_FEATURES_TITLE, AI_PROVIDER_LINE, AI_SETTINGS_APPROVE_LABEL, AI_SOURCE_COPY, AI_SOURCES_HEADING,
   AI_UNANSWERED_LINE, AI_DECLINE_LABEL, aiOffLine, type AiFeatureCopyKey,
@@ -212,8 +212,8 @@ export function DailyBriefSettingsPanel({
     setError("");
     try {
       await connect();
-    } catch {
-      setError("Google Calendar for AI could not start connecting. Try again.");
+    } catch (caught) {
+      setError(googleCalendarConnectError(caught, "Google Calendar for AI could not start connecting. Try again."));
     } finally {
       setConnectingAiCalendar(false);
     }

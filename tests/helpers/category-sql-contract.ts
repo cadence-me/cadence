@@ -29,7 +29,6 @@ export async function exerciseCategorySqlContract(client: AppSupabaseClient, use
   const baseline = (await listBehaviorConfigurationEvents(client, userId)).find((event) => event.behavior_id === created.id)!;
   const bundle = await getUserExportBundle({ range: "all", includeArchived: true, includeNotes: true, now: Temporal.Instant.from(now) });
   expect(bundle.jsonBackup.categories.find((row) => row.id === id)?.description).toBe("Routines while away");
-  expect(bundle.markdownSummary).toContain("Routines while away");
   before = categories;
   await commitCategoryChange(client, before, before.map((row) => row.id === id ? { ...row, name: "Trips" } : row), []);
   categories = await listBehaviorCategories(client, userId);

@@ -16,7 +16,7 @@
 //
 // A control may name its interaction in source (opt-in):
 //
-//   <button type="button" data-interaction="INT-EXPORT-009" onClick={copy}>
+//   <button type="button" data-interaction="INT-EXPORT-005" onClick={copy}>
 //
 // The attribute sits on the control itself; it is not inherited from an
 // ancestor. The check verifies that the id exists and that the interaction
@@ -24,7 +24,7 @@
 // interaction, every control in the file must, so a new control there cannot
 // pass without naming an interaction (regenerating the lock does not help).
 // A named control keeps its lock line, with the ids after "@"
-// ("button[onClick]@INT-EXPORT-009"), so removing it or changing its kind or
+// ("button[onClick]@INT-EXPORT-005"), so removing it or changing its kind or
 // its id still changes the lock.
 //
 // The desktop parity witness also lives here: an implemented desktop record
@@ -188,7 +188,7 @@ export function scanSources({ read, list }) {
   return { files, problems };
 }
 
-/** "button[onClick]", or "button[onClick]@INT-EXPORT-009" for a control that names its interaction in source. */
+/** "button[onClick]", or "button[onClick]@INT-EXPORT-005" for a control that names its interaction in source. */
 const lockLabel = (control) => (control.ids.length === 0 ? control.label : `${control.label}@${[...control.ids].sort(compare).join(",")}`);
 
 /**

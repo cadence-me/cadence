@@ -78,14 +78,14 @@ describe("interaction marker scan", () => {
   });
 
   it("reads data-interaction from the control itself and rejects it elsewhere", () => {
-    const ok = scanSource("components/A.tsx", `const a = <button data-interaction="INT-EXPORT-009" onClick={go}>Go</button>;`);
-    expect(ok).toEqual({ controls: [{ label: "button[onClick]", ids: ["INT-EXPORT-009"] }], problems: [] });
-    expect(scanSource("components/A.tsx", `const a = <div data-interaction="INT-EXPORT-009"><button>Go</button></div>;`).problems[0]).toContain(
+    const ok = scanSource("components/A.tsx", `const a = <button data-interaction="INT-EXPORT-005" onClick={go}>Go</button>;`);
+    expect(ok).toEqual({ controls: [{ label: "button[onClick]", ids: ["INT-EXPORT-005"] }], problems: [] });
+    expect(scanSource("components/A.tsx", `const a = <div data-interaction="INT-EXPORT-005"><button>Go</button></div>;`).problems[0]).toContain(
       "has data-interaction but no interaction marker",
     );
     expect(scanSource("components/A.tsx", `const a = <button data-interaction={id}>Go</button>;`).problems[0]).toContain("has an invalid data-interaction");
     expect(scanSource("components/A.tsx", `const a = <button data-interaction="export">Go</button>;`).problems[0]).toContain("has an invalid data-interaction");
-    expect(scanSource("apps/marketing/src/A.astro", `<a data-interaction="INT-EXPORT-009" href="/">x</a>`).problems[0]).toContain("an Astro template is scanned as text");
+    expect(scanSource("apps/marketing/src/A.astro", `<a data-interaction="INT-EXPORT-005" href="/">x</a>`).problems[0]).toContain("an Astro template is scanned as text");
   });
 });
 
@@ -116,13 +116,13 @@ describe("interaction-markers generator", () => {
 
   it("keeps a line with its ids for each named control, and a new unnamed control in a named file fails even after regeneration", async () => {
     const file = "components/export/Copy.tsx";
-    const annotated = `const a = (<><button data-interaction="INT-EXPORT-009" onClick={copy}>Copy</button><a data-interaction="INT-EXPORT-009" href="/">Help</a></>);`;
+    const annotated = `const a = (<><button data-interaction="INT-EXPORT-005" onClick={copy}>Copy</button><a data-interaction="INT-EXPORT-005" href="/">Help</a></>);`;
     const before = scanSource(file, annotated);
     expect(before.problems).toEqual([]);
-    expect(lockLines([{ path: file, controls: before.controls }])).toEqual([`${file} a@INT-EXPORT-009`, `${file} button[onClick]@INT-EXPORT-009`]);
+    expect(lockLines([{ path: file, controls: before.controls }])).toEqual([`${file} a@INT-EXPORT-005`, `${file} button[onClick]@INT-EXPORT-005`]);
     const lock = parseLock(renderLock([{ path: file, controls: before.controls }]))!;
     const driftTo = (text: string) =>
-      describeLockDrift({ lock, files: [{ path: file, controls: scanSource(file, text).controls }], interactions: [interaction("INT-EXPORT-009", [file])], exclusions: [] });
+      describeLockDrift({ lock, files: [{ path: file, controls: scanSource(file, text).controls }], interactions: [interaction("INT-EXPORT-005", [file])], exclusions: [] });
 
     const unnamed = scanSource(file, annotated.replace("</>", `<button type="button" onClick={clear}>Clear</button></>`));
     expect(unnamed.problems).toEqual([expect.stringContaining(`${file} names its interaction in source on 2 of 3 controls. Rule:`)]);
@@ -130,14 +130,14 @@ describe("interaction-markers generator", () => {
       `${file} interaction marker count changed: lock=3, source=5. Added: button[onClick]. Removed: none.`,
     );
     // Removing a named control, changing its kind, or changing its id still changes the lock.
-    expect(driftTo(`const a = (<><a data-interaction="INT-EXPORT-009" href="/">Help</a></>);`)[0]).toContain(
-      "lock=3, source=1. Added: none. Removed: button[onClick]@INT-EXPORT-009.",
+    expect(driftTo(`const a = (<><a data-interaction="INT-EXPORT-005" href="/">Help</a></>);`)[0]).toContain(
+      "lock=3, source=1. Added: none. Removed: button[onClick]@INT-EXPORT-005.",
     );
     expect(driftTo(annotated.replace("<a data-interaction", "<summary data-interaction").replace("</a>", "</summary>"))[0]).toContain(
-      "changed with the same count (3). Added: summary@INT-EXPORT-009. Removed: a@INT-EXPORT-009.",
+      "changed with the same count (3). Added: summary@INT-EXPORT-005. Removed: a@INT-EXPORT-005.",
     );
-    expect(driftTo(annotated.replace('<a data-interaction="INT-EXPORT-009"', '<a data-interaction="INT-EXPORT-010"'))[0]).toContain(
-      "Added: a@INT-EXPORT-010. Removed: a@INT-EXPORT-009.",
+    expect(driftTo(annotated.replace('<a data-interaction="INT-EXPORT-005"', '<a data-interaction="INT-EXPORT-010"'))[0]).toContain(
+      "Added: a@INT-EXPORT-010. Removed: a@INT-EXPORT-005.",
     );
 
     // The generator's verify() reports the same problem, so "npm run codegen" refuses to write a lock for it.
@@ -150,7 +150,7 @@ describe("interaction-markers generator", () => {
       expect(result.written).toEqual([]);
       expect(result.stderr).toContain("names its interaction in source on 2 of 3 controls");
 
-      const named = scanSource(file, annotated.replace("</>", `<button type="button" data-interaction="INT-EXPORT-009" onClick={clear}>Clear</button></>`));
+      const named = scanSource(file, annotated.replace("</>", `<button type="button" data-interaction="INT-EXPORT-005" onClick={clear}>Clear</button></>`));
       expect(named.problems).toEqual([]);
       expect(lockLines([{ path: file, controls: named.controls }])).toHaveLength(3);
     } finally {

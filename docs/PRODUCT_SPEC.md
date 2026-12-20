@@ -46,8 +46,8 @@ remains deferred. See `docs/PUBLIC_PRODUCT_ARCHITECTURE.md`.
 ## Core screens
 
 1. Timeline
-2. Behaviors
-3. Export & Import
+2. Chat (linked accounts on Mac)
+3. Behaviors
 4. Settings
 
 ## Public website scope
@@ -231,7 +231,7 @@ Public launch includes a minimal first-run setup prompt after first login:
   (Ticket 212); saving them enables no routing
 
 The setup prompt is optional, appears as a non-modal pop-up, can be dismissed
-locally, and routes into the existing Behaviors, Settings, and Export controls
+locally, and routes into the existing Behaviors and Settings controls
 instead of creating a separate wizard.
 A denied or blocked browser notification permission counts as a completed
 onboarding decision because recovery happens in browser site settings; Cadence
@@ -300,7 +300,7 @@ sub-behavior is a real Behavior row with `parent_behavior_id`.
 12. **Outside AI clients.** MCP contract 1.7.0 reads and writes the hierarchy and adds
     `set_parent_occurrence_status` (`docs/MCP_CONTRACT.md`).
 13. **Portability.** Full JSON and BehaviorLog carry the three link fields and restore
-    them; Markdown export groups steps under their routine. Bundles without the fields
+    them. Bundles without the fields
     import as standalone Behaviors.
 
 Data: `docs/DATA_MODEL.md`, "Sub-behaviors (depth 1, November 2026)". Mac:
@@ -472,12 +472,17 @@ Default adherence:
 
 ## Export
 
+Settings → Account and data contains Export data, Import data and Restore data
+on web and Mac. Each opens independently. Downloads default to an all-time
+BehaviorLog bundle of active Behaviors. Users can change format, range and
+inclusions before downloading. Import and restore accept only BehaviorLog.
+Neither workflow requires Chat or an MCP connection.
+
 The app must provide:
 - JSONL export
 - CSV export
 - App JSON snapshot
 - BehaviorLog bundle export
-- Markdown AI summary
 
 Exports should include:
 - Behaviors
@@ -497,19 +502,17 @@ Behavior definition and configuration history is export and agent context, not
 an in-app revision browser. Full JSON and BehaviorLog include full previous and
 next snapshots by default for included Behaviors, including events older than
 the selected Occurrence range. Archived filtering applies to both histories.
-The Markdown summary reports counts and supports schedule-period segmentation
-without causal or clinical claims. JSONL and CSV remain unchanged current
-snapshot formats.
+JSONL and CSV contain current snapshots.
 
-Historical definitions and configuration can be sensitive. The Export & Import
-screen must disclose their default inclusion. Current BehaviorLog import and
+Historical definitions and configuration can be sensitive. Export data discloses
+their default inclusion. Current BehaviorLog import and
 restore replay definition history. Configuration history remains export
 context. They create the current schedule graph only and preserve historical
 Occurrences as detached schedule snapshots, so old and current recurrence
 graphs never become simultaneously active.
 
 Time tracking is excluded from exports by default because exact timestamps can
-reveal activity patterns. The Export & Import option uses
+reveal activity patterns. The time tracking option uses
 `include_time_tracking=1` only after explicit selection. Enabled exports scope
 sessions to included occurrences and archived-behavior rules. Import and restore
 replay safely mapped standard time sessions. A conflicting running session is
@@ -519,12 +522,17 @@ Account deletion and export should be first-class before broad public launch,
 consistent with the BehaviorLog portability posture.
 
 The Settings screen implements account deletion for the signed-in account. The
-user must acknowledge the export reminder and type the account email, or
-`DELETE` when no email is available. The server verifies a server-only
-service-role client, hard-deletes the Supabase auth user, then attempts global
-sign-out for current-browser cleanup. Any failure before deletion leaves the
-account and session unchanged. Auth deletion removes server session rows and
-refresh capability; issued access-token JWTs remain valid only until expiry.
+user must acknowledge the export reminder, type `DELETE` (matching the native
+bearer API, D42), and have signed in within the last 15 minutes (`AUTH-01`; an
+older sign-in signs the browser out locally and sends the user through Login
+back to `/settings#delete-account`). The server verifies a server-only
+service-role client, hard-deletes the Supabase auth user, then runs best-effort
+external cleanup (Sequenzy reminder subscriber, Google Calendar revocation, and
+Sign in with Apple revocation) and global sign-out for current-browser cleanup.
+Any failure before Auth deletion leaves the account and session unchanged; a
+post-deletion provider or sign-out failure never blocks deletion. Auth deletion
+removes server session rows and refresh capability; issued access-token JWTs
+remain valid only until expiry.
 
 Public launch monitoring is limited to privacy-safe operational events in
 server/runtime logs. It may report route names, coarse failure categories,
@@ -983,7 +991,7 @@ user received advice. Navigation reattaches to the same attempt; interrupted,
 failed or undelivered attempts offer an explicit, bounded retry. Dismissal stays
 separate, and changed or expired timing is withdrawn with a refresh option.
 
-Tickets 169–172 add nine analysis lanes named after export prompts: weekday/slot
+Tickets 169–172 add nine analysis lanes: weekday/slot
 dips, marking-time offsets, schedule load (compared within weekdays), historical
 Calendar context (reported unavailable), decision debt, late or batched decision
 recording, corrections, reminder associations and Note obstacles. Each lane states

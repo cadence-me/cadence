@@ -102,6 +102,10 @@ export function getAuthErrorMessage(value: RedirectParam) {
     return "Sign in again to change how you sign in. Cadence asks when the last sign-in was more than 15 minutes ago.";
   }
 
+  if (error === "delete_reauth_required") {
+    return "Sign in again before deleting this account. Cadence asks when the last sign-in was more than 15 minutes ago.";
+  }
+
   if (error === "sign_in_method_unavailable") {
     return "That sign-in method is not available. Choose another.";
   }

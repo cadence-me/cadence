@@ -13,10 +13,11 @@ import type {
   CalendarListEntry,
   CalendarPreferences,
 } from "@/lib/types/google-calendar";
-import type {
-  CalendarEventRange,
-  GoogleCalendarAiConnectionView,
-  GoogleCalendarCoordinator,
+import {
+  googleCalendarConnectError,
+  type CalendarEventRange,
+  type GoogleCalendarAiConnectionView,
+  type GoogleCalendarCoordinator,
 } from "@/lib/ui/google-calendar";
 
 export type { CalendarEventRange, GoogleCalendarCoordinator } from "@/lib/ui/google-calendar";
@@ -166,8 +167,17 @@ export function GoogleCalendarPanel({
 
   const connect = async () => {
     setPending("connect"); setMessage(null);
-    try { await coordinator.beginConnect(); setMessage("Continue in your browser to connect Google Calendar."); }
-    catch { setMessage("Google Calendar could not start connecting. Try again."); }
+    const addGoogle = connection?.googleSignIn === "add_on_web" ? coordinator.beginAddGoogleSignIn : undefined;
+    try {
+      if (addGoogle) {
+        await addGoogle();
+        setMessage("Continue in your browser to add Google as a way to sign in.");
+      } else {
+        await coordinator.beginConnect();
+        setMessage("Continue in your browser to connect Google Calendar.");
+      }
+    }
+    catch (error) { setMessage(googleCalendarConnectError(error, "Google Calendar could not start connecting. Try again.")); }
     finally { setPending(null); }
   };
   const change = (next: CalendarPreferences) => {
@@ -203,8 +213,17 @@ export function GoogleCalendarPanel({
   const connectAi = async () => {
     if (!aiCoordinator) return;
     setAiPending("connect"); setAiMessage(null);
-    try { await aiCoordinator.beginConnect(); setAiMessage("Continue in your browser to connect Google Calendar for AI."); }
-    catch { setAiMessage("Google Calendar for AI could not start connecting. Try again."); }
+    const addGoogle = aiConnection?.googleSignIn === "add_on_web" ? aiCoordinator.beginAddGoogleSignIn : undefined;
+    try {
+      if (addGoogle) {
+        await addGoogle();
+        setAiMessage("Continue in your browser to add Google as a way to sign in.");
+      } else {
+        await aiCoordinator.beginConnect();
+        setAiMessage("Continue in your browser to connect Google Calendar for AI.");
+      }
+    }
+    catch (error) { setAiMessage(googleCalendarConnectError(error, "Google Calendar for AI could not start connecting. Try again.")); }
     finally { setAiPending(null); }
   };
   const changeAi = (next: CalendarPreferences) => {
@@ -252,15 +271,20 @@ export function GoogleCalendarPanel({
   const status = connection?.status ?? "loading";
   const canManage = status === "connected" && preferences !== null;
   const connectLabel = status === "reconnect_required" ? "Reconnect Google Calendar" : "Connect Google Calendar";
-  // Ticket 335: an account without exactly one Google sign-in.
+  // Ticket 335 & Ticket 417 (D42): an account without exactly one Google sign-in.
+  // Published Macs before Ticket 417 have no `beginAddGoogleSignIn` and keep the `add_on_web` hint.
   const googleSignIn = status === "connected" ? undefined : connection?.googleSignIn;
-  const canConnect = status !== "connected" && status !== "not_configured" && (!googleSignIn || googleSignIn === "add");
+  const effectiveGoogleSignIn =
+    googleSignIn === "add_on_web" && coordinator.beginAddGoogleSignIn ? "add" : googleSignIn;
+  const canConnect = status !== "connected" && status !== "not_configured" && (!effectiveGoogleSignIn || effectiveGoogleSignIn === "add");
   const busy = pending !== null || autosave.saving;
 
   const aiStatus = aiConnection?.status ?? "loading";
   const canManageAi = Boolean(aiCoordinator) && aiStatus === "connected" && aiPreferences !== null;
   const aiGoogleSignIn = aiStatus === "connected" ? undefined : aiConnection?.googleSignIn;
-  const canConnectAi = Boolean(aiCoordinator) && aiStatus !== "connected" && aiStatus !== "not_configured" && (!aiGoogleSignIn || aiGoogleSignIn === "add");
+  const effectiveAiGoogleSignIn =
+    aiGoogleSignIn === "add_on_web" && aiCoordinator?.beginAddGoogleSignIn ? "add" : aiGoogleSignIn;
+  const canConnectAi = Boolean(aiCoordinator) && aiStatus !== "connected" && aiStatus !== "not_configured" && (!effectiveAiGoogleSignIn || effectiveAiGoogleSignIn === "add");
   const aiBusy = aiPending !== null || aiAutosave.saving;
   const affectedChatCount = aiConnection?.affectedChatCount ?? 0;
 
@@ -294,7 +318,7 @@ export function GoogleCalendarPanel({
         </p> : null}
         {status === "not_configured" ? <p className="text-muted-readable">This Cadence server cannot connect Google Calendar.</p> : null}
         {status === "connected" ? <p className="text-muted-readable">Cadence reads selected calendars only. Disconnecting removes this Calendar connection for this Cadence account. Other devices stop refreshing after they receive this account change.</p> : null}
-        {googleSignIn && status !== "not_configured" ? <p className="text-muted-readable">{googleSignInHint(googleSignIn)}</p> : null}
+        {effectiveGoogleSignIn && status !== "not_configured" ? <p className="text-muted-readable">{googleSignInHint(effectiveGoogleSignIn)}</p> : null}
         {canConnect ? <button type="button" onClick={connect} disabled={pending !== null} className="product-action product-action-primary min-h-11 w-fit px-3 py-2 text-sm font-bold">{pending === "connect" ? "Opening Google Calendar…" : connectLabel}</button> : null}
         {showStep2Prompt ? (
           <div className="grid gap-2 border border-line p-3" data-testid="google-calendar-step2-prompt">
@@ -332,7 +356,7 @@ export function GoogleCalendarPanel({
             <SettingsLiveLine text={aiMessage} className="text-muted-readable" />
             {aiMessage ? null : <p className="text-muted-readable">{aiStatusLabel(aiStatus)}</p>}
             {aiStatus === "not_configured" ? <p className="text-muted-readable">This Cadence server cannot connect Google Calendar for AI.</p> : null}
-            {aiGoogleSignIn && aiStatus !== "not_configured" ? <p className="text-muted-readable">{googleSignInHint(aiGoogleSignIn)}</p> : null}
+            {effectiveAiGoogleSignIn && aiStatus !== "not_configured" ? <p className="text-muted-readable">{googleSignInHint(effectiveAiGoogleSignIn)}</p> : null}
             {hiddenSkipped > 0 ? (
               <p className="text-muted-readable" data-testid="google-calendar-hidden-skipped-note">
                 {hiddenSkipped} hidden Google {hiddenSkipped === 1 ? "calendar" : "calendars"} could not be copied automatically.
