@@ -5,13 +5,14 @@ import {
   ScreenContentLoading,
   ScreenFrame,
 } from "@/components/layout/ScreenFrame";
+import { DataSettings } from "@/components/settings/DataSettings";
+import { loadImportHistory, loadRestoreHistory, submitBehaviorLogImportAction, submitBehaviorLogRestoreAction } from "./portability-actions";
 import { AccountDeletionPanel } from "@/components/settings/AccountDeletionPanel";
 import { NotificationPermissionPanel } from "@/components/settings/NotificationPermissionPanel";
 import { TimezonePanel } from "@/components/settings/TimezonePanel";
 import { SettingsProfile } from "@/components/settings/SettingsPanels";
 import {
   SettingsDrawer,
-  SettingsExportEntry,
   SettingsGroup,
   SettingsPageEnd,
   SettingsSections,
@@ -128,7 +129,8 @@ async function SettingsContent({ searchParams }: Readonly<{ searchParams: Settin
             )}
           />
         ) : null}
-        <SettingsExportEntry />
+        <DataSettings timezone={settings.timezone} loadImport={loadImportHistory} loadRestore={loadRestoreHistory}
+          importAction={submitBehaviorLogImportAction} restoreAction={submitBehaviorLogRestoreAction} />
       </SettingsGroup>
 
       <SettingsPageEnd

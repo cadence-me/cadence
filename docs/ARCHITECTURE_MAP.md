@@ -113,9 +113,10 @@ one on differs:
 ### Mutations and state
 
 - Server Actions sit beside their pages: `app/(app)/timeline/{actions,move-actions,mark-detail-actions,opportunity-actions}.ts`,
-  `app/(app)/{behaviors,settings,export,note-shortcuts}/actions.ts`,
+  `app/(app)/{behaviors,settings,note-shortcuts}/actions.ts`,
+  `app/(app)/settings/portability-actions.ts`,
   `app/oauth/consent/actions.ts`. They use the `(prevState, formData)` shape, and pages
-  pass them to components as props.
+  pass them to components as props. The two history reads in Settings take no arguments.
 - Mark an Occurrence: `components/timeline/StatusButtons.tsx` →
   `markOccurrenceStatusAction` (`app/(app)/timeline/actions.ts`) →
   `lib/services/occurrence.service.ts` (`applyOccurrenceStatusTransition`) → core

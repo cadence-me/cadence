@@ -47,7 +47,7 @@ describe("desktop export read and download", () => {
     ];
     const options = { now, range: "all", includeNotes: true };
     const expected = await getLocalExportPageData(profile, options);
-    const formats = ["jsonl", "csv", "json", "markdown", "behaviorlog"] as const;
+    const formats = ["jsonl", "csv", "json", "behaviorlog"] as const;
     const downloads = await Promise.all(formats.map((format) => getLocalExportDownload(profile, format, options)));
     snapshot.behaviorConfigurationEvents[0].next_configuration = hosted;
     snapshot.behaviorConfigurationEvents[1].previous_configuration = hosted;
@@ -99,7 +99,7 @@ describe("desktop export read and download", () => {
     expect(bundle.behaviorLog.files.find(({ path }) => path === "data/reviews.jsonl")?.content).toContain("Private day note");
   });
 
-  it.each(["jsonl", "csv", "json", "markdown", "behaviorlog"] as const)("produces a %s payload without filesystem or browser download side effects", async (format) => {
+  it.each(["jsonl", "csv", "json", "behaviorlog"] as const)("produces a %s payload without filesystem or browser download side effects", async (format) => {
     const payload = await getLocalExportDownload(profile, format, { now, range: "all", includeNotes: true });
     if (format === "behaviorlog") {
       expect(payload.mimeType).toBe("application/zip");
@@ -110,7 +110,7 @@ describe("desktop export read and download", () => {
     } else {
       expect(payload.text).toContain("Private note");
       expect(payload.bytes).toBeUndefined();
-      expect(payload.filename).toMatch(format === "markdown" ? /\.md$/ : new RegExp(`\\.${format}$`));
+      expect(payload.filename).toMatch(new RegExp(`\\.${format}$`));
     }
   });
 

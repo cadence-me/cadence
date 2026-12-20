@@ -56,7 +56,6 @@ import type { NoteShortcutAction } from "@/components/note-shortcuts/NoteShortcu
 import { NoteShortcutDismissProvider } from "@/components/notes/NoteEditor";
 import { DAY_NOTE_SHORTCUT_POOL_ID } from "@cadence/core/resolvers/day-note.resolver";
 import { SettingsScreen } from "./settings-screen";
-import { LocalExportScreen } from "./export-screen";
 import { hasPendingLocalCommands, localCommand } from "./local-store";
 import { DesktopOnboardingGuide } from "./onboarding-guide";
 import { DesktopUpdateNotice, DesktopUpdatePanel } from "./desktop-update-panel";
@@ -104,7 +103,7 @@ const accountSyncLoop = (profileId: string, client: AccountClient): AccountSyncL
   plan: () => planAccountSync(profileId, client),
   answer: (inputs, decisions) => synchronizeReviewedAccount(profileId, client, inputs, decisions),
 });
-const AVAILABLE_SCREENS: DesktopScreen[] = ["timeline", "chat", "behaviors", "export", "settings"];
+const AVAILABLE_SCREENS: DesktopScreen[] = ["timeline", "chat", "behaviors", "settings"];
 
 export function Product() {
   const [activeScreen, setActiveScreen] = useState<DesktopScreen>("timeline");
@@ -837,7 +836,7 @@ export function Product() {
         accountState={desktopAccountSectionState({ known: accountKnown, account, configured: readDesktopAuthConfig() !== null, connected: syncReady,
           syncStatus, conflictCount: conflictReview?.conflicts.length ?? 0, firstLinkPending: Boolean(firstLink && !firstLink.complete) })}
         categoryCount={bundle.timeline.categories.length}
-        onOpenExport={() => navigate("export")}
+        onDataChanged={refresh}
         categoryControls={<CategoryPanel categories={bundle.timeline.categories}
           assignments={bundle.timeline.behaviors.map((behavior) => ({ id: behavior.id, categoryId: behavior.category_id, active: behavior.active, updatedAt: behavior.updated_at }))} action={categoryAction} />}
         accountControls={completeAccountControls}
@@ -866,7 +865,6 @@ export function Product() {
         updateTimezoneAction={timezoneAction} permission={permission} coverage={coverage}
         busy={reminderBusy} error={reminderError} onRequestPermission={() => refreshReminders(true)}
         onReconcile={() => refreshReminders()} onShowOnboarding={() => { setGuideRequest((value) => value + 1); navigate("timeline"); }} /> : null}
-      {activeScreen === "export" ? <LocalExportScreen onChanged={refresh} /> : null}
       {activeScreen === "chat" && chatClient ? <ChatScreen client={chatClient} target={chatTarget.target} openRequest={chatTarget.request}
         onOpenSettings={() => navigate("settings", "settings-planning")} /> : null}
     </> : null}

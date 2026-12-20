@@ -2,10 +2,9 @@ export type AppNavHref =
   | "/timeline"
   | "/chat"
   | "/behaviors"
-  | "/export"
   | "/settings";
 
-export type ProtectedAppHref = AppNavHref | "/analytics";
+export type ProtectedAppHref = AppNavHref | "/analytics" | "/export";
 
 export type AppNavItem = {
   href: AppNavHref;
@@ -30,11 +29,6 @@ export const APP_NAV_ITEMS: AppNavItem[] = [
     href: "/behaviors",
     label: "Behaviors",
     description: "Behavior settings, adherence, and dated review",
-  },
-  {
-    href: "/export",
-    label: "Export & Import",
-    description: "Downloads, BehaviorLog import, and restore previews",
   },
   {
     href: "/settings",
@@ -74,6 +68,7 @@ export function getAppNavItems(
 const PROTECTED_APP_ROUTES: ProtectedAppHref[] = [
   ...APP_NAV_ITEMS.map((item) => item.href),
   "/analytics",
+  "/export",
 ];
 
 export function isProtectedAppRoute(pathname: string) {

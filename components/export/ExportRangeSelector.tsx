@@ -4,14 +4,19 @@ import { useState } from "react";
 
 import type { ExportRangeKey, ExportRangeOption } from "@/lib/types/export";
 
+export const EXPORT_RANGE_OPTIONS: ExportRangeOption[] = [
+  { key: "7", label: "7 days" },
+  { key: "30", label: "30 days" },
+  { key: "90", label: "90 days" },
+  { key: "all", label: "All time" },
+];
+
 type ExportRangeSelectorProps = Readonly<{
-  rangeOptions: ExportRangeOption[];
   selectedRangeKey: ExportRangeKey;
   disabled?: boolean;
 }>;
 
 export function ExportRangeSelector({
-  rangeOptions,
   selectedRangeKey,
   disabled = false,
 }: ExportRangeSelectorProps) {
@@ -21,7 +26,7 @@ export function ExportRangeSelector({
     <fieldset className="grid gap-3">
       <legend className="text-sm font-bold text-muted-readable">Range</legend>
       <div className="flex flex-wrap gap-x-5 gap-y-2">
-        {rangeOptions.map((option) => {
+        {EXPORT_RANGE_OPTIONS.map((option) => {
           const isActive = activeRangeKey === option.key;
 
           return (

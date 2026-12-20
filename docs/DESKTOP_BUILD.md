@@ -89,7 +89,7 @@ inventory. Preserve current behavior rather than recreating an earlier v1:
 | Timeline | `docs/UI_SPEC.md`, `docs/USER_FLOWS.md` | Today/future grouping, Needs decision retention, manual statuses, Notes, timing, correction, and completion feedback |
 | Behaviors | `docs/PRODUCT_SPEC.md`, `docs/RECURRENCE_RULES.md` | Multiple schedules/time entries, exact/custom/preset ranges, recurrence, categories, edit/archive/restore, analytics, selected-day review |
 | History and identity | `docs/DATA_MODEL.md` | Definition/configuration history, status events, timing sessions, configuration lineage, range-aware Occurrence identity, stale-write guards, and protected Occurrences |
-| Portability | `docs/EXPORT_FORMATS.md` | All five formats, prompt tools, privacy defaults, BehaviorLog import/merge, destructive restore, and provenance |
+| Portability | `docs/EXPORT_FORMATS.md` | Four download formats, privacy defaults, BehaviorLog import/merge, destructive restore, and provenance |
 | Settings | `docs/USER_FLOWS.md`, `docs/NOTIFICATION_SPEC.md` | Local timezone, optional onboarding, native notification permission/readiness, and scheduled-through coverage |
 
 Definition-history and safely mapped time-session replay already exist in the
@@ -453,7 +453,7 @@ an unreviewed conflict decision.
 ## UI and cross-platform cascade
 
 Keep the current sparse design and four-screen structure: Timeline, Behaviors,
-Export & Import, and Settings. Desktop uses callbacks and client services
+and Settings. Desktop uses callbacks and client services
 instead of Server Actions. Product components must not own domain rules or
 database/native calls.
 

@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { ExportPanel } from "@/components/export/ExportPanel";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -13,7 +14,6 @@ import { SettingsPanel } from "@/components/settings/SettingsPanels";
 import {
   SETTINGS_GROUPS,
   SettingsDrawer,
-  SettingsExportEntry,
   SettingsGroup,
   SettingsPageEnd,
   SettingsRow,
@@ -171,11 +171,10 @@ describe("Settings drawers", () => {
 
 describe("Settings headings", () => {
   it("SettingsPanel follows the group level and has a no-heading mode", () => {
-    const html = renderToStaticMarkup(<SettingsGroup id="settings-account"><SettingsExportEntry /><SettingsPanel title="Hidden" headingLevel={null}><p>Body</p></SettingsPanel></SettingsGroup>);
-    expect(html).toContain('<h3 class="text-xl leading-tight">Export</h3>');
+    const html = renderToStaticMarkup(<SettingsGroup id="settings-account"><ExportPanel /><SettingsPanel title="Hidden" headingLevel={null}><p>Body</p></SettingsPanel></SettingsGroup>);
+    expect(html).toContain('<h3 class="text-xl leading-tight">Export data</h3>');
     expect(html).not.toContain("Hidden");
-    expect(html).toContain('href="/export"');
-    expect(html).toContain("Download your history as JSONL, CSV, full JSON, or a BehaviorLog bundle.");
+    expect(html).toContain('id="export-data"');
   });
 
   it("Delete account and Categories accept a heading level", () => {
@@ -200,7 +199,7 @@ describe("Settings page frame", () => {
     expect(index).toContain("sticky top-24");
     expect(html).toContain('<h2 id="settings-account-title" class="border-b border-line pb-4 text-2xl leading-tight">Account and data</h2>');
     const footer = html.slice(html.indexOf("<footer"));
-    expect([...footer.matchAll(/href="(\/[^"]+)"/g)].map((match) => match[1])).toEqual(["/privacy", "/terms", "/trust", "/export"]);
+    expect([...footer.matchAll(/href="(\/[^"]+)"/g)].map((match) => match[1])).toEqual(["/privacy", "/terms", "/trust"]);
     expect(footer).toContain(">Delete account</summary>");
     // The existing form is unchanged: export acknowledgement and typed confirmation.
     expect(footer).toContain('name="confirm_export"');

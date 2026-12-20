@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import {
   CalendarDays,
-  Download,
   ListChecks,
   MessageSquare,
   Settings,
@@ -26,7 +25,7 @@ import {
 import { AdvisorAvatar } from "@/components/advisor/AdvisorAvatar";
 import { MOBILE_AGENT_CLASS, MOBILE_AGENT_SIZE, MobileTopBar } from "@/components/layout/MobileTopBar";
 
-export type DesktopScreen = "timeline" | "chat" | "behaviors" | "export" | "settings";
+export type DesktopScreen = "timeline" | "chat" | "behaviors" | "settings";
 
 /**
  * Advisor plan Phase 5C: Chat in the Mac menu. Present only on a linked Mac while
@@ -53,7 +52,6 @@ const ICONS = {
   timeline: CalendarDays,
   chat: MessageSquare,
   behaviors: ListChecks,
-  export: Download,
   settings: Settings,
 };
 

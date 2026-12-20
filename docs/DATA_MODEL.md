@@ -2035,7 +2035,8 @@ subscriptions, and account deletion authorization data remain uncached.
 
 ### `public.get_export_page_summary(date, date, boolean, boolean, timestamptz)`
 
-Ticket 091 adds an authenticated, STABLE SECURITY INVOKER counts-only read.
+Ticket 418 removed the application caller. The database still exposes this
+authenticated, STABLE SECURITY INVOKER counts-only read from Ticket 091.
 It uses an empty search path, explicit owner predicates, and existing RLS.
 Only authenticated users receive EXECUTE; anonymous and service roles do not.
 The function returns Behavior counts, Completed/Not Completed/Unresolved

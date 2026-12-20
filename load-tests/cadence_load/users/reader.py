@@ -129,10 +129,6 @@ class CadenceReadUser(HttpUser):
             },
         )
 
-    @task(TASK_WEIGHTS["export_page"])
-    def task_export_page(self) -> None:
-        self._request_protected(REQUEST_BY_KEY["export_page"])
-
     @task(TASK_WEIGHTS["settings"])
     def task_settings(self) -> None:
         self._request_protected(REQUEST_BY_KEY["settings"])

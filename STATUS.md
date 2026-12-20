@@ -118,6 +118,15 @@ Owner request. The Timeline follows the finger and opens a gap with the gallopin
 
 Owner request. Under 1024px the web and the Mac's narrow window share `components/layout/MobileTopBar.tsx`: menu on the left, 72px advisor avatar in the centre on the wave line, no logo. Remaining: merge, and a check on an installed Mac build.
 
+## Ticket 418 complete — December 19, 2026
+
+Web and Mac share Export data, Import data and Restore data under Settings → Account and data.
+Retired the standalone screen, Markdown summary, prepared prompts and their active checks.
+Import and restore refresh Recent runs after each submission. Regression tests cover consecutive attempts and form continuity.
+Updated the interaction registry, design bench, load scenarios and public format list (D43, P-110).
+`VITEST_MAX_WORKERS=6 npm run verify`, `npm run design-system:check` and all 138 Python load tests passed.
+Synthetic Settings checks passed at 390 and 1280 pixels. No live imports, restores or native save dialogs exercised.
+
 ## Ticket 416 complete: Pre-iOS program owner decisions (D42) and account deletion parity — December 19, 2026
 
 Recorded all owner decisions from the Pre-iOS foundation program readout in `docs/DECISIONS.md` (D42) and updated `docs/plans/2026-12-10-incremental-delta-sync.md` §11, `docs/PRODUCT_SPEC.md`, `docs/USER_FLOWS.md`, `docs/RULES_REGISTER.md` (`AUTH-01`), and `docs/MESSAGING_CHANGES.md` (`P-107` confirmed, `P-109` logged); the `docs/IOS_PLAN.md` / `docs/ios-plan/*` update follows in its own docs-only PR per `changes:check`. Implemented web/API account deletion parity: both web Settings and `POST /api/account/delete` now require typing `DELETE` and a sign-in within the last 15 minutes (`delete_reauth_required` redirects back to `/settings#delete-account`), and Sequenzy subscriber cleanup now runs best-effort after Auth deletion succeeds so a provider outage never blocks deletion. Verified with `npm run verify`.

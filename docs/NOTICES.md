@@ -9,8 +9,8 @@ Show a notice with `<Notice id="…" />` (`components/feedback/Notice.tsx`) or i
 | Style | Notices |
 | --- | ---: |
 | outcome | 38 |
-| error | 96 |
-| note | 37 |
+| error | 97 |
+| note | 38 |
 | question | 5 |
 
 ## Alongside Behaviors
@@ -170,6 +170,13 @@ Show a notice with `<Notice id="…" />` (`components/feedback/Notice.tsx`) or i
 | `run.ended` Says on the Timeline, on the day it happens, that a Behavior reached its end, with Start again and Close. | outcome | {title} ended. | web, Mac | INT-TIMELINE-020, `components/timeline/BehaviorRunNotices.tsx` |
 | `run.pause-back-on` Refuses a pause whose back-on day is not after its first paused day and after today. | error | Pick a back-on day after the first paused day and after today. | web, Mac | INT-BEHAVIOR-031, `packages/core/src/services/behavior-values.ts` |
 | `run.paused` Says on the Timeline, on the first paused day, that a Behavior is paused and when it comes back, with Resume now and Close. | outcome | {back, select, none {{title} is paused.} other {{title} is paused, back {back}.}} | web, Mac | INT-TIMELINE-020, `components/timeline/BehaviorRunNotices.tsx` |
+
+## Export
+
+| Notice | Style | Words | Where | Shown in |
+| --- | --- | --- | --- | --- |
+| `export.history-error` The user can retry a failed import or restore history read. | error | Could not load history. | web, Mac | INT-SETTINGS-017, `components/settings/DataSettings.tsx` |
+| `export.history-loading` Settings is reading recent import or restore runs. | note | Loading history… | web, Mac | INT-SETTINGS-017, `components/settings/DataSettings.tsx` |
 
 ## Hevy connector
 

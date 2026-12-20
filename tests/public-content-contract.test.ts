@@ -72,7 +72,6 @@ describe("public content contract", () => {
     const bannedPhrases = [
       "complete JSON snapshot",
       "full JSON",
-      "Markdown summary",
       "permanently free",
       "automatic AI analysis",
     ];
@@ -105,7 +104,6 @@ describe("public content contract", () => {
       "JSONL",
       "JSON",
       "CSV",
-      "Markdown",
       "BehaviorLog bundle",
     ]);
     for (const surface of exportSurfaces) {

@@ -71,7 +71,7 @@
       "benchAnchor": "design-system#ds-composite-occurrence-row",
       "trackUsages": "optional",
       "status": "active",
-      "notes": "One Timeline occurrence row: the behavior and time, Completed and Not Completed actions, and an expandable area for the note and Move for today. Ticket 358: a small Alongside label (Alongside \u00b7 a guess when guessed) when the view carries alongside."
+      "notes": "One Timeline occurrence row: the behavior and time, Completed and Not Completed actions, and an expandable area for the note and Move for today. Ticket 358: a small Alongside label (Alongside · a guess when guessed) when the view carries alongside."
     },
     {
       "id": "flow.sign-in-methods",
@@ -129,7 +129,7 @@
       "benchAnchor": "design-system#ds-flow-first-run-onboarding-panel",
       "trackUsages": "required",
       "status": "active",
-      "notes": "Timeline-only setup pop-up that routes into existing Behaviors, Settings, and Export controls. Ticket 212 adds the optional Home and travel row; the bench supplies a synthetic routing report and never calls the travel routes endpoint."
+      "notes": "Timeline-only setup pop-up that routes into existing Behaviors and Settings controls. Ticket 212 adds the optional Home and travel row; the bench supplies a synthetic routing report and never calls the travel routes endpoint."
     },
     {
       "id": "flow.account-deletion-panel",
@@ -171,7 +171,7 @@
       "benchAnchor": "design-system#ds-layout-app-shell",
       "trackUsages": "required",
       "status": "active",
-      "notes": "The signed-in app frame: primary navigation (Timeline, Chat, Behaviors, Export, Settings), the account footer and the mobile drawer."
+      "notes": "The signed-in app frame: primary navigation (Timeline, Chat, Behaviors, Settings), the account footer and the mobile drawer."
     },
     {
       "id": "layout.cadence-page-banner",
@@ -241,7 +241,7 @@
       "benchAnchor": "design-system#ds-module-behavior-log-import-panel",
       "trackUsages": "required",
       "status": "active",
-      "notes": "Export screen panel to upload a BehaviorLog bundle, review its validation and conflict warnings, and apply a safe import plan."
+      "notes": "Settings panel to upload a BehaviorLog bundle, review its validation and conflict warnings, and apply a safe import plan."
     },
     {
       "id": "module.behavior-log-restore-panel",
@@ -255,7 +255,7 @@
       "benchAnchor": "design-system#ds-module-behavior-log-restore-panel",
       "trackUsages": "required",
       "status": "active",
-      "notes": "Export screen panel to restore a full backup, with its destructive-action gates, acknowledgements and stale-preview refusal."
+      "notes": "Settings panel to restore a full backup, with its destructive-action gates, acknowledgements and stale-preview refusal."
     },
     {
       "id": "module.export-panel",
@@ -269,7 +269,7 @@
       "benchAnchor": "design-system#ds-module-export-panel",
       "trackUsages": "required",
       "status": "active",
-      "notes": "The Export screen's main panel: choose a range and archive options, then download JSONL, CSV, full JSON backup or a BehaviorLog bundle."
+      "notes": "Export data in Settings: choose a range and archive options, then download JSONL, CSV, full JSON backup or a BehaviorLog bundle."
     },
     {
       "id": "module.export-range-selector",
@@ -284,48 +284,6 @@
       "trackUsages": "required",
       "status": "active",
       "notes": "Underlined export range selector used by the Export options form."
-    },
-    {
-      "id": "module.markdown-summary-actions",
-      "name": "MarkdownSummaryActions",
-      "kind": "module",
-      "source": "components/export/MarkdownSummaryActions.tsx",
-      "exportName": "MarkdownSummaryActions",
-      "usageNames": [
-        "MarkdownSummaryActions"
-      ],
-      "benchAnchor": "design-system#ds-module-markdown-summary-actions",
-      "trackUsages": "required",
-      "status": "active",
-      "notes": "Copy or download the Markdown summary of an export, with a fallback message when copying is unavailable."
-    },
-    {
-      "id": "module.prompt-library-panel",
-      "name": "PromptLibraryPanel",
-      "kind": "module",
-      "source": "components/export/PromptLibraryPanel.tsx",
-      "exportName": "PromptLibraryPanel",
-      "usageNames": [
-        "PromptLibraryPanel"
-      ],
-      "benchAnchor": "design-system#ds-module-prompt-library-panel",
-      "trackUsages": "required",
-      "status": "active",
-      "notes": "Export screen list of analysis prompts to paste into the user's own AI assistant, each stating the export format it needs."
-    },
-    {
-      "id": "module.prompt-copy-action",
-      "name": "PromptCopyAction",
-      "kind": "module",
-      "source": "components/export/PromptCopyAction.tsx",
-      "exportName": "PromptCopyAction",
-      "usageNames": [
-        "PromptCopyAction"
-      ],
-      "benchAnchor": "design-system#ds-module-prompt-copy-action",
-      "trackUsages": "required",
-      "status": "active",
-      "notes": "The copy action for one analysis prompt, with copied and copy-unavailable states."
     },
     {
       "id": "module.mobile-timeline-pull-to-refresh",
@@ -437,13 +395,12 @@
         "SettingsSections",
         "SettingsGroup",
         "SettingsSectionIndex",
-        "SettingsPageEnd",
-        "SettingsExportEntry"
+        "SettingsPageEnd"
       ],
       "benchAnchor": "design-system#ds-module-settings-sections",
       "trackUsages": "required",
       "status": "active",
-      "notes": "Ticket 301 web Settings frame: sticky four-link section index, four groups with text-2xl level-2 titles, the Account and data Export entry, and the end-of-page Privacy/Terms/Trust links with the Delete account disclosure. Anchor links open their row or drawer (useOpenAnchorTarget). Full-page view: /design-system?preview=settings-regroup. Ticket 302: Mac Settings (apps/desktop/src/settings-screen.tsx) passes DESKTOP_SETTINGS_GROUPS for a fifth group, This Mac, and shellCue to sit below the sync-conflict cue; its Open Export is a button; in-app anchors use revealSettingsTarget."
+      "notes": "Ticket 301 web Settings frame: sticky four-link section index, four groups with text-2xl level-2 titles, the Account and data disclosures, and the end-of-page Privacy/Terms/Trust links with the Delete account disclosure. Anchor links open their row or drawer (useOpenAnchorTarget). Full-page view: /design-system?preview=settings-regroup. Ticket 302: Mac Settings (apps/desktop/src/settings-screen.tsx) passes DESKTOP_SETTINGS_GROUPS for a fifth group, This Mac, and shellCue to sit below the sync-conflict cue; in-app anchors use revealSettingsTarget."
     },
     {
       "id": "module.settings-row",
@@ -534,7 +491,7 @@
       "benchAnchor": "design-system#ds-module-occurrence-move",
       "trackUsages": "optional",
       "status": "active",
-      "notes": "Advisor plan Phase 2C. The web Timeline's own Move for today: free times as text links then Other time, Moved from 9:00 AM \u00b7 Undo, a short Undo message, optional one-tap reasons, refusals in the alert style, and the schedule-edit overlap line with Yes / No / Other time. Text only: no boxes or filled buttons."
+      "notes": "Advisor plan Phase 2C. The web Timeline's own Move for today: free times as text links then Other time, Moved from 9:00 AM · Undo, a short Undo message, optional one-tap reasons, refusals in the alert style, and the schedule-edit overlap line with Yes / No / Other time. Text only: no boxes or filled buttons."
     },
     {
       "id": "module.occurrence-mark-details",
@@ -549,7 +506,7 @@
       "benchAnchor": "design-system#ds-module-occurrence-mark-details",
       "trackUsages": "optional",
       "status": "active",
-      "notes": "Advisor plan Phase 4G. Right after a mark, one optional text line under the row: a late Completed mark offers Done at 9:00 AM \u00b7 Just now \u00b7 Other time; Not Completed offers Why? No time \u00b7 Forgot \u00b7 Low energy \u00b7 Away \u00b7 Chose not to. Outcome in italic; refusals start with Not changed."
+      "notes": "Advisor plan Phase 4G. Right after a mark, one optional text line under the row: a late Completed mark offers Done at 9:00 AM · Just now · Other time; Not Completed offers Why? No time · Forgot · Low energy · Away · Chose not to. Outcome in italic; refusals start with Not changed."
     },
     {
       "id": "module.opportunity-basket",
@@ -720,7 +677,7 @@
       "benchAnchor": "design-system#ds-module-daily-brief-moves",
       "trackUsages": "optional",
       "status": "active",
-      "notes": "Advisor plan Phase 3B. The brief's move lines inside the Daily Brief bubble: Behavior, current \u2192 new time, a plain reason, then Yes \u00b7 No \u00b7 Other time as underlined text links, plus Already did it on late items, assumes N min \u00b7 change, travel not checked and Don\u2019t suggest moving this. Accept all above two or more lines, Undo all after it. Other time lists free times, a time picker and Re-plan. Yes opens the shared bottom move drawer with Undo. No fades the line. Refusals use the alert style. Text only: no boxes or filled buttons."
+      "notes": "Advisor plan Phase 3B. The brief's move lines inside the Daily Brief bubble: Behavior, current → new time, a plain reason, then Yes · No · Other time as underlined text links, plus Already did it on late items, assumes N min · change, travel not checked and Don’t suggest moving this. Accept all above two or more lines, Undo all after it. Other time lists free times, a time picker and Re-plan. Yes opens the shared bottom move drawer with Undo. No fades the line. Refusals use the alert style. Text only: no boxes or filled buttons."
     },
     {
       "id": "module.chat-page",
@@ -735,7 +692,7 @@
       "benchAnchor": "design-system#ds-module-chat-page",
       "trackUsages": "optional",
       "status": "active",
-      "notes": "Advisor plan Phase 5B. The Chat page: opening line and three starter prompts, the person's messages in a Cold Surface block, Cadence's reply as plain Ink text, small Readable Ash tool lines, Ink italic outcomes with an upright Undo, a Yes \u00b7 No confirm listing every pending write, refusals and alerts as one Rust Signal sentence, a grey medical note, past conversations and a composer fixed to the bottom. Full-page states: /design-system?preview=chat&state=opening|today|confirm|refusal|medical|budget|past."
+      "notes": "Advisor plan Phase 5B. The Chat page: opening line and three starter prompts, the person's messages in a Cold Surface block, Cadence's reply as plain Ink text, small Readable Ash tool lines, Ink italic outcomes with an upright Undo, a Yes · No confirm listing every pending write, refusals and alerts as one Rust Signal sentence, a grey medical note, past conversations and a composer fixed to the bottom. Full-page states: /design-system?preview=chat&state=opening|today|confirm|refusal|medical|budget|past."
     },
     {
       "id": "module.daily-brief-settings-panel",

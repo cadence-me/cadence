@@ -337,15 +337,6 @@ export type ExportDateRange = {
   label: string;
   startLocalDate: string | null;
   endLocalDate: string;
-  summaryLabel: string;
-};
-
-export type ExportStatusCounts = {
-  completedCount: number;
-  notCompletedCount: number;
-  unresolvedCount: number;
-  resolvedCount: number;
-  totalCount: number;
 };
 
 export type ExportJsonBackup = {
@@ -542,34 +533,15 @@ export type ExportBundle = {
   includeNotes?: boolean;
   includeTimeTracking: boolean;
   range: ExportDateRange;
-  rangeOptions: ExportRangeOption[];
   categoryCount: number;
   behaviorCount: number;
   occurrenceCount: number;
   behaviorConfigurationEventCount: number;
   timeSessionCount?: number;
-  overallCounts: ExportStatusCounts;
-  overallAdherenceLabel: string;
   jsonl: string;
   csv: string;
   jsonBackup: ExportJsonBackup;
   json: string;
-  markdownSummary: string;
   fileBaseName: string;
-  markdownFileName: string;
   behaviorLog: BehaviorLogBundle;
-};
-
-export type ExportPageData = Pick<ExportBundle,
-  "timezone" | "includeArchived" | "includeNotes" | "includeTimeTracking" |
-  "range" | "rangeOptions" | "behaviorCount" | "occurrenceCount" |
-  "timeSessionCount" | "overallAdherenceLabel"
-> & Partial<Pick<ExportBundle, "markdownSummary" | "markdownFileName">>;
-
-export type ExportSummaryCounts = {
-  behavior_count: number;
-  completed_count: number;
-  not_completed_count: number;
-  unresolved_count: number;
-  time_session_count: number;
 };

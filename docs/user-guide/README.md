@@ -44,9 +44,8 @@ available to every user.
 
 1. [Inspect BehaviorLog and machine-readable public resources](public-and-sign-in.md#use-behaviorlog-and-machine-readable-resources)
 2. [Download an export](data-portability.md#download-structured-data)
-3. [Copy a task-specific analysis prompt](data-portability.md#use-an-analysis-prompt)
-4. [Preview and apply an import](data-portability.md#import-a-behaviorlog-bundle)
-5. [Understand restore safety](data-portability.md#restore-from-a-trusted-behaviorlog-bundle)
+3. [Preview and apply an import](data-portability.md#import-a-behaviorlog-bundle)
+4. [Understand restore safety](data-portability.md#restore-from-a-trusted-behaviorlog-bundle)
 
 ### Lina: reminder-dependent user
 
@@ -75,7 +74,7 @@ available to every user.
 - [Chat: questions, Undo, Yes or No, and past conversations](chat.md)
 - [Behavior setup, review, corrections, archive, and restore](behaviors-and-review.md)
 - [Browser notifications, email reminder intent, and timezone](reminders-and-timezone.md)
-- [Export, Markdown tools, BehaviorLog import, and restore](data-portability.md)
+- [Export, BehaviorLog import, and restore](data-portability.md)
 - [Trust links, export-before-delete, and account deletion](privacy-and-account.md)
 - [Travel-routing limits and data boundaries](travel.md)
 - [Keyboard, zoom, focus, touch, and non-color operation](accessibility-and-mobile.md)

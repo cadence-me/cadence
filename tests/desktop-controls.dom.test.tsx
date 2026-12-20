@@ -274,7 +274,7 @@ describe("desktop preference and dialog side effects", () => {
 
   it("keeps the conflict cue in a sticky flow banner and navigates to conflict review", async () => {
     const navigate = vi.fn();
-    await render(<DesktopApp activeScreen="timeline" availableScreens={["timeline", "behaviors", "export", "settings"]} conflictCount={2} onNavigate={navigate}>Content</DesktopApp>);
+    await render(<DesktopApp activeScreen="timeline" availableScreens={["timeline", "behaviors", "settings"]} conflictCount={2} onNavigate={navigate}>Content</DesktopApp>);
     const cue = button("Review 2 sync conflicts");
     expect(cue.parentElement?.className).toContain("sticky");
     expect(cue.parentElement?.className).toContain("top-24");
@@ -367,7 +367,7 @@ describe("desktop preference and dialog side effects", () => {
   it("persists guide dismissal after forced review and a navigation remount", async () => {
     const dismissed = vi.fn();
     const props = { hasAnyBehavior: false, hasImportRuns: false, currentTimezone: timezone, permission: "denied" as const,
-      coverage: null, onNavigate: vi.fn(), availableScreens: ["timeline", "behaviors", "export", "settings"] as const, onDismiss: dismissed };
+      coverage: null, onNavigate: vi.fn(), availableScreens: ["timeline", "behaviors", "settings"] as const, onDismiss: dismissed };
     await render(<DesktopOnboardingGuide {...props} forceOpen />);
     await click(button("Dismiss setup"));
     expect(dismissed).toHaveBeenCalledOnce(); expect(localStorage.getItem("cadence-first-run-dismissed")).toBe("true");

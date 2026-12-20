@@ -176,7 +176,7 @@ before it is published.
 | C7 | A Daily Brief | Tickets 146–148 | Live. Sends disclosed context to OpenAI |
 | C8 | Claude, ChatGPT and other MCP clients read and change the record | MCP server, 16 tools | Live since October 29. Writes need confirmation. No deletes. Calendar, travel and Daily Brief content excluded |
 | C9 | Cadence plugins for Claude and ChatGPT | `integrations/` | Packages built. Directory approval pending. Until approved, say "connect by URL" |
-| C10 | Complete exports in five formats | Export | Live |
+| C10 | Four tracking data formats | Settings | Live |
 | C11 | Open source | MIT license | Live. Brand assets excluded |
 | C12 | Free during the beta | No billing | True today |
 | C13 | iPhone app | None | Not built. No claim |

@@ -5,9 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Temporal } from "@js-temporal/polyfill";
 import { resolveTimeline } from "@cadence/core/resolvers/timeline.resolver";
 import { resolveAnalytics } from "@cadence/core/resolvers/analytics.resolver";
-import { resolveExportBundle } from "@cadence/core/resolvers/export.resolver";
 import { Product } from "../apps/desktop/src/product";
-import { LocalExportScreen } from "../apps/desktop/src/export-screen";
+import { LocalDataSettings } from "../apps/desktop/src/local-data-settings";
 
 const mocks = vi.hoisted(() => ({ timeline: vi.fn(), behaviors: vi.fn(), command: vi.fn(), exportData: vi.fn(), imports: vi.fn(), restores: vi.fn(),
   listen: vi.fn(), events: vi.fn(), reminders: vi.fn(), retainDeliveries: vi.fn(), shortcutContext: vi.fn(), shortcutStates: vi.fn(), shortcutCommit: vi.fn(), linked: false, sync: vi.fn() }));
@@ -52,7 +51,7 @@ vi.mock("../apps/desktop/src/local-reminder.service", () => ({
   retainNativeDeliveryEvents: mocks.retainDeliveries,
   requestLocalNotificationPermission: vi.fn(), reminderCoverageView: vi.fn(),
 }));
-vi.mock("../apps/desktop/src/local-export.service", () => ({ getLocalExportPageData: mocks.exportData, getLocalExportDownload: vi.fn() }));
+vi.mock("../apps/desktop/src/local-export.service", () => ({ getLocalExportDownload: mocks.exportData }));
 vi.mock("../apps/desktop/src/local-import.service", () => ({ getLocalBehaviorLogImportPageData: mocks.imports,
   previewLocalBehaviorLogImport: vi.fn(), applyLocalBehaviorLogImport: vi.fn() }));
 vi.mock("../apps/desktop/src/local-restore.service", () => ({ getLocalBehaviorLogRestorePageData: mocks.restores,
@@ -109,8 +108,6 @@ beforeEach(() => {
     timeline: resolveTimeline({ now, timezone: profile.timezone, occurrences: [] }) });
   mocks.behaviors.mockResolvedValue({ behaviors: { activeBehaviors: [], archivedBehaviors: [], categories: [] },
     analytics: resolveAnalytics({ now, timezone: profile.timezone, occurrences: [] }) });
-  mocks.exportData.mockResolvedValue(resolveExportBundle({ now, timezone: profile.timezone, profile: { timezone: profile.timezone, subjectId: "local" },
-    behaviors: [], categories: [], occurrences: [], range: "30" }));
   mocks.imports.mockResolvedValue({ recentRuns: [] }); mocks.restores.mockResolvedValue({ recentRuns: [] });
 });
 afterEach(async () => { await act(() => root.unmount()); container.remove(); vi.useRealTimers(); vi.restoreAllMocks(); });
@@ -404,17 +401,16 @@ describe("desktop failed-read retries", () => {
     expect(mocks.command).toHaveBeenCalledExactlyOnceWith("readImportRuns", { profileId: profile.id, limit: 1 });
   });
 
-  it("retries Export without resetting profile or invoking an import or restore mutation", async () => {
-    mocks.exportData.mockRejectedValueOnce(new Error("Export snapshot unavailable"));
-    const changed = vi.fn();
-    await act(() => root.render(<LocalExportScreen onChanged={changed} />)); await settle();
-    expect(container.querySelector('[role="alert"]')?.textContent).toContain("Export snapshot unavailable");
-    await retry();
-    expect(mocks.exportData).toHaveBeenCalledTimes(2);
-    expect(mocks.exportData).toHaveBeenLastCalledWith(profile, {});
-    expect(container.querySelector('[role="alert"]')).toBeNull();
-    expect(container.textContent).toContain("BehaviorLog bundle (.behaviorlog.zip)");
-    expect(mocks.command.mock.calls).toEqual([["readProfile", {}], ["readProfile", {}]]);
-    expect(changed).not.toHaveBeenCalled();
+  it("retries a failed local download without reading either history", async () => {
+    mocks.exportData.mockRejectedValue(new Error("Export snapshot unavailable"));
+    await act(() => root.render(<LocalDataSettings timezone={profile.timezone} />));
+    expect(mocks.exportData).not.toHaveBeenCalled();
+    for (const attempt of [1, 2]) {
+      await act(async () => container.querySelector<HTMLButtonElement>("#export-data button")!.click());
+      expect(container.querySelector('[role="alert"]')?.textContent).toContain("Export snapshot unavailable");
+      expect(mocks.exportData).toHaveBeenCalledTimes(attempt);
+    }
+    expect(mocks.imports).not.toHaveBeenCalled();
+    expect(mocks.restores).not.toHaveBeenCalled();
   });
 });

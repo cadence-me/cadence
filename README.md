@@ -17,10 +17,9 @@ Future agents should treat the docs as source-of-truth and use `STATUS.md` to un
 - Browser reminders and optional email reminders
 - Adherence review across 7, 30, or 90 days
 - Title and description definition history in JSON and BehaviorLog exports
-- JSONL, JSON, CSV, Markdown, and BehaviorLog bundle exports
-- Prepared analysis prompts; users export data and choose an external AI service
+- JSONL, JSON, CSV, and BehaviorLog downloads in Settings
 
-Cadence does not send behavior data to an AI provider. It is not a collaboration product, social tracker, medical dosing app, payment system, or AI coach.
+Cadence is not a collaboration product, social tracker, medical dosing app, payment system, or AI coach.
 
 ## Repository workflow
 

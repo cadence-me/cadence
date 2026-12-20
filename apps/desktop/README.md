@@ -1,7 +1,7 @@
 # Cadence desktop development build
 
-The default entry opens local tracking. Timeline, Behaviors, Export & Import,
-and Settings use SQLite services. Export includes all five formats, validated
+The default entry opens local tracking. Timeline, Behaviors,
+and Settings use SQLite services. Settings offers four download formats, validated
 BehaviorLog merge, and confirmed destructive restore.
 Tracking parity and Ticket 113's unnotarized preview/updater acceptance are
 complete. Ticket 115 owns Apple-trusted distribution acceptance and is in progress.
@@ -84,8 +84,8 @@ a stable `onRefresh` callback, and `onShowMore`. The web continues to use its
 existing Next navigation through `WebRuntimeProvider`. `src/behaviors-screen.tsx`
 reuses the current web editor, list, and dated review with a local link adapter.
 `src/settings-screen.tsx` reuses timezone controls and displays native permission
-and actual verified reminder coverage. `src/export-screen.tsx` reuses the shared
-Export controls with local option, save, import, and restore callbacks.
+and actual verified reminder coverage. `src/local-data-settings.tsx` reuses the shared
+Settings disclosures with local save, import, and restore callbacks.
 `src/product.tsx` connects the available screens to local services. Connected source code
 alone does not establish native interaction parity.
 
