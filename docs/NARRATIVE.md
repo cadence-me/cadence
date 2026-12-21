@@ -228,7 +228,7 @@ is published; the site rewrite (Ticket 246) does that check for every claim it u
 | C7 | A Daily Brief that plans today and moves Unresolved items on a Yes | Tickets 146–148; D32 Phase 3A | Live. Sends disclosed context to a model provider; P-059 to P-061 open |
 | C8 | Claude, ChatGPT and other MCP clients read and change the record | MCP server | Live since October 29. Production checked December 19: `https://app.cadence-me.com/mcp` serves contract 1.9.0; OAuth metadata lists scopes `cadence.read`, `cadence.occurrences.write`, `cadence.behaviors.write`. Writes need confirmation. No deletes. Calendar, travel and Daily Brief content excluded |
 | C9 | Cadence plugins for Claude and ChatGPT | `integrations/` | Packages built. Directory submission waits for the site rewrite (D36). Until approved, say "connect by URL" |
-| C10 | Complete exports in four formats (JSONL, JSON, CSV, BehaviorLog bundle) | Settings, Account and data (Ticket 418) | Live. The Markdown summary and prepared prompts retired December 19 (P-110) |
+| C10 | Complete exports in four formats (JSONL, JSON, CSV, BehaviorLog bundle) | Settings, Account and data (Ticket 418) | Live (D43). The Markdown summary and prepared prompts retired December 19 (P-110) |
 | C11 | Public source | MIT license | Live. Brand assets excluded. Do not headline (see "Open source") |
 | C12 | Free during the beta | No billing | True today |
 | C13 | iPhone app | `docs/IOS_PLAN.md` | Not built; planning only. No claim |
