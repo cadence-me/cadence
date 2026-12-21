@@ -21175,7 +21175,7 @@ Messaging impact: none. Each split ticket states its own.
 
 ## Ticket 389: Day view polish from the first host runs
 
-Status: not started. Filed November 28, 2026.
+Status: in_progress. Filed November 28, 2026; started December 21, 2026.
 
 Owner decision: `docs/DECISIONS.md`, 2026-11-28, D38. Findings: `docs/qa/2026-11-28-mcp-apps-claude-chatgpt.md`.
 
@@ -22149,3 +22149,72 @@ Messaging impact: none (reuses existing web Calendar add-Google messages from Ti
 Rules: reuses `AUTH-01` (`docs/RULES_REGISTER.md`); no new numeric threshold.
 
 Verification: `npm run verify` (including `tests/desktop-auth.test.tsx`, `tests/desktop-calendar.test.ts`, `tests/calendar-google-sign-in.dom.test.tsx`, `tests/google-calendar-panel.dom.test.tsx`, `tests/calendar-identity-audit.test.ts`, and `desktop:build`) passed.
+
+---
+
+## Ticket 422: Dependabot guardrails, cooldown, and non-major auto-merge
+
+Status: complete in source. December 21, 2026. Reduces manual Dependabot PR triage by adding a 7-day release cooldown and version guardrails in `.github/dependabot.yml` (pinning `@types/node` below `25.0.0` to match the Node 24 runtime, and deferring major bumps for `typescript` and `supabase` until Astro supports TypeScript 7 and Supabase CLI v3 is migrated deliberately) and adding `.github/workflows/dependabot-auto-merge.yml` so non-major Dependabot PRs (minor and patch updates) enable squash auto-merge automatically while still requiring the `verify` branch-protection check to pass. Closed the three failing major Dependabot PRs (#497, #499, #500).
+
+| Platform | Impact |
+| --- | --- |
+| Web | CI/dependency automation only; no runtime change. |
+| Desktop | CI/dependency automation only; no runtime change. |
+| Marketing | Keeps `apps/marketing` `astro check` unblocked by deferring TypeScript 7 major bumps until supported. |
+| Future mobile | No impact. |
+
+Messaging impact: none.
+
+Rules: no numeric product-data threshold added.
+
+Verification: `npm run verify -- --fast` passed.
+
+
+---
+
+## Ticket 421: Inline "Saved" note status placement and Readable Ash italic styling
+
+Status: complete. December 20, 2026. Moves the note editor's "Saved" / "Saving..." status inline beside the primary action (`Done`) on mobile and desktop instead of stacking below `Done` with a touch-target gap, and applies Readable Ash italic (`italic text-muted-readable`) consistently across all shared note text boxes:
+
+- **Shared `NoteEditor` footer & indicator** (`components/notes/NoteEditor.tsx`): exports `NOTE_ACTION_FOOTER_CLASS` (`flex flex-wrap items-center gap-x-3 gap-y-1`), `NOTE_SAVED_STATUS_CLASS` (`italic text-muted-readable`), and `NoteSavedIndicator`. Replaces the mobile `flex-col` + `!items-start` footer layout with a single inline row so `Done` and `Saved` align cleanly across viewports; keeps `Done` / `Try again` labels stable while saving so `NoteStatusMessage` is the single `"Saving..."` indicator; error messages remain upright Rust Signal with `basis-full` below the actions.
+- **Cascaded across all note surfaces**: automatically covers Occurrence notes (`components/timeline/OccurrenceNoteForm.tsx`), Day notes (`components/timeline/DayNoteControl.tsx`), and Period notes (`components/periods/PeriodEditor.tsx`), aligns the collapsed `Saved` flash via `NoteSavedIndicator`, and updates archive note footers in `components/behaviors/BehaviorList.tsx` to use the same shared inline footer and italic status styling.
+
+| Platform | Impact |
+| --- | --- |
+| Web | Inline `Done` + italic `Saved` row on Occurrence notes, Day notes, Period notes, and Behavior archive notes across mobile and desktop viewports. |
+| Desktop | Shares `NoteEditor`, `OccurrenceNoteForm`, `DayNoteControl`, `PeriodEditor`, and `BehaviorList`, so Cadence for Mac gets the exact same layout and styling automatically. |
+| Marketing | Not applicable. |
+| Future mobile | Establishes the inline companion placement + Readable Ash italic confirmation pattern for note editors. |
+
+Messaging impact: none (reuses `timeline.note-saved` and `timeline.note-saving` copy unchanged).
+
+Rules: no numeric rule change.
+
+Verification: `npm run verify` passed (including updated assertions in `tests/day-note-ui.test.tsx`).
+
+---
+
+## Ticket 423: Port remaining non-migration regression fixes from PR #473
+
+Status: complete in source. December 21, 2026. Audits the nine risk-ranked regression fixes from closed draft PR #473 against `main` (skipping the two already landed—reminders accepted-push cleanup and parent-slot effective start) and lands the five remaining zero-migration defects cleanly with regression tests:
+
+- **Chat calendar cache exclusive all-day end date** (`lib/services/chat/chat-calendar-cache.ts`, `tests/chat-calendar-cache-all-day.test.ts`): excludes an all-day event's exclusive end date during cached date filtering.
+- **Hevy inactivity cutoff** (`lib/services/connector-completion-job.service.ts`, `tests/connector-completion-job-inactivity.test.ts`): pauses newly inactive unlinked accounts before polling workout history, guarded by `expectedLastUserActivityAt`.
+- **Hevy full workout history normalization** (`lib/services/hevy-provider.ts`, `lib/services/recorded-activity-sync.service.ts`, `packages/core/src/services/recorded-activity-validation.ts`, `tests/hevy-provider.test.ts`): allows ledger backfill normalization with a timezone instead of a bounded snapshot range.
+- **Daily Brief recovery** (`lib/services/brief-moves.service.ts`, `lib/services/occurrence.service.ts`, `lib/ui/daily-brief-moves.ts`, `tests/brief-move-already-done-retry.test.ts`, `tests/brief-move-answer-revision.test.ts`, `tests/brief-move-answer-key.test.ts`): resumes interrupted *Already did it* status transitions, checks the displayed revision, and reuses the *Yes* idempotency key after a lost response.
+- **Chat confirmation replay & recovery** (`lib/services/chat/chat-confirm.ts`, `lib/services/chat/chat-writes.ts`, `lib/services/chat/chat-turn.ts`, `lib/services/chat/chat-executor.ts`, `lib/services/chat/chat.service.ts`, `lib/db/chat.repo.ts`, `lib/ui/chat.ts`, `lib/services/occurrence-move-integration.service.ts`, `lib/services/integration-write.service.ts`, `lib/services/opportunity-integration.service.ts`, `lib/integrations/operations/execute.ts`, `lib/integrations/operations/write/index.ts`, `docs/DATA_MODEL.md`, `tests/chat-confirm-receipts.test.ts`, `tests/chat-confirm-recovery.test.ts`, `tests/chat-turn.test.ts`): replays committed confirmations without overwriting newer edits, tracks revisions across routine and step writes (using the actual post-move occurrence revision rather than `move.created_at`), preserves completed actions and Undo when interrupted, and recovers the previous note after an action save fails.
+
+The migration-dependent atomic routine move/undo fixes from PR #473 are split into Draft PR #564 pending owner-approved hosted database rollout.
+
+| Platform | Impact |
+| --- | --- |
+| Web | Applies all five server/UI recovery fixes (Chat calendar cache, Hevy backfill & inactivity cutoff, Daily Brief retry/revision checks, Chat confirmation replay/recovery). |
+| Desktop | Shares the hosted Chat, Daily Brief, and Hevy server services and `@cadence/core` recorded-activity validation; no local SQLite migration required. |
+| Marketing | Not applicable. |
+| Future mobile | Reuses the same hosted Chat, Daily Brief, and Hevy contracts and `@cadence/core` validation. |
+
+Messaging impact: none (no new user-facing copy).
+
+Rules: reuses existing Hevy inactivity cutoff rule; no new numeric threshold added.
+
+Verification: `npm run verify -- --fast` passed.

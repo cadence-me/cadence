@@ -72,9 +72,13 @@ export function DayView({ connect }: Props) {
     if (!bridgeRef.current || inFlightRef.current || waiting) return;
     inFlightRef.current = true;
     setBusy(true);
-    const result = await performWrite(bridgeRef.current, stateRef.current, write);
-    inFlightRef.current = false;
-    setBusy(false);
+    let result: Awaited<ReturnType<typeof performWrite>>;
+    try {
+      result = await performWrite(bridgeRef.current, stateRef.current, write);
+    } finally {
+      inFlightRef.current = false;
+      setBusy(false);
+    }
     commit(result.state);
     if (write.tool === "update_occurrence_note" && result.outcome === "saved") setNoteBase(null);
     if (write.tool === "update_occurrence_note" && result.outcome === "conflict") {
@@ -117,7 +121,9 @@ export function DayView({ connect }: Props) {
   const openNote = (occurrence: DayOccurrence) => {
     setDraft(occurrence.note ?? "");
     setNoteBase({ occurrenceId: occurrence.id, note: occurrence.note, revision: occurrence.revision });
-    if (stateRef.current.noteConflictFor) commit({ ...stateRef.current, noteConflictFor: null });
+    if (stateRef.current.noteConflictFor || stateRef.current.savedNote) {
+      commit({ ...stateRef.current, noteConflictFor: null, savedNote: null });
+    }
   };
 
   const statusButton = (occurrence: DayOccurrence, status: ResolvedStatus, label: string) => (
@@ -130,6 +136,8 @@ export function DayView({ connect }: Props) {
 
   const occurrenceRow = (occurrence: DayOccurrence) => {
     const editing = noteFor === occurrence.id && !readOnly;
+    const noteLabel = occurrence.note ? LABELS.editNote : LABELS.note;
+    const noteSaved = state.savedNote?.occurrenceId === occurrence.id ? state.savedNote : null;
     const facts: string[] = [];
     if (occurrence.status !== "unresolved") facts.push(occurrence.status_label);
     // A connector completion is labelled from the server's provenance, never as the person's mark.
@@ -149,13 +157,18 @@ export function DayView({ connect }: Props) {
               {statusButton(occurrence, "completed", LABELS.completed)}
               {statusButton(occurrence, "not_completed", LABELS.notCompleted)}
               <button type="button" className="action" disabled={disabled} aria-expanded={editing} data-action="note"
-                aria-label={`${LABELS.note}, ${occurrence.behavior_title}`} onClick={() => (editing ? setNoteBase(null) : openNote(occurrence))}>
-                {LABELS.note}
+                aria-label={`${noteLabel}, ${occurrence.behavior_title}`} onClick={() => (editing ? setNoteBase(null) : openNote(occurrence))}>
+                {noteLabel}
               </button>
             </div>
           )}
         </div>
         {occurrence.note && !editing ? <p className="note user-text" data-note>{occurrence.note}</p> : null}
+        {noteSaved && !editing ? (
+          <p className="note-saved" role="status" data-notice="day-view.note-saved" data-note-saved>
+            {notice("day-view.note-saved", { cleared: noteSaved.cleared ? "yes" : "no" })}
+          </p>
+        ) : null}
         {editing ? (
           <div className="editor" data-note-editor>
             {state.noteConflictFor === occurrence.id ? (

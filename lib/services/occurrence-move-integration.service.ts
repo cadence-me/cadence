@@ -9,6 +9,8 @@ import type { IntegrationContext } from "@/lib/integrations/request-context";
 import type { MoveCalendarBusy } from "@cadence/core/resolvers/move.resolver";
 import { recordIntegrationActivity } from "@/lib/db/integration.repo";
 import { getProfileSettings } from "@/lib/db/profiles.repo";
+import { getBehaviorById } from "@/lib/db/behaviors.repo";
+import { getOccurrenceById } from "@/lib/db/occurrences.repo";
 import { invalidateBehaviorData } from "@/lib/cache/stable-user-data.cache";
 import { integrationInstant, serializeIntegrationOccurrence } from "@/lib/services/integration-read-serialization";
 import { integrationWriteHash } from "@/lib/services/integration-write.service";
@@ -32,6 +34,7 @@ export async function executeOccurrenceMoveWrite<N extends MoveOperationName>(
   scopeError = checkOperationScope(name, context.actor.grantedScopes),
   /** First-party callers only (chat): today's calendar busy times for the slot check. */
   calendarBusy?: readonly MoveCalendarBusy[],
+  replayOnly = false,
 ): Promise<MoveOperationResult<N>> {
   let recorded = false;
   try {
@@ -44,15 +47,33 @@ export async function executeOccurrenceMoveWrite<N extends MoveOperationName>(
     };
     const caller = { supabase: context.supabase, userId: context.userId, now: Temporal.Instant.from(context.now.toISOString()) };
     const requestHash = integrationWriteHash(name, input);
-    const result: OccurrenceMoveResult = name === "move_occurrence_for_day"
-      ? await moveOccurrenceForDay(caller, {
-        occurrenceId: input.occurrence_id, expectedRevision: input.expected_revision, startTime: input.start_time,
-        idempotencyKey: input.idempotency_key ?? null, requestHash, ...(calendarBusy?.length ? { calendarBusy } : {}),
-      })
-      : await revertOccurrenceMove(caller, {
-        occurrenceId: input.occurrence_id, expectedRevision: input.expected_revision,
-        idempotencyKey: input.idempotency_key ?? null, requestHash,
-      });
+    let result: OccurrenceMoveResult;
+    if (replayOnly) {
+      if (!input.idempotency_key || context.actor.channel !== "chat") {
+        return await failWith(context, name, createIntegrationError("conflict", "No matching Chat move was recorded."));
+      }
+      const { data: move, error } = await context.supabase.from("occurrence_moves").select("*")
+        .eq("user_id", context.userId).eq("source", "chat").eq("idempotency_key", input.idempotency_key)
+        .eq("request_hash", requestHash).eq("occurrence_id", input.occurrence_id).maybeSingle();
+      if (error) throw error;
+      if (!move) return await failWith(context, name, createIntegrationError("conflict", "That item changed since chat asked."));
+      const [occurrence, behavior] = await Promise.all([
+        getOccurrenceById(context.supabase, context.userId, move.occurrence_id),
+        getBehaviorById(context.supabase, context.userId, move.behavior_id),
+      ]);
+      if (!occurrence || !behavior) return await failWith(context, name, createIntegrationError("not_found", "The moved item no longer exists."));
+      result = { outcome: move.kind === "revert" ? "undone" : "moved", move, occurrence, behavior, replayed: true };
+    } else {
+      result = name === "move_occurrence_for_day"
+        ? await moveOccurrenceForDay(caller, {
+          occurrenceId: input.occurrence_id, expectedRevision: input.expected_revision, startTime: input.start_time,
+          idempotencyKey: input.idempotency_key ?? null, requestHash, ...(calendarBusy?.length ? { calendarBusy } : {}),
+        })
+        : await revertOccurrenceMove(caller, {
+          occurrenceId: input.occurrence_id, expectedRevision: input.expected_revision,
+          idempotencyKey: input.idempotency_key ?? null, requestHash,
+        });
+    }
     if (result.outcome === "refused" && (!result.occurrence || !result.behavior)) {
       return await failWith(context, name, createIntegrationError("not_found", "This Occurrence does not exist in your account."));
     }

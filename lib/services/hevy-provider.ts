@@ -274,11 +274,16 @@ export type HevyMatchChanges = Readonly<{
  * quiet account costs one page whatever its history. Keeps only identity, timing and
  * the routine digest, like the full match read.
  */
-export async function readHevyMatchChanges(input: HevyMatchReadInput & Readonly<{ since: string }>): Promise<HevyMatchChanges> {
+export async function readHevyMatchChanges(
+  input: Omit<HevyMatchReadInput, "range"> & Readonly<{ since: string } & (
+    { range: RecordedActivityRequestedRange } | { timezone: string }
+  )>,
+): Promise<HevyMatchChanges> {
   if (!/^[a-f0-9]{64}$/u.test(input.accountDigest)) throw new RangeError("Hevy match read requires the account digest.");
   if (!HEVY_SINCE.test(input.since)) throw new RangeError("Hevy change read requires a UTC since instant.");
   const session = new HevySession(input.apiKey, input);
   const fetchedAt = Temporal.Instant.fromEpochMilliseconds(session.startedAt).toString();
+  const scope = "range" in input ? { requestedRange: input.range } : { timezone: input.timezone };
   const activities = new Map<string, RecordedActivityV1_1>();
   const deleted = new Set<string>();
   const seenWorkouts = new Set<string>();
@@ -338,7 +343,7 @@ export async function readHevyMatchChanges(input: HevyMatchReadInput & Readonly<
       startTime: scalar(workout.start_time),
       endTime: scalar(workout.end_time),
       updatedAt: scalar(workout.updated_at),
-    }, { accountId: input.accountId, requestedRange: input.range, fetchedAt });
+    }, { accountId: input.accountId, ...scope, fetchedAt });
     if (result.status !== "accepted") return;
     const routineId = typeof workout.routine_id === "string" && workout.routine_id.length > 0 && workout.routine_id.length <= 512
       ? workout.routine_id : null;
@@ -365,9 +370,6 @@ export async function readHevyLedgerBackfill(
   input: Omit<HevyMatchReadInput, "range"> & Readonly<{ timezone: string }>,
 ): Promise<HevyLedgerBackfillResult> {
   if (!/^[a-f0-9]{64}$/u.test(input.accountDigest)) throw new RangeError("Hevy ledger backfill requires the account digest.");
-  const clock = input.clock ?? Date.now;
-  const today = Temporal.Instant.fromEpochMilliseconds(clock()).toZonedDateTimeISO(input.timezone).toPlainDate();
-  const wideRange = { startLocalDate: "2000-01-01", endLocalDate: today.toString(), timezone: input.timezone };
   const session = new HevySession(input.apiKey, input);
   const fetchedAt = Temporal.Instant.fromEpochMilliseconds(session.startedAt).toString();
   const state = new ReadState(input.accountId);
@@ -399,7 +401,7 @@ export async function readHevyLedgerBackfill(
   for (const timing of state.timing.values()) {
     const normalized = normalizeRecordedWorkout(timing, {
       accountId: input.accountId,
-      requestedRange: wideRange,
+      timezone: input.timezone,
       fetchedAt,
     });
     if (normalized.status !== "accepted") continue;

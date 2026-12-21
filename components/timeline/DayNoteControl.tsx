@@ -3,13 +3,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { NotebookPen } from "lucide-react";
 
-import { noticeText } from "@cadence/core/notices";
 import { DAY_NOTE_SHORTCUT_POOL_ID, dayNotePreview } from "@cadence/core/resolvers/day-note.resolver";
 import type { NoteShortcut } from "@cadence/core/types/note-shortcut";
 
 import {
   NOTE_CLOSED_SAVED_MS,
   NoteEditor,
+  NoteSavedIndicator,
   type NoteShortcutDismissHandler,
 } from "@/components/notes/NoteEditor";
 import type { OccurrenceFormAction } from "@/lib/types/timeline";
@@ -97,15 +97,7 @@ export function DayNoteControl({
             {preview}
           </span>
         ) : null}
-        {!isOpen && showClosedSaved ? (
-          <span
-            className="shrink-0 text-xs font-normal text-muted-readable"
-            data-notice="timeline.note-saved"
-            data-note-saved="true"
-          >
-            {noticeText("timeline.note-saved")}
-          </span>
-        ) : null}
+        {!isOpen && showClosedSaved ? <NoteSavedIndicator /> : null}
       </summary>
       <div className="mt-2 max-w-2xl">
         <NoteEditor

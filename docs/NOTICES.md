@@ -8,7 +8,7 @@ Show a notice with `<Notice id="…" />` (`components/feedback/Notice.tsx`) or i
 
 | Style | Notices |
 | --- | ---: |
-| outcome | 38 |
+| outcome | 39 |
 | error | 97 |
 | note | 38 |
 | question | 5 |
@@ -80,6 +80,7 @@ Show a notice with `<Notice id="…" />` (`components/feedback/Notice.tsx`) or i
 | `day-view.loading` Says, to a screen reader, that the Cadence day view in an AI client is waiting for the day. Sighted people see placeholder rows. | note | Loading the day… | web | INT-DAYVIEW-001, `packages/mcp-views/src/DayView.tsx` |
 | `day-view.not-saved` Says a change from the Cadence day view did not reach Cadence, or the AI client declined to send it. | error | Not changed. Cadence could not save that. Try again. | web | INT-DAYVIEW-001, INT-DAYVIEW-002, INT-DAYVIEW-003, `packages/mcp-views/src/model.ts` |
 | `day-view.note-current` Introduces the saved note above the open note editor in the Cadence day view after a refused note save, so the person can compare before saving again. | note | The saved note now reads: | web | INT-DAYVIEW-003, `packages/mcp-views/src/DayView.tsx` |
+| `day-view.note-saved` Confirms on a row in the Cadence day view that a note was saved or cleared after the note editor closes. | outcome | {cleared, select, yes {Note removed.} other {Note saved.}} | web | INT-DAYVIEW-003, `packages/mcp-views/src/DayView.tsx` |
 | `day-view.rate-limited` Refuses a change from the Cadence day view because the AI client made too many changes, and says how long to wait. | error | Not changed. Too many changes for now. Try again in {seconds, plural, one {# second} other {# seconds}}. | web | INT-DAYVIEW-001, INT-DAYVIEW-002, INT-DAYVIEW-003, `packages/mcp-views/src/DayView.tsx`, `packages/mcp-views/src/model.ts` |
 | `day-view.reconnect` Stands in place of the Completed, Not Completed and Note controls in the Cadence day view when the AI client's access does not include changes. | note | Reconnect to allow changes | web | INT-DAYVIEW-004, `packages/mcp-views/src/DayView.tsx` |
 | `day-view.reload-failed` Says a change from the Cadence day view was saved but the view could not read the day again, so its rows may be old. | error | Out of date. Saved. The day did not reload, so this view may be out of date. | web | INT-DAYVIEW-001, INT-DAYVIEW-002, INT-DAYVIEW-003, `packages/mcp-views/src/model.ts` |
@@ -251,7 +252,7 @@ Show a notice with `<Notice id="…" />` (`components/feedback/Notice.tsx`) or i
 | `timeline.duration-save-failed` Says saving the Behavior's intended duration failed. | error | Unable to save duration. | web | INT-BEHAVIOR-030, `app/(app)/timeline/actions.ts`, `apps/desktop/src/local-actions.ts`, `lib/services/timeline.service.ts` |
 | `timeline.duration-saved` Confirms the Behavior's intended duration was saved from the Timeline row. | outcome | Intended duration saved. | web | INT-BEHAVIOR-030, `app/(app)/timeline/actions.ts`, `apps/desktop/src/local-actions.ts` |
 | `timeline.duration-unavailable` Says the Behavior whose intended duration is being set is no longer available. | error | This Behavior is no longer available. | web | INT-BEHAVIOR-030, `apps/desktop/src/local-actions.ts`, `lib/services/timeline.service.ts` |
-| `timeline.note-saved` Confirms that a day note, an occurrence note or the note of an existing Period has saved, inline in the editor and, for day and occurrence notes, briefly beside the collapsed one-line summary. | outcome | Saved | web, Mac | INT-PERIOD-002, INT-TIMELINE-008, INT-TIMELINE-011, INT-TIMELINE-012, `components/notes/NoteEditor.tsx`, `components/timeline/DayNoteControl.tsx`, `components/timeline/OccurrenceNoteForm.tsx` |
+| `timeline.note-saved` Confirms that a day note, an occurrence note or the note of an existing Period has saved, inline in the editor and, for day and occurrence notes, briefly beside the collapsed one-line summary. | outcome | Saved | web, Mac | INT-PERIOD-002, INT-TIMELINE-008, INT-TIMELINE-011, INT-TIMELINE-012, `components/notes/NoteEditor.tsx` |
 | `timeline.note-saving` Shows beside the note editor while a day note, an occurrence note or the note of an existing Period is saving. | note | Saving... | web, Mac | INT-PERIOD-002, INT-TIMELINE-008, INT-TIMELINE-011, INT-TIMELINE-012, `components/notes/NoteEditor.tsx` |
 | `timeline.reload-incomplete` Says a reload finished but Cadence or a connector did not refresh, so shown data may be old. | error | Reload incomplete. Cadence or connector data may be stale. | web, Mac | INT-TIMELINE-010, `apps/desktop/src/timeline-screen.tsx`, `components/timeline/MobileTimelinePullToRefresh.tsx`, `components/timeline/TimelineReloadLine.tsx` |
 | `timeline.reload-offline` Web: says a reload could not run while offline, so shown data may be old. | error | Reload failed while offline. Displayed data may be stale. | web | INT-TIMELINE-010, `components/timeline/MobileTimelinePullToRefresh.tsx`, `components/timeline/TimelineReloadLine.tsx` |

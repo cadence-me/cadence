@@ -8,7 +8,7 @@ import {
 import { finishAgentRun, reserveAgentSpend, settleAgentSpend, startAgentRun } from "@/lib/db/agent-runs.repo";
 import {
   ChatStorageError, chatStopRequested, claimChatConfirm, claimChatUndo, releaseChatConfirm, finishChatConfirm, finishChatReply, finishChatUndo, listChatConversations,
-  markChatConversationGoogleCalendarTouched, readChatConversation, readChatHistory, saveChatActions, requestChatStop, saveChatConfirm, startChatQuestion, updateChatMessageParts,
+  markChatConversationGoogleCalendarTouched, readChatConversation, readChatHistory, readConfirmedChatActions, saveChatActions, requestChatStop, saveChatConfirm, startChatQuestion, updateChatMessageParts,
 } from "@/lib/db/chat.repo";
 import { agentCallerConfigured, createAgentContext } from "@/lib/integrations/agent-caller";
 import type { IntegrationContext } from "@/lib/integrations/request-context";
@@ -420,7 +420,9 @@ export async function answerChatConfirm(session: ChatSession, body: Readonly<{ c
   const setConfirmState = (state: "accepted" | "declined" | "expired", extra: readonly ChatPart[] = []) =>
     updateChatMessageParts(client, row.messageId, (parts) => {
       const updated = parts.map((part) => part.type === "confirm" && part.confirm.id === row.id ? { type: "confirm" as const, confirm: { ...part.confirm, state } } : part);
-      return [...updated, ...extra];
+      const savedIds = new Set(parts.flatMap((part) => part.type === "outcome" ? [part.outcome.id] : part.type === "refusal" ? [part.refusal.id] : []));
+      return [...updated, ...extra.filter((part) => !(part.type === "outcome" && savedIds.has(part.outcome.id))
+        && !(part.type === "refusal" && savedIds.has(part.refusal.id)))];
     });
   if (body.answer === "no") {
     await finishChatConfirm(client, row.id, "declined");
@@ -453,11 +455,21 @@ export async function answerChatConfirm(session: ChatSession, body: Readonly<{ c
       timezone,
       onGoogleCalendarRead,
     });
-    run = await runChatConfirm({ confirmId: row.id, writes: row.writes as ChatPendingWrite[], executor, resumed: claim.resumed === true });
-    if (run.state !== "expired") {
-      await saveChatActions(client, { userId: caller.user.id, conversationId: row.conversationId, messageId: row.messageId,
-        actions: run.writes.map((write) => ({ outcome: write.outcome, operation: write.call.name, undoPlan: write.undo })) });
-    }
+    const previous = claim.resumed ? await readConfirmedChatActions(client, row.messageId) : [];
+    run = await runChatConfirm({
+      confirmId: row.id, writes: row.writes as ChatPendingWrite[], executor, resumed: claim.resumed === true,
+      savedActions: new Map(previous.map((action) => [action.outcome.id, {
+        outcome: action.outcome, undo: action.undoPlan as ChatUndoPlan | null,
+      }])),
+      replay: (call, key) => executor(call.name, call.args, { idempotencyKey: key, replayOnly: true }),
+      onWrite: async (write) => {
+        await saveChatActions(client, { userId: caller.user.id, conversationId: row.conversationId, messageId: row.messageId,
+          actions: [{ outcome: write.outcome, operation: write.call.name, undoPlan: write.undo }] });
+        await updateChatMessageParts(client, row.messageId, (parts) =>
+          parts.some((part) => part.type === "outcome" && part.outcome.id === write.outcome.id) ? parts
+            : [...parts, { type: "outcome", outcome: write.outcome }]);
+      },
+    });
   } catch (error) {
     // The next Yes resumes: the write keys replay what already ran, and the rest runs.
     await releaseChatConfirm(client, row.id).catch(() => undefined);
@@ -469,12 +481,18 @@ export async function answerChatConfirm(session: ChatSession, body: Readonly<{ c
     return { confirm: { ...row.confirm, state: "expired" }, outcomes: [], refusals: [],
       alert: { code: "failed", text: "Something changed since chat asked, so nothing was changed. Ask again." } };
   }
-  await finishChatConfirm(client, row.id, "accepted");
   const outcomes = run.writes.map((write) => write.outcome);
-  await setConfirmState("accepted", [
-    ...outcomes.map((outcome) => ({ type: "outcome" as const, outcome })),
-    ...run.refusals.map((refusal) => ({ type: "refusal" as const, refusal })),
-  ]);
+  try {
+    // Write the reply before closing the claim so a lost response can be recovered.
+    await setConfirmState("accepted", [
+      ...outcomes.map((outcome) => ({ type: "outcome" as const, outcome })),
+      ...run.refusals.map((refusal) => ({ type: "refusal" as const, refusal })),
+    ]);
+    await finishChatConfirm(client, row.id, "accepted");
+  } catch (error) {
+    await releaseChatConfirm(client, row.id).catch(() => undefined);
+    throw error;
+  }
   return { confirm: { ...row.confirm, state: "accepted" }, outcomes, refusals: run.refusals };
 }
 
