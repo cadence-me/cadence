@@ -31,7 +31,7 @@ export const priceStatement = "Cadence is free during the beta. It will not stay
  * Checked against the production Privacy notice on December 19, 2026.
  */
 export const aiDisclosure =
-  "When you turn on Daily Brief, it and Chat send selected tracking information to OpenAI; calendar context needs its own choice. AI clients you connect through MCP can read your tracking records and make changes you confirm. Calendar data, travel data and Daily Brief content are never shared through MCP, and MCP cannot delete anything.";
+  "When you turn on AI features in Settings, Daily Brief and Chat send selected tracking information to OpenAI. Each has its own switch, and calendar context needs its own choice. AI clients you connect through MCP can read your tracking records and make changes you confirm. Calendar data, travel data and Daily Brief content are never shared through MCP, and MCP cannot delete anything.";
 
 export const primaryCtas = {
   beginRecord: {

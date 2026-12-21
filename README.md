@@ -20,7 +20,7 @@ Future agents should treat the docs as source-of-truth and use `STATUS.md` to un
 - JSONL, JSON, CSV, and BehaviorLog downloads in Settings
 - Daily Brief, Chat and the advisor inside Cadence; Claude, ChatGPT and other MCP clients through the hosted MCP server
 
-When a person turns on Daily Brief, it and Chat send selected tracking information to OpenAI; calendar context needs its own choice. Calendar data, travel data and Daily Brief content are never shared through MCP, and MCP cannot delete anything. Cadence is not a collaboration product, social tracker or medical tool.
+When a person turns on AI features in Settings, Daily Brief and Chat send selected tracking information to OpenAI. Each has its own switch, and calendar context needs its own choice. Calendar data, travel data and Daily Brief content are never shared through MCP, and MCP cannot delete anything. Cadence is not a collaboration product, social tracker or medical tool.
 
 ## Repository workflow
 
