@@ -4,6 +4,8 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 5
     groups:
       minor-and-patch:
@@ -12,12 +14,28 @@ updates:
         update-types:
           - minor
           - patch
+    ignore:
+      # Repository runtime is pinned to Node 24 (AGENTS.md); defer Node 25+ types.
+      - dependency-name: "@types/node"
+        versions:
+          - ">= 25.0.0"
+      # apps/marketing `astro check` does not yet support TypeScript 7.0.
+      - dependency-name: "typescript"
+        update-types:
+          - version-update:semver-major
+      # Supabase CLI v3 platform-optional binary packaging fails Linux CI under
+      # Dependabot lockfile updates; revisit as a deliberate migration.
+      - dependency-name: "supabase"
+        update-types:
+          - version-update:semver-major
   - package-ecosystem: github-actions
     directories:
       - /
       - /.github/actions/setup
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 3
     groups:
       github-actions:
