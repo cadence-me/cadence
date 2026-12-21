@@ -22108,3 +22108,25 @@ Messaging impact: none (reuses existing web Calendar add-Google messages from Ti
 Rules: reuses `AUTH-01` (`docs/RULES_REGISTER.md`); no new numeric threshold.
 
 Verification: `npm run verify` (including `tests/desktop-auth.test.tsx`, `tests/desktop-calendar.test.ts`, `tests/calendar-google-sign-in.dom.test.tsx`, `tests/google-calendar-panel.dom.test.tsx`, `tests/calendar-identity-audit.test.ts`, and `desktop:build`) passed.
+
+---
+
+## Ticket 421: Inline "Saved" note status placement and Readable Ash italic styling
+
+Status: complete. December 20, 2026. Moves the note editor's "Saved" / "Saving..." status inline beside the primary action (`Done`) on mobile and desktop instead of stacking below `Done` with a touch-target gap, and applies Readable Ash italic (`italic text-muted-readable`) consistently across all shared note text boxes:
+
+- **Shared `NoteEditor` footer & indicator** (`components/notes/NoteEditor.tsx`): exports `NOTE_ACTION_FOOTER_CLASS` (`flex flex-wrap items-center gap-x-3 gap-y-1`), `NOTE_SAVED_STATUS_CLASS` (`italic text-muted-readable`), and `NoteSavedIndicator`. Replaces the mobile `flex-col` + `!items-start` footer layout with a single inline row so `Done` and `Saved` align cleanly across viewports; keeps `Done` / `Try again` labels stable while saving so `NoteStatusMessage` is the single `"Saving..."` indicator; error messages remain upright Rust Signal with `basis-full` below the actions.
+- **Cascaded across all note surfaces**: automatically covers Occurrence notes (`components/timeline/OccurrenceNoteForm.tsx`), Day notes (`components/timeline/DayNoteControl.tsx`), and Period notes (`components/periods/PeriodEditor.tsx`), aligns the collapsed `Saved` flash via `NoteSavedIndicator`, and updates archive note footers in `components/behaviors/BehaviorList.tsx` to use the same shared inline footer and italic status styling.
+
+| Platform | Impact |
+| --- | --- |
+| Web | Inline `Done` + italic `Saved` row on Occurrence notes, Day notes, Period notes, and Behavior archive notes across mobile and desktop viewports. |
+| Desktop | Shares `NoteEditor`, `OccurrenceNoteForm`, `DayNoteControl`, `PeriodEditor`, and `BehaviorList`, so Cadence for Mac gets the exact same layout and styling automatically. |
+| Marketing | Not applicable. |
+| Future mobile | Establishes the inline companion placement + Readable Ash italic confirmation pattern for note editors. |
+
+Messaging impact: none (reuses `timeline.note-saved` and `timeline.note-saving` copy unchanged).
+
+Rules: no numeric rule change.
+
+Verification: `npm run verify` passed (including updated assertions in `tests/day-note-ui.test.tsx`).

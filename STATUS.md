@@ -106,6 +106,10 @@ Check the cited entry before acting on a row.
 
 ## Recent entries
 
+## Ticket 421 complete: Inline "Saved" note status placement and Readable Ash italic styling — December 20, 2026
+
+Updated `components/notes/NoteEditor.tsx` to place `Saved` / `Saving...` inline beside `Done` on mobile and desktop (`NOTE_ACTION_FOOTER_CLASS`, removing the `flex-col` + `!items-start` gap) in Readable Ash italic (`NOTE_SAVED_STATUS_CLASS`), kept `Done` / `Try again` labels stable while saving so only one `"Saving..."` indicator renders, and kept errors upright Rust Signal (`basis-full`). Cascaded via shared exports (`NoteSavedIndicator`, `NOTE_ACTION_FOOTER_CLASS`, `NOTE_SAVED_STATUS_CLASS`) to Occurrence notes (`components/timeline/OccurrenceNoteForm.tsx`), Day notes (`components/timeline/DayNoteControl.tsx`), Period notes (`components/periods/PeriodEditor.tsx`), and archive notes (`components/behaviors/BehaviorList.tsx`) on both web and Mac. Verified with `npm run verify`.
+
 ## Ticket 417 complete in source: Mac Google Calendar "Add Google" parity (D42) — December 19, 2026
 
 Implemented web parity for linked Apple-only and email-only accounts on Cadence for Mac (`apps/desktop/src/account/auth.ts`, `apps/desktop/src/calendar/google-calendar.ts`, `apps/desktop/src/calendar/use-google-calendar.ts`, `apps/desktop/src/product.tsx`, `lib/ui/google-calendar.ts`, `components/settings/GoogleCalendarPanel.tsx`, `components/briefing/DailyBriefSettingsPanel.tsx`, `docs/DESKTOP_BUILD.md`). Kept `googleSignIn: "add_on_web"` on `GET /api/google-calendar/connection` for bearer callers so already-published `0.1.21` Macs stay safe, while builds with `beginAddGoogleSignIn` enable Connect directly, enforce `AUTH-01` (15-minute sign-in freshness, clearing only the local session and opening `#account` for same-account re-authentication when stale) and one Google identity per account, link Google via PKCE (`supabase.auth.linkIdentity`), and refresh the panel with the shared web-parity message. Verified with `npm run verify`. Ships in the next Mac release after `0.1.21`.
