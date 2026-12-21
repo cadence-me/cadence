@@ -375,7 +375,7 @@ export function undoPlanFor(call: ChatWriteCall, result: unknown, facts: ChatWri
     // Move Undo carries the revision right after this move, so it refuses once anyone
     // moves or changes the item again; revert would otherwise undo that newer move.
     case "move_occurrence_for_day": {
-      const revision = str(obj(out.move).created_at) ?? str(occurrence.revision);
+      const revision = str(occurrence.revision);
       if (!occurrenceId || out.outcome !== "moved" || !revision) return null;
       return { call: { name: "revert_occurrence_move", args: { occurrence_id: occurrenceId, expected_revision: revision } } };
     }

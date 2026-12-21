@@ -80,8 +80,8 @@ export async function runChatConfirm(input: ConfirmInput): Promise<ChatConfirmRu
       await input.onWrite?.(confirmed);
       // Only a dependent write needs the revision this saved action produced.
       if (guard && input.writes.slice(index + 1).some((next) => next.guard && guardsOverlap(guard, next.guard))) {
-        if (call.name === "move_occurrence_to_date") {
-          // Cross-day moves have no integration receipt. Their saved Undo carries the revision.
+        if (call.name === "move_occurrence_to_date" || call.name === "move_occurrence_for_day" || call.name === "revert_occurrence_move") {
+          // Move receipts do not store the post-move occurrence revision; the saved Undo carries it.
           const revision = saved.undo?.call.args.expected_revision;
           if (typeof revision === "string") ownRevisions.set(`${guard.kind}:${guard.id}`, revision);
         } else {
@@ -92,7 +92,7 @@ export async function runChatConfirm(input: ConfirmInput): Promise<ChatConfirmRu
       }
       continue;
     }
-    const done = await confirmedResult(input, call, key, Boolean(stale), replay);
+    const { done, replayed } = await confirmedResult(input, call, key, Boolean(stale), replay);
     const refused = done.ok ? moveRefusal(done.result) : null;
     if (!done.ok || refused) {
       const occurrenceId = typeof call.args.occurrence_id === "string" ? call.args.occurrence_id : undefined;
@@ -103,11 +103,14 @@ export async function runChatConfirm(input: ConfirmInput): Promise<ChatConfirmRu
       });
       continue;
     }
-    const after = guard && resultRevision(done.result, guard);
-    if (guard) rememberRevisions(ownRevisions, ownNotes, call, done.result, guard);
+    // occurrence_moves does not record the post-move occurrence revision, so a replayed
+    // move cannot prove the current occurrence row matches the move transaction.
+    const moveReplay = replayed && (call.name === "move_occurrence_for_day" || call.name === "revert_occurrence_move");
+    const after = guard && !moveReplay ? resultRevision(done.result, guard) : null;
+    if (guard && !moveReplay) rememberRevisions(ownRevisions, ownNotes, call, done.result, guard);
     // A replay read the record after the change. Only receipt-backed Undo plans
     // can safely use that result without the original note or step statuses.
-    const changedSinceReceipt = stale && (!guard || after !== revisionOf(current, guard.kind));
+    const changedSinceReceipt = (stale || moveReplay) && (!guard || after !== revisionOf(current, guard.kind));
     const undoFacts: ChatWriteFacts = stale
       ? (call.name === "update_occurrence_note" && previousNote !== undefined ? { occurrence: { note: previousNote } } : {})
       : current;
@@ -134,26 +137,26 @@ async function readReceipt(replay: ConfirmInput["replay"], call: ChatWriteCall, 
 }
 
 async function confirmedResult(input: ConfirmInput, call: ChatWriteCall, key: string, stale: boolean,
-  replay: () => Promise<ChatToolResult>): Promise<ChatToolResult> {
+  replay: () => Promise<ChatToolResult>): Promise<{ done: ChatToolResult; replayed: boolean }> {
   if (stale) {
-    if (!input.resumed) return changedItem;
+    if (!input.resumed) return { done: changedItem, replayed: false };
     const receipt = await replay();
     if (!receipt.ok && (uncertain(receipt) || receipt.error.code === "rate_limited")) throw new Error(receipt.error.message);
-    return receipt;
+    return { done: receipt, replayed: true };
   }
   const done = await input.executor(call.name, call.args, { idempotencyKey: key });
-  if (done.ok || !input.replay) return done;
+  if (done.ok || !input.replay) return { done, replayed: false };
   if (input.resumed && done.error.code === "idempotency_key_reused") {
     const receipt = await replay();
     if (!receipt.ok && (uncertain(receipt) || receipt.error.code === "rate_limited")) throw new Error(receipt.error.message);
-    return receipt;
+    return { done: receipt, replayed: true };
   }
-  if (!uncertain(done) && !(input.resumed && done.error.code === "rate_limited")) return done;
+  if (!uncertain(done) && !(input.resumed && done.error.code === "rate_limited")) return { done, replayed: false };
   // A response can fail after commit. A missing receipt establishes that the
   // write failed. If the lookup itself is unavailable, leave its key resumable.
   const receipt = await replay();
-  if (receipt.ok) return receipt;
-  if (receipt.error.code === "conflict") return done;
+  if (receipt.ok) return { done: receipt, replayed: true };
+  if (receipt.error.code === "conflict") return { done, replayed: false };
   throw new Error(receipt.error.message);
 }
 
@@ -211,11 +214,6 @@ function resultRevision(result: unknown, guard: NonNullable<ChatPendingWrite["gu
   if (!target || typeof target !== "object") return null;
   const row = target as Record<string, unknown>;
   if ((guard.kind === "day_note" ? row.local_date : row.id) !== guard.id) return null;
-  // The move receipt includes today's record; its creation time is the revision
-  // written by the move transaction, even if the person changed the record later.
-  if (output.move && typeof output.move === "object" && "created_at" in output.move && typeof output.move.created_at === "string") {
-    return output.move.created_at;
-  }
   const revision = row.revision ?? row.updated_at;
   return typeof revision === "string" ? revision : null;
 }

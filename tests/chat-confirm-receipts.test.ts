@@ -21,9 +21,9 @@ describe("Chat confirmation receipts", () => {
     };
     const replay = vi.fn(async (call: ChatWriteCall) => {
       if (call.name === "move_occurrence_for_day") {
-        return { ok: true as const, result: { occurrence: current, outcome: "moved", move: { created_at: "move-revision" } } };
+        return { ok: true as const, result: { occurrence: current, outcome: "moved", move: { created_at: "move-created-at" } } };
       }
-      expect(call.args.expected_revision).toBe("move-revision");
+      expect(call.args.expected_revision).toBe(revision);
       return refusal;
     });
     const guard = { kind: "occurrence" as const, id, revision };
@@ -35,6 +35,33 @@ describe("Chat confirmation receipts", () => {
     expect(result.writes[0]!.undo).toBeNull();
     expect(result.refusals).toMatchObject([{ reason: "conflict" }]);
     expect(replay).toHaveBeenCalledTimes(2);
+  });
+
+  it("uses the post-move occurrence revision rather than move.created_at for Undo and follow-up writes", async () => {
+    let row = { id, revision, note: "Original note" };
+    const executor: ChatToolExecutor = async (name, args) => {
+      if (name === "get_occurrence") return { ok: true, result: { occurrence: row } };
+      if (name === "move_occurrence_for_day") {
+        expect(args.expected_revision).toBe(revision);
+        row = { ...row, revision: "post-move-occurrence-revision" };
+        return { ok: true, result: { occurrence: row, outcome: "moved", move: { created_at: "move-created-at" } } };
+      }
+      if (name === "update_occurrence_note") {
+        expect(args.expected_revision).toBe("post-move-occurrence-revision");
+        row = { ...row, note: String(args.note), revision: "post-note-revision" };
+        return { ok: true, result: { occurrence: row, changed: true } };
+      }
+      throw new Error(`Unexpected tool ${name}`);
+    };
+    const guard = { kind: "occurrence" as const, id, revision };
+    const result = await runChatConfirm({ confirmId: "confirmation", executor, writes: [
+      { call: { name: "move_occurrence_for_day", args: { occurrence_id: id, start_time: "13:00" } }, guard, item: { text: "Move Walk", kind: "move" } },
+      { call: { name: "update_occurrence_note", args: { occurrence_id: id, note: "Chat note" } }, guard, item: { text: "Save a note", kind: "occurrence_note" } },
+    ] });
+    expect(result.refusals).toEqual([]);
+    expect(result.writes).toHaveLength(2);
+    expect(result.writes[0]!.undo?.call.args.expected_revision).toBe("post-move-occurrence-revision");
+    expect(row.note).toBe("Chat note");
   });
 
   it("recovers an old note receipt whose original request omitted a revision", async () => {
