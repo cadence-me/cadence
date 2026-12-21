@@ -293,13 +293,22 @@ export async function saveChatActions(client: AppSupabaseClient, input: Readonly
   userId: string; conversationId: string; messageId: string; actions: readonly ChatActionRecord[];
 }>): Promise<void> {
   if (!input.actions.length) return;
-  const { error } = await client.from("chat_actions").insert(input.actions.map((action) => ({
+  // A confirmed action has a stable id across Yes attempts. Its first Undo plan
+  // and its current Undo state survive a duplicate or a lost insert response.
+  const { error } = await client.from("chat_actions").upsert(input.actions.map((action) => ({
     id: action.outcome.id, user_id: input.userId, conversation_id: input.conversationId, message_id: input.messageId,
     operation: action.operation, kind: action.outcome.kind, confirmed: action.outcome.confirmed,
     outcome: action.outcome as unknown as Json, undo_plan: (action.undoPlan ?? null) as Json,
     undo_state: action.outcome.undo === "available" ? "available" : "unavailable",
-  })));
+  })), { onConflict: "id", ignoreDuplicates: true });
   if (error) fail(error);
+}
+
+export async function readConfirmedChatActions(client: AppSupabaseClient, messageId: string) {
+  const { data, error } = await client.from("chat_actions").select("outcome, undo_plan")
+    .eq("message_id", messageId).eq("confirmed", true);
+  if (error) fail(error);
+  return (data ?? []).map((row) => ({ outcome: row.outcome as unknown as ChatOutcome, undoPlan: row.undo_plan }));
 }
 
 export async function saveChatConfirm(client: AppSupabaseClient, input: Readonly<{

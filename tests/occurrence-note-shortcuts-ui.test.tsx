@@ -145,7 +145,9 @@ describe("Occurrence Note shortcuts", () => {
         textarea.blur();
       });
       expect(finishSave).toBeDefined();
-      expect(button(container, "Saving...").disabled).toBe(true);
+      expect(button(container, "Done").disabled).toBe(true);
+      expect(container.querySelector('[role="status"]')?.textContent).toBe("Saving...");
+      expect(container.textContent?.match(/Saving\.\.\./g)).toHaveLength(1);
       expect(hasPendingDesktopWrites()).toBe(true);
 
       // Tap shortcut while first save is still in flight.

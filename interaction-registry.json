@@ -22254,7 +22254,7 @@
       "triggers": [
         {
           "kind": "activate",
-          "control": "Note"
+          "control": "Note / Edit note"
         },
         {
           "kind": "input",
@@ -22270,7 +22270,7 @@
         }
       ],
       "availability": "An AI client that renders MCP Apps views has called show_day for a connected account. Behind CADENCE_MCP_APPS, off in production (D36). The grant includes cadence.occurrences.write.",
-      "success_result": "Note opens one inline editor; opening another closes the first. Save note calls update_occurrence_note with the displayed revision as expected_revision. The view reads the day again and tells the AI client only that a note was saved, never its text.",
+      "success_result": "Note (labeled Edit note on rows with a saved note) opens one inline editor; opening another closes the first. Save note calls update_occurrence_note with the displayed revision as expected_revision. The view reads the day again, closes the editor, shows Note saved. (or Note removed. when cleared) on that row until the next action, and tells the AI client only that a note was saved, never its text.",
       "failure_result": "A conflict keeps the draft open and shows the note that is saved now above it, so a second Save note is the person's decision. Other failures match marking an Occurrence.",
       "effects": [
         "occurrence_mutation",
@@ -22353,7 +22353,7 @@
         }
       ],
       "availability": "An AI client that renders MCP Apps views has called show_day for a connected account. Behind CADENCE_MCP_APPS, off in production (D36).",
-      "success_result": "When the grant lacks cadence.occurrences.write, or a write returns insufficient_scope, the line \"Reconnect to allow changes\" replaces every write control. The day stays readable and routine slots still open.",
+      "success_result": "When the grant lacks cadence.occurrences.write, or a write returns insufficient_scope or fails/times out after scope loss and the day reload shows no write scope, the line \"Reconnect to allow changes\" replaces every write control. The day stays readable and routine slots still open.",
       "failure_result": "The view starts no sign-in itself. The person reconnects Cadence in the AI client, then asks for the day again.",
       "effects": [
         "ui_state"

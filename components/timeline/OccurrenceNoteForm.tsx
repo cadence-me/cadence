@@ -2,13 +2,13 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { noticeText } from "@cadence/core/notices";
 import { dayNotePreview } from "@cadence/core/resolvers/day-note.resolver";
 import type { NoteShortcut } from "@cadence/core/types/note-shortcut";
 
 import {
   NOTE_CLOSED_SAVED_MS,
   NoteEditor,
+  NoteSavedIndicator,
   type NoteShortcutDismissHandler,
 } from "@/components/notes/NoteEditor";
 import type { OccurrenceFormAction } from "@/lib/types/timeline";
@@ -95,15 +95,7 @@ export function OccurrenceNoteForm({
             {preview}
           </span>
         ) : null}
-        {!isOpen && showClosedSaved ? (
-          <span
-            className="shrink-0 text-xs font-normal text-muted-readable"
-            data-notice="timeline.note-saved"
-            data-note-saved="true"
-          >
-            {noticeText("timeline.note-saved")}
-          </span>
-        ) : null}
+        {!isOpen && showClosedSaved ? <NoteSavedIndicator /> : null}
       </summary>
       <div className={compact ? "mt-1" : "mt-2"}>
         <NoteEditor

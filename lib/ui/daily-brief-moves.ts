@@ -11,6 +11,8 @@ import {
   type BriefMoveReplanResponse,
 } from "@cadence/core/types/brief-moves";
 
+import { getSessionStorage } from "./browser-storage";
+
 export type { BriefMoveRecheckRequest, BriefMoveRecheckResponse } from "@cadence/core/types/brief-moves";
 
 /**
@@ -49,9 +51,30 @@ export function createBriefMoveClient(
   request: MoveRequest,
   onTimelineChanged: () => void = () => undefined,
 ): BriefMoveClient {
+  // Keep an unanswered Yes across taps. The tab's storage also survives a reload.
+  const pendingKeys = new Map<string, string>();
   return {
     answer: async (body, signal) => {
-      const response = await request<BriefMoveAnswerResponse>(BRIEF_MOVE_ROUTES.answer, { method: "POST", body: JSON.stringify(body) }, signal);
+      const lines = body.kind === "yes" ? [body] : body.kind === "accept_all" ? body.lines : null;
+      const slot = lines && `cadence.brief.${body.kind}.${JSON.stringify(lines.map(line => [line.proposalId, line.expectedRevision]))}`;
+      let key = body.idempotencyKey;
+      const storage = getSessionStorage();
+      if (slot) {
+        key = pendingKeys.get(slot) ?? key;
+        try {
+          key = storage?.getItem(slot) ?? key;
+          storage?.setItem(slot, key);
+        } catch { /* The client keeps the pending key when tab storage is unavailable. */ }
+        pendingKeys.set(slot, key);
+      }
+      const response = await request<BriefMoveAnswerResponse>(BRIEF_MOVE_ROUTES.answer,
+        { method: "POST", body: JSON.stringify({ ...body, idempotencyKey: key }) }, signal);
+      if (slot && pendingKeys.get(slot) === key) {
+        pendingKeys.delete(slot);
+        try {
+          if (storage?.getItem(slot) === key) storage.removeItem(slot);
+        } catch { /* Tab storage may have become unavailable during the request. */ }
+      }
       if (TIMELINE_ANSWERS.has(body.kind) && response.results.some((result) => result.outcome === "applied")) onTimelineChanged();
       return response;
     },

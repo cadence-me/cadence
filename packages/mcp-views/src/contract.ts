@@ -52,6 +52,7 @@ export type Day = Readonly<{
 /** A tool result as the host hands it to the view. */
 export type ToolResult = Readonly<{
   isError?: boolean;
+  content?: readonly Readonly<{ type: string; text?: string }>[];
   structuredContent?: Record<string, unknown>;
   _meta?: Record<string, unknown>;
 }>;

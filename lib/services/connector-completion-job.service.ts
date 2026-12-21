@@ -1,6 +1,7 @@
 import { effectiveStartAt } from "@cadence/core/resolvers/time.resolver";
 import { Temporal } from "@js-temporal/polyfill";
 import {
+  isUnlinkedAccountInactive,
   resolveCompletionCheckSchedule,
   resolveUnlinkedDailySyncSchedule,
   type CompletionCheckOccurrence,
@@ -68,6 +69,8 @@ export type CompletionJobAccountPort = Readonly<{
     checkCount: number;
     syncPriority?: 1 | 2;
     pausedForInactivity?: boolean;
+    /** Only pause if a foreground visit has not re-armed the account since the read. */
+    expectedLastUserActivityAt?: string;
   }>): Promise<void>;
 }>;
 
@@ -143,18 +146,22 @@ async function visitAccount(port: CompletionJobAccountPort, clock: () => Tempora
   // ledger sync instead of stopping on `no_links`, paused after 21 days of inactivity.
   const isUnlinkedConnected = result?.status === "no_links" && !context.reconnectRequired && context.hasEnabledLinks === false;
   if (isUnlinkedConnected && port.syncUnlinkedLedger) {
-    try {
-      const ledger = await port.syncUnlinkedLedger(clock());
-      failed = ledger.failed;
-    } catch {
-      failed = true;
+    const lastUserActivityAt = context.lastUserActivityAt ?? null;
+    const syncAt = clock();
+    if (!isUnlinkedAccountInactive(syncAt, lastUserActivityAt)) {
+      try {
+        const ledger = await port.syncUnlinkedLedger(syncAt);
+        failed = ledger.failed;
+      } catch {
+        failed = true;
+      }
     }
     const unlinkedSchedule = resolveUnlinkedDailySyncSchedule({
       now: clock(),
       timezone: context.timezone,
       consecutiveFailures: failed ? context.consecutiveFailures + 1 : 0,
       lastAttemptAt: clock().toString(),
-      lastUserActivityAt: context.lastUserActivityAt ?? null,
+      lastUserActivityAt,
       reconnectRequired: context.reconnectRequired,
     });
     await port.writeSchedule({
@@ -163,6 +170,7 @@ async function visitAccount(port: CompletionJobAccountPort, clock: () => Tempora
       checkCount,
       syncPriority: 2,
       pausedForInactivity: unlinkedSchedule.pausedForInactivity,
+      ...(unlinkedSchedule.pausedForInactivity && lastUserActivityAt ? { expectedLastUserActivityAt: lastUserActivityAt } : {}),
     });
     return { result, failed };
   }
@@ -255,7 +263,7 @@ export function createCompletionAccountPort(caller: ConnectorCaller, source: Rec
       };
     },
     async writeSchedule(input) {
-      const { error } = await client.from("connector_completion_state")
+      const update = client.from("connector_completion_state")
         .update({
           next_check_at: input.nextCheckAt,
           check_count_date: input.checkCountDate,
@@ -264,6 +272,9 @@ export function createCompletionAccountPort(caller: ConnectorCaller, source: Rec
           ...(input.pausedForInactivity !== undefined ? { paused_for_inactivity: input.pausedForInactivity } : {}),
         })
         .eq("user_id", userId).eq("source", source);
+      const { error } = await (input.expectedLastUserActivityAt
+        ? update.eq("last_user_activity_at", input.expectedLastUserActivityAt)
+        : update);
       if (error) throw error;
     },
   };
