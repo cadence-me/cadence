@@ -22111,6 +22111,26 @@ Verification: `npm run verify` (including `tests/desktop-auth.test.tsx`, `tests/
 
 ---
 
+## Ticket 422: Dependabot guardrails, cooldown, and non-major auto-merge
+
+Status: complete in source. December 21, 2026. Reduces manual Dependabot PR triage by adding a 7-day release cooldown and version guardrails in `.github/dependabot.yml` (pinning `@types/node` below `25.0.0` to match the Node 24 runtime, and deferring major bumps for `typescript` and `supabase` until Astro supports TypeScript 7 and Supabase CLI v3 is migrated deliberately) and adding `.github/workflows/dependabot-auto-merge.yml` so non-major Dependabot PRs (minor and patch updates) enable squash auto-merge automatically while still requiring the `verify` branch-protection check to pass. Closed the three failing major Dependabot PRs (#497, #499, #500).
+
+| Platform | Impact |
+| --- | --- |
+| Web | CI/dependency automation only; no runtime change. |
+| Desktop | CI/dependency automation only; no runtime change. |
+| Marketing | Keeps `apps/marketing` `astro check` unblocked by deferring TypeScript 7 major bumps until supported. |
+| Future mobile | No impact. |
+
+Messaging impact: none.
+
+Rules: no numeric product-data threshold added.
+
+Verification: `npm run verify -- --fast` passed.
+
+
+---
+
 ## Ticket 421: Inline "Saved" note status placement and Readable Ash italic styling
 
 Status: complete. December 20, 2026. Moves the note editor's "Saved" / "Saving..." status inline beside the primary action (`Done`) on mobile and desktop instead of stacking below `Done` with a touch-target gap, and applies Readable Ash italic (`italic text-muted-readable`) consistently across all shared note text boxes:

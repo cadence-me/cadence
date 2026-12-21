@@ -106,6 +106,13 @@ Check the cited entry before acting on a row.
 
 ## Recent entries
 
+## Ticket 422 complete: Dependabot guardrails, cooldown, and non-major auto-merge — December 21, 2026
+
+- Updated `.github/dependabot.yml` with a 7-day cooldown and `ignore` guardrails (`@types/node >= 25.0.0`, `typescript` major, `supabase` major).
+- Added `.github/workflows/dependabot-auto-merge.yml` to enable squash auto-merge on minor and patch Dependabot PRs (branch protection still enforces `verify`).
+- Closed failing major Dependabot PRs #497 (`@types/node` 26), #499 (`typescript` 7), and #500 (`supabase` 3).
+- Verification: `npm run verify -- --fast` passed.
+
 ## Ticket 421 complete: Inline "Saved" note status placement and Readable Ash italic styling — December 20, 2026
 
 Updated `components/notes/NoteEditor.tsx` to place `Saved` / `Saving...` inline beside `Done` on mobile and desktop (`NOTE_ACTION_FOOTER_CLASS`, removing the `flex-col` + `!items-start` gap) in Readable Ash italic (`NOTE_SAVED_STATUS_CLASS`), kept `Done` / `Try again` labels stable while saving so only one `"Saving..."` indicator renders, and kept errors upright Rust Signal (`basis-full`). Cascaded via shared exports (`NoteSavedIndicator`, `NOTE_ACTION_FOOTER_CLASS`, `NOTE_SAVED_STATUS_CLASS`) to Occurrence notes (`components/timeline/OccurrenceNoteForm.tsx`), Day notes (`components/timeline/DayNoteControl.tsx`), Period notes (`components/periods/PeriodEditor.tsx`), and archive notes (`components/behaviors/BehaviorList.tsx`) on both web and Mac. Verified with `npm run verify`.
