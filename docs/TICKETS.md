@@ -18797,8 +18797,8 @@ Verification: `npm run agents:check`.
 
 ## Ticket 328: Launch audience research
 
-Status: desk research complete November 13, 2026; the recommendation awaits the owner's
-decision. Messaging track. Not a development ticket.
+Status: complete. Desk research November 13, 2026; the owner decided the audience on
+December 17, 2026 (D41, Ticket 415). Messaging track. Not a development ticket.
 Dependencies: Ticket 327.
 
 Goal: answer the "Audience" question in `docs/NARRATIVE.md` with evidence.
@@ -21970,6 +21970,37 @@ Owner question: design §8.5's growth target for "twice the Behaviors with weekl
 
 Verification: see the pull request.
 
+## Ticket 415: Launch narrative revision and audience decision (D41)
+
+Status: in review December 17, 2026. Messaging track. Not a development ticket.
+Dependencies: Tickets 327 and 328.
+
+Goal: bring `docs/NARRATIVE.md` up to date with the owner's December 17 decisions and
+the product changes since November 13, before the marketing site rewrite (Ticket 246).
+
+Scope and acceptance:
+
+- D41 recorded in `docs/DECISIONS.md`.
+- `docs/NARRATIVE.md`: audience table, claim 3 led by the record's contents, the AI
+  section rewritten for Chat and the advisor, an "Open source" section, a limits rule
+  without disclaimer stacks, the claims table refreshed from repository records with
+  new rows C15–C22, and "Next work" updated.
+- P-108 logged for the public text the revision makes stale.
+
+Out of scope: any public copy change (Ticket 246), interviews, listings, contact lists.
+
+Platform impact:
+
+| Platform | Implementation, follow-up, or not-applicable reason |
+|---|---|
+| Web | Not applicable: documentation only. |
+| Desktop | Not applicable: documentation only. |
+| Marketing | Follow-up: the site rewrite under Ticket 246 uses the revised narrative. |
+| Future mobile | Not applicable now; self-improvement copy waits for the iPhone app. |
+
+Messaging impact: P-108.
+
+Verification: `npm run agents:check`.
 ### Part D (simulator): delta chaos simulator, §7/§8.5 scenarios and Wave 5 gate
 
 Status: complete. December 19, 2026. Implements design §8.5's simulator requirements and closes the Wave 5 verification gate.

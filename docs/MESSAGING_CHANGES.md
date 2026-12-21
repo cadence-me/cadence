@@ -2834,3 +2834,17 @@ cite has not changed.
 - Update needed: `docs/user-guide/timeline.md` should say where the advisor sits on phones and
   on wide screens; replace phone screenshots that show the old header.
 - Status: logged.
+
+## P-108 — Open source no longer a headline; launch narrative revision (D41)
+
+- Source: Ticket 415, December 17, 2026.
+- Surfaces: Marketing, README, developer docs, listing copy.
+- Change: `docs/NARRATIVE.md` keeps open source out of headlines and promises (D41.4),
+  reframes claim 3 around what the record contains (D41.6), describes Chat and the
+  advisor, and widens the audience (D41.1–D41.3).
+- Conflicting current text: the README opening ("a public, open-source personal behavior
+  tracker"), the FAQ "What is Cadence?" ("an open-source tracker"), and the
+  `apps/marketing/src/data/routes.ts` descriptions ("an open-source behavior tracker",
+  "an open-source personal behavior tracker").
+- Update needed: rewrite these with the P-048 pass under Ticket 246.
+- Status: logged.
