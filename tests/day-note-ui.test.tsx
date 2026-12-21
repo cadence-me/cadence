@@ -300,4 +300,247 @@ describe("Day note control", () => {
       await withNote.unmount();
     }
   });
+
+  it("does not self-conflict when blur fires in the same turn as debounced auto-save", async () => {
+    vi.useFakeTimers();
+    let stored = "";
+    const submissions: Array<{ expected: string; note: string }> = [];
+    const resolvers: Array<() => void> = [];
+    const action: OccurrenceFormAction = async (_state, form) => {
+      const expected = String(form.get("expected_note"));
+      const next = String(form.get("note")).trim();
+      submissions.push({ expected, note: next });
+      await new Promise<void>((resolve) => {
+        resolvers.push(resolve);
+      });
+      if (expected !== stored) {
+        return { status: "error", message: "This day note changed elsewhere." };
+      }
+      stored = next;
+      return { status: "success", message: "Day note saved." };
+    };
+    const view = await render(<DayNoteControl localDate="2026-11-10" dayLabel="Tuesday" note="" action={action} />);
+    try {
+      await act(async () => view.container.querySelector("summary")!.click());
+      const textarea = view.container.querySelector("textarea")!;
+      await act(async () => {
+        textarea.focus();
+        setTextareaValue(textarea, "Long day note draft");
+      });
+
+      // Fire the debounce timer and blur in the same act() before useEffect updates isPendingRef.
+      await act(async () => {
+        vi.advanceTimersByTime(NOTE_AUTO_SAVE_DELAY_MS);
+        textarea.blur();
+      });
+
+      expect(submissions).toEqual([{ expected: "", note: "Long day note draft" }]);
+      await act(async () => {
+        resolvers.shift()?.();
+      });
+
+      expect(stored).toBe("Long day note draft");
+      expect(view.container.querySelector('[role="alert"]')).toBeNull();
+      expect(view.container.querySelector('[role="status"]')?.textContent).toBe("Saved");
+    } finally {
+      await view.unmount();
+    }
+  });
+
+  it("does not prematurely advance expected_note if refresh changes identity while a second save is in flight", async () => {
+    vi.useFakeTimers();
+    let stored = "";
+    const submissions: Array<{ expected: string; note: string }> = [];
+    let finishSecond: (() => void) | undefined;
+    const action: OccurrenceFormAction = async (_state, form) => {
+      const expected = String(form.get("expected_note"));
+      const next = String(form.get("note")).trim();
+      submissions.push({ expected, note: next });
+      if (submissions.length === 2) {
+        await new Promise<void>((resolve) => {
+          finishSecond = resolve;
+        });
+      }
+      if (expected !== stored) {
+        return { status: "error", message: "This day note changed elsewhere." };
+      }
+      stored = next;
+      return { status: "success", message: "Day note saved." };
+    };
+
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    const renderWithRefresh = (onRefresh: () => void) => (
+      <RefreshProvider onRefresh={onRefresh}>
+        <DayNoteControl localDate="2026-11-10" dayLabel="Tuesday" note={stored} action={action} />
+      </RefreshProvider>
+    );
+    try {
+      await act(async () => root.render(renderWithRefresh(() => undefined)));
+      await act(async () => container.querySelector("summary")!.click());
+      const textarea = container.querySelector("textarea")!;
+
+      // First save completes.
+      await act(async () => setTextareaValue(textarea, "First part"));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(NOTE_AUTO_SAVE_DELAY_MS);
+      });
+      expect(stored).toBe("First part");
+
+      // Second save starts and stays in flight while parent passes a new refresh callback.
+      await act(async () => setTextareaValue(textarea, "First part. Second part"));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(NOTE_AUTO_SAVE_DELAY_MS);
+      });
+      expect(submissions).toHaveLength(2);
+      expect(finishSecond).toBeDefined();
+
+      await act(async () => root.render(renderWithRefresh(() => undefined)));
+
+      // Typing a third edit while the second is still in flight must wait for the second save.
+      await act(async () => setTextareaValue(textarea, "First part. Second part. Third"));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(NOTE_AUTO_SAVE_DELAY_MS);
+      });
+      expect(submissions).toHaveLength(2);
+
+      await act(async () => finishSecond!());
+      expect(submissions).toEqual([
+        { expected: "", note: "First part" },
+        { expected: "First part", note: "First part. Second part" },
+        { expected: "First part. Second part", note: "First part. Second part. Third" },
+      ]);
+      expect(stored).toBe("First part. Second part. Third");
+      expect(container.querySelector('[role="alert"]')).toBeNull();
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+
+  it("refreshes on conflict, shows the latest saved note, and saves when Try again is clicked", async () => {
+    let stored = "Initial";
+    const submissions: Array<{ expected: string; note: string }> = [];
+    const action: OccurrenceFormAction = async (_state, form) => {
+      const expected = String(form.get("expected_note"));
+      const next = String(form.get("note")).trim();
+      submissions.push({ expected, note: next });
+      if (expected !== stored) {
+        return { status: "error", message: "This day note changed elsewhere." };
+      }
+      stored = next;
+      return { status: "success", message: "Day note saved." };
+    };
+
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    const onRefresh = vi.fn();
+    const renderControl = (note: string) => (
+      <RefreshProvider onRefresh={onRefresh}>
+        <DayNoteControl localDate="2026-11-10" dayLabel="Tuesday" note={note} action={action} />
+      </RefreshProvider>
+    );
+
+    try {
+      await act(async () => root.render(renderControl(stored)));
+      await act(async () => container.querySelector("summary")!.click());
+      const textarea = container.querySelector("textarea")!;
+
+      // External edit happens before the user saves.
+      stored = "Changed on another device";
+      await act(async () => setTextareaValue(textarea, "My updated draft"));
+      const doneButton = [...container.querySelectorAll("button")].find((b) => b.textContent === "Done")!;
+      await act(async () => doneButton.click());
+
+      expect(container.querySelector('[role="alert"]')?.textContent).toBe("This day note changed elsewhere.");
+      expect(onRefresh).toHaveBeenCalledTimes(1);
+
+      // Refresh delivers the latest stored note from the server.
+      await act(async () => root.render(renderControl(stored)));
+      expect(container.querySelector('[data-latest-note-review="true"]')?.textContent).toContain("Changed on another device");
+      expect(textarea.value).toBe("My updated draft");
+
+      // Clicking Try again rebases expected_note to the reviewed latest note and succeeds.
+      const tryAgain = [...container.querySelectorAll("button")].find((b) => b.textContent === "Try again")!;
+      await act(async () => tryAgain.click());
+
+      expect(submissions).toEqual([
+        { expected: "Initial", note: "My updated draft" },
+        { expected: "Changed on another device", note: "My updated draft" },
+      ]);
+      expect(stored).toBe("My updated draft");
+      expect(container.querySelector('[role="alert"]')).toBeNull();
+      expect(container.querySelector('[data-latest-note-review="true"]')).toBeNull();
+      expect(container.querySelector('[role="status"]')?.textContent).toBe("Saved");
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+
+  it("still surfaces conflict review via auto-save when a refreshed note arrives before any save fails", async () => {
+    vi.useFakeTimers();
+    let stored = "Initial";
+    const submissions: Array<{ expected: string; note: string }> = [];
+    const action: OccurrenceFormAction = async (_state, form) => {
+      const expected = String(form.get("expected_note"));
+      const next = String(form.get("note")).trim();
+      submissions.push({ expected, note: next });
+      if (expected !== stored) {
+        return { status: "error", message: "This day note changed elsewhere." };
+      }
+      stored = next;
+      return { status: "success", message: "Day note saved." };
+    };
+
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    const renderControl = (note: string) => (
+      <RefreshProvider onRefresh={() => undefined}>
+        <DayNoteControl localDate="2026-11-10" dayLabel="Tuesday" note={note} action={action} />
+      </RefreshProvider>
+    );
+
+    try {
+      await act(async () => root.render(renderControl(stored)));
+      await act(async () => container.querySelector("summary")!.click());
+      const textarea = container.querySelector("textarea")!;
+
+      // User starts typing, then a background refresh delivers an external edit before auto-save fires.
+      await act(async () => setTextareaValue(textarea, "My draft"));
+      stored = "Changed elsewhere first";
+      await act(async () => root.render(renderControl(stored)));
+
+      // Auto-save must still run and trigger the conflict review UI rather than silently pausing.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(NOTE_AUTO_SAVE_DELAY_MS);
+      });
+
+      expect(container.querySelector('[role="alert"]')?.textContent).toBe("This day note changed elsewhere.");
+      expect(container.querySelector('[data-latest-note-review="true"]')?.textContent).toContain("Changed elsewhere first");
+
+      // While reviewing the conflict, further edits pause auto-save until Try again is clicked.
+      await act(async () => setTextareaValue(textarea, "Merged draft"));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(NOTE_AUTO_SAVE_DELAY_MS);
+      });
+      expect(submissions).toHaveLength(1);
+
+      const tryAgain = [...container.querySelectorAll("button")].find((b) => b.textContent === "Try again")!;
+      await act(async () => tryAgain.click());
+
+      expect(submissions).toEqual([
+        { expected: "Initial", note: "My draft" },
+        { expected: "Changed elsewhere first", note: "Merged draft" },
+      ]);
+      expect(stored).toBe("Merged draft");
+      expect(container.querySelector('[role="alert"]')).toBeNull();
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
 });
