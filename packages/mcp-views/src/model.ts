@@ -19,6 +19,8 @@ import { STATUS_LABELS, type DayViewNoticeId } from "./strings";
 
 export type ViewNotice = Readonly<{ id: DayViewNoticeId; seconds?: number }>;
 
+export type SavedNoteState = Readonly<{ occurrenceId: string; cleared: boolean }>;
+
 export type ViewState = Readonly<{
   phase: "loading" | "ready" | "unavailable";
   day: Day | null;
@@ -27,9 +29,18 @@ export type ViewState = Readonly<{
   notice: ViewNotice | null;
   /** The Occurrence whose note save was refused by a conflict. Its saved note shows above the editor. */
   noteConflictFor: string | null;
+  /** The Occurrence whose note was just saved or cleared, shown inline until the next action. */
+  savedNote: SavedNoteState | null;
 }>;
 
-export const INITIAL_STATE: ViewState = { phase: "loading", day: null, canWrite: null, notice: null, noteConflictFor: null };
+export const INITIAL_STATE: ViewState = {
+  phase: "loading",
+  day: null,
+  canWrite: null,
+  notice: null,
+  noteConflictFor: null,
+  savedNote: null,
+};
 
 export type Row =
   | Readonly<{ kind: "occurrence"; at: string; occurrence: DayOccurrence }>
@@ -157,6 +168,15 @@ function randomKey(): string {
   return `view-${Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("")}`;
 }
 
+function mentionsInsufficientScope(value: unknown): boolean {
+  const text = value instanceof Error ? value.message : typeof value === "string" ? value : "";
+  return /insufficient_scope|insufficient scope/i.test(text);
+}
+
+function resultErrorText(result: ToolResult): string {
+  return (result.content ?? []).map((block) => block.text ?? "").join(" ");
+}
+
 /** Re-reads the displayed day. Returns null when the read failed. */
 async function readDay(bridge: Bridge, state: ViewState): Promise<ViewState | null> {
   try {
@@ -181,17 +201,21 @@ export function createWriter(newKey: () => string = randomKey): Writer {
     const key = pendingKeys.get(signature) ?? newKey();
     pendingKeys.set(signature, key);
     const isNote = write.tool === "update_occurrence_note";
-    const cleared: ViewState = { ...state, notice: null, noteConflictFor: null };
+    const cleared: ViewState = { ...state, notice: null, noteConflictFor: null, savedNote: null };
 
     let result: ToolResult;
     try {
       result = await bridge.callTool(write.tool, { ...args, idempotency_key: key });
-    } catch {
-      // The host rejected the call. A host built on the MCP SDK does this on the 403
-      // step-up challenge, and a denied approval may arrive the same way. Read the day
-      // again and let its scopes decide; the key stays for an identical retry.
+    } catch (caught) {
+      // The host rejected or timed out the call. A host built on the MCP SDK rejects on a
+      // 403 step-up challenge, VS Code Copilot may leave it pending until timeout, and a
+      // denied approval may arrive the same way. Read the day again and let its scopes
+      // decide; the key stays for an identical retry.
       const reread = await readDay(bridge, cleared);
       if (reread?.canWrite === false) return { state: reread, outcome: "reconnect" };
+      if ((!reread || reread.canWrite !== true) && mentionsInsufficientScope(caught)) {
+        return { state: { ...(reread ?? cleared), canWrite: false }, outcome: "reconnect" };
+      }
       return { state: { ...(reread ?? cleared), notice: { id: "day-view.not-saved" } }, outcome: "not_saved" };
     }
 
@@ -204,7 +228,17 @@ export function createWriter(newKey: () => string = randomKey): Writer {
       return { state: { ...cleared, notice: { id: "day-view.rate-limited", seconds } }, outcome: "rate_limited", retryAfterSeconds: seconds };
     }
     if (error) {
-      if (!error.code || !FINAL_ERRORS.has(error.code)) {
+      if (!error.code) {
+        // Some hosts strip structuredContent from isError results. Re-read the day so its
+        // granted scopes can transition the view to read-only.
+        const reread = await readDay(bridge, cleared);
+        if (reread?.canWrite === false) return { state: reread, outcome: "reconnect" };
+        if ((!reread || reread.canWrite !== true) && mentionsInsufficientScope(resultErrorText(result))) {
+          return { state: { ...(reread ?? cleared), canWrite: false }, outcome: "reconnect" };
+        }
+        return { state: { ...(reread ?? cleared), notice: { id: "day-view.not-saved" } }, outcome: "not_saved" };
+      }
+      if (!FINAL_ERRORS.has(error.code)) {
         return { state: { ...cleared, notice: { id: "day-view.not-saved" } }, outcome: "not_saved" };
       }
       pendingKeys.delete(signature);
@@ -222,6 +256,11 @@ export function createWriter(newKey: () => string = randomKey): Writer {
     await bridge.updateModelContext(modelContextLine(write)).catch(() => undefined);
     const reread = await readDay(bridge, cleared);
     if (!reread) return { state: { ...cleared, notice: { id: "day-view.reload-failed" } }, outcome: "saved" };
-    return { state: reread, outcome: "saved" };
+    return {
+      state: isNote
+        ? { ...reread, savedNote: { occurrenceId: write.occurrence.id, cleared: write.note.trim() === "" } }
+        : reread,
+      outcome: "saved",
+    };
   };
 }

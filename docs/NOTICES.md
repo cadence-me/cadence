@@ -8,7 +8,7 @@ Show a notice with `<Notice id="…" />` (`components/feedback/Notice.tsx`) or i
 
 | Style | Notices |
 | --- | ---: |
-| outcome | 38 |
+| outcome | 39 |
 | error | 97 |
 | note | 38 |
 | question | 5 |
@@ -80,6 +80,7 @@ Show a notice with `<Notice id="…" />` (`components/feedback/Notice.tsx`) or i
 | `day-view.loading` Says, to a screen reader, that the Cadence day view in an AI client is waiting for the day. Sighted people see placeholder rows. | note | Loading the day… | web | INT-DAYVIEW-001, `packages/mcp-views/src/DayView.tsx` |
 | `day-view.not-saved` Says a change from the Cadence day view did not reach Cadence, or the AI client declined to send it. | error | Not changed. Cadence could not save that. Try again. | web | INT-DAYVIEW-001, INT-DAYVIEW-002, INT-DAYVIEW-003, `packages/mcp-views/src/model.ts` |
 | `day-view.note-current` Introduces the saved note above the open note editor in the Cadence day view after a refused note save, so the person can compare before saving again. | note | The saved note now reads: | web | INT-DAYVIEW-003, `packages/mcp-views/src/DayView.tsx` |
+| `day-view.note-saved` Confirms on a row in the Cadence day view that a note was saved or cleared after the note editor closes. | outcome | {cleared, select, yes {Note removed.} other {Note saved.}} | web | INT-DAYVIEW-003, `packages/mcp-views/src/DayView.tsx` |
 | `day-view.rate-limited` Refuses a change from the Cadence day view because the AI client made too many changes, and says how long to wait. | error | Not changed. Too many changes for now. Try again in {seconds, plural, one {# second} other {# seconds}}. | web | INT-DAYVIEW-001, INT-DAYVIEW-002, INT-DAYVIEW-003, `packages/mcp-views/src/DayView.tsx`, `packages/mcp-views/src/model.ts` |
 | `day-view.reconnect` Stands in place of the Completed, Not Completed and Note controls in the Cadence day view when the AI client's access does not include changes. | note | Reconnect to allow changes | web | INT-DAYVIEW-004, `packages/mcp-views/src/DayView.tsx` |
 | `day-view.reload-failed` Says a change from the Cadence day view was saved but the view could not read the day again, so its rows may be old. | error | Out of date. Saved. The day did not reload, so this view may be out of date. | web | INT-DAYVIEW-001, INT-DAYVIEW-002, INT-DAYVIEW-003, `packages/mcp-views/src/model.ts` |

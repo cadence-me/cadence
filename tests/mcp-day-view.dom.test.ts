@@ -122,8 +122,14 @@ describe("Cadence day view: writes", () => {
     expect(v.modelContext()).toEqual(["Vitamins: Unresolved (set by the person in the Cadence day view)"]);
   });
 
-  it("saves a note with the displayed revision, keeps one editor open at a time and never sends note text to the model", async () => {
+  it("saves a note with the displayed revision, confirms it was saved, shows Edit note on rows with a saved note, and never sends note text to the model", async () => {
     const v = await mount({ day: FIXTURE_DAYS.normal() });
+    // Vitamins already has a saved note, so its button reads Edit note; Morning walk has none.
+    expect(text(action(v.row("Vitamins"), "note"))).toBe("Edit note");
+    expect(action(v.row("Vitamins"), "note")?.getAttribute("aria-label")).toBe("Edit note, Vitamins");
+    expect(text(action(v.row("Morning walk"), "note"))).toBe("Note");
+    expect(action(v.row("Morning walk"), "note")?.getAttribute("aria-label")).toBe("Note, Morning walk");
+
     await v.click(action(v.row("Vitamins"), "note"));
     await v.click(action(v.row("Morning walk"), "note"));
     expect(v.main().querySelectorAll("[data-note-editor]")).toHaveLength(1);
@@ -136,8 +142,27 @@ describe("Cadence day view: writes", () => {
     expect(v.toolCalls("update_occurrence_note")[0]?.arguments.idempotency_key).toMatch(/^view-[0-9a-f]{32}$/);
     expect(text(v.row("Morning walk").querySelector("[data-note]"))).toBe("Knee felt fine. SECRET-NOTE-TEXT");
     expect(v.main().querySelector("[data-note-editor]")).toBeNull();
+    // Saved confirmation shows on that row, and the note button now says Edit note.
+    const saved = v.row("Morning walk").querySelector('[data-note-saved][role="status"]');
+    expect(text(saved)).toBe(noticeText("day-view.note-saved", { cleared: "no" }));
+    expect(text(action(v.row("Morning walk"), "note"))).toBe("Edit note");
     expect(v.modelContext()).toEqual(["Morning walk: note saved (by the person in the Cadence day view)"]);
     expect(v.modelContext().join("\n")).not.toContain("SECRET-NOTE-TEXT");
+
+    // Reopening the saved note clears the saved confirmation and loads the saved text for editing.
+    await v.click(action(v.row("Morning walk"), "note"));
+    expect(v.row("Morning walk").querySelector("[data-note-saved]")).toBeNull();
+    const reopened = v.row("Morning walk").querySelector("textarea")!;
+    expect(reopened.value).toBe("Knee felt fine. SECRET-NOTE-TEXT");
+    // Clearing the note confirms removal and restores the button label to Note.
+    await v.type(reopened, "");
+    await v.click(action(v.row("Morning walk"), "save-note"));
+    expect(v.row("Morning walk").querySelector("[data-note]")).toBeNull();
+    expect(text(v.row("Morning walk").querySelector('[data-note-saved][role="status"]'))).toBe(noticeText("day-view.note-saved", { cleared: "yes" }));
+    expect(text(action(v.row("Morning walk"), "note"))).toBe("Note");
+    // Another write clears the previous row's saved confirmation.
+    await v.click(action(v.row("Read"), "completed"));
+    expect(v.row("Morning walk").querySelector("[data-note-saved]")).toBeNull();
   });
 
   it("shows a parent slot collapsed with the server's progress, each step once, and marks the slot with every displayed step as the precondition", async () => {
@@ -296,6 +321,37 @@ describe("Cadence day view: missing write scope", () => {
     await v.click(action(v.row("Morning walk"), "completed"));
     expect(v.toolCalls().map((entry) => `${entry.name}:${entry.outcome}`)).toEqual(["set_occurrence_status:rejected", "show_day:ok"]);
     expect(text(v.main().querySelector("[data-reconnect]"))).toBe("Reconnect to allow changes");
+    expect(v.main().querySelectorAll(WRITE_CONTROLS)).toHaveLength(0);
+    expect(v.main().querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it("times out a stalled write call (VS Code Copilot 403 step-up), re-reads the day, and shows the reconnect notice", async () => {
+    const v = await mount({ day: FIXTURE_DAYS.normal(), initialScopes: null, scopes: READ_ONLY_SCOPES, writes: "stall" });
+    const timeouts: { ms: number; fire: () => void }[] = [];
+    const windowTimers = v.window as unknown as { setTimeout: (callback: () => void, ms?: number) => number };
+    const realSetTimeout = windowTimers.setTimeout.bind(v.window);
+    windowTimers.setTimeout = (callback, ms = 0) => {
+      if (ms !== 15_000) return realSetTimeout(callback, ms);
+      timeouts.push({ ms, fire: () => realSetTimeout(callback, 0) });
+      return realSetTimeout(() => {}, 0);
+    };
+    await v.click(action(v.row("Morning walk"), "completed"));
+    // While stalled, controls are disabled and the 15s request timeout is armed.
+    expect(action(v.row("Morning walk"), "completed")!.disabled).toBe(true);
+    expect(timeouts.map((entry) => entry.ms)).toEqual([15_000]);
+    timeouts[0]!.fire();
+    await v.waitFor(() => v.main().querySelector("[data-reconnect]") !== null, "the reconnect notice after timeout");
+    expect(v.toolCalls().map((entry) => `${entry.name}:${entry.outcome}`)).toEqual(["set_occurrence_status:stalled", "show_day:ok"]);
+    expect(text(v.main().querySelector("[data-reconnect]"))).toBe(noticeText("day-view.reconnect"));
+    expect(v.main().querySelectorAll(WRITE_CONTROLS)).toHaveLength(0);
+    expect(v.main().querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it("transitions to read-only when a host returns an uncoded isError result and strips _meta", async () => {
+    const v = await mount({ day: FIXTURE_DAYS.normal(), scopes: null, writes: "uncoded-error" });
+    await v.click(action(v.row("Morning walk"), "completed"));
+    expect(v.toolCalls().map((entry) => `${entry.name}:${entry.outcome}`)).toEqual(["set_occurrence_status:error", "show_day:ok"]);
+    expect(text(v.main().querySelector("[data-reconnect]"))).toBe(noticeText("day-view.reconnect"));
     expect(v.main().querySelectorAll(WRITE_CONTROLS)).toHaveLength(0);
     expect(v.main().querySelector('[role="alert"]')).toBeNull();
   });

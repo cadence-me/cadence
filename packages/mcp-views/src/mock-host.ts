@@ -16,8 +16,12 @@ export type MockWrites =
   | "rate-limit-once"
   /** Every write returns the `insufficient_scope` tool error. */
   | "insufficient-scope"
+  /** Every write returns `isError: true` with text only and no `structuredContent`. */
+  | "uncoded-error"
   /** Every write is rejected at the JSON-RPC level, as an SDK-built host does on a 403. */
-  | "reject";
+  | "reject"
+  /** Every write is never answered, as VS Code Copilot did on a 403 step-up challenge. */
+  | "stall";
 
 export type MockHostOptions = Readonly<{
   /** Sends one JSON-RPC message to the view. */
@@ -55,7 +59,7 @@ export const FULL_SCOPES = ["cadence.read", "cadence.occurrences.write"] as cons
 export const READ_ONLY_SCOPES = ["cadence.read"] as const;
 
 type Rpc = { jsonrpc?: string; id?: string | number; method?: string; params?: Record<string, unknown> };
-type ToolAnswer = { isError?: boolean; structuredContent: Record<string, unknown>; content: { type: "text"; text: string }[]; _meta?: Record<string, unknown> };
+type ToolAnswer = { isError?: boolean; structuredContent?: Record<string, unknown>; content: { type: "text"; text: string }[]; _meta?: Record<string, unknown> };
 
 const WRITE_TOOLS = new Set(["set_occurrence_status", "set_parent_occurrence_status", "update_occurrence_note"]);
 
@@ -140,11 +144,13 @@ export function createMockHost(options: MockHostOptions): MockHost {
     return answer({ occurrence: structuredClone(occurrence), changed: true });
   };
 
-  const callTool = (name: string, args: Record<string, unknown>): ToolAnswer | "reject" => {
+  const callTool = (name: string, args: Record<string, unknown>): ToolAnswer | "reject" | "stall" => {
     if (name === "show_day") return showDay();
     if (!WRITE_TOOLS.has(name)) return errorAnswer("invalid_input");
+    if (writes === "stall") return "stall";
     if (writes === "reject") return "reject";
     if (writes === "insufficient-scope") return errorAnswer("insufficient_scope");
+    if (writes === "uncoded-error") return { isError: true, content: [{ type: "text", text: "Insufficient scope" }] };
     const first = firstWrite;
     firstWrite = false;
     if (first && writes === "rate-limit-once") return errorAnswer("rate_limited", { retry_after_seconds: options.retryAfterSeconds ?? 8 });
@@ -205,12 +211,16 @@ export function createMockHost(options: MockHostOptions): MockHost {
         const name = String(params.name);
         const args = (params.arguments as Record<string, unknown> | undefined) ?? {};
         const result = callTool(name, args);
+        if (result === "stall") {
+          record({ kind: "tool", name, arguments: args, outcome: "stalled" });
+          return;
+        }
         if (result === "reject") {
           record({ kind: "tool", name, arguments: args, outcome: "rejected" });
           options.post({ jsonrpc: "2.0", id, error: { code: -32000, message: "Insufficient scope" } });
           return;
         }
-        const code = result.isError ? String((result.structuredContent.error as { code: string }).code) : "ok";
+        const code = result.isError ? String((result.structuredContent?.error as { code?: string } | undefined)?.code ?? "error") : "ok";
         record({ kind: "tool", name, arguments: args, outcome: code });
         reply(id, result);
         return;

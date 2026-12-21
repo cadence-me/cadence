@@ -22,6 +22,7 @@ export const LABELS = {
   completed: "Completed",
   notCompleted: "Not Completed",
   note: "Note",
+  editNote: "Edit note",
   saveNote: "Save note",
   cancel: "Cancel",
   dayNote: "Day note",
