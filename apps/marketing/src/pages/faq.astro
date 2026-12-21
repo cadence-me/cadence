@@ -28,7 +28,7 @@ function answerParts(item: (typeof faqItems)[number]) {
   <section class="page-section faq-page" aria-labelledby="faq-title"><div class="page-section__inner faq-page__inner">
     <header class="faq-intro"><h1 id="faq-title">Frequently asked questions</h1><p>Detailed answers about Cadence's recording model, context, review, privacy, and portability.</p><p class="updated">Last updated <time datetime={route.lastModified}>{route.lastModified}</time></p></header>
     <div class="faq-groups">{faqGroups.map((group) => <section class="faq-group" aria-labelledby={`${group.id}-title`}><h2 id={`${group.id}-title`}>{group.title}</h2><div class="faq-list">{group.items.map((item) => <details class="faq-item" id={item.id}><summary><span>{item.question}</span></summary><p>{answerParts(item).map((part) => typeof part === "string" ? part : <a class="inline-link" href={part.href}>{part.text}</a>)}</p></details>)}</div></section>)}</div>
-    <div class="faq-cta"><p>Start with one Behavior and let each Occurrence wait for your Decision.</p><a class="text-action" href={primaryCtas.tryCadence.href}>Begin a record →</a></div>
+    <div class="faq-cta"><p>Start with one Behavior and let each Occurrence wait for your Decision.</p><a class="text-action" href={primaryCtas.tryCadence.href}>Start your record →</a></div>
   </div></section>
 </BaseLayout>
 

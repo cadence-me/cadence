@@ -13,9 +13,9 @@ standard, read account information, and enter the protected app.
 3. In the header, use **Cadence** to return home, **Download for Mac** to
    download the current Apple Silicon preview DMG, or **Log in** to open the Cadence
    sign-in screen.
-4. Use **Begin a record** to open the Cadence product entry. Use
+4. Use **Start your record** to open the Cadence product entry. Use
    **Read the BehaviorLog specification** to open the BehaviorLog repository.
-5. Follow contextual links such as **See how the record works**, **Open Cadence docs**,
+5. Follow contextual links such as **Open Cadence docs**,
    **Read agent docs**, or other related-content links to move to the named
    section or page.
 6. Use **View on GitHub**, **View BehaviorLog repository**, or another named
