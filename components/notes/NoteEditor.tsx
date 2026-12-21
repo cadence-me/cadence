@@ -163,12 +163,14 @@ export function NoteEditor({
   const [usedShortcutValue, setUsedShortcutValue] = useState(false);
 
   const isPendingRef = useRef(isPending);
+  const isErrorRef = useRef(state.status === "error");
   const targetFieldsRef = useRef(targetFields);
   const onSavedRef = useRef(onSaved);
   const onDoneRef = useRef(onDone);
 
   useEffect(() => {
     isPendingRef.current = isPending;
+    isErrorRef.current = state.status === "error";
     targetFieldsRef.current = targetFields;
     onSavedRef.current = onSaved;
     onDoneRef.current = onDone;
@@ -241,6 +243,7 @@ export function NoteEditor({
     if (state.status !== "idle" && submittedDraft) {
       submittedDraftRef.current = null;
       if (state.status === "success") {
+        isErrorRef.current = false;
         const canonicalSaved = canonicalNoteValue(submittedDraft.value);
         expectedNoteRef.current = canonicalSaved;
         setExpectedNoteValue(canonicalSaved);
@@ -275,6 +278,7 @@ export function NoteEditor({
           onDoneRef.current?.({ saved: true });
         }
       } else if (state.status === "error") {
+        isErrorRef.current = true;
         closeAfterSaveRef.current = false;
         queuedSaveRef.current = false;
         refresh();
@@ -344,9 +348,12 @@ export function NoteEditor({
       : expectedNoteRef.current
   ), []);
 
+  const isAwaitingConflictReview = () =>
+    isErrorRef.current && latestExternalNoteRef.current !== null;
+
   const handleBlur = (event: FocusEvent<HTMLTextAreaElement>) => {
     if (!autoSave) return;
-    if (latestExternalNoteRef.current !== null) return;
+    if (isAwaitingConflictReview()) return;
     if (event.relatedTarget instanceof Node && formRef.current?.contains(event.relatedTarget)) {
       return;
     }
@@ -422,13 +429,13 @@ export function NoteEditor({
           cancelDebounce();
           if (
             autoSave &&
-            latestExternalNoteRef.current === null &&
+            !isAwaitingConflictReview() &&
             canonicalNoteValue(nextValue) !== activeBaseline()
           ) {
             debounceTimerRef.current = setTimeout(() => {
               debounceTimerRef.current = null;
               if (
-                latestExternalNoteRef.current === null &&
+                !isAwaitingConflictReview() &&
                 canonicalNoteValue(draftValueRef.current) !== activeBaseline()
               ) {
                 submitCurrentDraft();
@@ -442,7 +449,7 @@ export function NoteEditor({
           draftRevisionRef.current += 1;
           usedShortcutRef.current = true;
           setUsedShortcutValue(true);
-          if (autoSave && latestExternalNoteRef.current === null) {
+          if (autoSave && !isAwaitingConflictReview()) {
             submitCurrentDraft();
           }
         }}

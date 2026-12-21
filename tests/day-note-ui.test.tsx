@@ -479,4 +479,68 @@ describe("Day note control", () => {
       container.remove();
     }
   });
+
+  it("still surfaces conflict review via auto-save when a refreshed note arrives before any save fails", async () => {
+    vi.useFakeTimers();
+    let stored = "Initial";
+    const submissions: Array<{ expected: string; note: string }> = [];
+    const action: OccurrenceFormAction = async (_state, form) => {
+      const expected = String(form.get("expected_note"));
+      const next = String(form.get("note")).trim();
+      submissions.push({ expected, note: next });
+      if (expected !== stored) {
+        return { status: "error", message: "This day note changed elsewhere." };
+      }
+      stored = next;
+      return { status: "success", message: "Day note saved." };
+    };
+
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    const renderControl = (note: string) => (
+      <RefreshProvider onRefresh={() => undefined}>
+        <DayNoteControl localDate="2026-11-10" dayLabel="Tuesday" note={note} action={action} />
+      </RefreshProvider>
+    );
+
+    try {
+      await act(async () => root.render(renderControl(stored)));
+      await act(async () => container.querySelector("summary")!.click());
+      const textarea = container.querySelector("textarea")!;
+
+      // User starts typing, then a background refresh delivers an external edit before auto-save fires.
+      await act(async () => setTextareaValue(textarea, "My draft"));
+      stored = "Changed elsewhere first";
+      await act(async () => root.render(renderControl(stored)));
+
+      // Auto-save must still run and trigger the conflict review UI rather than silently pausing.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(NOTE_AUTO_SAVE_DELAY_MS);
+      });
+
+      expect(container.querySelector('[role="alert"]')?.textContent).toBe("This day note changed elsewhere.");
+      expect(container.querySelector('[data-latest-note-review="true"]')?.textContent).toContain("Changed elsewhere first");
+
+      // While reviewing the conflict, further edits pause auto-save until Try again is clicked.
+      await act(async () => setTextareaValue(textarea, "Merged draft"));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(NOTE_AUTO_SAVE_DELAY_MS);
+      });
+      expect(submissions).toHaveLength(1);
+
+      const tryAgain = [...container.querySelectorAll("button")].find((b) => b.textContent === "Try again")!;
+      await act(async () => tryAgain.click());
+
+      expect(submissions).toEqual([
+        { expected: "Initial", note: "My draft" },
+        { expected: "Changed elsewhere first", note: "Merged draft" },
+      ]);
+      expect(stored).toBe("Merged draft");
+      expect(container.querySelector('[role="alert"]')).toBeNull();
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
 });
