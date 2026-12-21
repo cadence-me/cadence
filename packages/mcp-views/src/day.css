@@ -137,6 +137,12 @@ h1 {
   color: var(--alert-signal);
 }
 
+.note-saved {
+  color: var(--muted-readable);
+  font-size: var(--font-text-xs-size, 12px);
+  font-style: italic;
+}
+
 .rows {
   list-style: none;
   border-top: 1px solid var(--line);

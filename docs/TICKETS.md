@@ -21165,7 +21165,7 @@ Messaging impact: none. Each split ticket states its own.
 
 ## Ticket 389: Day view polish from the first host runs
 
-Status: not started. Filed November 28, 2026.
+Status: in_progress. Filed November 28, 2026; started December 21, 2026.
 
 Owner decision: `docs/DECISIONS.md`, 2026-11-28, D38. Findings: `docs/qa/2026-11-28-mcp-apps-claude-chatgpt.md`.
 

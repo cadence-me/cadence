@@ -78,6 +78,13 @@
       "platforms": ["web"],
       "interactions": ["INT-DAYVIEW-003"]
     },
+    "day-view.note-saved": {
+      "meaning": "Confirms on a row in the Cadence day view that a note was saved or cleared after the note editor closes.",
+      "text": "{cleared, select, yes {Note removed.} other {Note saved.}}",
+      "style": "outcome",
+      "platforms": ["web"],
+      "interactions": ["INT-DAYVIEW-003"]
+    },
     "day-view.rate-limited": {
       "meaning": "Refuses a change from the Cadence day view because the AI client made too many changes, and says how long to wait.",
       "text": "Too many changes for now. Try again in {seconds, plural, one {# second} other {# seconds}}.",
