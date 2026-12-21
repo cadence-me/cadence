@@ -890,7 +890,7 @@ timezone dates, app-named Disconnect buttons, and a closed native Recent activit
 disclosure. Loading failures, empty grants, pending actions, and action results
 have separate text. Controls preserve 44px targets and semantic live feedback.
 
-## Cadence day view (MCP Apps, Ticket 377)
+## Cadence day view (MCP Apps, Tickets 377 & 389)
 
 `packages/mcp-views/src/day.css` and `DayView.tsx`. The view runs inside an AI client's
 frame, so it takes the client's look first and Cadence's second.
@@ -916,10 +916,13 @@ frame, so it takes the client's look first and Cadence's second.
   line under them, never chips.
 - **Buttons:** unlike the Timeline's text links, row actions are outlined buttons at least
   44px high and wide, because the view is touched on phones inside another app. The current
-  status is filled and also written on the facts line, so it does not rest on color. Radius
-  is the client's `--border-radius-md`, else square.
-- **Alert:** one line in `--alert-signal`, label first ("Not changed."), no box or icon,
-  `role="alert"`. Notes and the reconnect line are grey.
+  status is filled and also written on the facts line, so it does not rest on color. The
+  note button reads "Note" on rows without a note and "Edit note" on rows with a saved
+  note. Radius is the client's `--border-radius-md`, else square.
+- **Alert and outcome:** one line in `--alert-signal`, label first ("Not changed."), no box
+  or icon, `role="alert"`. After a note save closes the editor, one italic `--muted-readable`
+  `12px` status line ("Note saved." or "Note removed.", `role="status"`) appears on that
+  row until the next action. Notes and the reconnect line are grey.
 - **Loading:** three grey placeholder rows and a screen-reader status. No spinner.
 - **Motion:** the disclosure triangle turns in 180ms; reduced motion turns that off.
 - **Words:** `packages/core/src/notices/catalog/day-view.json`. The bundle carries that one

@@ -19,12 +19,13 @@ import { createMockHost, READ_ONLY_SCOPES, type MockHost, type MockHostLogEntry,
 type Scenario = Readonly<{ label: string; about: string; day: FixtureDayId; host?: Partial<Omit<MockHostOptions, "post" | "day">> }>;
 
 const MCP_DAY_VIEW_STATES = {
-  normal: { label: "Normal day", about: "Rows, a day note, a moved item and four earlier items in Needs decision. Writes apply.", day: "normal" },
+  normal: { label: "Normal day", about: "Rows, a day note, a moved item, four earlier items in Needs decision, and a saved note with Edit note. Saving a note shows Note saved.", day: "normal" },
   empty: { label: "Empty day", about: "No Occurrences and nothing in Needs decision.", day: "empty" },
   "read-only": { label: "Read-only grant", about: "The grant lacks the write scope, so the reconnect line replaces the controls.", day: "parent", host: { scopes: READ_ONLY_SCOPES } },
   conflict: { label: "Conflict", about: "The first write finds the item changed somewhere else. The view reloads the day and asks again.", day: "normal", host: { writes: "conflict-once" } },
   "rate-limit": { label: "Rate limit", about: "The first write is refused for 8 seconds. Controls wait, then the same action goes through.", day: "normal", host: { writes: "rate-limit-once", retryAfterSeconds: 8 } },
   rejected: { label: "Rejected call", about: "The host rejects every write and passes no scopes at first, as an SDK-built host does on a step-up challenge. The reload shows a read-only grant.", day: "normal", host: { initialScopes: null, scopes: READ_ONLY_SCOPES, writes: "reject" } },
+  "stalled-read-only": { label: "Stalled write → read-only", about: "The host never settles a write call (as VS Code Copilot did on a 403 step-up). After 15 seconds the view times out, re-reads the day, and switches to Reconnect to allow changes.", day: "normal", host: { initialScopes: null, scopes: READ_ONLY_SCOPES, writes: "stall" } },
   connector: { label: "Connector completion", about: "Hevy marked Gym Completed. The row says so, and the person can still change it.", day: "connector" },
   parent: { label: "Parent slot", about: "A routine collapsed to its progress. Open it for the steps; mark the slot or one step.", day: "parent" },
   opportunity: { label: "Opportunity rows", about: "Rows added from the person's opportunities, by each source.", day: "opportunity" },
@@ -125,7 +126,7 @@ export function McpDayViewBench(props: BenchProps) {
       <div style={{ maxWidth: 1100, margin: "0 auto", display: "grid", gap: 16 }}>
         <a href="/design-system" style={{ textDecoration: "underline", fontSize: 14 }}>Back to the design-system bench</a>
         <header style={{ display: "grid", gap: 4 }}>
-          <h1 style={{ fontSize: 20, margin: 0 }}>Cadence day view (MCP Apps, Ticket 377)</h1>
+          <h1 style={{ fontSize: 20, margin: 0 }}>Cadence day view (MCP Apps, Tickets 377 &amp; 389)</h1>
           <p style={{ fontSize: 14, margin: 0, maxWidth: "70ch" }}>
             The frame runs the shipped bundle in a sandbox with scripts only. A mock host on this page answers from a fixture day. Nothing is saved.
           </p>
