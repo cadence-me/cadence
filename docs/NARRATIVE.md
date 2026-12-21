@@ -238,7 +238,7 @@ is published; the site rewrite (Ticket 246) does that check for every claim it u
 | C17 | Routines: a Behavior with steps | Sub-behaviors, Ticket 349; Ticket 391 | Live on web and Mac since December 1 |
 | C18 | Periods: label days that something affected | D35, Tickets 367–374 | Live on web November 26; Mac in progress |
 | C19 | Planning length from tracked time | D34, Ticket 366 | Live on web; Mac check with the next release |
-| C20 | Behaviors that happen alongside other things | D33, Tickets 356–365 | Built. Production serves contract 1.9.0 and returns the `alongside` field (December 19), which happens only with `CADENCE_ALONGSIDE` on, so the flag reads as on in production; the homepage uses the C20 copy (Ticket 246). Owner to confirm. Beta launch feature (D41.9): copy drafted in "Beta features: draft copy"; publish when the flag is on in production |
+| C20 | Behaviors that happen alongside other things | D33, Tickets 356–365 | Built. Production serves contract 1.9.0 and returns the `alongside` field (December 19), which happens only with `CADENCE_ALONGSIDE` on, so the flag reads as on in production; the homepage uses the C20 copy (Ticket 246), confirmed by the owner on December 21, 2026. Beta launch feature (D41.9): copy drafted in "Beta features: draft copy"; publish when the flag is on in production |
 | C21 | A Cadence day view inside Claude and ChatGPT | MCP Apps, D36 and D38 | Built; flag off in production; acceptance in progress. Beta launch feature (D41.9): copy drafted; publish when the flag is on and the hosts named in the copy have passed acceptance |
 | C22 | Sign in with email or Apple | D31 | Live: the production sign-in page shows Google, Apple and email (December 19) |
 
