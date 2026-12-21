@@ -585,6 +585,7 @@ export function createLiveChatExecutor(input: Readonly<{
       return longitudinalPatternsTool(input.reads, args, input.today());
     }
     if (name === "move_occurrence_to_date") {
+      if (options.replayOnly) return { ok: false, error: { code: "conflict", message: "That item changed since chat asked." } };
       return moveOccurrenceToDateTool(input.context, args, timezone);
     }
     // Ticket 361 (D33): the pairing planner. It changes nothing; on the person's Yes, Chat
@@ -609,7 +610,9 @@ export function createLiveChatExecutor(input: Readonly<{
     // checks today's items and events with the shared free-slot rule, as a move does.
     const exactAdd = name === "add_opportunity_occurrence" && typeof args.start_time === "string" && args.end_time === undefined && args.mark_completed !== true;
     const busyState = name === "move_occurrence_for_day" || exactAdd ? await busyToday() : undefined;
-    const result = await executeMcpOperation(name as IntegrationOperationName, input.context, operationInput, busyState ? { calendarBusy: busyState.busy } : {});
+    const result = await executeMcpOperation(name as IntegrationOperationName, input.context, operationInput, {
+      ...(busyState ? { calendarBusy: busyState.busy } : {}), ...(options.replayOnly ? { replayOnly: true } : {}),
+    });
     if (!result.ok) return { ok: false, error: { code: result.error.code, message: result.error.message } };
     const planned = await withPlanningFacts(name, result.value, input.context, input.today());
     const value = input.sources.notes ? planned : withoutNotes(planned);

@@ -43,6 +43,7 @@ export type OpportunityOperationResult<N extends OpportunityOperationName> =
 export type OpportunityOperationOptions = Readonly<{
   /** First-party callers only (chat): today's busy calendar times. Turns on the free-slot check. */
   calendarBusy?: readonly MoveCalendarBusy[];
+  replayOnly?: boolean;
 }>;
 
 type AddOutput = IntegrationOperationOutput<"add_opportunity_occurrence">;
@@ -82,6 +83,7 @@ export async function executeOpportunityWrite<N extends OpportunityOperationName
       claim = key;
     }
 
+    if (options.replayOnly) fail("conflict", "That item changed since chat asked.");
     const caller: OpportunityCaller = { supabase: context.supabase, userId: context.userId, now: Temporal.Instant.from(context.now.toISOString()) };
     const projected = name === "add_opportunity_occurrence"
       ? await addOpportunity(context, caller, input as IntegrationOperationInput<"add_opportunity_occurrence">, options)

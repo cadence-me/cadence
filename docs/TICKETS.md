@@ -22150,3 +22150,30 @@ Messaging impact: none (reuses `timeline.note-saved` and `timeline.note-saving` 
 Rules: no numeric rule change.
 
 Verification: `npm run verify` passed (including updated assertions in `tests/day-note-ui.test.tsx`).
+
+---
+
+## Ticket 423: Port remaining non-migration regression fixes from PR #473
+
+Status: complete in source. December 21, 2026. Audits the nine risk-ranked regression fixes from closed draft PR #473 against `main` (skipping the two already landed—reminders accepted-push cleanup and parent-slot effective start) and lands the five remaining zero-migration defects cleanly with regression tests:
+
+- **Chat calendar cache exclusive all-day end date** (`lib/services/chat/chat-calendar-cache.ts`, `tests/chat-calendar-cache-all-day.test.ts`): excludes an all-day event's exclusive end date during cached date filtering.
+- **Hevy inactivity cutoff** (`lib/services/connector-completion-job.service.ts`, `tests/connector-completion-job-inactivity.test.ts`): pauses newly inactive unlinked accounts before polling workout history, guarded by `expectedLastUserActivityAt`.
+- **Hevy full workout history normalization** (`lib/services/hevy-provider.ts`, `lib/services/recorded-activity-sync.service.ts`, `packages/core/src/services/recorded-activity-validation.ts`, `tests/hevy-provider.test.ts`): allows ledger backfill normalization with a timezone instead of a bounded snapshot range.
+- **Daily Brief recovery** (`lib/services/brief-moves.service.ts`, `lib/services/occurrence.service.ts`, `lib/ui/daily-brief-moves.ts`, `tests/brief-move-already-done-retry.test.ts`, `tests/brief-move-answer-revision.test.ts`, `tests/brief-move-answer-key.test.ts`): resumes interrupted *Already did it* status transitions, checks the displayed revision, and reuses the *Yes* idempotency key after a lost response.
+- **Chat confirmation replay & recovery** (`lib/services/chat/chat-confirm.ts`, `lib/services/chat/chat-writes.ts`, `lib/services/chat/chat-turn.ts`, `lib/services/chat/chat-executor.ts`, `lib/services/chat/chat.service.ts`, `lib/db/chat.repo.ts`, `lib/ui/chat.ts`, `lib/services/occurrence-move-integration.service.ts`, `lib/services/integration-write.service.ts`, `lib/services/opportunity-integration.service.ts`, `lib/integrations/operations/execute.ts`, `lib/integrations/operations/write/index.ts`, `docs/DATA_MODEL.md`, `tests/chat-confirm-receipts.test.ts`, `tests/chat-confirm-recovery.test.ts`, `tests/chat-turn.test.ts`): replays committed confirmations without overwriting newer edits, tracks revisions across routine and step writes (using the actual post-move occurrence revision rather than `move.created_at`), preserves completed actions and Undo when interrupted, and recovers the previous note after an action save fails.
+
+The migration-dependent atomic routine move/undo fixes from PR #473 are split into Draft PR #564 pending owner-approved hosted database rollout.
+
+| Platform | Impact |
+| --- | --- |
+| Web | Applies all five server/UI recovery fixes (Chat calendar cache, Hevy backfill & inactivity cutoff, Daily Brief retry/revision checks, Chat confirmation replay/recovery). |
+| Desktop | Shares the hosted Chat, Daily Brief, and Hevy server services and `@cadence/core` recorded-activity validation; no local SQLite migration required. |
+| Marketing | Not applicable. |
+| Future mobile | Reuses the same hosted Chat, Daily Brief, and Hevy contracts and `@cadence/core` validation. |
+
+Messaging impact: none (no new user-facing copy).
+
+Rules: reuses existing Hevy inactivity cutoff rule; no new numeric threshold added.
+
+Verification: `npm run verify -- --fast` passed.

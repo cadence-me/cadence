@@ -646,6 +646,7 @@ export async function applyOccurrenceStatusTransition(
     occurrenceId: string;
     expectedStatus?: OccurrenceStatus;
     expectedLatestEventId?: string | null;
+    expectedRevision?: string;
     nextStatus: OccurrenceStatus;
     now: Temporal.Instant;
     sourceCaptureMethod?: "manual_tap" | "manual_text";
@@ -659,6 +660,9 @@ export async function applyOccurrenceStatusTransition(
         getOccurrenceWithBehaviorTimezoneById(supabase, userId, occurrenceId),
         getLatestOccurrenceStatusEventForOccurrence(supabase, userId, occurrenceId),
       ]);
+      if (occurrence && input.expectedRevision && !Temporal.Instant.from(occurrence.updated_at).equals(input.expectedRevision)) {
+        throw new Error("Occurrence changed. Review the latest status and try again.");
+      }
       return occurrence ? {
         occurrence,
         latestStatusEventId: latestStatusEvent?.id ?? null,

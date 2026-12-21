@@ -106,6 +106,10 @@ Check the cited entry before acting on a row.
 
 ## Recent entries
 
+## Ticket 423 complete: PR #473 non-migration fixes — December 21, 2026
+
+Ported 5 fixes (PR #563): Chat cache/confirm, Hevy backfill/inactivity, Brief recovery. PR #564 holds migrations. `verify --fast` ok.
+
 ## Ticket 389 in progress (complete in source): Day view polish — December 21, 2026
 
 Added `day-view.note-saved` inline after Save note, `Edit note` label on rows with a saved note, and a 15s `callServerTool` timeout + read-only fallback (`packages/mcp-views`, `day-view-html.ts`, `McpDayViewBench.tsx`, `tests/mcp-day-view.dom.test.ts`). Verified with `npm run verify`. Remaining: confirm on Claude web, VS Code Copilot, and one phone host.
