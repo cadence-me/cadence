@@ -591,6 +591,7 @@ Settings. Local mode keeps Local profile. Disconnect choices remain in Settings.
   Note, and status-history authority. They do not render real account data.
   The homepage hero layers the horse illustration with sanitized Timeline and behavior-row captures positioned in CSS. The composition must stay quiet, keep the captures readable, and fit the available lane without colliding with the headline or clipping offscreen at any viewport width.
 - **Illustration layers and motion:** Each horse is one image layer (`/brand/cadence-horse-head-layer.webp`, `/brand/cadence-horse-running-layer.webp`), separated from the source drawings in `apps/marketing/art`. Arcs, curves, waves, bars, axis labels and dots are drawn in code from `apps/marketing/src/scripts/scene.ts`. A horse never moves. Scroll may move small drawn parts only: the orange dot along the hero arc, and the waves, dots and bars of the closing scene. Movement stays small, never moves text, never pins a section, and is off under `prefers-reduced-motion`, where the drawings rest as built.
+- **Rust in illustrations:** The dots in the two horse illustrations keep the rust of the source drawings. This is the only place rust may appear outside Not Completed and real caution (owner decision, 2026-12-22). Rust never colors a call to action, a heading, or any other decoration.
 - **CTAs:** The marketing site uses filled-button CTAs rather than the app's underlined text actions: one Monolith Blue filled primary site-wide (Start your record), a 1px-bordered secondary, and underlined links for tertiary actions. The header keeps Log in as an underlined text action. Download for Mac is a text link in the closing section and the footer, with the system requirement stated beside it. This is a deliberate marketing-register exception; the authenticated app keeps its underlined text-action vocabulary.
 - **Mobile marketing examples:** Below 620px, walkthrough form fields stack and
   Occurrence actions sit below the time and title. The heatmap legend wraps when its panel is too
@@ -622,7 +623,7 @@ Settings. Local mode keeps Local profile. Disconnect choices remain in Settings.
 - **Do** keep categories hidden from primary navigation and Timeline filtering.
 - **Do** make mobile layouts stack vertically with comfortable 24px spacing.
 - **Do** use Timeline Row Hover for active navigation, Monolith Blue for selected states and completed cells, Ink Black for primary actions, and Readable Ash for secondary actions.
-- **Do** use Rust Signal for explicit Not Completed decisions and true caution states.
+- **Do** use Rust Signal for explicit Not Completed decisions and true caution states. The marketing horse illustrations hold the one named exception.
 - **Do** show every error, stale state, budget stop or refused write with the Alert notice, so a person never mistakes it for advice.
 
 ### Don't:
