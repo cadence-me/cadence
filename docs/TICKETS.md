@@ -22228,7 +22228,7 @@ Status: in progress. December 22, 2026. Follows an audit of the live marketing s
 - **Homepage story order** (`apps/marketing/src/pages/index.astro`): hero with a reader line, the problem, the reader situations, Plan, Record, Adherence, A record worth reasoning about, Yours to keep and to check, Begin with one Behavior. The "How Cadence works" block is removed; its visuals move into the section that makes the same point (`StepVisual.astro`). The imitation Claude and ChatGPT composers are replaced by one example question and answer.
 - **Navigation and footer** (`BaseLayout.astro`, `global.css`): six header links, Log in and one primary action (Start your record) site-wide. The footer has four labelled groups. `llms.txt` and Trust evidence JSON leave the footer; `/docs` still lists both.
 - **Illustration layers** (`HeroArt.astro`, `ClosingArt.astro`, `FooterRule.astro`, `src/scripts/scene.ts`, `src/scripts/scene-motion.ts`): each horse is one image layer, lines and dots are drawn in code, and only small drawn parts move with scroll. Homepage image weight drops from 1,636 KB of PNG to 82 KB of WebP.
-- **New and changed pages**: `/contact` (two channels), `/cadent` rewritten as a short teaser. The earlier Cadent copy and unused images move out of the public folder to `apps/marketing/art/cadent`.
+- **New and changed pages**: `/contact` (three channels), `/cadent` rewritten as a short teaser. The earlier Cadent copy and unused images move out of the public folder to `apps/marketing/art/cadent`.
 - **Agent output** (`agent-output.ts`): `/llms.txt` opens with the core sentence instead of "open personal behavior tracker".
 
 | Platform | Impact |

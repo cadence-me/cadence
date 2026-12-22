@@ -191,7 +191,7 @@ These application-origin pages are not marketing routes and have no marketing Ma
     type: "about",
     title: "Contact",
     navLabel: "Contact",
-    description: "How to reach Cadence: GitHub issues for questions, bugs and requests, and an email address for privacy and private reports.",
+    description: "How to reach Cadence: an email address for questions and feedback, GitHub issues for bugs and requests, and an email address for privacy and private reports.",
     lastModified: siteConfig.lastModified,
     includeInSitemap: true,
     includeInLlms: true,

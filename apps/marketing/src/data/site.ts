@@ -39,7 +39,12 @@ export const aiDisclosure =
 /** Public contact routes (the Contact page). Kept short on purpose. */
 export const contactChannels = [
   {
-    purpose: "Questions, bugs and requests",
+    purpose: "Questions and feedback",
+    label: "hello@cadence-me.com",
+    href: "mailto:hello@cadence-me.com",
+  },
+  {
+    purpose: "Bugs and requests",
     label: "Open an issue on GitHub",
     href: `${siteConfig.githubUrl}/issues`,
   },
