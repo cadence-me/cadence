@@ -117,9 +117,9 @@ marketing interactions unless a specific page needs them.
 Cadence should lead the homepage as the product and site brand. BehaviorLog is
 the open bundle standard and portability layer behind Cadence exports and
 imports. Keep the existing Cadence mark, use the square ledger visual system,
-and show only the Cadence logo and name plus Log in in the marketing header.
-About and FAQ belong in the footer. Docs and Examples remain direct or in-page
-links rather than top navigation links. Marketing header links use the same
+and show the Cadence logo and name, six plain links (How it works, AI clients,
+Developers, About, FAQ, Cadent), Log in and one Start your record button in the
+marketing header. Docs, Examples and Contact are footer links. Marketing header links use the same
 underlined text-action convention as content buttons, without a divider under
 the header. The persistent Log in action uses the same primitive with stronger
 weight to distinguish it from the route links.

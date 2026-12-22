@@ -555,7 +555,8 @@ Settings. Local mode keeps Local profile. Disconnect choices remain in Settings.
 ### Astro Marketing Site
 
 - **Routes:** The marketing site lives under `apps/marketing` and implements
-  `/`, `/faq`, `/examples`, `/docs`, and `/about`. `/standard` and `/cadence`
+  `/`, `/faq`, `/examples`, `/docs`, `/about`, `/contact`, and the standalone
+  `/cadent` teaser. `/standard` and `/cadence`
   remain compatibility redirects to `/`.
 - **Layout:** Use full-width page sections separated by 1px Ash Line rules.
   Keep hero text unboxed and leave the next section visible in the first
@@ -572,20 +573,27 @@ Settings. Local mode keeps Local profile. Disconnect choices remain in Settings.
   and use only the Cadence logo and name in the marketing header. Do not use a
   combined BehaviorLog/Cadence lockup in top navigation. Header navigation
   links use the underlined text-action convention and no bottom divider. The
-  launch header shows the Cadence brand link, a compact Download for Mac
-  button to the disclosed preview release, and Log in. The logo keeps its square
-  dimensions; narrow headers wrap the actions before compressing the brand. About and FAQ are
-  footer-only, and Docs/Examples stay available by direct link and
-  machine-readable outputs rather than top navigation.
+  header shows the Cadence brand link, six plain links (How it works, AI
+  clients, Developers, About, FAQ, Cadent), Log in, and one compact filled
+  Start your record button. The logo keeps its square dimensions; below 820px
+  the links move to a second row that scrolls sideways. Docs and Examples are
+  footer links.
+- **Footer:** Four labelled link groups (Product, Developers, Company, Trust
+  and legal) beside the brand and one line of copy, then a base row with the
+  copyright and the price line. Each group is a `nav` with a visible heading.
+  The homepage ends with the running-horse scene directly above the footer;
+  other pages show a drawn line pair with three dots there. `llms.txt` and the
+  Trust evidence JSON are not footer links: agents request them by path, and
+  `/docs` lists both.
 - **Captures:** Product visuals are sanitized static captures of the Timeline
   and BehaviorLog bundle file set. They reuse real Cadence row language:
   scheduled time, behavior title, Completed, Not Completed, Needs decision,
   Note, and status-history authority. They do not render real account data.
-  The homepage hero layers the trajectory-horse backplate with sanitized Timeline and behavior-row captures positioned in CSS. The composition must stay quiet, keep the captures readable, and fit the available lane without colliding with the headline or clipping offscreen at any viewport width.
-- **CTAs:** The launch marketing site uses filled-button CTAs rather than the app's underlined text actions: a Monolith Blue filled primary (Try Cadence), a 1px-bordered secondary, and underlined ghost links for tertiary actions. The header uses a compact Monolith Blue Download for Mac button and keeps Log in as an underlined text action. This is a deliberate marketing-register exception; the authenticated app keeps its underlined text-action vocabulary.
+  The homepage hero layers the horse illustration with sanitized Timeline and behavior-row captures positioned in CSS. The composition must stay quiet, keep the captures readable, and fit the available lane without colliding with the headline or clipping offscreen at any viewport width.
+- **Illustration layers and motion:** Each horse is one image layer (`/brand/cadence-horse-head-layer.webp`, `/brand/cadence-horse-running-layer.webp`), separated from the source drawings in `apps/marketing/art`. Arcs, curves, waves, bars, axis labels and dots are drawn in code from `apps/marketing/src/scripts/scene.ts`. A horse never moves. Scroll may move small drawn parts only: the orange dot along the hero arc, and the waves, dots and bars of the closing scene. Movement stays small, never moves text, never pins a section, and is off under `prefers-reduced-motion`, where the drawings rest as built.
+- **CTAs:** The marketing site uses filled-button CTAs rather than the app's underlined text actions: one Monolith Blue filled primary site-wide (Start your record), a 1px-bordered secondary, and underlined links for tertiary actions. The header keeps Log in as an underlined text action. Download for Mac is a text link in the closing section and the footer, with the system requirement stated beside it. This is a deliberate marketing-register exception; the authenticated app keeps its underlined text-action vocabulary.
 - **Mobile marketing examples:** Below 620px, walkthrough form fields stack and
-  Occurrence actions sit below the time and title. Chat example footers and file
-  names wrap within their panels. The heatmap legend wraps when its panel is too
+  Occurrence actions sit below the time and title. The heatmap legend wraps when its panel is too
   narrow for both columns. The mobile hero stays inside its content lane.
 - **Docs route:** `/docs` is agent-first and developer-familiar. It links to
   Markdown mirrors, `llms.txt`, `llms-full.txt`, `/data/route-manifest.json`,
@@ -708,8 +716,9 @@ completion or failure feedback after Cadence and connector reads.
 
 ## Marketing connector walkthrough
 
-`HowItWorks.astro` has five divider-separated modules. The connector module
-reuses the step typography, spacing, square frame, and mobile stack. Its static
+`StepVisual.astro` draws the five homepage step illustrations as variants:
+`form`, `timeline`, `rows`, `review`, and `context`. The `context` variant
+shares the square frame and mobile stack of the others. Its static
 Timeline illustration shows an event left of the axis, a behavior overlap in
 `--calendar-overlap`, and event details beneath the ledger. The illustration uses
 synthetic content and the bundled Google Calendar icon; it has no live controls.

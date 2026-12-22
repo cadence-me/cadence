@@ -418,12 +418,6 @@
     "apps/marketing/src/layouts/BaseLayout.astro a",
     "apps/marketing/src/layouts/BaseLayout.astro a",
     "apps/marketing/src/layouts/BaseLayout.astro a",
-    "apps/marketing/src/layouts/BaseLayout.astro a",
-    "apps/marketing/src/layouts/BaseLayout.astro a",
-    "apps/marketing/src/layouts/BaseLayout.astro a",
-    "apps/marketing/src/layouts/BaseLayout.astro a",
-    "apps/marketing/src/layouts/BaseLayout.astro a",
-    "apps/marketing/src/layouts/BaseLayout.astro a",
 
     "apps/marketing/src/layouts/DeveloperLayout.astro a",
     "apps/marketing/src/layouts/DeveloperLayout.astro a",
@@ -441,6 +435,8 @@
 
     "apps/marketing/src/pages/cadent.astro a",
     "apps/marketing/src/pages/cadent.astro a",
+
+    "apps/marketing/src/pages/contact.astro a",
 
     "apps/marketing/src/pages/docs.astro a",
     "apps/marketing/src/pages/docs.astro a",
@@ -461,6 +457,9 @@
     "apps/marketing/src/pages/faq.astro a",
     "apps/marketing/src/pages/faq.astro summary",
 
+    "apps/marketing/src/pages/index.astro a",
+    "apps/marketing/src/pages/index.astro a",
+    "apps/marketing/src/pages/index.astro a",
     "apps/marketing/src/pages/index.astro a",
     "apps/marketing/src/pages/index.astro a",
     "apps/marketing/src/pages/index.astro a",

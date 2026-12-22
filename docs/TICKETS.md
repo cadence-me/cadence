@@ -22218,3 +22218,30 @@ Messaging impact: none (no new user-facing copy).
 Rules: reuses existing Hevy inactivity cutoff rule; no new numeric threshold added.
 
 Verification: `npm run verify -- --fast` passed.
+
+---
+
+## Ticket 424: Marketing site redesign: story order, navigation, footer, illustration layers
+
+Status: in progress. December 22, 2026. Follows an audit of the live marketing site and owner choices made the same day.
+
+- **Homepage story order** (`apps/marketing/src/pages/index.astro`): hero with a reader line, the problem, the reader situations, Plan, Record, Adherence, A record worth reasoning about, Yours to keep and to check, Begin with one Behavior. The "How Cadence works" block is removed; its visuals move into the section that makes the same point (`StepVisual.astro`). The imitation Claude and ChatGPT composers are replaced by one example question and answer.
+- **Navigation and footer** (`BaseLayout.astro`, `global.css`): six header links, Log in and one primary action (Start your record) site-wide. The footer has four labelled groups. `llms.txt` and Trust evidence JSON leave the footer; `/docs` still lists both.
+- **Illustration layers** (`HeroArt.astro`, `ClosingArt.astro`, `FooterRule.astro`, `src/scripts/scene.ts`, `src/scripts/scene-motion.ts`): each horse is one image layer, lines and dots are drawn in code, and only small drawn parts move with scroll. Homepage image weight drops from 1,636 KB of PNG to 82 KB of WebP.
+- **New and changed pages**: `/contact` (two channels), `/cadent` rewritten as a short teaser. The earlier Cadent copy and unused images move out of the public folder to `apps/marketing/art/cadent`.
+- **Agent output** (`agent-output.ts`): `/llms.txt` opens with the core sentence instead of "open personal behavior tracker".
+
+| Platform | Impact |
+| --- | --- |
+| Web | Not applicable. |
+| Desktop | Not applicable. The Mac download link and requirement line move from the header to the closing section and footer. |
+| Marketing | All of the above. |
+| Future mobile | Not applicable. |
+
+Messaging impact: `P-112`.
+
+Rules: no numeric rule change.
+
+Open items: the contact address, the setup video for the homepage, the short AI limit line (not adopted), the phone-size hero visual, and the Trust page check results (web app).
+
+Verification: `npm run verify -- --fast` and the marketing build; see the pull request.

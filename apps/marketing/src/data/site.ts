@@ -26,12 +26,29 @@ export const siteConfig = {
 /** Public price statement (docs/NARRATIVE.md, "Price"). Name no figure, tier or limit. */
 export const priceStatement = "Cadence is free during the beta. It will not stay free.";
 
+/** Stated beside the Mac download (apps/desktop/src-tauri/tauri.conf.json minimumSystemVersion, aarch64 build). */
+export const macRequirement = "Cadence for Mac needs macOS 14 or later on a Mac with Apple silicon.";
+
 /**
  * The one limit line beside every AI claim (docs/NARRATIVE.md, "AI and agents").
  * Checked against the production Privacy notice on December 19, 2026.
  */
 export const aiDisclosure =
   "When you turn on AI features in Settings, Daily Brief and Chat send selected tracking information to OpenAI. Each has its own switch, and calendar context needs its own choice. AI clients you connect through MCP can read your tracking records and make changes you confirm. Calendar data, travel data and Daily Brief content are never shared through MCP, and MCP cannot delete anything.";
+
+/** Public contact routes (the Contact page). Kept short on purpose. */
+export const contactChannels = [
+  {
+    purpose: "Questions, bugs and requests",
+    label: "Open an issue on GitHub",
+    href: `${siteConfig.githubUrl}/issues`,
+  },
+  {
+    purpose: "Privacy and private reports",
+    label: "privacy@identityscaffolding.com",
+    href: "mailto:privacy@identityscaffolding.com",
+  },
+] as const;
 
 export const primaryCtas = {
   beginRecord: {

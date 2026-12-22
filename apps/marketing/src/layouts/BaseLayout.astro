@@ -3,9 +3,10 @@ import "@fontsource-variable/ibm-plex-sans/index.css";
 import "@fontsource/ibm-plex-mono/400.css";
 import "@fontsource/ibm-plex-mono/500.css";
 import BrandMarks from "../components/BrandMarks.astro";
+import FooterRule from "../components/FooterRule.astro";
 import RouteJsonLd from "../components/RouteJsonLd.astro";
 import { getCanonicalUrl, type MarketingRoute } from "../data/routes";
-import { primaryCtas, siteConfig } from "../data/site";
+import { priceStatement, primaryCtas, siteConfig } from "../data/site";
 import "../styles/global.css";
 
 type Props = {
@@ -17,6 +18,58 @@ const canonicalUrl = getCanonicalUrl(route.path);
 const markdownUrl = getCanonicalUrl(route.markdownPath);
 const pageTitle = route.path === "/" ? "Cadence · Behavioral remodeling assistant" : `${route.title} | Cadence`;
 const ogImageUrl = getCanonicalUrl("/brand/cadence-logo-512.png");
+const appUrl = siteConfig.cadenceAppUrl;
+
+const headerLinks = [
+  { label: "How it works", href: "/#how-it-works" },
+  { label: "AI clients", href: "/#ai" },
+  { label: "Developers", href: "/developers" },
+  { label: "About", href: "/about" },
+  { label: "FAQ", href: "/faq" },
+  { label: "Cadent", href: "/cadent" },
+];
+
+const footerGroups = [
+  {
+    heading: "Product",
+    links: [
+      { label: "How it works", href: "/#how-it-works" },
+      { label: "AI clients", href: "/#ai" },
+      { label: "FAQ", href: "/faq" },
+      { label: primaryCtas.downloadMac.label, href: primaryCtas.downloadMac.href },
+      { label: primaryCtas.logIn.label, href: primaryCtas.logIn.href },
+    ],
+  },
+  {
+    heading: "Developers",
+    links: [
+      { label: "Developer docs", href: "/developers" },
+      { label: "Quickstarts", href: "/developers/quickstarts" },
+      { label: "Tools reference", href: "/developers/tools" },
+      { label: "BehaviorLog example", href: "/examples" },
+      { label: "For AI agents", href: "/docs" },
+    ],
+  },
+  {
+    heading: "Company",
+    links: [
+      { label: "About", href: "/about" },
+      { label: "Cadent", href: "/cadent" },
+      { label: "Contact", href: "/contact" },
+      { label: "Source on GitHub", href: primaryCtas.viewGithub.href },
+    ],
+  },
+  {
+    heading: "Trust and legal",
+    links: [
+      { label: "Trust", href: siteConfig.trustUrl },
+      { label: "Privacy", href: `${appUrl}/privacy` },
+      { label: "Terms", href: `${appUrl}/terms` },
+    ],
+  },
+];
+
+const isCurrent = (href: string) => !href.includes("#") && (route.path === href || route.path.startsWith(`${href}/`));
 ---
 
 <!doctype html>
@@ -49,12 +102,17 @@ const ogImageUrl = getCanonicalUrl("/brand/cadence-logo-512.png");
           <a class="brand-lockup" href="/" aria-label="Cadence home">
             <BrandMarks />
           </a>
+          <nav class="site-nav" aria-label="Main">
+            {headerLinks.map((link) => (
+              <a href={link.href} aria-current={isCurrent(link.href) ? "page" : undefined}>{link.label}</a>
+            ))}
+          </nav>
           <div class="site-header__nav-area">
-            <a class="button button--primary site-header__download" href={primaryCtas.downloadMac.href}>
-              {primaryCtas.downloadMac.label}
-            </a>
             <a class="site-header__login" href={primaryCtas.logIn.href}>
               {primaryCtas.logIn.label}
+            </a>
+            <a class="button button--primary site-header__download" href={primaryCtas.beginRecord.href}>
+              {primaryCtas.beginRecord.label}
             </a>
           </div>
         </div>
@@ -88,23 +146,28 @@ const ogImageUrl = getCanonicalUrl("/brand/cadence-logo-512.png");
         <slot />
       </main>
       <footer class="site-footer">
+        {route.path !== "/" && <FooterRule />}
         <div class="site-footer__inner">
-          <p>
-            © 2026 Cadence
-          </p>
-          <div class="cta-row" aria-label="Project links">
-            <a class="inline-link" href="/faq">FAQ</a>
-            <a class="inline-link" href="/about">About</a>
-            <a class="inline-link" href="/developers">Developers</a>
-            <a class="inline-link" href={primaryCtas.viewGithub.href}>GitHub</a>
-            <a class="inline-link" href="/llms.txt">llms.txt</a>
+          <div class="site-footer__brand">
+            <a class="brand-lockup" href="/" aria-label="Cadence home">
+              <BrandMarks />
+            </a>
+            <p>Plan the repeating part of a day, record what happened and keep the record.</p>
           </div>
-          <div class="cta-row" aria-label="Trust and legal links">
-            <a class="inline-link" href={siteConfig.trustUrl}>Trust</a>
-            <a class="inline-link" href={siteConfig.trustEvidenceUrl}>Trust evidence JSON</a>
-            <a class="inline-link" href={`${siteConfig.cadenceAppUrl}/privacy`}>Privacy</a>
-            <a class="inline-link" href={`${siteConfig.cadenceAppUrl}/terms`}>Terms</a>
-          </div>
+          {footerGroups.map((group) => (
+            <nav class="site-footer__group" aria-label={group.heading}>
+              <p class="site-footer__heading">{group.heading}</p>
+              <ul>
+                {group.links.map((link) => (
+                  <li><a href={link.href}>{link.label}</a></li>
+                ))}
+              </ul>
+            </nav>
+          ))}
+        </div>
+        <div class="site-footer__base">
+          <p>© 2026 Cadence</p>
+          <p>{priceStatement}</p>
         </div>
       </footer>
     </div>

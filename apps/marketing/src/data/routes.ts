@@ -1,6 +1,6 @@
 import { developerPages } from "./developers";
 import { buildFaqMarkdown } from "./faq";
-import { aiDisclosure, priceStatement, siteConfig } from "./site";
+import { aiDisclosure, contactChannels, macRequirement, priceStatement, siteConfig } from "./site";
 import { exportFormats, statusDefinitions } from "./vocabulary";
 
 export type MarketingRoute = {
@@ -44,22 +44,31 @@ export const marketingRoutes = [
 
 Most of a day repeats. Cadence is a behavioral remodeling assistant: it puts your recurring behaviors and your calendar on one timeline, records what you did, and makes that record available to the AI you already use. ${priceStatement}
 
+## The repeating part of a day leaves no record
+
+A calendar shows meetings and appointments, not what you repeat around them. A checklist keeps a tick and loses the day around it, and it cannot tell skipped from not yet decided. A reminder fires, gets dismissed and writes nothing down.
+
+## Written for a situation, not a status
+
+- You already work with an AI agent, and you have more recurring commitments than attention to track them.
+- You fit your own practice around school runs, meetings and the rest of a family calendar.
+- You train to a plan in Hevy and want the workout to record itself.
+- You follow a protocol, or track yourself, and want a dependable daily record inside your own scheme.
+- You keep a private daily record of what you did, and it should stay yours.
+
 ## Plan the day on one screen
 
-Behaviors, the day's calendar events and the time you need to leave appear together. Google, Outlook and iCloud Calendar connect read-only. Cadence runs on the web and on the Mac, and Cadence for Mac keeps working offline.
+Define a Behavior with a title and a Schedule: daily, every N days, weekly, or monthly, at exact times or time ranges. Categories, descriptions, steps and reminders are optional. Each Schedule produces Occurrences on a today-first Timeline, beside calendar events and leave times. Google, Outlook and iCloud Calendar connect read-only.
 
 Some of the day can happen at once. Mark a Behavior as alongside, and Cadence plans it during something else at the same place, instead of giving it a slot of its own. Alongside items never overlap travel or something happening elsewhere.
 
 ## Record what happened, with little effort
 
-${statusDefinitions.completed} ${statusDefinitions.notCompleted} ${statusDefinitions.unresolved} Prior-day Unresolved Occurrences collect in Needs decision until you decide them. A workout recorded in Hevy can complete a linked Behavior (Hevy Pro, turned on per Behavior).
+${statusDefinitions.completed} ${statusDefinitions.notCompleted} ${statusDefinitions.unresolved} Prior-day Unresolved Occurrences collect in Needs decision until you decide them. Every decision writes an append-only status event. A workout recorded in Hevy can complete a linked Behavior (Hevy Pro, turned on per Behavior).
 
-## How Cadence Works
+## Adherence, defined
 
-1. Define a behavior with a title and a schedule: daily, every N days, weekly, or monthly, at exact times or time ranges. Categories, descriptions, steps and reminders are optional.
-2. Each Schedule produces Occurrences on a today-first timeline, beside calendar events and leave times.
-3. Make a Decision for each Occurrence, with an optional note. Every Decision writes an append-only status event.
-4. Review adherence across 7, 30, or 90 days, then export the full history anytime.
+Adherence is the share of decided Occurrences marked Completed, over the last 7, 30 or 90 days. Unresolved Occurrences are left out of the calculation. Cadence measures adherence. It does not promise to raise it. There are no badges, points or scores. When you rename a Behavior or revise its description, earlier records keep what the Behavior meant at the time.
 
 ## A record worth reasoning about
 
@@ -71,13 +80,13 @@ The record holds what a calendar and a checklist do not: each Behavior beside th
 
 Every change waits for your yes. ${aiDisclosure}
 
-## Adherence, defined
+## Yours to keep, and to check
 
-Adherence is the share of decided Occurrences marked Completed, over the last 7, 30 or 90 days. Unresolved Occurrences are left out of the calculation. Cadence measures adherence. It does not promise to raise it. There are no badges, points or scores.
+Export the complete record as ${exportFormats.join(", ")}. The BehaviorLog bundle keeps definitions, Schedules, Occurrences, every decision and its history, notes and optional timing in plain files. The source is public on GitHub, and the Trust page reports the current results of Cadence's public checks.
 
-## The record leaves with you
+## Begin with one Behavior
 
-Export the complete record as ${exportFormats.join(", ")}. The BehaviorLog bundle keeps definitions, Schedules, Occurrences, every decision and its history, notes and optional timing in plain files.
+Cadence runs in the browser and on the Mac. Cadence for Mac keeps working offline. ${macRequirement}
 
 ## Read First
 
@@ -173,6 +182,23 @@ You choose whether to share exports with an external AI service. Separately, whe
 - ${siteConfig.cadenceAppUrl}/terms is canonical HTML for Terms.
 
 These application-origin pages are not marketing routes and have no marketing Markdown mirrors.
+`,
+  },
+  {
+    routeId: "contact",
+    path: "/contact",
+    markdownPath: "/contact.md",
+    type: "about",
+    title: "Contact",
+    navLabel: "Contact",
+    description: "How to reach Cadence: GitHub issues for questions, bugs and requests, and an email address for privacy and private reports.",
+    lastModified: siteConfig.lastModified,
+    includeInSitemap: true,
+    includeInLlms: true,
+    includeInMarkdownMirror: true,
+    markdown: `# Contact
+
+${contactChannels.map((channel) => `- ${channel.purpose}: [${channel.label}](${channel.href})`).join("\n")}
 `,
   },
   {
