@@ -10,8 +10,9 @@ standard, read account information, and enter the protected app.
 1. At the first keyboard focus, use **Skip to content** to move directly to the
    main content.
 2. Use the **Cadence** brand to return to the marketing homepage.
-3. In the header, use **Cadence** to return home, **Download for Mac** to
-   download the current Apple Silicon preview DMG, or **Log in** to open the Cadence
+3. In the header, use **How it works** or **AI clients** to jump to that part
+   of the homepage, **Developers**, **About**, **FAQ** or **Cadent** to open
+   that page, and **Log in** or **Start your record** to open the Cadence
    sign-in screen.
 4. Use **Start your record** to open the Cadence product entry. Use
    **Read the BehaviorLog specification** to open the BehaviorLog repository.
@@ -20,8 +21,12 @@ standard, read account information, and enter the protected app.
    section or page.
 6. Use **View on GitHub**, **View BehaviorLog repository**, or another named
    repository link to inspect the corresponding public source repository.
-7. The footer provides **FAQ**, **About**, **GitHub**, **llms.txt**, **Trust**,
-   **Trust evidence JSON**, **Privacy**, and **Terms**.
+7. The footer groups links under **Product** (How it works, AI clients, FAQ,
+   Download for Mac, Log in), **Developers** (Developer docs, Quickstarts,
+   Tools reference, BehaviorLog example, For AI agents), **Company** (About,
+   Cadent, Contact, Source on GitHub) and **Trust and legal** (Trust, Privacy,
+   Terms). **Download for Mac** downloads the current Apple silicon DMG, which
+   needs macOS 14 or later.
 
 **Result and persistence:** Page and fragment links change only the current
 location. They do not create a Cadence account or change tracker data. GitHub,

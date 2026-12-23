@@ -162,10 +162,11 @@ Marketing posture:
 - BehaviorLog is the open bundle standard and portability layer Cadence writes
   and reads. It should be explained in the same manner as a technical base
   layer or open package, not as the primary site brand.
-- The header shows the Cadence brand link, a Download for Mac
-  button to the current preview DMG, and Log in. About and FAQ are linked
-  from the footer. Docs and Examples stay available by direct URL,
-  machine-readable mirrors, and in-page content links.
+- The header shows the Cadence brand link, links to How it works, AI clients,
+  Developers, About, FAQ and Cadent, Log in, and a Start your record button.
+  The footer groups every public page under Product, Developers, Company, and
+  Trust and legal, including Docs, Examples and Contact. Download for Mac is a
+  link in the homepage closing section and the footer.
 - `/docs` should grow toward a familiar developer-docs structure: Guides,
   Reference, Examples, Agent policy, and Schema history, while preserving
   Markdown mirrors, route manifests, `llms.txt`, and static HTML.

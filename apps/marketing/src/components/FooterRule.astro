@@ -1,0 +1,31 @@
+---
+// A drawn line pair with three dots above the footer on inner pages. It
+// carries the motif of the homepage closing illustration. It does not move.
+const wave = (f: (x: number) => number) => {
+  let d = "";
+  for (let x = 0; x <= 2000; x += 10) d += `${d ? "L" : "M"}${x} ${f(x).toFixed(1)}`;
+  return d;
+};
+const a = (x: number) => 40 + 22 * Math.sin((x / 520) * 2 * Math.PI);
+const b = (x: number) => 40 - 18 * Math.sin((x / 610) * 2 * Math.PI + 0.9);
+const dots: Array<[number, (x: number) => number, string]> = [[330, a, "blue"], [905, b, "rust"], [1560, a, "blue"]];
+---
+
+<svg class="footer-rule" viewBox="0 0 2000 80" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+  <path class="art-line" d={wave(a)}></path>
+  <path class="art-faint" d={wave(b)}></path>
+</svg>
+<svg class="footer-rule footer-rule--dots" viewBox="0 0 2000 80" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+  {dots.map(([x, f, tone]) => <line class={`footer-rule__dot footer-rule__dot--${tone}`} x1={x} y1={f(x)} x2={x} y2={f(x)} />)}
+</svg>
+
+<style is:global>
+  .footer-rule{display:block;width:100%;height:4rem;background:var(--background)}
+  .footer-rule--dots{margin-block-start:-4rem;background:transparent}
+  .footer-rule .art-line,.footer-rule .art-faint{fill:none;vector-effect:non-scaling-stroke}
+  .footer-rule .art-line{stroke:#7e9bc8;stroke-width:1.2}
+  .footer-rule .art-faint{stroke:#b9c8de;stroke-width:1}
+  .footer-rule__dot{stroke-width:9;stroke-linecap:round;vector-effect:non-scaling-stroke}
+  .footer-rule__dot--blue{stroke:var(--primary)}
+  .footer-rule__dot--rust{stroke:var(--accent)}
+</style>

@@ -1,0 +1,34 @@
+---
+import { getRouteById } from "../data/routes";
+import { contactChannels } from "../data/site";
+import BaseLayout from "../layouts/BaseLayout.astro";
+
+const route = getRouteById("contact");
+---
+
+<BaseLayout route={route}>
+  <section class="page-section" aria-labelledby="contact-title">
+    <div class="page-section__inner contact">
+      <h1 id="contact-title">Contact</h1>
+      <dl class="contact__list">
+        {contactChannels.map((channel) => (
+          <div>
+            <dt>{channel.purpose}</dt>
+            <dd><a class="inline-link" href={channel.href}>{channel.label}</a></dd>
+          </div>
+        ))}
+      </dl>
+    </div>
+  </section>
+</BaseLayout>
+
+<style>
+  .contact{display:grid;gap:2.5rem;padding-block:clamp(4rem,10vw,7rem)}
+  .contact h1{font-size:clamp(2.5rem,5vw,3.25rem);line-height:1.05}
+  .contact__list{display:grid;max-width:44rem;margin:0;border-block-start:1px solid var(--line)}
+  .contact__list>div{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr);gap:.5rem 2rem;align-items:center;min-height:3.5rem;border-block-end:1px solid var(--line);padding-block:.75rem}
+  .contact__list dt{color:var(--muted-readable)}
+  .contact__list dd{margin:0;overflow-wrap:anywhere}
+  .contact__list a{display:inline-flex;min-height:2.75rem;align-items:center}
+  @media(width < 620px){.contact__list>div{grid-template-columns:1fr}}
+</style>
