@@ -4,10 +4,10 @@ import { useState } from "react";
 
 /**
  * Bench mocks for Ticket 388's four approved "before submission" MCP Apps views (D44):
- *   1. Needs decision triage (Ticket 427)
- *   2. Behavior preview and confirm (Ticket 428)
- *   3. Weekly / range adherence review (Ticket 429)
- *   4. Day view v2: day-note edit, Move/Undo and opportunities (Ticket 430)
+ *   1. Needs decision triage (Ticket 434)
+ *   2. Behavior preview and confirm (Ticket 435)
+ *   3. Weekly / range adherence review (Ticket 436)
+ *   4. Day view v2: day-note edit, Move/Undo and opportunities (Ticket 437)
  *
  * /design-system?preview=mcp-candidates&view=needs-decision|behavior-preview|adherence|day-v2&theme=light|dark&host=cadence|claude&layout=phone|desktop
  *
@@ -23,28 +23,28 @@ type Width = "phone" | "desktop";
 
 const CANDIDATES: Record<CandidateId, Readonly<{ ticket: string; label: string; uri: string; prompt: string; scopes: string }>> = {
   "needs-decision": {
-    ticket: "Ticket 427",
+    ticket: "Ticket 434",
     label: "1. Needs decision",
     uri: "ui://cadence/needs-decision/v1.html",
     prompt: "\"What still needs a decision?\"",
     scopes: "cadence.read + cadence.occurrences.write",
   },
   "behavior-preview": {
-    ticket: "Ticket 428",
+    ticket: "Ticket 435",
     label: "2. Behavior preview & create",
     uri: "ui://cadence/behavior-preview/v1.html",
     prompt: "\"Create a daily morning skincare routine with 3 steps at 7:30am\"",
     scopes: "cadence.read + cadence.behaviors.write",
   },
   adherence: {
-    ticket: "Ticket 429",
+    ticket: "Ticket 436",
     label: "3. Adherence review",
     uri: "ui://cadence/adherence/v1.html",
     prompt: "\"How did my week go?\"",
     scopes: "cadence.read only",
   },
   "day-v2": {
-    ticket: "Ticket 430",
+    ticket: "Ticket 437",
     label: "4. Day view v2",
     uri: "ui://cadence/day/v2.html",
     prompt: "\"Show my Cadence day\" (day-note edit, Move/Undo, opportunities)",

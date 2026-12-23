@@ -1,5 +1,6 @@
 import type { LocalImportWritePlan, PortabilityImportRunRow, PortabilitySnapshot, PortabilityNoteRow, PortabilityInterventionRow, PortabilityMappingRow } from "@cadence/core/types/portability-rows";
 import { invoke } from "@tauri-apps/api/core";
+import type { FinishAccountSyncInput } from "@cadence/local-runtime/ports";
 import type { NativeDeliveryProof } from "./native-spike";
 import type {
   Behavior, BehaviorConfigurationEvent, BehaviorDefinitionEvent,
@@ -223,6 +224,10 @@ export async function localDatabaseCommand<T>(command: string, args?: Record<str
   try { return await invoke<T>(command, args); }
   catch (error) { throw error instanceof Error ? error : new Error(String(error)); }
   finally { pendingLocalCommands -= 1; }
+}
+
+export function finishAccountSync(input: FinishAccountSyncInput): Promise<void> {
+  return localDatabaseCommand("auth_finish_sync_journal", input);
 }
 
 // No SQL, arbitrary table names, filesystem paths, or provider credentials cross IPC.

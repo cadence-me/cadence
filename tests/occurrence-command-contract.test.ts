@@ -300,6 +300,27 @@ describe("the Occurrence command contract (Ticket 408, IOS-190c)", () => {
     expect(ledger.size).toBe(1);
   });
 
+  it("rejects mismatched concurrent reuse of an in-flight command id with command_reused instead of inheriting the first caller's failure (Ticket 433)", async () => {
+    let releaseRead!: () => void;
+    const baseLedger = createMemoryOccurrenceCommandLedger();
+    const slowLedger = {
+      read: async (commandId: string) => {
+        await new Promise<void>((resolve) => { releaseRead = resolve; });
+        return baseLedger.read(commandId);
+      },
+      record: baseLedger.record,
+    };
+    const path = localPath(slowLedger);
+    // Caller 1 will fail with status_changed (expectedStatus is "completed", stored is "unresolved").
+    const first = conflictOf(path.mark({ expectedStatus: "completed", nextStatus: "not_completed", commandId: COMMAND }));
+    // Concurrent caller 2 reuses the same commandId with a different request -> immediately command_reused.
+    const second = conflictOf(path.mark({ expectedStatus: "unresolved", nextStatus: "completed", commandId: COMMAND }));
+    await expect(second).resolves.toMatchObject({ code: "command_reused", message: REUSED });
+    releaseRead();
+    await expect(first).resolves.toMatchObject({ code: "status_changed" });
+    expect(stored.writes).toBe(0);
+  });
+
   it("without a command id or a ledger, today's behaviour is unchanged: every call plans against the stored state", async () => {
     const path = localPath(createMemoryOccurrenceCommandLedger());
     await path.mark({ nextStatus: "completed" });

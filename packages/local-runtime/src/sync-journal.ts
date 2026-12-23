@@ -95,14 +95,15 @@ export type SyncJournalPort = Readonly<{
 const rowKey = (row: { kind: string; id: string }) => `${row.kind}:${row.id}`;
 
 export function syncJournalEntry(input: {
-  accountLinkId: string; profileId: string | null; baselineFingerprint: string; outboxHighWater: number;
+  accountLinkId: string; profileId: string | null; baselineFingerprint: string; outboxHighWater: number; idempotencyKey?: string;
   plan: AccountSyncPlan; local: AccountSyncSnapshot; dayNoteCheckpointKeys?: readonly string[]; firstLink?: boolean; createdAt: string;
 }): FullSyncJournalEntry {
   const { plan } = input;
-  if (!plan.idempotencyKey || !plan.fingerprints.merged) throw new Error("The synchronization plan has no stable commit identity.");
+  const idempotencyKey = input.idempotencyKey ?? plan.idempotencyKey;
+  if (!idempotencyKey || !plan.fingerprints.merged) throw new Error("The synchronization plan has no stable commit identity.");
   const written = new Set(plan.localWrites.map(rowKey));
   return {
-    schemaVersion: 2, mode: "full", accountLinkId: input.accountLinkId, profileId: input.profileId, idempotencyKey: plan.idempotencyKey,
+    schemaVersion: 2, mode: "full", accountLinkId: input.accountLinkId, profileId: input.profileId, idempotencyKey,
     mergedFingerprint: plan.fingerprints.merged, baselineFingerprint: input.baselineFingerprint, outboxHighWater: input.outboxHighWater,
     localWrites: plan.localWrites, hostedWrites: plan.hostedWrites, mergedEntities: plan.mergedEntities,
     localRows: input.local.entities.filter((row) => written.has(rowKey(row))),

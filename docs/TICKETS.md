@@ -20780,7 +20780,7 @@ Scope:
 
 - `mcp-acceptance` suites on the local stack and a Vercel preview, as test accounts A and B.
 - Required hosts: Claude web, ChatGPT web, ChatGPT desktop, ChatGPT Mobile (added by D44), Claude Desktop, Claude mobile, VS Code Copilot, Gemini Apps Developer Mode (web) and Gemini Mobile (added by D44; D38 added ChatGPT desktop). Secondary hosts tracked outside the release gate: Cursor and Microsoft 365 Copilot. Claude web and ChatGPT web run in the QA Chrome profile; mobile hosts run on the owner's phone checked against Cadence's records.
-- Views under test: "Cadence day" (Ticket 389 / v2 in Ticket 430) and the pre-submission views split from Ticket 388 (Tickets 427–429).
+- Views under test: "Cadence day" (Ticket 389 / v2 in Ticket 437) and the pre-submission views split from Ticket 388 (Tickets 434–436).
 - Cases per host: a status write, a note save, a parent slot write, a denied approval, an expired grant, a read-only consent, and a reconnect that does not replay a pending write.
 - Each run records the host, client version, connection method and the text fallback.
 - Each step is checked against Cadence's records with `npm run mcp:watch`.
@@ -20925,7 +20925,7 @@ Messaging impact: `P-101`.
 
 ## Ticket 382: Later MCP Apps views
 
-Status: not started (post-submission backlog). Updated December 21, 2026 (D44): Ticket 388 split the four "before submission" views into Tickets 427–430. This ticket now holds the remaining "after submission" views (#5–9 in `docs/qa/2026-12-21-mcp-apps-view-discovery.md`); #10 (Search & history) is marked "not planned" (keep as native chat text).
+Status: not started (post-submission backlog). Updated December 21, 2026 (D44): Ticket 388 split the four "before submission" views into Tickets 434–437. This ticket now holds the remaining "after submission" views (#5–9 in `docs/qa/2026-12-21-mcp-apps-view-discovery.md`); #10 (Search & history) is marked "not planned" (keep as native chat text).
 
 Owner decision: `docs/DECISIONS.md`, 2026-11-25, D36; 2026-11-28, D38; and 2026-12-21, D44. Plan: package I.
 
@@ -20937,7 +20937,7 @@ Scope, one future ticket each (after submission):
 
 - Periods overview & manager (#5).
 - Behavior library & lifecycle manager (#6).
-- Behavior detail & schedule inspector (#7, or unified with Ticket 428's card).
+- Behavior detail & schedule inspector (#7, or unified with Ticket 435's card).
 - Multi-day / week timeline (#8, or date-strip upgrade to Day view).
 - Opportunity picker (#9).
 - Tracked time display in Day view (requires extending `get_timeline` / `show_day` projection).
@@ -21131,7 +21131,7 @@ Messaging impact: none until step 3; step 3 logs an entry.
 
 ## Ticket 388: Discovery: which MCP Apps views come next
 
-Status: complete. Filed November 28, 2026; completed December 21, 2026 (D44). Ranked 10 candidates in `docs/qa/2026-12-21-mcp-apps-view-discovery.md`, recorded the owner's cut line (#1–4 before submission, Cadence visual grammar inside host-aware cards, per-view creation enabled, and ChatGPT Mobile + Gemini Mobile added to Ticket 378) in `docs/DECISIONS.md` (D44), built fixture-only bench mocks at `/design-system?preview=mcp-candidates` (`app/design-system/McpCandidatesBench.tsx`), split Tickets 427–430, and updated Ticket 382 with the remaining post-submission list. No view code shipped to the MCP server from this ticket.
+Status: complete. Filed November 28, 2026; completed December 21, 2026 (D44). Ranked 10 candidates in `docs/qa/2026-12-21-mcp-apps-view-discovery.md`, recorded the owner's cut line (#1–4 before submission, Cadence visual grammar inside host-aware cards, per-view creation enabled, and ChatGPT Mobile + Gemini Mobile added to Ticket 378) in `docs/DECISIONS.md` (D44), built fixture-only bench mocks at `/design-system?preview=mcp-candidates` (`app/design-system/McpCandidatesBench.tsx`), split Tickets 434–437, and updated Ticket 382 with the remaining post-submission list. No view code shipped to the MCP server from this ticket.
 
 Owner decision: `docs/DECISIONS.md`, 2026-11-28, D38. Plan: `docs/plans/2026-11-25-mcp-apps-expansion.md`, package J.
 
@@ -22221,7 +22221,7 @@ Verification: `npm run verify -- --fast` passed.
 
 ---
 
-## Ticket 427: MCP Apps view — Needs decision triage
+## Ticket 434: MCP Apps view — Needs decision triage
 
 Status: not started. Split from Ticket 388 on December 21, 2026 (D44).
 
@@ -22254,7 +22254,7 @@ Messaging impact: none until Ticket 380 / Ticket 246.
 
 ---
 
-## Ticket 428: MCP Apps view — Behavior preview and create/edit confirm
+## Ticket 435: MCP Apps view — Behavior preview and create/edit confirm
 
 Status: not started. Split from Ticket 388 on December 21, 2026 (D44).
 
@@ -22287,7 +22287,7 @@ Messaging impact: none until Ticket 380 / Ticket 246.
 
 ---
 
-## Ticket 429: MCP Apps view — Weekly and range adherence review
+## Ticket 436: MCP Apps view — Weekly and range adherence review
 
 Status: not started. Split from Ticket 388 on December 21, 2026 (D44).
 
@@ -22319,7 +22319,7 @@ Messaging impact: none until Ticket 380 / Ticket 246.
 
 ---
 
-## Ticket 430: MCP Apps view — Day view v2 controls (day-note edit, Move/Undo, opportunities)
+## Ticket 437: MCP Apps view — Day view v2 controls (day-note edit, Move/Undo, opportunities)
 
 Status: not started. Split from Ticket 388 on December 21, 2026 (D44).
 
@@ -22371,3 +22371,147 @@ Messaging impact: none (validation error string returned only on rejected API pa
 Rules: no numeric product-data threshold added (rate-limiter memory cap is operational, not product-data decision logic).
 
 Verification: `npm run verify -- --fast` passed, including `tests/security-hardening.test.ts`.
+
+---
+
+## Ticket 428: Full-sync per-attempt idempotency key and receipt recovery
+
+Status: complete in source. December 23, 2026. Fixes permanent receipt collisions and false historical-receipt recovery during full account synchronization when synced records return to an earlier state (`A -> B -> A -> B`):
+
+- **Per-attempt full-sync key** (`packages/local-runtime/src/account-sync.ts`, `packages/local-runtime/src/sync-journal.ts`, `packages/local-runtime/src/first-link.ts`): keeps `resolveAccountSync` pure and deterministic while minting a per-attempt 64-hex `idempotencyKey` (`sha256("attempt:" + plan.idempotencyKey + ":" + crypto.randomId())`) inside `applyHostedAccountSync` across automatic full rounds, reviewed conflict syncs, first link, and day-note checkpoints. Persists that attempt key in the sync journal or staged day-note checkpoint before calling `apply_account_sync_plan`, passes it to `completeAccountSync` / `applyFirstLinkAccountSync`, and clears only that attempt's journal entry on completion.
+- **Definite hosted refusal cleanup** (`packages/local-runtime/src/account-sync.ts`, `packages/local-runtime/src/account-sync-delta.ts`): clears the attempt's full-sync journal entry immediately when `apply_account_sync_plan` fails with a definite hosted refusal (a server-returned error code whose transaction rolled back), and ensures `TypeError` transport failures are never classified as definite refusals.
+- **Wire compatibility & documentation** (`docs/DESKTOP_DATA_MODEL.md`): stays within the existing 64-hex key format and contract 15 with no SQL migration and full compatibility with older Mac clients and pre-upgrade journal entries.
+
+| Platform | Impact |
+| --- | --- |
+| Web | No hosted code or SQL migration required (`apply_account_sync_plan` already accepts any 64-hex key). |
+| Desktop | Eliminates full-sync receipt collisions and false historical-receipt recovery on Cadence for Mac across automatic full syncs, reviewed syncs, first link, and day-note checkpoints. |
+| Marketing | Not applicable. |
+| Future mobile | Shared via `@cadence/local-runtime`, so the future iOS host inherits per-attempt full-sync identity and refusal cleanup automatically. |
+
+Messaging impact: none (no user-facing copy changes).
+
+Rules: no numeric product-data threshold added.
+
+Verification: `npm run core:check` and `npm run verify` passed, including regression tests in `tests/local-runtime-sync-journal.test.ts`, `tests/desktop-account-sync-adapter.test.ts`, and `tests/desktop-sync-loop.test.ts`.
+
+---
+
+## Ticket 429: Fence reminder worker completions on status and claim token
+
+Status: complete in source. December 23, 2026. Prevents slow or superseded reminder workers from overwriting terminal `sent` (and wiping `sent_at`), `cancelled`, or newly reclaimed deliveries, and aligns cancelled-delivery reactivation with the unclaimed-only rule:
+
+- **Fenced worker completions** (`lib/db/reminderDeliveries.repo.ts`, `lib/services/reminder.service.ts`): `markReminderDeliverySent`, `markReminderDeliveryFailed`, and `cancelPendingReminderDeliveryById` now share a fenced update requiring `status = 'pending'` and `processing_started_at = input.processingStartedAt` for both email and browser push workers (mirroring `lib/db/leave-reminders.repo.ts`). Workers treat unmatched failure/cancellation updates as `skipped` instead of miscounting `failed`/`cancelled`.
+- **Unclaimed-only reactivation** (`packages/core/src/resolvers/reminder.resolver.ts`, `lib/db/reminderDeliveries.repo.ts`): both `resolveReminderDeliveryReconciliation` and `reactivateCancelledReminderDeliveriesById` now require `processing_started_at IS NULL`, matching the before-update database trigger and `docs/DATA_MODEL.md`.
+- **Specification update** (`docs/DATA_MODEL.md`): records worker completion fencing and unclaimed-only reactivation under `### reminder_deliveries`.
+
+| Platform | Impact |
+| --- | --- |
+| Web | Protects hosted email and browser push reminder workers and owner-scoped reconciliation writes against stale-worker overwrites. |
+| Desktop | Shares `@cadence/core/resolvers/reminder.resolver.ts`; hosted reminder workers protect synced reminder delivery state. |
+| Marketing | Not applicable. |
+| Future mobile | Shares `@cadence/core/resolvers/reminder.resolver.ts` and hosted reminder worker state transitions. |
+
+Messaging impact: none (no user-facing copy changes).
+
+Rules: no numeric product-data threshold added.
+
+Verification: `npm run verify` passed, including updated and new fencing tests in `tests/reminder-deliveries.repo.test.ts`, `tests/reminder.service.test.ts`, and `tests/reminder.resolver.test.ts`.
+
+---
+
+## Ticket 430: Atomic full-sync local finish
+
+Status: complete in source. P0. December 23, 2026.
+
+A crash could leave a downloaded Beta visible with an Alpha baseline. Recovery could then undo
+a person's edit back to Alpha. Automatic full sync, reviewed answers and durable recovery now
+commit local writes and baseline metadata together. Both SQLite completion commands clear
+only the matching journal key. Recovery uses the lost-reply baseline only for a changed write
+target. Storage failures leave the entry available for retry.
+
+| Platform | Impact |
+| --- | --- |
+| Web | No hosted changes. Account sync stays at contract 15. |
+| Desktop | Mac uses one SQLite transaction for full-sync completion. Schema stays at 35. |
+| Marketing | No impact. |
+| Future mobile | The shared Rust store exposes the command through the C ABI. Hosts opt in through `finishAccountSync`. |
+
+Messaging impact: none. Existing conflict review and error messages apply.
+
+Rules: no numeric product-data threshold changed.
+
+Verification: `npm run core:check`, `npm run desktop:native:test`, `npm run desktop:contract:test` and `npm run verify` passed.
+The native suite passed 257 tests. The contract suite passed 115 and skipped one optional private database test.
+Tests cover rollback, matching-key cleanup, lost replies, conflicting edits and storage failures.
+
+---
+
+## Ticket 431: Harden SyncCoordinator lifecycle and sync-loop empty-review fallback
+
+Status: complete in source. December 23, 2026. Fixes concurrency and lifecycle races in `SyncCoordinator`, manual Disconnect on Mac, and `runAccountSyncRound`:
+
+- **Session-generation fencing & waiter draining** (`packages/local-runtime/src/sync-coordinator.ts`): adds a `sessionGeneration` incremented on `stop()` so in-flight sync rounds and review answers cannot republish status, trigger callbacks, or arm retry timers after `stop()`. Drains queued `waiters` whenever `stop()` runs or a follow-up `sync()` is suppressed (`loop: null` or open `firstLink` review).
+- **Review answer re-entrancy & staleness guard** (`packages/local-runtime/src/sync-coordinator.ts`): ignores concurrent re-entrant `answer()` calls while `reviewAnswering` is active, and re-reads/revalidates `this.state.review` after awaiting any in-flight `syncRound` so decisions for a closed or replaced review are never submitted.
+- **Manual Disconnect & suppressed follow-up wiring** (`apps/desktop/src/product.tsx`): calls `syncCoordinator.stop()` when starting and completing manual Disconnect, and lets the sync-request effect invoke `syncAccount()` even when `syncReady` flips false so queued waiters drain as `offline` without touching `revoked` or `firstLink` state.
+- **No empty conflict review** (`packages/local-runtime/src/sync-loop.ts`): when a conflict clears twice between `synchronize()` and `plan()`, `runAccountSyncRound` returns a retryable failure instead of `{ state: "conflict", count: 0 }` with an empty review.
+
+| Platform | Impact |
+| --- | --- |
+| Web | No runtime impact. |
+| Desktop | Eliminates hung sync waiters, post-disconnect retry/status leaks, duplicate/stale conflict answers, and empty conflict reviews on Cadence for Mac. |
+| Marketing | Not applicable. |
+| Future mobile | Shared via `@cadence/local-runtime`, so the future iOS host inherits all `SyncCoordinator` and `sync-loop` lifecycle fixes. |
+
+Messaging impact: none (reuses existing sync failure messages).
+
+Rules: no numeric product-data threshold added.
+
+Verification: `npm run core:check` and `npm run verify` passed, including regression tests in `tests/local-runtime-sync-coordinator.test.ts` and `tests/desktop-sync-loop.test.ts`.
+
+---
+
+## Ticket 432: Harden desktop calendar and connector refresh coordination
+
+Status: complete in source. December 23, 2026. Fixes cache-clear and refresh-coalescing races in `DesktopCalendarCoordinator`, `DesktopConnectorSnapshots`, and `DesktopCalendarCache`:
+
+- **Clear & identity-checked cleanup** (`apps/desktop/src/calendar/coordinator.ts`): `clear()` now clears `running` in addition to incrementing `epoch`, `.finally()` deletes `key` only when the map still holds that exact refresh entry, and `read()` checks `epoch` before returning cached snapshots.
+- **In-place upgrade for overlapping `manual`/`open` refreshes** (`apps/desktop/src/calendar/coordinator.ts`, `apps/desktop/src/calendar/connector-coordinator.ts`): tracks `{ promise, forceNetwork, upgradable }` per key so a `manual` (Google Calendar) or `manual`/`open` (connectors) refresh overlapping an in-flight cache read upgrades that refresh to hit the network without launching a competing native `begin` call.
+- **Post-`begin` epoch checks & stale validation-clear guards** (`apps/desktop/src/calendar/coordinator.ts`, `apps/desktop/src/calendar/connector-coordinator.ts`, `apps/desktop/src/calendar/cache.ts`): checks `epoch` immediately after `await cache.begin(...)` before firing network calls, and fences validation-failure `cache.clear()` calls on `epoch` / `clearGeneration` so a stale read cannot wipe a newer cache.
+
+| Platform | Impact |
+| --- | --- |
+| Web | No runtime impact. |
+| Desktop | Fixes Google Calendar, Outlook, iCloud, and Hevy refresh coordination races on Cadence for Mac without native/Rust changes. |
+| Marketing | Not applicable. |
+| Future mobile | No impact. |
+
+Messaging impact: none.
+
+Rules: no numeric product-data threshold added.
+
+Verification: `npm run verify` passed, including regression tests in `tests/desktop-calendar.test.ts`.
+
+---
+
+## Ticket 433: Hardening bundle for occurrence command ledger, user read cache, and desktop updater
+
+Status: complete in source. December 23, 2026. Fixes three low-severity concurrency/cleanup edge cases uncovered during model checking:
+
+- **Occurrence command ledger concurrent identity check** (`packages/core/src/services/occurrence.service.ts`): `inFlight` now tracks `{ operation, requestFingerprint, promise }` per `commandId` and immediately rejects mismatched concurrent reuse with `OccurrenceCommandConflict("command_reused")` instead of letting the second caller inherit the first caller's failure.
+- **User read cache detached-slot guards** (`lib/cache/user-read-cache.ts`): guards error cleanup, `pruneCache`, and entry writes in `readUserReadThroughCache` with `cache.get(key) === slot` so a load detached by `clearUserReadCache()` can neither evict a fresh post-clear entry nor prune live entries at capacity.
+- **Desktop updater post-`stop()` snooze timer guard** (`apps/desktop/src/desktop-updater.ts`): tracks `stopped` across `start()`/`stop()` so an in-flight `check()` or `download()` publishing a snoozed candidate after `stop()` never arms a leaked `snoozeTimer`.
+
+| Platform | Impact |
+| --- | --- |
+| Web | Protects `readUserReadThroughCache` against detached-slot eviction/pruning and hardens shared `@cadence/core` occurrence command reuse. |
+| Desktop | Shares `@cadence/core` occurrence command ledger hardening and prevents post-`stop()` snooze timer leaks in Cadence for Mac. |
+| Marketing | Not applicable. |
+| Future mobile | Shares `@cadence/core` occurrence command ledger hardening. |
+
+Messaging impact: none.
+
+Rules: no numeric product-data threshold added.
+
+Verification: `npm run core:check` and `npm run verify` passed, including regression tests in `tests/occurrence-command-contract.test.ts`, `tests/user-read-cache.test.ts`, and `tests/desktop-updater.test.ts`.
+
