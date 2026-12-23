@@ -110,6 +110,14 @@ Check the cited entry before acting on a row.
 
 Stored `{ operation, requestFingerprint, promise }` in `packages/core/src/services/occurrence.service.ts` `inFlight` to reject mismatched concurrent `commandId` reuse immediately with `command_reused`, guarded `cache.delete`/`pruneCache`/write in `lib/cache/user-read-cache.ts` with `cache.get(key) === slot`, and guarded `snoozeTimer` scheduling in `apps/desktop/src/desktop-updater.ts` against stopped state. Verified with `npm run core:check` and `npm run verify`.
 
+## Ticket 432 complete in source: Harden desktop calendar and connector refresh coordination — December 23, 2026
+
+Cleared `running` on `clear()`, identity-checked `.finally()`, guarded `read()`, upgraded overlapping `manual`/`open` cache-read refreshes in place without competing native `begin` calls, added post-`begin` epoch checks, and fenced stale validation cache clears across `apps/desktop/src/calendar/coordinator.ts`, `connector-coordinator.ts`, and `cache.ts`. Verified with `npm run verify`.
+
+## Ticket 431 complete in source: Harden SyncCoordinator lifecycle and sync-loop empty-review fallback — December 23, 2026
+
+Added `sessionGeneration` fencing on `stop()`, preserved underlying-operation serialization across `stop()`, drained waiters on stop/suppressed follow-ups, guarded `answer()` re-entrancy and post-round review revalidation in `packages/local-runtime/src/sync-coordinator.ts`, wired manual Disconnect and sync-request cleanup in `apps/desktop/src/product.tsx`, and replaced `runAccountSyncRound`'s empty-review fallback with a retryable failure in `packages/local-runtime/src/sync-loop.ts`. Verified with `npm run core:check` and `npm run verify`.
+
 ## Ticket 429 complete in source: Fence reminder worker completions on status and claim token — December 23, 2026
 
 Fenced `markReminderDeliverySent`, `markReminderDeliveryFailed`, and `cancelPendingReminderDeliveryById` on `status = 'pending'` and the claimed `processing_started_at` token across email and browser push workers (`lib/db/reminderDeliveries.repo.ts`, `lib/services/reminder.service.ts`), aligned unclaimed-only reactivation in `packages/core/src/resolvers/reminder.resolver.ts` and `reactivateCancelledReminderDeliveriesById`, and updated `docs/DATA_MODEL.md`. Verified with `npm run verify`.

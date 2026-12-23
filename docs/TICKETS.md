@@ -22290,6 +22290,53 @@ Verification: `npm run verify` passed, including updated and new fencing tests i
 
 ---
 
+## Ticket 431: Harden SyncCoordinator lifecycle and sync-loop empty-review fallback
+
+Status: complete in source. December 23, 2026. Fixes concurrency and lifecycle races in `SyncCoordinator`, manual Disconnect on Mac, and `runAccountSyncRound`:
+
+- **Session-generation fencing & waiter draining** (`packages/local-runtime/src/sync-coordinator.ts`): adds a `sessionGeneration` incremented on `stop()` so in-flight sync rounds and review answers cannot republish status, trigger callbacks, or arm retry timers after `stop()`. Drains queued `waiters` whenever `stop()` runs or a follow-up `sync()` is suppressed (`loop: null` or open `firstLink` review).
+- **Review answer re-entrancy & staleness guard** (`packages/local-runtime/src/sync-coordinator.ts`): ignores concurrent re-entrant `answer()` calls while `reviewAnswering` is active, and re-reads/revalidates `this.state.review` after awaiting any in-flight `syncRound` so decisions for a closed or replaced review are never submitted.
+- **Manual Disconnect & suppressed follow-up wiring** (`apps/desktop/src/product.tsx`): calls `syncCoordinator.stop()` when starting and completing manual Disconnect, and lets the sync-request effect invoke `syncAccount()` even when `syncReady` flips false so queued waiters drain as `offline` without touching `revoked` or `firstLink` state.
+- **No empty conflict review** (`packages/local-runtime/src/sync-loop.ts`): when a conflict clears twice between `synchronize()` and `plan()`, `runAccountSyncRound` returns a retryable failure instead of `{ state: "conflict", count: 0 }` with an empty review.
+
+| Platform | Impact |
+| --- | --- |
+| Web | No runtime impact. |
+| Desktop | Eliminates hung sync waiters, post-disconnect retry/status leaks, duplicate/stale conflict answers, and empty conflict reviews on Cadence for Mac. |
+| Marketing | Not applicable. |
+| Future mobile | Shared via `@cadence/local-runtime`, so the future iOS host inherits all `SyncCoordinator` and `sync-loop` lifecycle fixes. |
+
+Messaging impact: none (reuses existing sync failure messages).
+
+Rules: no numeric product-data threshold added.
+
+Verification: `npm run core:check` and `npm run verify` passed, including regression tests in `tests/local-runtime-sync-coordinator.test.ts` and `tests/desktop-sync-loop.test.ts`.
+
+---
+
+## Ticket 432: Harden desktop calendar and connector refresh coordination
+
+Status: complete in source. December 23, 2026. Fixes cache-clear and refresh-coalescing races in `DesktopCalendarCoordinator`, `DesktopConnectorSnapshots`, and `DesktopCalendarCache`:
+
+- **Clear & identity-checked cleanup** (`apps/desktop/src/calendar/coordinator.ts`): `clear()` now clears `running` in addition to incrementing `epoch`, `.finally()` deletes `key` only when the map still holds that exact refresh entry, and `read()` checks `epoch` before returning cached snapshots.
+- **In-place upgrade for overlapping `manual`/`open` refreshes** (`apps/desktop/src/calendar/coordinator.ts`, `apps/desktop/src/calendar/connector-coordinator.ts`): tracks `{ promise, forceNetwork, upgradable }` per key so a `manual` (Google Calendar) or `manual`/`open` (connectors) refresh overlapping an in-flight cache read upgrades that refresh to hit the network without launching a competing native `begin` call.
+- **Post-`begin` epoch checks & stale validation-clear guards** (`apps/desktop/src/calendar/coordinator.ts`, `apps/desktop/src/calendar/connector-coordinator.ts`, `apps/desktop/src/calendar/cache.ts`): checks `epoch` immediately after `await cache.begin(...)` before firing network calls, and fences validation-failure `cache.clear()` calls on `epoch` / `clearGeneration` so a stale read cannot wipe a newer cache.
+
+| Platform | Impact |
+| --- | --- |
+| Web | No runtime impact. |
+| Desktop | Fixes Google Calendar, Outlook, iCloud, and Hevy refresh coordination races on Cadence for Mac without native/Rust changes. |
+| Marketing | Not applicable. |
+| Future mobile | No impact. |
+
+Messaging impact: none.
+
+Rules: no numeric product-data threshold added.
+
+Verification: `npm run verify` passed, including regression tests in `tests/desktop-calendar.test.ts`.
+
+---
+
 ## Ticket 433: Hardening bundle for occurrence command ledger, user read cache, and desktop updater
 
 Status: complete in source. December 23, 2026. Fixes three low-severity concurrency/cleanup edge cases uncovered during model checking:
@@ -22310,5 +22357,4 @@ Messaging impact: none.
 Rules: no numeric product-data threshold added.
 
 Verification: `npm run core:check` and `npm run verify` passed, including regression tests in `tests/occurrence-command-contract.test.ts`, `tests/user-read-cache.test.ts`, and `tests/desktop-updater.test.ts`.
-
 

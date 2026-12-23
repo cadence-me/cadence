@@ -21,9 +21,11 @@ export type CurrentCalendarCacheQuery = Readonly<Pick<CalendarCacheRequest,
 type Invoke = <T>(command: string, args?: Record<string, unknown>) => Promise<T>;
 
 export class DesktopCalendarCache {
+  private clearGeneration = 0;
   constructor(private readonly call: Invoke = invoke) {}
 
   async read(request: CalendarCacheRequest): Promise<ExternalEventSnapshotV1 | null> {
+    const generation = this.clearGeneration;
     const json = await this.call<string | null>("calendar_cache_read", { request });
     if (!json) return null;
     try {
@@ -31,12 +33,13 @@ export class DesktopCalendarCache {
       assertSnapshotMatches(snapshot, request);
       return snapshot;
     } catch (error) {
-      await this.clear();
+      if (generation === this.clearGeneration) await this.clear();
       throw error;
     }
   }
 
   async readCurrent(query: CurrentCalendarCacheQuery): Promise<{ request: CalendarCacheRequest; snapshot: ExternalEventSnapshotV1 } | null> {
+    const generation = this.clearGeneration;
     const stored = await this.call<{ request: CalendarCacheRequest; snapshotJson: string } | null>("calendar_cache_read_current", query);
     if (!stored) return null;
     try {
@@ -44,7 +47,7 @@ export class DesktopCalendarCache {
       assertSnapshotMatches(snapshot, stored.request);
       return { request: stored.request, snapshot };
     } catch (error) {
-      await this.clear();
+      if (generation === this.clearGeneration) await this.clear();
       throw error;
     }
   }
@@ -57,11 +60,15 @@ export class DesktopCalendarCache {
     const snapshot = validateExternalEventSnapshot(value);
     assertSnapshotMatches(snapshot, request);
     if (snapshot.completeness !== "complete") throw new Error("An incomplete Calendar refresh cannot replace the cache.");
+    this.clearGeneration += 1;
     await this.call("calendar_cache_replace", { request, requestId, snapshotJson: JSON.stringify(snapshot) });
     return snapshot;
   }
 
-  clear(): Promise<void> { return this.call("calendar_cache_clear"); }
+  clear(): Promise<void> {
+    this.clearGeneration += 1;
+    return this.call("calendar_cache_clear");
+  }
 }
 
 export function assertSnapshotMatches(snapshot: ExternalEventSnapshotV1, request: CalendarCacheRequest): void {
