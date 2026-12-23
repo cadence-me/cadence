@@ -317,16 +317,18 @@ From B 13. These follow the organization upgrade.
 - [ ] Account deletion and Apple notifications (Ticket 404, L-025): set
       `APPLE_SIGN_IN_NATIVE_CLIENT_ID` and `_SECRET`, add the iPhone bundle ID
       to `APPLE_SIGN_IN_NOTIFICATION_AUDIENCES`, register
-      `/api/auth/apple-notifications` with Apple, and approve the push of
-      migration `20261210174800_apple_sign_in_notification_receipts.sql`.
+      `/api/auth/apple-notifications` with Apple. The notification migration
+      `20261210174800_apple_sign_in_notification_receipts.sql` and its
+      `service_role` grants were approved and pushed on December 19, 2026
+      (`docs/DECISIONS.md`, 2026-12-19).
 - [ ] Associated domains for Universal Links and the Google callback: set
       `APPLE_IOS_TEAM_ID` and `APPLE_IOS_BUNDLE_ID` in the application project and
       redeploy. The route is built and answers 404 until then (Ticket 409). Apple's CDN
       can take up to 24 hours to fetch changes. Smart App Banner on web after release.
 - [ ] APNs key for Live Activities: create it, save it in the Cadence Agents vault as
       `apns-auth-key`, and set `APPLE_APNS_KEY_ID`, `APPLE_APNS_PRIVATE_KEY` and
-      `APPLE_APNS_ENVIRONMENT` (`docs/OPERATIONS.md`, "iPhone push and associated
-      domains").
+      `APPLE_APNS_ENVIRONMENT`, which stays explicitly required with no fallback
+      (D42 item 9; `docs/OPERATIONS.md`, "iPhone push and associated domains").
 - [ ] iOS Calendar callback under the Google project that Ticket 187 uses.
 
 ## 9. Mapping to steps
