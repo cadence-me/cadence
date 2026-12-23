@@ -22241,3 +22241,27 @@ Messaging impact: none (validation error string returned only on rejected API pa
 Rules: no numeric product-data threshold added (rate-limiter memory cap is operational, not product-data decision logic).
 
 Verification: `npm run verify -- --fast` passed, including `tests/security-hardening.test.ts`.
+
+---
+
+## Ticket 428: Full-sync per-attempt idempotency key and receipt recovery
+
+Status: complete in source. December 23, 2026. Fixes permanent receipt collisions and false historical-receipt recovery during full account synchronization when synced records return to an earlier state (`A -> B -> A -> B`):
+
+- **Per-attempt full-sync key** (`packages/local-runtime/src/account-sync.ts`, `packages/local-runtime/src/sync-journal.ts`, `packages/local-runtime/src/first-link.ts`): keeps `resolveAccountSync` pure and deterministic while minting a per-attempt 64-hex `idempotencyKey` (`sha256("attempt:" + plan.idempotencyKey + ":" + crypto.randomId())`) inside `applyHostedAccountSync` across automatic full rounds, reviewed conflict syncs, first link, and day-note checkpoints. Persists that attempt key in the sync journal or staged day-note checkpoint before calling `apply_account_sync_plan`, passes it to `completeAccountSync` / `applyFirstLinkAccountSync`, and clears only that attempt's journal entry on completion.
+- **Definite hosted refusal cleanup** (`packages/local-runtime/src/account-sync.ts`, `packages/local-runtime/src/account-sync-delta.ts`): clears the attempt's full-sync journal entry immediately when `apply_account_sync_plan` fails with a definite hosted refusal (a server-returned error code whose transaction rolled back), and ensures `TypeError` transport failures are never classified as definite refusals.
+- **Wire compatibility & documentation** (`docs/DESKTOP_DATA_MODEL.md`): stays within the existing 64-hex key format and contract 15 with no SQL migration and full compatibility with older Mac clients and pre-upgrade journal entries.
+
+| Platform | Impact |
+| --- | --- |
+| Web | No hosted code or SQL migration required (`apply_account_sync_plan` already accepts any 64-hex key). |
+| Desktop | Eliminates full-sync receipt collisions and false historical-receipt recovery on Cadence for Mac across automatic full syncs, reviewed syncs, first link, and day-note checkpoints. |
+| Marketing | Not applicable. |
+| Future mobile | Shared via `@cadence/local-runtime`, so the future iOS host inherits per-attempt full-sync identity and refusal cleanup automatically. |
+
+Messaging impact: none (no user-facing copy changes).
+
+Rules: no numeric product-data threshold added.
+
+Verification: `npm run core:check` and `npm run verify` passed, including regression tests in `tests/local-runtime-sync-journal.test.ts`, `tests/desktop-account-sync-adapter.test.ts`, and `tests/desktop-sync-loop.test.ts`.
+
