@@ -1,0 +1,53 @@
+---
+// Section drawings. Each scene is one still image of the horse plus optional
+// parts drawn in code on top. Only the code-drawn parts move on scroll
+// (scripts/scene-motion.ts sets --p from 0 to 1). The pictures are decorative.
+interface Props {
+  scene: "repeating-days" | "resting" | "day-ruler" | "one-decision" | "bars" | "pattern" | "open-gate";
+  tone?: "light" | "ink";
+}
+const { scene, tone = "light" } = Astro.props;
+
+const line = "#5f7fb3";
+const rust = "#d9683a";
+const cover = (x: number, y: number, w: number, h: number) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="#fff"/>`;
+const ticks = Array.from({ length: 14 }, (_, i) => `M${560 + i * 72},664 v16`).join(" ");
+const stars = [[962, 234], [988, 144], [1094, 182], [1066, 264], [1178, 164], [1202, 104], [1294, 34], [1340, 246]];
+
+// box: the part of the 1536 x 1024 source drawing that the image file holds.
+const scenes = {
+  "repeating-days": { box: [48, 238, 1483, 485], parts: "" },
+  resting: { box: [37, 80, 1410, 838], parts: "" },
+  bars: { box: [25, 87, 1499, 808], parts: "" },
+  "open-gate": { box: [18, 123, 1496, 730], parts: "" },
+  "day-ruler": {
+    box: [0, 250, 1536, 490],
+    parts: `${cover(500, 650, 1036, 50)}<path class="scene-draw" pathLength="1" d="M490,672 H1500 ${ticks}" fill="none" stroke="${line}" stroke-width="2.5"/><circle class="scene-slide" style="--d:1010px" cx="490" cy="672" r="10" fill="${rust}"/>`,
+  },
+  "one-decision": {
+    box: [99, 140, 1305, 726],
+    parts: `${cover(1165, 792, 50, 50)}<circle class="scene-drop" cx="1190" cy="816" r="11" fill="${rust}"/>`,
+  },
+  pattern: {
+    box: [60, 0, 1340, 960],
+    parts: `${cover(930, 10, 450, 285)}<path class="scene-draw" pathLength="1" d="M962,234 L988,144 L1094,182 L1066,264 Z M1094,182 L1178,164 L1202,104 L1294,34 M1178,164 L1340,246" fill="none" stroke="${line}" stroke-width="2"/>${stars.map(([x, y]) => `<circle cx="${x}" cy="${y}" r="7" fill="${line}"/>`).join("")}`,
+  },
+} as const;
+const { box, parts } = scenes[scene];
+---
+
+<div class:list={["scene-art", `scene-art--${tone}`]} style={`aspect-ratio:${box[2]}/${box[3]}`} aria-hidden="true" data-scene>
+  <img src={`/brand/scenes/${scene}.webp`} alt="" width={box[2]} height={box[3]} loading="lazy" decoding="async" />
+  {parts && <svg viewBox={box.join(" ")} set:html={parts} />}
+</div>
+
+<style is:global>
+  .scene-art{position:relative;width:100%;max-width:27rem;mix-blend-mode:multiply;--p:1}
+  .scene-art img,.scene-art svg{position:absolute;inset:0;display:block;width:100%;height:100%}
+  .scene-art--ink{mix-blend-mode:screen;filter:invert(1) hue-rotate(180deg);opacity:.9}
+  .scene-head>.scene-art,.keep-col>.scene-art{justify-self:end}.stack>.scene-art{margin-block-start:1.5rem}
+  @media(width < 820px){.scene-head>.scene-art,.keep-col>.scene-art{justify-self:start}}
+  .scene-draw{stroke-dasharray:1;stroke-dashoffset:calc(1 - var(--p))}
+  .scene-slide{transform:translateX(calc(var(--p) * var(--d)))}
+  .scene-drop{transform:translateY(calc((1 - var(--p)) * -150px));opacity:var(--p)}
+</style>

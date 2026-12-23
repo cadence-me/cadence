@@ -22229,6 +22229,7 @@ Status: in progress. December 22, 2026. Follows an audit of the live marketing s
 - **Navigation and footer** (`BaseLayout.astro`, `global.css`): six header links, Log in and one primary action (Start your record) site-wide. The footer has four labelled groups. `llms.txt` and Trust evidence JSON leave the footer; `/docs` still lists both.
 - **Illustration layers** (`HeroArt.astro`, `ClosingArt.astro`, `FooterRule.astro`, `src/scripts/scene.ts`, `src/scripts/scene-motion.ts`): each horse is one image layer, lines and dots are drawn in code, and only small drawn parts move with scroll. Homepage image weight drops from 1,636 KB of PNG to 82 KB of WebP.
 - **New and changed pages**: `/contact` (three channels), `/cadent` rewritten as a short teaser. The earlier Cadent copy and unused images move out of the public folder to `apps/marketing/art/cadent`.
+- **Section drawings**: seven homepage sections carry one pencil drawing each (`SceneArt.astro`, images in `public/brand/scenes`). The owner chose them from a variant study on 2026-12-22. The drawings came from an image model with the running horse as the style reference; moving lines and dots are drawn in code. Working pass, to be revisited as the copy is cut.
 - **Agent output** (`agent-output.ts`): `/llms.txt` opens with the core sentence instead of "open personal behavior tracker".
 
 | Platform | Impact |
