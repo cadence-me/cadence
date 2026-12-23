@@ -123,8 +123,12 @@ export async function runAccountSyncRound<Inputs>(operations: AccountSyncLoopOpe
       const failure = syncFailureStatus(error);
       return { status: failure, review: failure.state === "deleted" ? null : undefined };
     }
-    // The conflict cleared between the two reads: sync again, once.
-    if (!planned.plan.conflicts.length && attempt === 0) continue;
+    // The conflict cleared between the two reads: sync again, once. If it clears twice, fail
+    // retryably instead of opening an empty conflict review with count 0 (Ticket 431).
+    if (!planned.plan.conflicts.length) {
+      if (attempt === 0) continue;
+      return { status: { state: "failed", message: "The hosted account changed during synchronization." }, review: undefined };
+    }
     return { status: { state: "conflict", count: planned.plan.conflicts.length }, review: { inputs: planned.inputs, conflicts: planned.plan.conflicts } };
   }
 }
