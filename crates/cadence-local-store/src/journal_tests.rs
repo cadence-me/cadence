@@ -195,7 +195,7 @@ fn the_tables_are_strict_and_check_their_keys_json_and_owner() {
 fn completing_a_sync_clears_the_entry_in_the_same_transaction() {
     let path = database("complete");
     let (mut db, profile) = linked(&path);
-    sync_journal::write_sync_journal(&mut db, &entry(&profile, 'a')).unwrap();
+    sync_journal::write_sync_journal(&mut db, &entry(&profile, 'c')).unwrap();
     // A stale completion rolls back: the entry stays for recovery.
     assert_eq!(complete(&mut db, &"f".repeat(64), 'c').unwrap_err(), "Account synchronization started from a stale baseline.");
     assert_eq!(count(&db, "account_sync_journal"), 1);
@@ -211,6 +211,92 @@ fn completing_a_sync_clears_the_entry_in_the_same_transaction() {
     assert_eq!(count(&db, "account_sync_journal"), 0);
     let baseline: String = db.query_row("SELECT baseline_fingerprint FROM account_sync_baselines", [], |row| row.get(0)).unwrap();
     assert_eq!(baseline, "c".repeat(64));
+    drop(db);
+    remove(&path);
+}
+
+fn finish_args(db: &Connection, profile: &str) -> Value {
+    let id: String = db.query_row("SELECT id FROM categories WHERE name='Admin'", [], |row| row.get(0)).unwrap();
+    let expected = crate::sync_apply::local_entity_value(
+        db, profile, crate::sync_apply::AccountSyncEntityKind::Category, &id,
+    ).unwrap().unwrap();
+    let mut value = expected.clone();
+    value["name"] = json!("Office");
+    let baseline = json!({"entities": [{"kind": "category", "id": id, "value": value}]});
+    json!({
+        "profileId": profile, "hostedUserId": "hosted-one", "expectedBaselineFingerprint": BASELINE,
+        "idempotencyKey": "b".repeat(64), "baselineFingerprint": "c".repeat(64),
+        "baselineJson": baseline.to_string(), "outboxHighWater": 1, "completedAt": "2026-12-01T15:01:00Z",
+        "localWrites": [{"kind": "category", "id": id, "operation": "upsert", "expected": expected, "value": value}],
+        "dayNoteCheckpointKeys": ["d".repeat(64)], "logMark": 0, "rowHashes": ["1".repeat(64)],
+        "cursor": {"epoch": "epoch-one", "seq": 5, "contract": 15},
+    })
+}
+
+#[test]
+fn full_finish_commits_writes_baseline_rows_cursor_and_matching_journal_cleanup_together() {
+    let path = database("finish");
+    let (mut db, profile) = linked(&path);
+    let args = finish_args(&db, &profile);
+    sync_journal::write_sync_journal(&mut db, &entry(&profile, 'b')).unwrap();
+    account::stage_day_note_checkpoint(&db, "hosted-one", &json!({"idempotencyKey": "d".repeat(64)}), "2026-12-01T15:00:00Z").unwrap();
+    // Reject the last statement, after both the rename and metadata changes.
+    db.execute_batch("CREATE TEMP TRIGGER refuse_delete BEFORE DELETE ON main.account_sync_journal BEGIN SELECT RAISE(ABORT, 'refused'); END;").unwrap();
+    assert_eq!(account::native_command(&mut db, "auth_finish_sync_journal", &args).unwrap_err(), SAVE);
+    assert_eq!(count(&db, "categories WHERE name='Admin'"), 1);
+    assert_eq!(count(&db, "account_sync_baselines WHERE baseline_json='{}'"), 1);
+    assert_eq!(count(&db, "mutation_outbox WHERE synced_at IS NOT NULL"), 0);
+    assert_eq!(count(&db, "account_sync_journal"), 1);
+    assert_eq!(account::day_note_checkpoints(&db, "hosted-one").unwrap().len(), 1);
+    db.execute_batch("DROP TRIGGER temp.refuse_delete;").unwrap();
+    account::native_command(&mut db, "auth_finish_sync_journal", &args).unwrap();
+    assert_eq!(count(&db, "categories WHERE name='Office'"), 1);
+    assert_eq!(count(&db, "account_sync_journal"), 0);
+    assert_eq!(count(&db, "mutation_outbox WHERE synced_at IS NOT NULL"), 1);
+    assert!(account::day_note_checkpoints(&db, "hosted-one").unwrap().is_empty());
+    let context = account::native_command(&mut db, "auth_read_sync_delta_context", &json!({"profileId": profile})).unwrap();
+    assert_eq!(context["token"], args["baselineFingerprint"]);
+    assert_eq!(context["cursor"], args["cursor"]);
+    assert_eq!(context["baselineRowCount"], 1);
+    assert_eq!(context["logKeys"], json!([]));
+    drop(db);
+    remove(&path);
+}
+
+#[test]
+fn full_finish_refuses_stale_baselines_and_changed_targets_without_advancing_either_side() {
+    let path = database("finish-cas");
+    let (mut db, profile) = linked(&path);
+    sync_journal::write_sync_journal(&mut db, &entry(&profile, 'b')).unwrap();
+    let mut stale = finish_args(&db, &profile);
+    let mut changed = stale.clone();
+    stale["expectedBaselineFingerprint"] = json!("f".repeat(64));
+    changed["localWrites"][0]["expected"]["name"] = json!("Earlier");
+    for (args, message) in [
+        (stale, "Account synchronization started from a stale baseline."),
+        (changed, "A local record changed after sync planning."),
+    ] {
+        assert_eq!(account::native_command(&mut db, "auth_finish_sync_journal", &args).unwrap_err(), message);
+        assert_eq!(count(&db, "categories WHERE name='Admin'"), 1);
+        assert_eq!(count(&db, "account_sync_baselines WHERE baseline_json='{}'"), 1);
+        assert_eq!(count(&db, "mutation_outbox WHERE synced_at IS NOT NULL"), 0);
+        assert_eq!(count(&db, "account_sync_journal"), 1);
+    }
+    drop(db);
+    remove(&path);
+}
+
+#[test]
+fn neither_completion_deletes_another_attempts_journal() {
+    let path = database("finish-other-key");
+    let (mut db, profile) = linked(&path);
+    let other = entry(&profile, 'f');
+    sync_journal::write_sync_journal(&mut db, &other).unwrap();
+    let args = finish_args(&db, &profile);
+    account::native_command(&mut db, "auth_finish_sync_journal", &args).unwrap();
+    assert_eq!(sync_journal::read_sync_journal(&db).unwrap(), Some(other.clone()));
+    complete(&mut db, &"c".repeat(64), 'd').unwrap();
+    assert_eq!(sync_journal::read_sync_journal(&db).unwrap(), Some(other));
     drop(db);
     remove(&path);
 }

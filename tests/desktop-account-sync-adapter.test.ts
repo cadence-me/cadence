@@ -112,7 +112,7 @@ describe("desktop account sync adapter", () => {
     const rpc = vi.fn(() => ({ abortSignal: vi.fn(async () => ({ data: hosted, error: null })) }));
     await expect(synchronizeAccount("local", { rpc } as unknown as SupabaseClient)).resolves.toEqual({ state: "update_required", message: "Update required to synchronize" });
     expect(rpc).toHaveBeenCalledExactlyOnceWith("read_account_sync_snapshot", { contract: ACCOUNT_SYNC_CONTRACT });
-    expect(native.invoke.mock.calls.some(([name, args]) => name === "auth_complete_account_sync" || args?.request?.operation === "applyAccountSync")).toBe(false);
+    expect(native.invoke.mock.calls.some(([name, args]) => name === "auth_complete_account_sync" || name === "auth_finish_sync_journal" || args?.request?.operation === "applyAccountSync")).toBe(false);
   });
 
   it("converts the legacy first-link portability baseline and produces a real planner result", async () => {

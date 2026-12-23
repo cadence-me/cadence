@@ -106,6 +106,14 @@ Check the cited entry before acting on a row.
 
 ## Recent entries
 
+## Ticket 430 complete in source: Atomic full-sync local finish — December 23, 2026
+
+Mac full sync now commits local writes, baseline metadata and matching journal cleanup together.
+The shared runtime preserves pending work on storage failures and surfaces conflicting edits after a crash.
+The changes live in `crates/cadence-local-store/src/account.rs` and `packages/local-runtime/src/account-sync.ts`.
+`npm run core:check`, `npm run desktop:native:test`, `npm run desktop:contract:test` and `npm run verify` passed.
+The contract suite skipped the optional private database test.
+
 ## Ticket 433 complete in source: Hardening bundle for occurrence command ledger, user read cache, and desktop updater — December 23, 2026
 
 Stored `{ operation, requestFingerprint, promise }` in `packages/core/src/services/occurrence.service.ts` `inFlight` to reject mismatched concurrent `commandId` reuse immediately with `command_reused`, guarded `cache.delete`/`pruneCache`/write in `lib/cache/user-read-cache.ts` with `cache.get(key) === slot`, and guarded `snoozeTimer` scheduling in `apps/desktop/src/desktop-updater.ts` against stopped state. Verified with `npm run core:check` and `npm run verify`.

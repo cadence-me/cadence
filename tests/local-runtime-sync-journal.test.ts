@@ -1,3 +1,4 @@
+import { Temporal } from "@js-temporal/polyfill";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { sha256 } from "@cadence/core/hash";
 import { accountSyncFingerprint, type AccountSyncEntity, type AccountSyncWrite } from "@cadence/core/resolvers/account-sync.resolver";
@@ -35,7 +36,9 @@ type Category = PortabilitySnapshot["categories"][number];
 const category = (id: string, name: string): Category => ({ id, user_id: PROFILE, name, description: null, sort_order: 0, created_at: STORED_AT, updated_at: STORED_AT });
 /** A row as the planner compares it: the owner column is not synchronized. */
 const value = (row: unknown) => canonicalJson(row && typeof row === "object" && !Array.isArray(row)
-  ? Object.fromEntries(Object.entries(row).filter(([key]) => key !== "user_id")) : row);
+  ? Object.fromEntries(Object.entries(row).filter(([key]) => key !== "user_id").map(([key, item]) => [
+    key, key.endsWith("_at") && typeof item === "string" ? Temporal.Instant.from(item).toString({ fractionalSecondDigits: 6 }) : item,
+  ])) : row);
 
 /** The Mac: a portability snapshot of categories, writes compared with their expected rows in one transaction. */
 class FakeMac {
@@ -59,7 +62,7 @@ class FakeMac {
     const current = new Map(this.entities().map((row) => [`${row.kind}:${row.id}`, row.value]));
     for (const write of writes) {
       if (write.kind !== "category") throw new Error(`Unexpected local write ${write.kind}.`);
-      if (value(current.get(`${write.kind}:${write.id}`) ?? null) !== value(write.expected)) throw new Error("An account sync write target changed.");
+      if (value(current.get(`${write.kind}:${write.id}`) ?? null) !== value(write.expected)) throw new Error("A local record changed after sync planning.");
     }
     let categories = [...this.snapshot.categories];
     for (const write of writes) {
@@ -252,7 +255,7 @@ describe("the persisted two-commit sync journal (Ticket 408)", () => {
     await expectConverges(state);
   });
 
-  it("crash after the local apply committed, before the result was recorded: the replayed writes are refused, the lost-reply baseline is recorded, and nothing is written twice", async () => {
+  it("legacy split store crash after the local apply committed, before the result was recorded: the replayed writes are refused, the lost-reply baseline is recorded, and nothing is written twice", async () => {
     const state = world();
     await expect(synchronizeAccount(ports(state.mac, state.account, state.journal, "local_committed"), PROFILE)).resolves.toMatchObject({ state: "failed" });
     expect(state.mac.names()).toEqual(converged);
@@ -300,13 +303,102 @@ describe("the persisted two-commit sync journal (Ticket 408)", () => {
   });
 });
 
-describe("per-attempt full-sync identity and receipt recovery (Ticket 428)", () => {
-  function singleCategoryWorld(name = "Alpha") {
-    const initial = [category("c1", name)];
-    const mac = new FakeMac(initial);
-    const account = new FakeAccount(portabilityEntities({ ...emptyPortabilitySnapshot(), categories: initial }));
-    return { mac, account, journal: createMemorySyncJournal({ durable: true }) };
+function singleCategoryWorld(name = "Alpha") {
+  const initial = [category("c1", name)];
+  const mac = new FakeMac(initial);
+  const account = new FakeAccount(portabilityEntities({ ...emptyPortabilitySnapshot(), categories: initial }));
+  return { mac, account, journal: createMemorySyncJournal({ durable: true }) };
+}
+
+describe("atomic full-sync finish (Ticket 430)", () => {
+  function tear() {
+    const { mac, account, journal } = singleCategoryWorld();
+    account.entities = portabilityEntities({ ...mac.snapshot, categories: [category("c1", "Beta")] });
+    const base = ports(mac, account, journal);
+    const finish = vi.fn<NonNullable<AccountSyncPorts["store"]["finishAccountSync"]>>(async (input) => {
+      if (input.expectedBaselineFingerprint !== mac.baseline.fingerprint) throw new Error(STALE);
+      mac.apply(input.localWrites);
+      mac.baseline = { fingerprint: input.baselineFingerprint, json: input.baselineJson };
+      await journal.clear(input.idempotencyKey);
+    });
+    const atomic = { ...base, store: { ...base.store, finishAccountSync: finish, applyAccountSync: vi.fn(base.store.applyAccountSync) } };
+    const edit = (name: string) => { mac.snapshot = { ...mac.snapshot, categories: [category("c1", name)] }; };
+    return { mac, account, journal, atomic, finish, edit };
   }
+
+  it("crashing before finish leaves Alpha intact and a later edit conflicts with Beta at recovery", async () => {
+    const { mac, account, journal, atomic, finish, edit } = tear();
+    const initial = mac.baseline;
+    finish.mockRejectedValueOnce(new Error("Crash before finish"));
+    await expect(synchronizeAccount(atomic, PROFILE)).resolves.toMatchObject({ state: "failed" });
+    expect(mac.names()).toEqual({ c1: "Alpha" });
+    expect(mac.baseline).toEqual(initial);
+    expect(journal.entry).not.toBeNull();
+    edit("Gamma");
+    await expect(synchronizeAccount(atomic, PROFILE)).resolves.toEqual({ state: "conflict", count: 1 });
+    expect(mac.names()).toEqual({ c1: "Gamma" });
+    expect(account.names()).toEqual({ c1: "Beta" });
+    expect(mac.completes).toBe(1);
+    expect(journal.entry).toBeNull();
+
+    const review = await planAccountSync(atomic, PROFILE);
+    await expect(synchronizeReviewedAccount(atomic, PROFILE, review.inputs, [{ kind: "category", id: "c1", choice: "hosted" }]))
+      .resolves.toMatchObject({ state: "current" });
+    expect(finish).toHaveBeenCalledTimes(3);
+    expect(atomic.store.applyAccountSync).not.toHaveBeenCalled();
+    expect(mac.completes).toBe(1);
+    expect(mac.names()).toEqual({ c1: "Beta" });
+    expect(journal.entry).toBeNull();
+  });
+
+  it("losing the finish reply preserves an exact Beta to Alpha edit on the next sync", async () => {
+    const { mac, account, journal, atomic, finish, edit } = tear();
+    const lost = { ...atomic, store: { ...atomic.store, finishAccountSync: async (input: Parameters<typeof finish>[0]) => {
+      await finish(input);
+      throw new Error("Lost IPC reply");
+    } } };
+    await expect(synchronizeAccount(lost, PROFILE)).resolves.toEqual({ state: "failed", message: "Lost IPC reply" });
+    expect(mac.names()).toEqual({ c1: "Beta" });
+    expect(mac.baseline.fingerprint).toBe(account.envelope().fingerprint);
+    expect(journal.entry).toBeNull();
+    edit("Alpha");
+    await expect(recoverSyncJournal(atomic)).resolves.toBe(false);
+    await expect(synchronizeAccount(atomic, PROFILE)).resolves.toMatchObject({ state: "current" });
+    expect(mac.names()).toEqual({ c1: "Alpha" });
+    expect(account.names()).toEqual({ c1: "Alpha" });
+  });
+
+  it.each(["SQLite lock is unavailable.", "disk I/O error", "constraint failed"])("keeps the journal and baseline on %s", async (message) => {
+    const { mac, journal, atomic, finish } = tear();
+    const initial = mac.baseline;
+    finish.mockRejectedValueOnce(new Error("Crash before finish"));
+    await synchronizeAccount(atomic, PROFILE);
+    const pending = journal.entry;
+    expect(pending).not.toBeNull();
+    finish.mockRejectedValueOnce(new Error(message));
+    await expect(recoverSyncJournal(atomic)).rejects.toThrow(message);
+    expect(journal.entry).toEqual(pending);
+    expect(mac.baseline).toEqual(initial);
+    expect(mac.completes).toBe(0);
+    await expect(recoverSyncJournal(atomic)).resolves.toBe(true);
+    expect(mac.names()).toEqual({ c1: "Beta" });
+    expect(journal.entry).toBeNull();
+  });
+
+  it("discards only the stale attempt when the baseline moved before the atomic finish", async () => {
+    const { mac, journal, atomic, finish } = tear();
+    finish.mockRejectedValueOnce(new Error("Crash before finish"));
+    await synchronizeAccount(atomic, PROFILE);
+    mac.baseline = { ...mac.baseline, fingerprint: "f".repeat(64) };
+    await expect(recoverSyncJournal(atomic)).resolves.toBe(false);
+    expect(finish).toHaveBeenCalledTimes(2);
+    expect(mac.applies).toBe(0);
+    expect(mac.completes).toBe(0);
+    expect(journal.entry).toBeNull();
+  });
+});
+
+describe("per-attempt full-sync identity and receipt recovery (Ticket 428)", () => {
 
   it("repeated Alpha -> Beta -> Alpha -> Beta full syncs mint distinct attempt keys and never collide with permanent receipts", async () => {
     const { mac, account, journal } = singleCategoryWorld("Alpha");
@@ -450,7 +542,7 @@ describe("per-attempt full-sync identity and receipt recovery (Ticket 428)", () 
 // kills the binary (SIGKILL) and starts it again over the same file, so whatever survives is
 // what SQLite committed: the journal entry, or not.
 
-type RealCrash = Crash | "journal_write" | "complete_committed";
+type RealCrash = Crash | "journal_write";
 
 describe.skipIf(!process.env.CADENCE_SQLITE_CONTRACT)("the durable sync journal against the real store (Ticket 414)", () => {
   let store: MacStore | null = null;
@@ -461,17 +553,16 @@ describe.skipIf(!process.env.CADENCE_SQLITE_CONTRACT)("the durable sync journal 
     store = new MacStore("journal");
     await store.create();
     const mac = store;
-    /** Commits of `applyAccountSync` that wrote rows, counted at SQLite (a lost reply still committed). */
+    /** Commits of `auth_finish_sync_journal` that wrote rows, counted at SQLite (a lost reply still committed). */
     const local = { rowWrites: 0, commits: 0 };
     tauriBridge.invoke = async (command, args) => {
-      const request = args?.request as { operation?: string; writes?: unknown[] } | undefined;
-      const counted = command === "local_store" && request?.operation === "applyAccountSync" && (request.writes?.length ?? 0) > 0;
+      const count = command === "auth_finish_sync_journal" && Array.isArray(args?.localWrites) ? args.localWrites.length : 0;
       try {
         const result = await mac.invoke(command, args);
-        if (counted) { local.commits += 1; local.rowWrites += request!.writes!.length; }
+        if (count) { local.commits += 1; local.rowWrites += count; }
         return result;
       } catch (error) {
-        if (counted && String(error).startsWith("Injected native fault after")) { local.commits += 1; local.rowWrites += request!.writes!.length; }
+        if (count && String(error).startsWith("Injected native fault after")) { local.commits += 1; local.rowWrites += count; }
         throw error;
       }
     };
@@ -505,14 +596,13 @@ describe.skipIf(!process.env.CADENCE_SQLITE_CONTRACT)("the durable sync journal 
   function realPorts(world: RealWorld, crash?: RealCrash): AccountSyncPorts {
     const fault = (target: string, phase: NativeFault["phase"]) => world.mac.failNext({ target, phase, crash: true });
     if (crash === "journal_write") fault("auth_write_sync_journal", "before");
-    if (crash === "before_local") fault("applyAccountSync", "before");
-    if (crash === "local_committed") fault("applyAccountSync", "after");
-    if (crash === "complete_committed") fault("auth_complete_account_sync", "after");
+    if (crash === "before_local") fault("auth_finish_sync_journal", "before");
+    if (crash === "local_committed") fault("auth_finish_sync_journal", "after");
     const hostedCrash = crash === "before_hosted" || crash === "hosted_rejected" || crash === "hosted_reply_lost" ? crash : undefined;
     const base = ports(new FakeMac([]), world.account, createMemorySyncJournal(), hostedCrash);
     const store = macAccountStore();
     return { ...base, store: crash === "local_rejected"
-      ? { ...store, applyAccountSync: async () => { throw new Error("A local ownership, uniqueness, history, or data constraint rejected the transaction (injected)."); } }
+      ? { ...store, finishAccountSync: async () => { throw new Error("A local ownership, uniqueness, history, or data constraint rejected the transaction (injected)."); } }
       : store };
   }
   const journalEntry = () => tauriBridge.invoke("auth_read_sync_journal");
@@ -588,20 +678,62 @@ describe.skipIf(!process.env.CADENCE_SQLITE_CONTRACT)("the durable sync journal 
     await expectRealConverges(world);
   });
 
-  it("a crash after the local apply committed: the replayed writes are refused, the lost-reply baseline is recorded, and nothing is written twice", async () => {
+  it("a storage failure during recovery keeps the same SQLite entry and baseline for retry", async () => {
     const world = await realWorld();
-    await expect(synchronizeAccount(realPorts(world, "local_committed"), world.profileId)).resolves.toMatchObject({ state: "failed" });
-    expect(world.local.commits).toBe(1);
-    expect(await names(world)).toEqual(realConverged);
-    await expect(journalEntry()).resolves.toMatchObject({ accountLinkId: USER });
+    const base = realPorts(world);
+    const before = await base.store.readAccountSyncContext();
+    await expect(synchronizeAccount(realPorts(world, "hosted_reply_lost"), world.profileId)).resolves.toEqual({ state: "offline" });
+    const pending = await journalEntry();
+    expect(pending).not.toBeNull();
+    world.mac.failNext({ target: "auth_finish_sync_journal", phase: "before", crash: true });
+    await expect(recoverSyncJournal(base)).rejects.toThrow("Injected native fault before");
+    await expect(journalEntry()).resolves.toEqual(pending);
+    await expect(base.store.readAccountSyncContext()).resolves.toEqual(before);
+    expect(world.local.commits).toBe(0);
     await expectRealConverges(world);
   });
 
-  it("a crash after the result was recorded: the entry went with that commit, so nothing is left to recover", async () => {
+  async function rename(world: RealWorld, name: string) {
+    const saved = await createLocalCategoryAction(() => undefined)({ status: "idle", message: "" }, form({
+      intent: "update", category_id: world.adminId, name, description: "",
+      expected: categorySnapshot(await localCommand("readCategories", { profileId: world.profileId })),
+    }));
+    expect(saved.status).toBe("success");
+  }
+
+  it("a crash before finish keeps the old row, then an edited target needs review and the answer commits atomically", async () => {
     const world = await realWorld();
-    await expect(synchronizeAccount(realPorts(world, "complete_committed"), world.profileId)).resolves.toMatchObject({ state: "failed" });
+    await expect(synchronizeAccount(realPorts(world, "before_local"), world.profileId)).resolves.toMatchObject({ state: "failed" });
+    expect(await names(world)).toMatchObject({ admin: "Admin" });
+    await rename(world, "Workshop");
+    const base = realPorts(world);
+    const review = await planAccountSync(base, world.profileId);
+    expect(review.plan.conflicts).toMatchObject([{ id: world.adminId, local: { name: "Workshop" }, hosted: { name: "Office" } }]);
+    expect(await names(world)).toMatchObject({ admin: "Workshop" });
     await expect(journalEntry()).resolves.toBeNull();
-    await expect(recoverSyncJournal(realPorts(world))).resolves.toBe(false);
+    await expect(synchronizeReviewedAccount(base, world.profileId, review.inputs, [{ kind: "category", id: world.adminId, choice: "hosted" }]))
+      .resolves.toMatchObject({ state: "current" });
+    expect(world.local.commits).toBe(1);
     await expectRealConverges(world);
+  });
+
+  it.each(["automatic", "recovery"] as const)("lost %s finish reply leaves no journal and preserves the next edit back to Admin", async (phase) => {
+    const world = await realWorld();
+    if (phase === "recovery") {
+      await expect(synchronizeAccount(realPorts(world, "hosted_reply_lost"), world.profileId)).resolves.toEqual({ state: "offline" });
+      await expect(recoverSyncJournal(realPorts(world, "local_committed"))).rejects.toThrow("Injected native fault after");
+    } else {
+      await expect(synchronizeAccount(realPorts(world, "local_committed"), world.profileId)).resolves.toMatchObject({ state: "failed" });
+    }
+    expect(world.local.commits).toBe(1);
+    expect(await names(world)).toEqual(realConverged);
+    await expect(journalEntry()).resolves.toBeNull();
+    const base = realPorts(world);
+    await expect(base.store.readAccountSyncContext()).resolves.toMatchObject({ baselineFingerprint: world.account.envelope().fingerprint });
+    await rename(world, "Admin");
+    await expect(recoverSyncJournal(base)).resolves.toBe(false);
+    await expect(synchronizeAccount(base, world.profileId)).resolves.toEqual({ state: "current", completedAt: NOW });
+    expect(await names(world)).toMatchObject({ admin: "Admin" });
+    expect(accountNames(world)).toMatchObject({ admin: "Admin" });
   });
 });

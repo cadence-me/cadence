@@ -92,6 +92,8 @@ export type CompleteAccountSyncInput = {
   completedAt: string;
 } & AccountSyncBaselineRowsInput;
 
+export type FinishAccountSyncInput = CompleteAccountSyncInput & { profileId: string; localWrites: AccountSyncWrite[] };
+
 /**
  * Ticket 410: a full round's baseline as rows (SQLite 0035). All absent: the store keeps
  * `baselineJson` and clears the rows and the cursor (today's runtime). `rowHashes` holds
@@ -159,6 +161,8 @@ export type AccountStorePort = Readonly<{
   /** One transaction; each write compares the stored row with its `expected` value. */
   applyAccountSync(input: { profileId: string; writes: AccountSyncWrite[] }): Promise<void>;
   completeAccountSync(input: CompleteAccountSyncInput): Promise<void>;
+  /** Apply expected-row writes, complete the sync and clear only its journal key in one transaction. */
+  finishAccountSync?(input: FinishAccountSyncInput): Promise<void>;
   /** The two-commit sync journal (`sync-journal.ts`). */
   journal: SyncJournalPort;
   /**

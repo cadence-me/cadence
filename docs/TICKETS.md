@@ -22290,6 +22290,33 @@ Verification: `npm run verify` passed, including updated and new fencing tests i
 
 ---
 
+## Ticket 430: Atomic full-sync local finish
+
+Status: complete in source. P0. December 23, 2026.
+
+A crash could leave a downloaded Beta visible with an Alpha baseline. Recovery could then undo
+a person's edit back to Alpha. Automatic full sync, reviewed answers and durable recovery now
+commit local writes and baseline metadata together. Both SQLite completion commands clear
+only the matching journal key. Recovery uses the lost-reply baseline only for a changed write
+target. Storage failures leave the entry available for retry.
+
+| Platform | Impact |
+| --- | --- |
+| Web | No hosted changes. Account sync stays at contract 15. |
+| Desktop | Mac uses one SQLite transaction for full-sync completion. Schema stays at 35. |
+| Marketing | No impact. |
+| Future mobile | The shared Rust store exposes the command through the C ABI. Hosts opt in through `finishAccountSync`. |
+
+Messaging impact: none. Existing conflict review and error messages apply.
+
+Rules: no numeric product-data threshold changed.
+
+Verification: `npm run core:check`, `npm run desktop:native:test`, `npm run desktop:contract:test` and `npm run verify` passed.
+The native suite passed 257 tests. The contract suite passed 115 and skipped one optional private database test.
+Tests cover rollback, matching-key cleanup, lost replies, conflicting edits and storage failures.
+
+---
+
 ## Ticket 431: Harden SyncCoordinator lifecycle and sync-loop empty-review fallback
 
 Status: complete in source. December 23, 2026. Fixes concurrency and lifecycle races in `SyncCoordinator`, manual Disconnect on Mac, and `runAccountSyncRound`:
