@@ -20780,7 +20780,7 @@ Scope:
 
 - `mcp-acceptance` suites on the local stack and a Vercel preview, as test accounts A and B.
 - Required hosts: Claude web, ChatGPT web, ChatGPT desktop, ChatGPT Mobile (added by D44), Claude Desktop, Claude mobile, VS Code Copilot, Gemini Apps Developer Mode (web) and Gemini Mobile (added by D44; D38 added ChatGPT desktop). Secondary hosts tracked outside the release gate: Cursor and Microsoft 365 Copilot. Claude web and ChatGPT web run in the QA Chrome profile; mobile hosts run on the owner's phone checked against Cadence's records.
-- Views under test: "Cadence day" (Ticket 389 / v2 in Ticket 427) and the pre-submission views split from Ticket 388 (Tickets 424–426).
+- Views under test: "Cadence day" (Ticket 389 / v2 in Ticket 430) and the pre-submission views split from Ticket 388 (Tickets 427–429).
 - Cases per host: a status write, a note save, a parent slot write, a denied approval, an expired grant, a read-only consent, and a reconnect that does not replay a pending write.
 - Each run records the host, client version, connection method and the text fallback.
 - Each step is checked against Cadence's records with `npm run mcp:watch`.
@@ -20925,7 +20925,7 @@ Messaging impact: `P-101`.
 
 ## Ticket 382: Later MCP Apps views
 
-Status: not started (post-submission backlog). Updated December 21, 2026 (D44): Ticket 388 split the four "before submission" views into Tickets 424–427. This ticket now holds the remaining "after submission" views (#5–9 in `docs/qa/2026-12-21-mcp-apps-view-discovery.md`); #10 (Search & history) is marked "not planned" (keep as native chat text).
+Status: not started (post-submission backlog). Updated December 21, 2026 (D44): Ticket 388 split the four "before submission" views into Tickets 427–430. This ticket now holds the remaining "after submission" views (#5–9 in `docs/qa/2026-12-21-mcp-apps-view-discovery.md`); #10 (Search & history) is marked "not planned" (keep as native chat text).
 
 Owner decision: `docs/DECISIONS.md`, 2026-11-25, D36; 2026-11-28, D38; and 2026-12-21, D44. Plan: package I.
 
@@ -20937,7 +20937,7 @@ Scope, one future ticket each (after submission):
 
 - Periods overview & manager (#5).
 - Behavior library & lifecycle manager (#6).
-- Behavior detail & schedule inspector (#7, or unified with Ticket 425's card).
+- Behavior detail & schedule inspector (#7, or unified with Ticket 428's card).
 - Multi-day / week timeline (#8, or date-strip upgrade to Day view).
 - Opportunity picker (#9).
 - Tracked time display in Day view (requires extending `get_timeline` / `show_day` projection).
@@ -21131,7 +21131,7 @@ Messaging impact: none until step 3; step 3 logs an entry.
 
 ## Ticket 388: Discovery: which MCP Apps views come next
 
-Status: complete. Filed November 28, 2026; completed December 21, 2026 (D44). Ranked 10 candidates in `docs/qa/2026-12-21-mcp-apps-view-discovery.md`, recorded the owner's cut line (#1–4 before submission, Cadence visual grammar inside host-aware cards, per-view creation enabled, and ChatGPT Mobile + Gemini Mobile added to Ticket 378) in `docs/DECISIONS.md` (D44), built fixture-only bench mocks at `/design-system?preview=mcp-candidates` (`app/design-system/McpCandidatesBench.tsx`), split Tickets 424–427, and updated Ticket 382 with the remaining post-submission list. No view code shipped to the MCP server from this ticket.
+Status: complete. Filed November 28, 2026; completed December 21, 2026 (D44). Ranked 10 candidates in `docs/qa/2026-12-21-mcp-apps-view-discovery.md`, recorded the owner's cut line (#1–4 before submission, Cadence visual grammar inside host-aware cards, per-view creation enabled, and ChatGPT Mobile + Gemini Mobile added to Ticket 378) in `docs/DECISIONS.md` (D44), built fixture-only bench mocks at `/design-system?preview=mcp-candidates` (`app/design-system/McpCandidatesBench.tsx`), split Tickets 427–430, and updated Ticket 382 with the remaining post-submission list. No view code shipped to the MCP server from this ticket.
 
 Owner decision: `docs/DECISIONS.md`, 2026-11-28, D38. Plan: `docs/plans/2026-11-25-mcp-apps-expansion.md`, package J.
 
@@ -22221,7 +22221,7 @@ Verification: `npm run verify -- --fast` passed.
 
 ---
 
-## Ticket 424: MCP Apps view — Needs decision triage
+## Ticket 427: MCP Apps view — Needs decision triage
 
 Status: not started. Split from Ticket 388 on December 21, 2026 (D44).
 
@@ -22254,7 +22254,7 @@ Messaging impact: none until Ticket 380 / Ticket 246.
 
 ---
 
-## Ticket 425: MCP Apps view — Behavior preview and create/edit confirm
+## Ticket 428: MCP Apps view — Behavior preview and create/edit confirm
 
 Status: not started. Split from Ticket 388 on December 21, 2026 (D44).
 
@@ -22287,7 +22287,7 @@ Messaging impact: none until Ticket 380 / Ticket 246.
 
 ---
 
-## Ticket 426: MCP Apps view — Weekly and range adherence review
+## Ticket 429: MCP Apps view — Weekly and range adherence review
 
 Status: not started. Split from Ticket 388 on December 21, 2026 (D44).
 
@@ -22319,7 +22319,7 @@ Messaging impact: none until Ticket 380 / Ticket 246.
 
 ---
 
-## Ticket 427: MCP Apps view — Day view v2 controls (day-note edit, Move/Undo, opportunities)
+## Ticket 430: MCP Apps view — Day view v2 controls (day-note edit, Move/Undo, opportunities)
 
 Status: not started. Split from Ticket 388 on December 21, 2026 (D44).
 
