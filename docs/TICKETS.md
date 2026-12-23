@@ -22246,3 +22246,25 @@ Rules: no numeric rule change.
 Open items: the contact address, the setup video for the homepage, the short AI limit line (not adopted), the phone-size hero visual, and the Trust page check results (web app).
 
 Verification: `npm run verify -- --fast` and the marketing build; see the pull request.
+
+---
+
+## Ticket 426: Harden auth-failure rate-limit IP extraction and Web Push endpoint validation
+
+Status: complete. December 22, 2026. Fixes two medium-severity security findings from the codebase security audit:
+
+1. **Auth-failure rate-limit IP spoofing & unbounded bucket growth** (`lib/security/auth-failure-rate-limits.ts`, `lib/security/rate-limiter.ts`): `getClientIp()` now validates IP addresses with `node:net` `isIP()`, prioritizes Vercel-set `x-real-ip` and `x-forwarded-for`, and only reads `cf-connecting-ip` when `CADENCE_TRUST_CLOUDFLARE_IP=true`. `InMemoryRateLimiter` now prunes expired buckets and caps map size (`maxBuckets`, default `10_000`) by evicting the oldest entries.
+2. **Web Push endpoint SSRF & arbitrary-audience VAPID signing** (`lib/security/web-push-endpoint.ts`, `lib/services/push-subscription.service.ts`, `lib/services/web-push.service.ts`): Enforces a shared validator at both subscription registration and notification dispatch requiring `https:`, default port (`443`), no userinfo or fragment, no IP literals, and a recognized browser push service host (`fcm.googleapis.com`, `android.googleapis.com`, `updates.push.services.mozilla.com`, `*.push.services.mozilla.com`, `*.push.apple.com`, `*.notify.windows.com`).
+
+| Platform | Impact |
+| --- | --- |
+| Web | Hardens auth-failure rate limiting on 8 API routes and browser Web Push registration/dispatch. |
+| Desktop | No runtime impact (uses native notifications, not Web Push; bearer requests to `/api/account/delete` inherit hardened IP rate limiting). |
+| Marketing | No impact. |
+| Future mobile | No impact. |
+
+Messaging impact: none (validation error string returned only on rejected API payloads).
+
+Rules: no numeric product-data threshold added (rate-limiter memory cap is operational, not product-data decision logic).
+
+Verification: `npm run verify -- --fast` passed, including `tests/security-hardening.test.ts`.
