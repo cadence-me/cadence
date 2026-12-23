@@ -3,10 +3,12 @@ import { createClient } from "@supabase/supabase-js";
 
 import {
   cancelPendingReminderDeliveriesForOccurrences,
+  cancelPendingReminderDeliveryById,
   cancelUnclaimedPendingReminderDeliveriesById,
   claimPendingEmailReminderDelivery,
   listDuePendingEmailReminderDeliveries,
   listReminderDeliveriesByOccurrenceIds,
+  markReminderDeliveryFailed,
   markReminderDeliverySent,
   reactivateCancelledReminderDeliveriesById,
 } from "@/lib/db/reminderDeliveries.repo";
@@ -53,9 +55,10 @@ describe("reminder delivery reconciliation writes", () => {
     expect(inIds).toHaveBeenCalledWith("id", ["delivery-1"]);
   });
 
-  it("reactivates only cancelled rows owned by the user", async () => {
+  it("reactivates only unclaimed cancelled rows owned by the user", async () => {
     const inIds = vi.fn().mockResolvedValue({ error: null });
-    const statusEq = vi.fn().mockReturnValue({ in: inIds });
+    const processingIsNull = vi.fn().mockReturnValue({ in: inIds });
+    const statusEq = vi.fn().mockReturnValue({ is: processingIsNull });
     const userEq = vi.fn().mockReturnValue({ eq: statusEq });
     const update = vi.fn().mockReturnValue({ eq: userEq });
     const from = vi.fn().mockReturnValue({ update });
@@ -65,6 +68,7 @@ describe("reminder delivery reconciliation writes", () => {
     expect(update).toHaveBeenCalledWith({ status: "pending", sent_at: null, processing_started_at: null, error: null });
     expect(userEq).toHaveBeenCalledWith("user_id", "user-1");
     expect(statusEq).toHaveBeenCalledWith("status", "cancelled");
+    expect(processingIsNull).toHaveBeenCalledWith("processing_started_at", null);
     expect(inIds).toHaveBeenCalledWith("id", ["delivery-1", "delivery-2"]);
   });
 
@@ -181,32 +185,103 @@ describe("reminder delivery reconciliation writes", () => {
     expect(claimOr).toHaveBeenCalledWith(reclaimPredicate);
   });
 
-  it("marks a delivery sent only while pending and reports whether a row changed", async () => {
-    const maybeSingle = vi.fn().mockResolvedValue({ data: { id: "delivery-1" }, error: null });
-    const select = vi.fn().mockReturnValue({ maybeSingle });
-    const statusEq = vi.fn().mockReturnValue({ select });
-    const userEq = vi.fn().mockReturnValue({ eq: statusEq });
-    const idEq = vi.fn().mockReturnValue({ eq: userEq });
-    const update = vi.fn().mockReturnValue({ eq: idEq });
+  it("fences sent, failed, and cancelled worker completions on status=pending and processing_started_at", async () => {
+    const claimedAt = "2026-06-08T14:00:00Z";
+    const makeClient = (result: { id: string } | null) => {
+      const maybeSingle = vi.fn().mockResolvedValue({ data: result, error: null });
+      const select = vi.fn().mockReturnValue({ maybeSingle });
+      const claimEq = vi.fn().mockReturnValue({ select });
+      const statusEq = vi.fn().mockReturnValue({ eq: claimEq });
+      const userEq = vi.fn().mockReturnValue({ eq: statusEq });
+      const idEq = vi.fn().mockReturnValue({ eq: userEq });
+      const update = vi.fn().mockReturnValue({ eq: idEq });
+      return {
+        client: { from: vi.fn().mockReturnValue({ update }) } as never,
+        update,
+        statusEq,
+        claimEq,
+        select,
+        maybeSingle,
+      };
+    };
 
+    const sent = makeClient({ id: "delivery-1" });
     await expect(
-      markReminderDeliverySent({ from: vi.fn().mockReturnValue({ update }) } as never, {
+      markReminderDeliverySent(sent.client, {
         id: "delivery-1",
         userId: "user-1",
-        sentAt: "2026-06-08T14:00:00Z",
+        processingStartedAt: claimedAt,
+        sentAt: claimedAt,
       }),
     ).resolves.toBe(true);
+    expect(sent.statusEq).toHaveBeenCalledWith("status", "pending");
+    expect(sent.claimEq).toHaveBeenCalledWith("processing_started_at", claimedAt);
+    expect(sent.select).toHaveBeenCalledWith("id");
 
-    expect(statusEq).toHaveBeenCalledWith("status", "pending");
-    expect(select).toHaveBeenCalledWith("id");
-
-    maybeSingle.mockResolvedValueOnce({ data: null, error: null });
+    sent.maybeSingle.mockResolvedValueOnce({ data: null, error: null });
     await expect(
-      markReminderDeliverySent({ from: vi.fn().mockReturnValue({ update }) } as never, {
+      markReminderDeliverySent(sent.client, {
         id: "delivery-1",
         userId: "user-1",
-        sentAt: "2026-06-08T14:00:00Z",
+        processingStartedAt: claimedAt,
+        sentAt: claimedAt,
       }),
     ).resolves.toBe(false);
+
+    const failed = makeClient({ id: "delivery-1" });
+    await expect(
+      markReminderDeliveryFailed(failed.client, {
+        id: "delivery-1",
+        userId: "user-1",
+        processingStartedAt: claimedAt,
+        error: "Provider error",
+      }),
+    ).resolves.toBe(true);
+    expect(failed.statusEq).toHaveBeenCalledWith("status", "pending");
+    expect(failed.claimEq).toHaveBeenCalledWith("processing_started_at", claimedAt);
+    expect(failed.update).toHaveBeenCalledWith({ status: "failed", sent_at: null, error: "Provider error" });
+
+    failed.maybeSingle.mockResolvedValueOnce({ data: null, error: null });
+    await expect(
+      markReminderDeliveryFailed(failed.client, {
+        id: "delivery-1",
+        userId: "user-1",
+        processingStartedAt: claimedAt,
+        error: "Late failure",
+      }),
+    ).resolves.toBe(false);
+
+    const cancelled = makeClient({ id: "delivery-1" });
+    await expect(
+      cancelPendingReminderDeliveryById(cancelled.client, {
+        id: "delivery-1",
+        userId: "user-1",
+        processingStartedAt: claimedAt,
+      }),
+    ).resolves.toBe(true);
+    expect(cancelled.statusEq).toHaveBeenCalledWith("status", "pending");
+    expect(cancelled.claimEq).toHaveBeenCalledWith("processing_started_at", claimedAt);
+    expect(cancelled.update).toHaveBeenCalledWith({ status: "cancelled", error: null });
+
+    cancelled.maybeSingle.mockResolvedValueOnce({ data: null, error: null });
+    await expect(
+      cancelPendingReminderDeliveryById(cancelled.client, {
+        id: "delivery-1",
+        userId: "user-1",
+        processingStartedAt: claimedAt,
+      }),
+    ).resolves.toBe(false);
+  });
+
+  it("rejects unfenced worker completion without a claim token", async () => {
+    const client = { from: vi.fn() } as never;
+    await expect(
+      markReminderDeliveryFailed(client, {
+        id: "delivery-1",
+        userId: "user-1",
+        processingStartedAt: "",
+        error: "Boom",
+      }),
+    ).rejects.toThrow("must be claimed");
   });
 });

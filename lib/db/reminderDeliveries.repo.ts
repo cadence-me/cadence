@@ -142,6 +142,7 @@ export async function reactivateCancelledReminderDeliveriesById(
       })
       .eq("user_id", userId)
       .eq("status", "cancelled")
+      .is("processing_started_at", null)
       .in("id", deliveryIdBatch);
 
     if (error) {
@@ -317,9 +318,10 @@ export async function cancelPendingReminderDeliveryById(
   input: {
     id: string;
     userId: string;
+    processingStartedAt: string;
   },
-): Promise<void> {
-  await updateReminderDeliveryById(supabase, input, {
+): Promise<boolean> {
+  return finishClaimedReminderDelivery(supabase, input, {
     status: "cancelled",
     error: null,
   });
@@ -330,19 +332,53 @@ export async function markReminderDeliverySent(
   input: {
     id: string;
     userId: string;
+    processingStartedAt: string;
     sentAt: string;
   },
 ): Promise<boolean> {
+  return finishClaimedReminderDelivery(supabase, input, {
+    status: "sent",
+    sent_at: input.sentAt,
+    error: null,
+  });
+}
+
+export async function markReminderDeliveryFailed(
+  supabase: AppSupabaseClient,
+  input: {
+    id: string;
+    userId: string;
+    processingStartedAt: string;
+    error: string;
+  },
+): Promise<boolean> {
+  return finishClaimedReminderDelivery(supabase, input, {
+    status: "failed",
+    sent_at: null,
+    error: truncateError(input.error),
+  });
+}
+
+async function finishClaimedReminderDelivery(
+  supabase: AppSupabaseClient,
+  input: {
+    id: string;
+    userId: string;
+    processingStartedAt: string;
+  },
+  update: ReminderDeliveryUpdate,
+): Promise<boolean> {
+  if (!input.processingStartedAt) {
+    throw new Error("A reminder delivery must be claimed before it is finished.");
+  }
+
   const { data, error } = await supabase
     .from("reminder_deliveries")
-    .update({
-      status: "sent",
-      sent_at: input.sentAt,
-      error: null,
-    })
+    .update(update)
     .eq("id", input.id)
     .eq("user_id", input.userId)
     .eq("status", "pending")
+    .eq("processing_started_at", input.processingStartedAt)
     .select("id")
     .maybeSingle();
 
@@ -351,40 +387,6 @@ export async function markReminderDeliverySent(
   }
 
   return data !== null;
-}
-
-export async function markReminderDeliveryFailed(
-  supabase: AppSupabaseClient,
-  input: {
-    id: string;
-    userId: string;
-    error: string;
-  },
-): Promise<void> {
-  await updateReminderDeliveryById(supabase, input, {
-    status: "failed",
-    sent_at: null,
-    error: truncateError(input.error),
-  });
-}
-
-async function updateReminderDeliveryById(
-  supabase: AppSupabaseClient,
-  input: {
-    id: string;
-    userId: string;
-  },
-  update: ReminderDeliveryUpdate,
-): Promise<void> {
-  const { error } = await supabase
-    .from("reminder_deliveries")
-    .update(update)
-    .eq("id", input.id)
-    .eq("user_id", input.userId);
-
-  if (error) {
-    throw error;
-  }
 }
 
 function truncateError(value: string): string {

@@ -106,6 +106,10 @@ Check the cited entry before acting on a row.
 
 ## Recent entries
 
+## Ticket 429 complete in source: Fence reminder worker completions on status and claim token — December 23, 2026
+
+Fenced `markReminderDeliverySent`, `markReminderDeliveryFailed`, and `cancelPendingReminderDeliveryById` on `status = 'pending'` and the claimed `processing_started_at` token across email and browser push workers (`lib/db/reminderDeliveries.repo.ts`, `lib/services/reminder.service.ts`), aligned unclaimed-only reactivation in `packages/core/src/resolvers/reminder.resolver.ts` and `reactivateCancelledReminderDeliveriesById`, and updated `docs/DATA_MODEL.md`. Verified with `npm run verify`.
+
 ## Ticket 428 complete in source: Full-sync per-attempt idempotency key and receipt recovery — December 23, 2026
 
 Minted per-attempt 64-hex full-sync idempotency keys via `CryptoPort.randomId()` inside `applyHostedAccountSync` (persisted in the sync journal and staged day-note checkpoints, passed to completion/first-link, and cleared immediately on definite hosted refusals) across `packages/local-runtime/src/account-sync.ts`, `sync-journal.ts`, `first-link.ts`, and `account-sync-delta.ts`, with no SQL migration and updated `docs/DESKTOP_DATA_MODEL.md`. Verified with `npm run core:check` and `npm run verify`.
