@@ -22288,3 +22288,27 @@ Rules: no numeric product-data threshold added.
 
 Verification: `npm run verify` passed, including updated and new fencing tests in `tests/reminder-deliveries.repo.test.ts`, `tests/reminder.service.test.ts`, and `tests/reminder.resolver.test.ts`.
 
+---
+
+## Ticket 432: Harden desktop calendar and connector refresh coordination
+
+Status: complete in source. December 23, 2026. Fixes cache-clear and refresh-coalescing races in `DesktopCalendarCoordinator`, `DesktopConnectorSnapshots`, and `DesktopCalendarCache`:
+
+- **Clear & identity-checked cleanup** (`apps/desktop/src/calendar/coordinator.ts`): `clear()` now clears `running` in addition to incrementing `epoch`, `.finally()` deletes `key` only when the map still holds that exact refresh entry, and `read()` checks `epoch` before returning cached snapshots.
+- **In-place upgrade for overlapping `manual`/`open` refreshes** (`apps/desktop/src/calendar/coordinator.ts`, `apps/desktop/src/calendar/connector-coordinator.ts`): tracks `{ promise, forceNetwork, upgradable }` per key so a `manual` (Google Calendar) or `manual`/`open` (connectors) refresh overlapping an in-flight cache read upgrades that refresh to hit the network without launching a competing native `begin` call.
+- **Post-`begin` epoch checks & stale validation-clear guards** (`apps/desktop/src/calendar/coordinator.ts`, `apps/desktop/src/calendar/connector-coordinator.ts`, `apps/desktop/src/calendar/cache.ts`): checks `epoch` immediately after `await cache.begin(...)` before firing network calls, and fences validation-failure `cache.clear()` calls on `epoch` / `clearGeneration` so a stale read cannot wipe a newer cache.
+
+| Platform | Impact |
+| --- | --- |
+| Web | No runtime impact. |
+| Desktop | Fixes Google Calendar, Outlook, iCloud, and Hevy refresh coordination races on Cadence for Mac without native/Rust changes. |
+| Marketing | Not applicable. |
+| Future mobile | No impact. |
+
+Messaging impact: none.
+
+Rules: no numeric product-data threshold added.
+
+Verification: `npm run verify` passed, including regression tests in `tests/desktop-calendar.test.ts`.
+
+

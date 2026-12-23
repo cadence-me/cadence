@@ -106,6 +106,10 @@ Check the cited entry before acting on a row.
 
 ## Recent entries
 
+## Ticket 432 complete in source: Harden desktop calendar and connector refresh coordination — December 23, 2026
+
+Cleared `running` on `clear()`, identity-checked `.finally()`, guarded `read()`, upgraded overlapping `manual`/`open` cache-read refreshes in place without competing native `begin` calls, added post-`begin` epoch checks, and fenced stale validation cache clears across `apps/desktop/src/calendar/coordinator.ts`, `connector-coordinator.ts`, and `cache.ts`. Verified with `npm run verify`.
+
 ## Ticket 429 complete in source: Fence reminder worker completions on status and claim token — December 23, 2026
 
 Fenced `markReminderDeliverySent`, `markReminderDeliveryFailed`, and `cancelPendingReminderDeliveryById` on `status = 'pending'` and the claimed `processing_started_at` token across email and browser push workers (`lib/db/reminderDeliveries.repo.ts`, `lib/services/reminder.service.ts`), aligned unclaimed-only reactivation in `packages/core/src/resolvers/reminder.resolver.ts` and `reactivateCancelledReminderDeliveriesById`, and updated `docs/DATA_MODEL.md`. Verified with `npm run verify`.
