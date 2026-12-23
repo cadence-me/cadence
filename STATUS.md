@@ -106,6 +106,10 @@ Check the cited entry before acting on a row.
 
 ## Recent entries
 
+## Ticket 433 complete in source: Hardening bundle for occurrence command ledger, user read cache, and desktop updater — December 23, 2026
+
+Stored `{ operation, requestFingerprint, promise }` in `packages/core/src/services/occurrence.service.ts` `inFlight` to reject mismatched concurrent `commandId` reuse immediately with `command_reused`, guarded `cache.delete`/`pruneCache`/write in `lib/cache/user-read-cache.ts` with `cache.get(key) === slot`, and guarded `snoozeTimer` scheduling in `apps/desktop/src/desktop-updater.ts` against stopped state. Verified with `npm run core:check` and `npm run verify`.
+
 ## Ticket 429 complete in source: Fence reminder worker completions on status and claim token — December 23, 2026
 
 Fenced `markReminderDeliverySent`, `markReminderDeliveryFailed`, and `cancelPendingReminderDeliveryById` on `status = 'pending'` and the claimed `processing_started_at` token across email and browser push workers (`lib/db/reminderDeliveries.repo.ts`, `lib/services/reminder.service.ts`), aligned unclaimed-only reactivation in `packages/core/src/resolvers/reminder.resolver.ts` and `reactivateCancelledReminderDeliveriesById`, and updated `docs/DATA_MODEL.md`. Verified with `npm run verify`.

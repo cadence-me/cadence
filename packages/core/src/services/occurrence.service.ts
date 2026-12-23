@@ -74,8 +74,14 @@ function stableJson(value: unknown): string {
     .map(([key, item]) => `${JSON.stringify(key)}:${stableJson(item)}`).join(",")}}`;
 }
 
+type InFlightOccurrenceCommand = Readonly<{
+  operation: string;
+  requestFingerprint: string;
+  promise: Promise<OccurrenceCommandRecord>;
+}>;
+
 /** Commands of one ledger that are running now: a second call with the same id waits for the first. */
-const inFlight = new WeakMap<OccurrenceCommandLedger, Map<string, Promise<OccurrenceCommandRecord>>>();
+const inFlight = new WeakMap<OccurrenceCommandLedger, Map<string, InFlightOccurrenceCommand>>();
 
 async function runOccurrenceCommand<T>(ledger: OccurrenceCommandLedger | undefined, commandId: string | undefined, operation: string,
   request: Readonly<Record<string, unknown>>, execute: () => Promise<T>): Promise<T> {
@@ -95,12 +101,19 @@ async function runOccurrenceCommand<T>(ledger: OccurrenceCommandLedger | undefin
     }
     return record.outcome as T;
   };
-  const commands = inFlight.get(ledger) ?? new Map<string, Promise<OccurrenceCommandRecord>>();
+  const commands = inFlight.get(ledger) ?? new Map<string, InFlightOccurrenceCommand>();
   inFlight.set(ledger, commands);
   const running = commands.get(commandId);
-  if (running) return replay(await running);
+  if (running) {
+    // Ticket 433: reject mismatched concurrent reuse immediately instead of letting a second
+    // caller inherit the first caller's failure.
+    if (running.operation !== operation || running.requestFingerprint !== requestFingerprint) {
+      throw new OccurrenceCommandConflict("command_reused", requestFingerprint, running.requestFingerprint);
+    }
+    return replay(await running.promise);
+  }
   // Registered before the first await, so a concurrent call with the same id waits for this one.
-  const pending = (async (): Promise<OccurrenceCommandRecord> => {
+  const promise = (async (): Promise<OccurrenceCommandRecord> => {
     const recorded = await ledger.read(commandId);
     if (recorded) return recorded;
     const outcome = await run();
@@ -108,8 +121,9 @@ async function runOccurrenceCommand<T>(ledger: OccurrenceCommandLedger | undefin
     await ledger.record(commandId, record);
     return record;
   })();
-  commands.set(commandId, pending);
-  try { return replay(await pending); } finally { if (commands.get(commandId) === pending) commands.delete(commandId); }
+  const entry: InFlightOccurrenceCommand = { operation, requestFingerprint, promise };
+  commands.set(commandId, entry);
+  try { return replay(await promise); } finally { if (commands.get(commandId) === entry) commands.delete(commandId); }
 }
 
 /** A store's own stale-state refusal, as a typed conflict that keeps the store's text. */

@@ -22288,3 +22288,27 @@ Rules: no numeric product-data threshold added.
 
 Verification: `npm run verify` passed, including updated and new fencing tests in `tests/reminder-deliveries.repo.test.ts`, `tests/reminder.service.test.ts`, and `tests/reminder.resolver.test.ts`.
 
+---
+
+## Ticket 433: Hardening bundle for occurrence command ledger, user read cache, and desktop updater
+
+Status: complete in source. December 23, 2026. Fixes three low-severity concurrency/cleanup edge cases uncovered during model checking:
+
+- **Occurrence command ledger concurrent identity check** (`packages/core/src/services/occurrence.service.ts`): `inFlight` now tracks `{ operation, requestFingerprint, promise }` per `commandId` and immediately rejects mismatched concurrent reuse with `OccurrenceCommandConflict("command_reused")` instead of letting the second caller inherit the first caller's failure.
+- **User read cache detached-slot guards** (`lib/cache/user-read-cache.ts`): guards error cleanup, `pruneCache`, and entry writes in `readUserReadThroughCache` with `cache.get(key) === slot` so a load detached by `clearUserReadCache()` can neither evict a fresh post-clear entry nor prune live entries at capacity.
+- **Desktop updater post-`stop()` snooze timer guard** (`apps/desktop/src/desktop-updater.ts`): tracks `stopped` across `start()`/`stop()` so an in-flight `check()` or `download()` publishing a snoozed candidate after `stop()` never arms a leaked `snoozeTimer`.
+
+| Platform | Impact |
+| --- | --- |
+| Web | Protects `readUserReadThroughCache` against detached-slot eviction/pruning and hardens shared `@cadence/core` occurrence command reuse. |
+| Desktop | Shares `@cadence/core` occurrence command ledger hardening and prevents post-`stop()` snooze timer leaks in Cadence for Mac. |
+| Marketing | Not applicable. |
+| Future mobile | Shares `@cadence/core` occurrence command ledger hardening. |
+
+Messaging impact: none.
+
+Rules: no numeric product-data threshold added.
+
+Verification: `npm run core:check` and `npm run verify` passed, including regression tests in `tests/occurrence-command-contract.test.ts`, `tests/user-read-cache.test.ts`, and `tests/desktop-updater.test.ts`.
+
+
