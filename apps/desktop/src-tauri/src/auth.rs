@@ -253,7 +253,7 @@ pub fn auth_complete_account_sync(
     row_hashes: Option<Vec<String>>,
     cursor: Option<serde_json::Value>,
 ) -> Result<(), String> {
-    // Ticket 410: the baseline rows a full round at contract 15 records; absent today.
+    // Ticket 410: the baseline rows a full round at contract 15 records.
     let rows = account::BaselineRows::from_args(log_mark, row_hashes, cursor)?;
     let mut db = store.0.lock().map_err(|_| "SQLite lock is unavailable.")?;
     account::complete_account_sync(
@@ -271,6 +271,19 @@ pub fn auth_complete_account_sync(
 }
 
 // Ticket 414: the two-commit sync journal (`crates/cadence-local-store/src/sync_journal.rs`).
+
+// Share the full command payload and its validation with the contract harness and C ABI.
+#[tauri::command]
+pub fn auth_finish_sync_journal(
+    store: State<'_, LocalStore>,
+    request: tauri::ipc::Request<'_>,
+) -> Result<(), String> {
+    let tauri::ipc::InvokeBody::Json(args) = request.body() else {
+        return Err("Account synchronization result is invalid.".into());
+    };
+    let mut db = store.0.lock().map_err(|_| "SQLite lock is unavailable.")?;
+    account::native_command(&mut db, "auth_finish_sync_journal", args).map(|_| ())
+}
 
 #[tauri::command]
 pub fn auth_write_sync_journal(

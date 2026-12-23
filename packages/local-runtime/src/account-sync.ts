@@ -10,7 +10,7 @@ import { withDeadline } from "./cancellation";
 import { canonicalJson } from "./canonical-json";
 import { isRecord, json, portabilityEntities } from "./local-entities";
 import type {
-  AccountSyncBaselineRowsInput, AccountSyncContext, AccountSyncPortabilitySnapshot, AccountSyncPorts, Cancellation, DayNoteCheckpoint,
+  AccountSyncBaselineRowsInput, AccountSyncContext, AccountSyncPortabilitySnapshot, AccountSyncPorts, Cancellation, CompleteAccountSyncInput, DayNoteCheckpoint, FinishAccountSyncInput,
 } from "./ports";
 import { isDeltaSyncJournalEntry, syncJournalEntry, type SyncJournalEntry } from "./sync-journal";
 import { runAccountSync, syncFailureStatus, type AccountSyncOperations, type SyncStatus } from "./sync-loop";
@@ -122,9 +122,8 @@ export async function dayNoteRecovery(ports: AccountSyncPorts, hostedUserId: str
 // whether that plan committed (the receipt's result fingerprint is the plan's merged
 // fingerprint, as the day-note recovery checks). No receipt: the plan never committed; the
 // entry is discarded and the sync plans afresh. A receipt:
-// - durable journal (Ticket 408): finish the local apply from the entry, then record the
-//   merged result as the baseline. When the local store refuses the entry's writes (a row
-//   changed since, or the writes already committed before a crash), fall back to the rule below.
+// - durable journal: finish the writes and merged baseline together. Only a changed write
+//   target permits the fallback below. Storage failures leave the entry for retry.
 // - otherwise (Ticket 406): record the baseline the lost reply would have given: the merged
 //   rows, except the rows the plan still had to write here, which keep this device's version so
 //   the next plan brings them in. The person's newer edits then sync as ordinary changes.
@@ -155,42 +154,63 @@ export async function recoverSyncJournal(ports: AccountSyncPorts): Promise<boole
   if (!receipt || receipt.result_fingerprint !== entry.mergedFingerprint) { await journal.clear(entry.idempotencyKey); return false; }
   // A first link records its result with its own guarded commit; the first-link retry owns it.
   if (journal.durable && entry.firstLink) { await journal.clear(entry.idempotencyKey); return false; }
-  const entities = journal.durable ? await finishLocalApply(ports, entry) : lostReplyBaseline(entry, { entities: entry.localRows });
-  const fingerprint = accountSyncFingerprint({ entities });
   try {
-    await ports.store.completeAccountSync({
+    await recoverFullSync(ports, entry);
+    return true;
+  } catch (failure) {
+    // A later sync has already moved the baseline. Never clear a replacement attempt.
+    if (failureMessage(failure) !== "Account synchronization started from a stale baseline.") throw failure;
+    await journal.clear(entry.idempotencyKey);
+    return false;
+  }
+}
+
+function failureMessage(failure: unknown) {
+  return failure instanceof Error ? failure.message : String(failure);
+}
+
+async function recoverFullSync(ports: AccountSyncPorts, entry: SyncJournalEntry) {
+  const { store } = ports;
+  const completion = (entities: readonly AccountSyncEntity[]): CompleteAccountSyncInput => {
+    const fingerprint = accountSyncFingerprint({ entities });
+    return {
       hostedUserId: entry.accountLinkId, expectedBaselineFingerprint: entry.baselineFingerprint, idempotencyKey: entry.idempotencyKey,
       baselineFingerprint: fingerprint, baselineJson: JSON.stringify({ schemaVersion: 1, userId: entry.accountLinkId, fingerprint, entities }),
-      dayNoteCheckpointKeys: [], outboxHighWater: entry.outboxHighWater, completedAt: ports.clock.now(),
-    });
-  } catch (failure) {
-    // The baseline moved on since (a later sync completed): nothing to recover.
-    if (/stale baseline/.test(failure instanceof Error ? failure.message : String(failure))) { await journal.clear(entry.idempotencyKey); return false; }
-    throw failure;
-  }
-  await journal.clear(entry.idempotencyKey);
-  return true;
-}
-
-/** Durable journal: applies the entry's local writes; the merged rows become the baseline. */
-async function finishLocalApply(ports: AccountSyncPorts, entry: SyncJournalEntry): Promise<AccountSyncEntity[]> {
-  const context = await ports.store.readAccountSyncContext();
-  // The link or its baseline changed since the entry was written: the completion below refuses
-  // it as stale, so this device must not take the entry's writes either.
-  const current = context?.hostedUserId === entry.accountLinkId && context.baselineFingerprint === entry.baselineFingerprint;
-  if (entry.profileId !== null && current) {
+      dayNoteCheckpointKeys: [...entry.dayNoteCheckpointKeys], outboxHighWater: entry.outboxHighWater, completedAt: ports.clock.now(),
+    };
+  };
+  if (store.journal.durable && entry.profileId !== null) {
+    // Only older adapters need a separate check. SQLite checks the baseline inside the finish.
+    if (!store.finishAccountSync) {
+      const context = await store.readAccountSyncContext();
+      if (context?.hostedUserId !== entry.accountLinkId || context.baselineFingerprint !== entry.baselineFingerprint) {
+        throw new Error("Account synchronization started from a stale baseline.");
+      }
+    }
     try {
-      await ports.store.applyAccountSync({ profileId: entry.profileId, writes: [...entry.localWrites] });
-      return [...entry.mergedEntities];
+      await finishLocalApply(ports, { profileId: entry.profileId, localWrites: [...entry.localWrites], ...completion(entry.mergedEntities) });
+      return;
     } catch (failure) {
-      ports.log?.info("sync_journal_local_apply_refused", { message: failure instanceof Error ? failure.message : String(failure) });
+      if (failureMessage(failure) !== "A local record changed after sync planning.") throw failure;
+      ports.log?.info("sync_journal_local_apply_refused", { message: failureMessage(failure) });
     }
   }
-  return lostReplyBaseline(entry, { entities: entry.localRows });
+  await store.completeAccountSync(completion(lostReplyBaseline(entry, { entities: entry.localRows })));
+  await store.journal.clear(entry.idempotencyKey);
 }
 
-async function completeAccountSync(ports: AccountSyncPorts, inputs: AccountSyncInputs, hosted: HostedApplyResult, completedAt: string) {
-  await ports.store.completeAccountSync({
+async function finishLocalApply({ store }: AccountSyncPorts, input: FinishAccountSyncInput) {
+  if (store.finishAccountSync) return store.finishAccountSync(input);
+  // Compatibility for stores with only the original split operations.
+  const { profileId, localWrites, ...completion } = input;
+  await store.applyAccountSync({ profileId, writes: localWrites });
+  await store.completeAccountSync(completion);
+  await store.journal.clear(input.idempotencyKey);
+}
+
+async function finishFullSync(ports: AccountSyncPorts, profileId: string, plan: AccountSyncPlan, inputs: AccountSyncInputs, hosted: HostedApplyResult, completedAt: string) {
+  await finishLocalApply(ports, {
+    profileId, localWrites: [...plan.localWrites],
     hostedUserId: inputs.accountLinkId,
     expectedBaselineFingerprint: inputs.baselineFingerprint,
     idempotencyKey: hosted.idempotencyKey,
@@ -201,8 +221,6 @@ async function completeAccountSync(ports: AccountSyncPorts, inputs: AccountSyncI
     completedAt,
     ...syncBaselineRows(inputs.logMark, hosted.snapshot, hosted.cursor),
   });
-  // Clears only this attempt's entry (the Mac's store also deletes it in the completion commit).
-  await ports.store.journal.clear(hosted.idempotencyKey);
 }
 
 export function readHostedAccountSyncEnvelope(ports: AccountSyncPorts, cancellation?: Cancellation): Promise<HostedEnvelope> {
@@ -309,13 +327,9 @@ async function synchronizeAccountFull(ports: AccountSyncPorts, profileId: string
       hosted = await applyHostedAccountSync(ports, inputs, plan, ports.clock.now(), { profileId });
       return { fingerprint: hosted.fingerprint };
     },
-    applyLocal: async (plan) => {
-      await ports.store.applyAccountSync({ profileId, writes: [...plan.localWrites] });
-    },
-    // runAccountSync passes the fingerprint and high-water these hold.
-    complete: async ({ completedAt }) => {
+    complete: async ({ plan, completedAt }) => {
       if (!inputs || !hosted) throw new Error("The synchronization result is unavailable.");
-      await completeAccountSync(ports, inputs, hosted, completedAt);
+      await finishFullSync(ports, profileId, plan, inputs, hosted, completedAt);
     },
     now: () => ports.clock.now(),
   };
@@ -331,9 +345,8 @@ export async function synchronizeReviewedAccount(ports: AccountSyncPorts, profil
       baseline: accountSyncBaselineFingerprint(reviewed.baseline), local: accountSyncFingerprint(reviewed.local), hosted: reviewed.hostedFingerprint,
     }, decisions });
     const hosted = await applyHostedAccountSync(ports, current, plan, ports.clock.now(), { profileId });
-    await ports.store.applyAccountSync({ profileId, writes: [...plan.localWrites] });
     const completedAt = ports.clock.now();
-    await completeAccountSync(ports, current, hosted, completedAt);
+    await finishFullSync(ports, profileId, plan, current, hosted, completedAt);
     return { state: "current", completedAt };
   } catch (error) {
     return syncFailureStatus(error);

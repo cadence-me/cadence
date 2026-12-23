@@ -106,6 +106,14 @@ Check the cited entry before acting on a row.
 
 ## Recent entries
 
+## Ticket 430 complete in source: Atomic full-sync local finish — December 23, 2026
+
+Mac full sync now commits local writes, baseline metadata and matching journal cleanup together.
+The shared runtime preserves pending work on storage failures and surfaces conflicting edits after a crash.
+The changes live in `crates/cadence-local-store/src/account.rs` and `packages/local-runtime/src/account-sync.ts`.
+`npm run core:check`, `npm run desktop:native:test`, `npm run desktop:contract:test` and `npm run verify` passed.
+The contract suite skipped the optional private database test.
+
 ## Ticket 429 complete in source: Fence reminder worker completions on status and claim token — December 23, 2026
 
 Fenced `markReminderDeliverySent`, `markReminderDeliveryFailed`, and `cancelPendingReminderDeliveryById` on `status = 'pending'` and the claimed `processing_started_at` token across email and browser push workers (`lib/db/reminderDeliveries.repo.ts`, `lib/services/reminder.service.ts`), aligned unclaimed-only reactivation in `packages/core/src/resolvers/reminder.resolver.ts` and `reactivateCancelledReminderDeliveriesById`, and updated `docs/DATA_MODEL.md`. Verified with `npm run verify`.

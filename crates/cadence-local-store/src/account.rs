@@ -248,6 +248,28 @@ pub fn complete_account_sync(
     day_note_checkpoint_keys: &[String],
     rows: Option<BaselineRows>,
 ) -> Result<(), String> {
+    finish_sync_journal(
+        db, None, hosted_user_id, expected_baseline_fingerprint, idempotency_key,
+        baseline_fingerprint, baseline_json, outbox_high_water, completed_at,
+        day_note_checkpoint_keys, rows,
+    )
+}
+
+/// Full rounds supply the local writes. Baseline-only recovery uses the same guarded commit.
+#[allow(clippy::too_many_arguments)]
+fn finish_sync_journal(
+    db: &mut rusqlite::Connection,
+    local: Option<(String, Vec<crate::AccountSyncWrite>)>,
+    hosted_user_id: String,
+    expected_baseline_fingerprint: String,
+    idempotency_key: String,
+    baseline_fingerprint: String,
+    baseline_json: String,
+    outbox_high_water: i64,
+    completed_at: String,
+    day_note_checkpoint_keys: &[String],
+    rows: Option<BaselineRows>,
+) -> Result<(), String> {
     if baseline_json.len() > 64 * 1024 * 1024
         || outbox_high_water < 0
         || [
@@ -272,11 +294,15 @@ pub fn complete_account_sync(
     if current.as_ref() != Some(&(hosted_user_id.clone(), expected_baseline_fingerprint)) {
         return Err("Account synchronization started from a stale baseline.".into());
     }
+    if let Some((profile_id, writes)) = local {
+        crate::db::owner(&tx, &profile_id)?;
+        crate::sync_apply::apply(&tx, &profile_id, &writes)?;
+    }
     tx.execute("UPDATE account_sync_baselines SET idempotency_key=?2,local_fingerprint=?3,hosted_fingerprint=?3,baseline_fingerprint=?3,baseline_json=?4,completed_at=?5 WHERE local_profile_id=?1",
         rusqlite::params![profile,idempotency_key,baseline_fingerprint,baseline_json,completed_at]).map_err(|_| "Account synchronization state could not be saved.")?;
     // Ticket 410 (design §5.3): with baseline rows, they replace the baseline, `baseline_json`
     // goes NULL, the cursor is set, then the log up to r and every settled key are compacted.
-    // Without (today's runtime), the delta state is cleared and the next round stays full.
+    // Without rows (journal recovery), the delta state is cleared and the next round stays full.
     match rows {
         Some(rows) => {
             crate::delta::replace_baseline(&tx, &profile, &baseline_json, &rows.row_hashes, rows.cursor.as_ref(), &completed_at)?;
@@ -297,10 +323,10 @@ pub fn complete_account_sync(
         &idempotency_key,
         day_note_checkpoint_keys,
     )?;
-    // Ticket 414: recording a result and clearing its sync journal entry are one commit.
+    // Another attempt may have replaced this entry while the hosted request was in flight.
     tx.execute(
-        "DELETE FROM account_sync_journal WHERE local_profile_id=?1",
-        [&profile],
+        "DELETE FROM account_sync_journal WHERE local_profile_id=?1 AND idempotency_key=?2",
+        rusqlite::params![profile, idempotency_key],
     )
     .map_err(|_| "Account synchronization state could not be saved.")?;
     tx.commit()
@@ -459,7 +485,14 @@ pub fn native_command(
         }
         "auth_first_link_baseline" => serialized(serde_json::to_value(first_link_baseline(db)?)),
         "auth_account_sync_context" => serialized(serde_json::to_value(account_sync_context(db)?)),
-        "auth_complete_account_sync" => {
+        "auth_complete_account_sync" | "auth_finish_sync_journal" => {
+            let local = if command == "auth_finish_sync_journal" {
+                let writes = serde_json::from_value(args["localWrites"].clone())
+                    .map_err(|_| "Account synchronization result is invalid.")?;
+                Some((text("profileId")?, writes))
+            } else {
+                None
+            };
             let keys: Vec<String> = match &args["dayNoteCheckpointKeys"] {
                 serde_json::Value::Null => Vec::new(),
                 value => serde_json::from_value(value.clone())
@@ -474,8 +507,9 @@ pub fn native_command(
                 value => Some(value.as_i64().ok_or("Account synchronization result is invalid.")?),
             };
             let rows = BaselineRows::from_args(log_mark, row_hashes, args.get("cursor").cloned())?;
-            complete_account_sync(
+            finish_sync_journal(
                 db,
+                local,
                 text("hostedUserId")?,
                 text("expectedBaselineFingerprint")?,
                 text("idempotencyKey")?,
@@ -646,7 +680,7 @@ mod tests {
           CREATE TABLE mutation_outbox(sequence INTEGER PRIMARY KEY,mutation_id TEXT UNIQUE,user_id TEXT, synced_at TEXT);
           CREATE TABLE tombstones(user_id TEXT,entity_type TEXT,entity_id TEXT,deleted_at TEXT,mutation_id TEXT);
           CREATE TABLE sync_cursors(user_id TEXT,name TEXT,value TEXT,updated_at TEXT,PRIMARY KEY(user_id,name));
-          CREATE TABLE account_sync_journal(local_profile_id TEXT PRIMARY KEY);
+          CREATE TABLE account_sync_journal(local_profile_id TEXT PRIMARY KEY,idempotency_key TEXT);
           INSERT INTO account_sync_baselines VALUES('local-profile','hosted-one','old','a','a','aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa','{}','2026-09-01T00:00:00Z',NULL,NULL,NULL,NULL);
           INSERT INTO mutation_outbox VALUES(1,'one','local-profile',NULL),(2,'two','local-profile',NULL);
           INSERT INTO tombstones VALUES('local-profile','behavior','gone','2026-09-01T00:01:00Z','one');").unwrap();
