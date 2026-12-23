@@ -1,6 +1,7 @@
 import * as webPush from "web-push";
 import type { PushSubscription as WebPushSubscription } from "web-push";
 
+import { validateWebPushEndpoint } from "@/lib/security/web-push-endpoint";
 import {
   PROVIDER_CALL_TIMEOUT_MS,
   runProviderCallWithTimeout,
@@ -59,11 +60,17 @@ export function createWebPushReminderSender(): BrowserPushReminderSender {
   const vapidDetails = readVapidDetails();
 
   return async function sendBrowserPushReminder(input, options) {
+    const endpointCheck = validateWebPushEndpoint(input.endpoint);
+
+    if (!endpointCheck.ok) {
+      throw new Error(endpointCheck.reason);
+    }
+
     try {
       await runProviderCallWithTimeout(
         () =>
           webPush.sendNotification(
-            toWebPushSubscription(input),
+            toWebPushSubscription({ ...input, endpoint: endpointCheck.endpoint }),
             JSON.stringify(input.payload),
             {
               TTL: options?.ttlSeconds ?? BEHAVIOR_REMINDER_TTL_SECONDS,
