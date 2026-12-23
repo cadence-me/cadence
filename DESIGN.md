@@ -890,35 +890,32 @@ timezone dates, app-named Disconnect buttons, and a closed native Recent activit
 disclosure. Loading failures, empty grants, pending actions, and action results
 have separate text. Controls preserve 44px targets and semantic live feedback.
 
-## Cadence day view (MCP Apps, Tickets 377 & 389)
+## Cadence day view (MCP Apps, Tickets 377 & 389, D44)
 
-`packages/mcp-views/src/day.css` and `DayView.tsx`. The view runs inside an AI client's
-frame, so it takes the client's look first and Cadence's second.
+`packages/mcp-views/src/day.css` and `DayView.tsx`. The outer frame stays host-aware
+(light/dark theme, outer ground, safe-area insets) so the widget sits naturally inside
+Claude, ChatGPT and VS Code, while the interior uses Cadence's own visual grammar (D44).
 
-- **Tokens:** the view defines Cadence's surface-scoped names (`--foreground`,
-  `--muted-readable`, `--line`, `--alert-signal`, `--focus`) from the client's MCP Apps
-  style variables, each falling back to the matching `--theme-*` value copied from
-  `packages/ui/tokens.css`: `--color-text-primary`, `--color-text-secondary`,
-  `--color-border-secondary`, `--color-text-danger`, `--color-ring-primary`. Controls use
-  `--color-border-primary`; the day note block uses `--color-background-secondary` (Cold
-  Surface); a selected status uses `--color-background-inverse` with `--color-text-inverse`
-  (Monolith Blue with its foreground). The page ground is `--color-background-primary`
-  (Bleached Newsprint).
-- **Dark:** Cadence has no dark theme. The view has dark fallbacks for a client that sends
-  a dark theme and no variables: ink and paper swapped, Monolith Blue lightened. They live
-  only in `day.css`. The client's theme arrives as `data-theme` on the root.
-- **Type:** the client's `--font-sans` and size variables, else IBM Plex Sans if installed,
-  then system fonts. No font file loads. Three sizes: 18px heading, 16px Behavior title,
-  14px body, with 12px for the grey facts line. Fallback weight is 400 everywhere, as in the
-  product; a client's semibold applies to the heading only.
+- **Tokens:** `--foreground` and `--muted-readable` follow the host's `--color-text-primary`
+  and `--color-text-secondary` with Cadence fallbacks (`packages/ui/tokens.css`), and the
+  page ground follows `--color-background-primary` (Bleached Newsprint fallback). Inside the
+  card, Cadence tokens win: `--line` and `--control-line` are Ash Line, `--surface` is Cold
+  Surface, `--focus` is Rust Signal, `--radius` is `0px` (square corners), Completed uses
+  Monolith Blue (`#3572b3`) and Not Completed uses Rust Signal (`oklch(57.69% 0.1656 33.1)`).
+- **Dark:** Cadence has no dark theme. The view carries dark-mode contrast pairs in `day.css`
+  (ink/paper swapped, Monolith Blue and Rust Signal lightened for contrast) when the host
+  sends `data-theme="dark"` or prefers dark mode.
+- **Type:** `"IBM Plex Sans"` first, then the host's `--font-sans` and system sans. Weight
+  is `400` everywhere (no bold, including `h1`). Three sizes: 18px heading, 16px Behavior
+  title, 14px body, with 12px for the grey facts line; tabular numerals on times and counts.
 - **Rows:** unboxed, divided by one `--line` rule, as on the Timeline. Time in grey with
   tabular figures, then the title. Facts ("Completed · From Hevy", "Alongside") are one grey
-  line under them, never chips.
-- **Buttons:** unlike the Timeline's text links, row actions are outlined buttons at least
-  44px high and wide, because the view is touched on phones inside another app. The current
-  status is filled and also written on the facts line, so it does not rest on color. The
-  note button reads "Note" on rows without a note and "Edit note" on rows with a saved
-  note. Radius is the client's `--border-radius-md`, else square.
+  line under them, never chips. Saved notes sit in a Cold Surface block with square corners.
+- **Buttons:** primary status buttons (`Completed`, `Not Completed`) and `Save note` are
+  square-cornered outlined buttons at least 44px high and wide; selected status fills use
+  Monolith Blue (Completed) or Rust Signal (Not Completed) and are also written in words on
+  the facts line. Secondary actions (`Note` / `Edit note`, `Cancel`) use Cadence's
+  underlined-text style with a 44px tap target and no box border.
 - **Alert and outcome:** one line in `--alert-signal`, label first ("Not changed."), no box
   or icon, `role="alert"`. After a note save closes the editor, one italic `--muted-readable`
   `12px` status line ("Note saved." or "Note removed.", `role="status"`) appears on that
@@ -928,9 +925,9 @@ frame, so it takes the client's look first and Cadence's second.
 - **Words:** `packages/core/src/notices/catalog/day-view.json`. The bundle carries that one
   catalog file and the catalog's formatter.
 
-Bench: `/design-system?preview=mcp-day-view`. It frames the shipped bundle in a sandbox and
-can send no variables (Cadence fallbacks) or Claude's published ones, light or dark, at 375px
-or 720px.
+Bench: `/design-system?preview=mcp-day-view` (shipped Day view bundle in a sandboxed frame)
+and `/design-system?preview=mcp-candidates` (Ticket 388 fixture mocks for the four approved
+pre-submission views).
 
 ## Developer documentation (Ticket 229)
 
