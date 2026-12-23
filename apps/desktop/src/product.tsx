@@ -679,7 +679,7 @@ export function Product() {
     window.addEventListener("online", trigger);
     return () => { window.removeEventListener("online", trigger); syncCoordinator.cancelRetry(); };
   }, [syncAccount, syncCoordinator, syncReady]);
-  useEffect(() => { if (syncReady) syncAccount(); }, [syncAccount, syncReady, syncRequest]);
+  useEffect(() => { void syncAccount(); }, [syncAccount, syncReady, syncRequest]);
   useEffect(() => {
     if (profile?.timezone) return scheduleLocalDayRefresh(profile.timezone, refresh);
   }, [profile?.timezone, refresh]);
@@ -784,10 +784,12 @@ export function Product() {
   const disconnect = (mode: "keep" | "remove") => {
     if (!auth.current || !chatGptAccountScope.beginTransition()) return;
     setAccountBusy(true); setDisconnectError(""); setDisconnectResult("");
+    // Ticket 431: stop and invalidate any in-flight sync round or retry timer before disconnecting.
+    syncCoordinator.stop();
     // Ticket 406: a plan remembered for this account is never looked up after the link is dropped.
     forgetPendingAccountSyncApply(auth.current.accountClient());
     void auth.current.disconnect(mode).then((result) => {
-      setSyncReady(false); setConflictReview(null); setSyncStatus({ state: "offline" });
+      setSyncReady(false); syncCoordinator.stop();
       setDisconnectResult(mode === "keep" ? `Local copy kept at ${result.databasePath}` : `Account data removed. Safety backup: ${result.backupPath}. Fresh local database: ${result.databasePath}`);
       refresh();
     }).catch((failure) => setDisconnectError(localErrorMessage(failure)))
