@@ -1153,13 +1153,20 @@ questions sorts by code point instead of the host locale (the key is only compar
 equality, so the same questions still match).
 
 **The two-commit sync journal.** A sync commits twice, to the account
-(`apply_account_sync_plan`) and to this Mac (`applyAccountSync`). Before the hosted call the
-runtime writes one journal entry (`SyncJournalEntry`): the account and profile, the
-idempotency key, the merged fingerprint, the saved baseline it started from, the outbox
-high-water, both stores' writes, the merged rows, this Mac's planning-time version of each row
-it writes, the day-note checkpoint keys and whether it is a first link. Once this Mac records
-the result (`auth_complete_account_sync`) the entry is cleared. A day-note plan writes no entry;
-it keeps its persisted checkpoint. The next sync recovers an entry first:
+(`apply_account_sync_plan`) and to this Mac (`applyAccountSync`). While the pure resolver
+keeps its deterministic `plan.idempotencyKey`, each full-sync hosted apply (automatic full
+rounds, reviewed conflict answers, first link, and day-note checkpoints; Ticket 428) derives a
+per-attempt 64-hex idempotency key from `plan.idempotencyKey` and `CryptoPort.randomId()` and
+persists it before the hosted call, so repeated transitions back to an earlier state never
+collide with a permanent historical receipt in `account_sync_apply_receipts`. Before the hosted
+call the runtime writes one journal entry (`SyncJournalEntry`): the account and profile, the
+attempt's idempotency key, the merged fingerprint, the saved baseline it started from, the
+outbox high-water, both stores' writes, the merged rows, this Mac's planning-time version of
+each row it writes, the day-note checkpoint keys and whether it is a first link. A definite
+hosted refusal (a server-returned error code whose transaction rolled back) clears that
+attempt's journal entry at once; once this Mac records the result (`auth_complete_account_sync`)
+that attempt's entry is cleared. A day-note plan writes no entry; it keeps its persisted
+checkpoint under the same per-attempt key. The next sync recovers an entry first:
 
 1. The account's receipt for the idempotency key decides. No receipt, or another result
    fingerprint: the plan never committed; the entry is discarded and the sync plans afresh.

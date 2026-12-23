@@ -172,12 +172,15 @@ describe("a lost apply reply (B24)", () => {
   it("records that baseline once the account's receipt proves the plan committed", async () => {
     const client = account({ result_fingerprint: plan.fingerprints.merged! });
     await lose(client);
+    const attemptKey = journal.entry!.idempotencyKey;
+    expect(attemptKey).toMatch(/^[a-f0-9]{64}$/);
+    expect(attemptKey).not.toBe(plan.idempotencyKey);
     await expect(recoverLostAccountSyncApply(client as unknown as SupabaseClient, () => "2026-12-01T15:01:00Z")).resolves.toBe(true);
     expect(client.eq1).toHaveBeenCalledWith("user_id", "hosted");
-    expect(client.eq2).toHaveBeenCalledWith("idempotency_key", plan.idempotencyKey);
+    expect(client.eq2).toHaveBeenCalledWith("idempotency_key", attemptKey);
     const entities = lostReplyBaseline(plan, local), fingerprint = accountSyncFingerprint({ entities });
     expect(native.invoke).toHaveBeenCalledWith("auth_complete_account_sync", {
-      hostedUserId: "hosted", expectedBaselineFingerprint: "b".repeat(64), idempotencyKey: plan.idempotencyKey, baselineFingerprint: fingerprint,
+      hostedUserId: "hosted", expectedBaselineFingerprint: "b".repeat(64), idempotencyKey: attemptKey, baselineFingerprint: fingerprint,
       baselineJson: JSON.stringify({ schemaVersion: 1, userId: "hosted", fingerprint, entities }), dayNoteCheckpointKeys: [], outboxHighWater: 4, completedAt: "2026-12-01T15:01:00Z" });
     // Forgotten once recorded.
     expect(journal.entry).toBeNull();
@@ -205,13 +208,14 @@ describe("a lost apply reply (B24)", () => {
   it("recovers after a restart: the store kept the entry, so the receipt is read and the baseline recorded", async () => {
     const lost = account({ result_fingerprint: plan.fingerprints.merged! });
     await lose(lost);
+    const attemptKey = journal.entry!.idempotencyKey;
     // Quitting Cadence: a new account client, and the app's own forget leaves the stored entry alone.
     forgetPendingAccountSyncApply(lost as unknown as SupabaseClient);
     const restarted = account({ result_fingerprint: plan.fingerprints.merged! });
     await expect(recoverLostAccountSyncApply(restarted as unknown as SupabaseClient, () => "2026-12-01T15:01:00Z")).resolves.toBe(true);
-    expect(restarted.eq2).toHaveBeenCalledWith("idempotency_key", plan.idempotencyKey);
+    expect(restarted.eq2).toHaveBeenCalledWith("idempotency_key", attemptKey);
     const entities = lostReplyBaseline(plan, local), fingerprint = accountSyncFingerprint({ entities });
-    expect(completions()).toEqual([["auth_complete_account_sync", expect.objectContaining({ idempotencyKey: plan.idempotencyKey, baselineFingerprint: fingerprint, completedAt: "2026-12-01T15:01:00Z" })]]);
+    expect(completions()).toEqual([["auth_complete_account_sync", expect.objectContaining({ idempotencyKey: attemptKey, baselineFingerprint: fingerprint, completedAt: "2026-12-01T15:01:00Z" })]]);
     expect(journal.entry).toBeNull();
     await expect(recoverLostAccountSyncApply(restarted as unknown as SupabaseClient)).resolves.toBe(false);
   });

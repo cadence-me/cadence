@@ -106,6 +106,10 @@ Check the cited entry before acting on a row.
 
 ## Recent entries
 
+## Ticket 428 complete in source: Full-sync per-attempt idempotency key and receipt recovery — December 23, 2026
+
+Minted per-attempt 64-hex full-sync idempotency keys via `CryptoPort.randomId()` inside `applyHostedAccountSync` (persisted in the sync journal and staged day-note checkpoints, passed to completion/first-link, and cleared immediately on definite hosted refusals) across `packages/local-runtime/src/account-sync.ts`, `sync-journal.ts`, `first-link.ts`, and `account-sync-delta.ts`, with no SQL migration and updated `docs/DESKTOP_DATA_MODEL.md`. Verified with `npm run core:check` and `npm run verify`.
+
 ## Ticket 426 complete: Harden auth-failure rate-limit IPs and Web Push endpoints — December 22, 2026
 
 Stopped trusting spoofable `CF-Connecting-IP` by default in `getClientIp()`, bounded `InMemoryRateLimiter.buckets`, and enforced a browser push host allowlist at registration and dispatch. Verified with `npm run verify -- --fast`.

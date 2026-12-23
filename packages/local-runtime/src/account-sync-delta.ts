@@ -95,6 +95,7 @@ export function deltaPrecondition(context: AccountSyncDeltaContext | null): Acco
 
 /** A hosted refusal that the server answered: the transaction rolled back, so nothing committed. */
 export function definiteHostedRefusal(error: unknown): boolean {
+  if (error instanceof TypeError) return false;
   const code = isRecord(error) ? error.code : undefined;
   return typeof code === "string" && code.length > 0;
 }

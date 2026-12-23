@@ -5,7 +5,7 @@ import {
   type AccountSyncEntity, type AccountSyncPlan, type AccountSyncSnapshot,
 } from "@cadence/core/resolvers/account-sync.resolver";
 import type { PortabilitySnapshot } from "@cadence/core/types/portability-rows";
-import { deltaRoundsSupported, recoverDeltaSyncJournal, refuseProfilelessSnapshot, synchronizeAccountDelta, type AccountSyncFullReason } from "./account-sync-delta";
+import { definiteHostedRefusal, deltaRoundsSupported, recoverDeltaSyncJournal, refuseProfilelessSnapshot, synchronizeAccountDelta, type AccountSyncFullReason } from "./account-sync-delta";
 import { withDeadline } from "./cancellation";
 import { canonicalJson } from "./canonical-json";
 import { isRecord, json, portabilityEntities } from "./local-entities";
@@ -50,7 +50,7 @@ export type AccountSyncReadOperations = {
   readHosted: () => Promise<unknown>;
 };
 /** `cursor`: the apply reply's cursor beside its snapshot (contract 15), null when absent. */
-export type HostedApplyResult = { fingerprint: string; snapshot: HostedEnvelope; cursor?: HostedSyncCursor | null };
+export type HostedApplyResult = { idempotencyKey: string; fingerprint: string; snapshot: HostedEnvelope; cursor?: HostedSyncCursor | null };
 
 const DEADLINE_MESSAGE = "The account synchronization attempt exceeded 30 seconds.";
 const deadline = <T>(ports: Pick<AccountSyncPorts, "clock">, operation: (cancellation: Cancellation) => Promise<T>) =>
@@ -189,11 +189,11 @@ async function finishLocalApply(ports: AccountSyncPorts, entry: SyncJournalEntry
   return lostReplyBaseline(entry, { entities: entry.localRows });
 }
 
-async function completeAccountSync(ports: AccountSyncPorts, inputs: AccountSyncInputs, plan: AccountSyncPlan, hosted: HostedApplyResult, completedAt: string) {
+async function completeAccountSync(ports: AccountSyncPorts, inputs: AccountSyncInputs, hosted: HostedApplyResult, completedAt: string) {
   await ports.store.completeAccountSync({
     hostedUserId: inputs.accountLinkId,
     expectedBaselineFingerprint: inputs.baselineFingerprint,
-    idempotencyKey: plan.idempotencyKey!,
+    idempotencyKey: hosted.idempotencyKey,
     baselineFingerprint: hosted.fingerprint,
     baselineJson: JSON.stringify(hosted.snapshot),
     dayNoteCheckpointKeys: inputs.dayNoteCheckpointKeys ?? [],
@@ -201,9 +201,8 @@ async function completeAccountSync(ports: AccountSyncPorts, inputs: AccountSyncI
     completedAt,
     ...syncBaselineRows(inputs.logMark, hosted.snapshot, hosted.cursor),
   });
-  // Clears whatever entry is there, as Ticket 406's in-memory plan was forgotten here.
-  const left = await ports.store.journal.read();
-  if (left) await ports.store.journal.clear(left.idempotencyKey);
+  // Clears only this attempt's entry (the Mac's store also deletes it in the completion commit).
+  await ports.store.journal.clear(hosted.idempotencyKey);
 }
 
 export function readHostedAccountSyncEnvelope(ports: AccountSyncPorts, cancellation?: Cancellation): Promise<HostedEnvelope> {
@@ -230,23 +229,37 @@ export async function applyHostedAccountSync(ports: AccountSyncPorts, inputs: Ac
   attemptedAt: string, options: { profileId?: string; firstLink?: boolean } = {}): Promise<HostedApplyResult> {
   if (plan.conflicts.length || !plan.idempotencyKey || !plan.fingerprints.merged) throw new Error("Account synchronization conflicts must be resolved before apply.");
   if (plan.fingerprints.baseline !== accountSyncBaselineFingerprint(inputs.baseline) || plan.fingerprints.local !== accountSyncFingerprint(inputs.local) || plan.fingerprints.hosted !== inputs.hostedFingerprint) throw new Error("The account synchronization plan is stale.");
+  // Ticket 428: mint a per-attempt 64-hex key persisted in the journal or day-note checkpoint
+  // before the hosted call so repeated transitions to an earlier state never collide with a
+  // permanent historical receipt in `account_sync_apply_receipts`.
+  const idempotencyKey = ports.crypto.sha256(`attempt:${plan.idempotencyKey}:${ports.crypto.randomId()}`);
   const rpcPlan = { writes: plan.hostedWrites, mergedFingerprint: plan.fingerprints.merged, conflicts: [] };
-  const syncPayload = { schemaVersion: 1, contract: ACCOUNT_SYNC_CONTRACT, idempotencyKey: plan.idempotencyKey, baselineFingerprint: plan.fingerprints.baseline,
+  const syncPayload = { schemaVersion: 1, contract: ACCOUNT_SYNC_CONTRACT, idempotencyKey, baselineFingerprint: plan.fingerprints.baseline,
       localFingerprint: plan.fingerprints.local, hostedFingerprint: plan.fingerprints.hosted, planFingerprint: ports.crypto.sha256(canonicalJson(rpcPlan)), plan: rpcPlan, attemptedAt };
   if (plan.dayNoteCheckpoint) {
     await ports.store.stageDayNoteCheckpoint({ hostedUserId: inputs.accountLinkId, attemptedAt,
-      checkpoint: { idempotencyKey: plan.idempotencyKey, resultFingerprint: plan.fingerprints.merged, ...plan.dayNoteCheckpoint } });
+      checkpoint: { idempotencyKey, resultFingerprint: plan.fingerprints.merged, ...plan.dayNoteCheckpoint } });
   }
   if (!plan.dayNoteCheckpoint) {
     await ports.store.journal.write(syncJournalEntry({ accountLinkId: inputs.accountLinkId, profileId: options.profileId ?? null,
-      baselineFingerprint: inputs.baselineFingerprint, outboxHighWater: inputs.outboxHighWater, plan, local: inputs.local,
+      baselineFingerprint: inputs.baselineFingerprint, outboxHighWater: inputs.outboxHighWater, idempotencyKey, plan, local: inputs.local,
       dayNoteCheckpointKeys: inputs.dayNoteCheckpointKeys, firstLink: options.firstLink, createdAt: attemptedAt }));
   }
-  const result = await ports.http.applyAccountSyncPlan(syncPayload);
+  let result: unknown;
+  try {
+    result = await ports.http.applyAccountSyncPlan(syncPayload);
+  } catch (error) {
+    // A definite hosted refusal rolled back the server transaction: nothing committed, so discard
+    // this attempt's journal entry instead of leaving it behind for recovery.
+    if (!plan.dayNoteCheckpoint && definiteHostedRefusal(error)) {
+      await ports.store.journal.clear(idempotencyKey).catch(() => undefined);
+    }
+    throw error;
+  }
   if (!isRecord(result) || result.status !== "applied" || typeof result.fingerprint !== "string") throw new Error("Hosted account synchronization returned an invalid result.");
   const snapshot = hostedEnvelope(result.snapshot);
   if (snapshot.fingerprint !== result.fingerprint || accountSyncFingerprint(snapshot) !== result.fingerprint) throw new Error("Hosted account synchronization returned an invalid fingerprint.");
-  return { fingerprint: result.fingerprint, snapshot, cursor: hostedCursor(result.cursor) };
+  return { idempotencyKey, fingerprint: result.fingerprint, snapshot, cursor: hostedCursor(result.cursor) };
 }
 
 /** `deltaRounds: false` runs every automatic sync full (tests and the simulator; never person-visible). */
@@ -300,9 +313,9 @@ async function synchronizeAccountFull(ports: AccountSyncPorts, profileId: string
       await ports.store.applyAccountSync({ profileId, writes: [...plan.localWrites] });
     },
     // runAccountSync passes the fingerprint and high-water these hold.
-    complete: async ({ plan, completedAt }) => {
-      if (!inputs || !hosted || !plan.idempotencyKey) throw new Error("The synchronization result is unavailable.");
-      await completeAccountSync(ports, inputs, plan, hosted, completedAt);
+    complete: async ({ completedAt }) => {
+      if (!inputs || !hosted) throw new Error("The synchronization result is unavailable.");
+      await completeAccountSync(ports, inputs, hosted, completedAt);
     },
     now: () => ports.clock.now(),
   };
@@ -320,7 +333,7 @@ export async function synchronizeReviewedAccount(ports: AccountSyncPorts, profil
     const hosted = await applyHostedAccountSync(ports, current, plan, ports.clock.now(), { profileId });
     await ports.store.applyAccountSync({ profileId, writes: [...plan.localWrites] });
     const completedAt = ports.clock.now();
-    await completeAccountSync(ports, current, plan, hosted, completedAt);
+    await completeAccountSync(ports, current, hosted, completedAt);
     return { state: "current", completedAt };
   } catch (error) {
     return syncFailureStatus(error);

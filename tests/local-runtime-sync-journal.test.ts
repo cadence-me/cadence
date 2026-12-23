@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { sha256 } from "@cadence/core/hash";
 import { accountSyncFingerprint, type AccountSyncEntity, type AccountSyncWrite } from "@cadence/core/resolvers/account-sync.resolver";
 import type { PortabilitySnapshot } from "@cadence/core/types/portability-rows";
-import { planAccountSync, portabilityEntities, recoverSyncJournal, synchronizeAccount } from "@cadence/local-runtime/account-sync";
+import { applyHostedAccountSync, planAccountSync, portabilityEntities, recoverSyncJournal, synchronizeAccount, synchronizeReviewedAccount } from "@cadence/local-runtime/account-sync";
 import { canonicalJson } from "@cadence/local-runtime/canonical-json";
 import type { AccountSyncContext, AccountSyncPorts } from "@cadence/local-runtime/ports";
 import { createMemorySyncJournal, type SyncJournalPort } from "@cadence/local-runtime/sync-journal";
@@ -72,10 +72,10 @@ class FakeMac {
   }
 }
 
-/** The account: entities, one receipt per idempotency key, a replay answers the first result. */
+/** The account: entities, one receipt per idempotency key, enforcing Postgres's permanent receipt checks. */
 class FakeAccount {
   entities: AccountSyncEntity[];
-  receipts = new Map<string, { result_fingerprint: string; created_at: string; result: unknown }>();
+  receipts = new Map<string, { result_fingerprint: string; created_at: string; requestSignature: string; result: unknown }>();
   /** Row writes the account applied, over every commit. */
   rowWrites = 0;
   commits = 0;
@@ -84,9 +84,27 @@ class FakeAccount {
   names() { return Object.fromEntries(this.entities.filter(({ kind }) => kind === "category").map((row) => [row.id, (row.value as { name: string }).name])); }
   apply(payload: Record<string, unknown>) {
     const key = payload.idempotencyKey as string;
+    const requestSignature = canonicalJson({
+      baselineFingerprint: payload.baselineFingerprint,
+      localFingerprint: payload.localFingerprint,
+      hostedFingerprint: payload.hostedFingerprint,
+      planFingerprint: payload.planFingerprint,
+      attemptedAt: payload.attemptedAt,
+    });
     const prior = this.receipts.get(key);
-    if (prior) return prior.result;
+    if (prior) {
+      if (prior.requestSignature !== requestSignature) {
+        throw Object.assign(new Error("The account synchronization idempotency key was reused with another request."), { code: "22023" });
+      }
+      if (this.envelope().fingerprint !== prior.result_fingerprint) {
+        throw Object.assign(new Error("The account changed after this synchronization receipt."), { code: "P0001" });
+      }
+      return prior.result;
+    }
     const plan = payload.plan as { writes: AccountSyncWrite[]; mergedFingerprint: string };
+    if (this.envelope().fingerprint !== payload.hostedFingerprint) {
+      throw Object.assign(new Error("The hosted account changed during synchronization."), { code: "P0001" });
+    }
     const current = new Map(this.entities.map((row) => [`${row.kind}:${row.id}`, row.value]));
     for (const write of plan.writes) {
       if (value(current.get(`${write.kind}:${write.id}`) ?? null) !== value(write.expected)) throw new Error("Hosted write target changed.");
@@ -98,7 +116,7 @@ class FakeAccount {
     const envelope = this.envelope();
     if (envelope.fingerprint !== plan.mergedFingerprint) throw new Error("Merged fingerprint mismatch.");
     const result = { status: "applied", fingerprint: envelope.fingerprint, snapshot: envelope };
-    this.receipts.set(key, { result_fingerprint: envelope.fingerprint, created_at: NOW, result });
+    this.receipts.set(key, { result_fingerprint: envelope.fingerprint, created_at: NOW, requestSignature, result });
     this.commits += 1;
     this.rowWrites += plan.writes.length;
     return result;
@@ -112,7 +130,7 @@ function ports(mac: FakeMac, account: FakeAccount, journal: SyncJournalPort, cra
   const fire = (point: Crash) => { if (armed !== point) return false; armed = undefined; return true; };
   return {
     clock: { now: () => NOW, setTimer: (delay, callback) => setTimeout(callback, delay), clearTimer: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>) },
-    crypto: { randomId: () => "00000000-0000-4000-8000-000000000001", random: () => 0.5, sha256 },
+    crypto: { randomId: () => crypto.randomUUID(), random: () => 0.5, sha256 },
     store: {
       readAccountSyncContext: async () => mac.context(),
       readImportSnapshot: async () => mac.snapshot,
@@ -279,6 +297,150 @@ describe("the persisted two-commit sync journal (Ticket 408)", () => {
     await synchronizeAccount(ports(state.mac, state.account, state.journal, "hosted_reply_lost"), PROFILE);
     state.journal.forget();
     await expectConverges(state);
+  });
+});
+
+describe("per-attempt full-sync identity and receipt recovery (Ticket 428)", () => {
+  function singleCategoryWorld(name = "Alpha") {
+    const initial = [category("c1", name)];
+    const mac = new FakeMac(initial);
+    const account = new FakeAccount(portabilityEntities({ ...emptyPortabilitySnapshot(), categories: initial }));
+    return { mac, account, journal: createMemorySyncJournal({ durable: true }) };
+  }
+
+  it("repeated Alpha -> Beta -> Alpha -> Beta full syncs mint distinct attempt keys and never collide with permanent receipts", async () => {
+    const { mac, account, journal } = singleCategoryWorld("Alpha");
+    let tick = 0;
+    const makePorts = (): AccountSyncPorts => ({
+      ...ports(mac, account, journal),
+      clock: { now: () => `2026-12-01T15:00:0${++tick}.000Z`, setTimer: (d, cb) => setTimeout(cb, d), clearTimer: (h) => clearTimeout(h as ReturnType<typeof setTimeout>) },
+    });
+
+    for (const nextName of ["Beta", "Alpha", "Beta", "Alpha"]) {
+      mac.snapshot = { ...mac.snapshot, categories: [category("c1", nextName)] };
+      const status = await synchronizeAccount(makePorts(), PROFILE);
+      expect(status).toMatchObject({ state: "current" });
+      expect(mac.names()).toEqual({ c1: nextName });
+      expect(account.names()).toEqual({ c1: nextName });
+      expect(journal.entry).toBeNull();
+    }
+    expect(account.receipts.size).toBe(4);
+  });
+
+  it("clears the full sync journal on a definite hosted refusal and never matches a historical receipt for the same merged fingerprint", async () => {
+    const { mac, account, journal } = singleCategoryWorld("Alpha");
+    // Step 1: Alpha -> Beta (leaves a permanent receipt with result_fingerprint = fp(Beta)).
+    mac.snapshot = { ...mac.snapshot, categories: [category("c1", "Beta")] };
+    await expect(synchronizeAccount(ports(mac, account, journal), PROFILE)).resolves.toMatchObject({ state: "current" });
+    // Step 2: Beta -> Alpha.
+    mac.snapshot = { ...mac.snapshot, categories: [category("c1", "Alpha")] };
+    await expect(synchronizeAccount(ports(mac, account, journal), PROFILE)).resolves.toMatchObject({ state: "current" });
+    // Step 3: Local edits back to Beta, while hosted refuses with P0001 ("The hosted account changed during synchronization.").
+    mac.snapshot = { ...mac.snapshot, categories: [category("c1", "Beta")] };
+    const base = ports(mac, account, journal);
+    const refusing: AccountSyncPorts = {
+      ...base,
+      http: {
+        ...base.http,
+        applyAccountSyncPlan: async () => {
+          throw Object.assign(new Error("The hosted account changed during synchronization."), { code: "P0001" });
+        },
+      },
+    };
+    await expect(synchronizeAccount(refusing, PROFILE)).resolves.toEqual({ state: "failed", message: "The hosted account changed during synchronization." });
+    // Definite refusal cleared the journal immediately so recovery never runs against an uncommitted attempt.
+    expect(journal.entry).toBeNull();
+    // Next clean sync converges to Beta (not silently reverted to Alpha).
+    await expect(synchronizeAccount(ports(mac, account, journal), PROFILE)).resolves.toMatchObject({ state: "current" });
+    expect(mac.names()).toEqual({ c1: "Beta" });
+    expect(account.names()).toEqual({ c1: "Beta" });
+  });
+
+  it("network failure before hosted commit leaves a fresh-key journal entry that ignores historical receipts for the same merged fingerprint", async () => {
+    const { mac, account, journal } = singleCategoryWorld("Alpha");
+    mac.snapshot = { ...mac.snapshot, categories: [category("c1", "Beta")] };
+    await expect(synchronizeAccount(ports(mac, account, journal), PROFILE)).resolves.toMatchObject({ state: "current" });
+    mac.snapshot = { ...mac.snapshot, categories: [category("c1", "Alpha")] };
+    await expect(synchronizeAccount(ports(mac, account, journal), PROFILE)).resolves.toMatchObject({ state: "current" });
+    // Edit back to Beta, then hit a network failure before hosted commits.
+    mac.snapshot = { ...mac.snapshot, categories: [category("c1", "Beta")] };
+    await expect(synchronizeAccount(ports(mac, account, journal, "hosted_rejected"), PROFILE)).resolves.toEqual({ state: "offline" });
+    expect(journal.entry).not.toBeNull();
+    // Recovery asks for this attempt's key (not the historical Beta receipt), sees no receipt, and clears the journal.
+    await expect(recoverSyncJournal(ports(mac, account, journal))).resolves.toBe(false);
+    expect(journal.entry).toBeNull();
+    expect(account.names()).toEqual({ c1: "Alpha" });
+    // Next sync pushes Beta cleanly.
+    await expect(synchronizeAccount(ports(mac, account, journal), PROFILE)).resolves.toMatchObject({ state: "current" });
+    expect(mac.names()).toEqual({ c1: "Beta" });
+    expect(account.names()).toEqual({ c1: "Beta" });
+  });
+
+  it("reviewed conflict syncs use fresh per-attempt keys and clear the journal on definite hosted refusal", async () => {
+    const { mac, account, journal } = singleCategoryWorld("Alpha");
+    // Produce a real historical receipt for Beta first.
+    mac.snapshot = { ...mac.snapshot, categories: [category("c1", "Beta")] };
+    await expect(synchronizeAccount(ports(mac, account, journal), PROFILE)).resolves.toMatchObject({ state: "current" });
+    // Concurrent edits: local -> Gamma, hosted -> Beta (keep local -> Gamma, then conflict again back to Beta).
+    mac.snapshot = { ...mac.snapshot, categories: [category("c1", "Alpha")] };
+    account.entities = portabilityEntities({ ...emptyPortabilitySnapshot(), categories: [category("c1", "Gamma")] });
+    const planned = await planAccountSync(ports(mac, account, journal), PROFILE);
+    expect(planned.plan.conflicts).toHaveLength(1);
+    // Definite hosted refusal during reviewed sync clears the journal.
+    const base = ports(mac, account, journal);
+    const refusing: AccountSyncPorts = {
+      ...base,
+      http: {
+        ...base.http,
+        applyAccountSyncPlan: async () => {
+          throw Object.assign(new Error("The hosted account changed during synchronization."), { code: "P0001" });
+        },
+      },
+    };
+    await expect(synchronizeReviewedAccount(refusing, PROFILE, planned.inputs, [{ kind: "category", id: "c1", choice: "local" }]))
+      .resolves.toEqual({ state: "failed", message: "The hosted account changed during synchronization." });
+    expect(journal.entry).toBeNull();
+    // Re-apply succeeds cleanly with a fresh key and converges to Alpha.
+    await expect(synchronizeReviewedAccount(ports(mac, account, journal), PROFILE, planned.inputs, [{ kind: "category", id: "c1", choice: "local" }]))
+      .resolves.toMatchObject({ state: "current" });
+    expect(mac.names()).toEqual({ c1: "Alpha" });
+    expect(account.names()).toEqual({ c1: "Alpha" });
+    expect(journal.entry).toBeNull();
+  });
+
+  it("day-note checkpoints use per-attempt keys so an uncommitted retry never matches an earlier receipt", async () => {
+    const baseSnapshot = emptyPortabilitySnapshot();
+    const note = (id: string, text: string) => ({
+      id, user_id: PROFILE, local_date: "2026-12-01", note: text, revision: 1, created_at: STORED_AT, updated_at: STORED_AT,
+    });
+    const macNoteId = "29200000-0000-4000-8000-000000000201";
+    const webNoteId = "29200000-0000-4000-8000-000000000202";
+    const mac = new FakeMac([]);
+    mac.snapshot = { ...baseSnapshot, dayNotes: [note(macNoteId, "Mac")] };
+    const account = new FakeAccount(portabilityEntities({ ...baseSnapshot, dayNotes: [note(webNoteId, "Web")] }));
+    const staged: Array<{ idempotencyKey: string; resultFingerprint: string }> = [];
+    const journal = createMemorySyncJournal({ durable: true });
+    const base = ports(mac, account, journal);
+    const dayNotePorts: AccountSyncPorts = {
+      ...base,
+      store: {
+        ...base.store,
+        stageDayNoteCheckpoint: async ({ checkpoint }) => { staged.push(checkpoint); },
+      },
+      http: {
+        ...base.http,
+        applyAccountSyncPlan: async () => { throw new TypeError("fetch failed"); },
+      },
+    };
+    const planned = await planAccountSync(dayNotePorts, PROFILE);
+    expect(planned.plan.dayNoteCheckpoint).toBeDefined();
+    await expect(applyHostedAccountSync(dayNotePorts, planned.inputs, planned.plan, NOW, { profileId: PROFILE })).rejects.toThrow("fetch failed");
+    await expect(applyHostedAccountSync(dayNotePorts, planned.inputs, planned.plan, NOW, { profileId: PROFILE })).rejects.toThrow("fetch failed");
+    expect(staged).toHaveLength(2);
+    expect(staged[0]!.idempotencyKey).toMatch(/^[a-f0-9]{64}$/);
+    expect(staged[1]!.idempotencyKey).toMatch(/^[a-f0-9]{64}$/);
+    expect(staged[0]!.idempotencyKey).not.toBe(staged[1]!.idempotencyKey);
+    expect(staged[0]!.idempotencyKey).not.toBe(planned.plan.idempotencyKey);
   });
 });
 
