@@ -1,8 +1,8 @@
 # Cadence
 
-Cadence is a public, open-source personal behavior tracker for explicit decisions, preserved context, longitudinal review, and portable records. It is an authenticated Next.js app with a sibling Astro marketing site under `apps/marketing`.
+Cadence is a behavioral remodeling assistant. It puts your recurring behaviors and your calendar on one timeline, records what you did, and makes that record available to the AI you already use. This repository holds the authenticated Next.js app, Cadence for Mac (`apps/desktop`), the Astro marketing site (`apps/marketing`) and the remote MCP server. The source is public on GitHub.
 
-Cadence generates scheduled Occurrences for recurring Behaviors. The user marks each Occurrence Completed or Not Completed. Unresolved remains separate and never becomes an automatic failure. Cadence is currently available without charge.
+Cadence generates scheduled Occurrences for recurring Behaviors. The user marks each Occurrence Completed or Not Completed. Unresolved remains separate and never becomes an automatic failure. Cadence is free during the beta. It will not stay free.
 
 Canonical source: <https://github.com/cadence-me/cadence>
 
@@ -10,7 +10,7 @@ Future agents should treat the docs as source-of-truth and use `STATUS.md` to un
 
 ## Implemented product
 
-- Google login for independent single-player accounts
+- Google, Apple or email sign-in for independent single-player accounts
 - Behavior and category management with daily, interval, weekly, and monthly Schedules
 - A timeline with Completed, Not Completed, Unresolved, and derived Needs decision groups
 - Notes and start, stop, and reset elapsed-time capture
@@ -18,8 +18,9 @@ Future agents should treat the docs as source-of-truth and use `STATUS.md` to un
 - Adherence review across 7, 30, or 90 days
 - Title and description definition history in JSON and BehaviorLog exports
 - JSONL, JSON, CSV, and BehaviorLog downloads in Settings
+- Daily Brief, Chat and the advisor inside Cadence; Claude, ChatGPT and other MCP clients through the hosted MCP server
 
-Cadence is not a collaboration product, social tracker, medical dosing app, payment system, or AI coach.
+When a person turns on AI features in Settings, Daily Brief and Chat send selected tracking information to OpenAI. Each has its own switch, and calendar context needs its own choice. Calendar data, travel data and Daily Brief content are never shared through MCP, and MCP cannot delete anything. Cadence is not a collaboration product, social tracker or medical tool.
 
 ## Repository workflow
 

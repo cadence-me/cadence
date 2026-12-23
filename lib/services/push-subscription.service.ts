@@ -9,6 +9,7 @@ import {
   type LaunchRateLimitResult,
 } from "@/lib/db/launchRateLimits.repo";
 import { requireCurrentUserId } from "@/lib/auth/current-user";
+import { validateWebPushEndpoint } from "@/lib/security/web-push-endpoint";
 import { createClient } from "@/lib/supabase/server";
 import type { PushSubscription } from "@/lib/types/database";
 
@@ -41,7 +42,6 @@ export type PushSubscriptionRequestInput = Omit<
   "userId"
 >;
 
-const MAX_ENDPOINT_LENGTH = 2048;
 const MAX_KEY_LENGTH = 512;
 
 export function parsePushSubscriptionRequest(
@@ -125,33 +125,13 @@ async function requireUserId(supabase: AppSupabaseClient): Promise<string> {
 }
 
 function parseEndpoint(value: unknown): string {
-  if (typeof value !== "string") {
-    throw new PushSubscriptionValidationError("Subscription endpoint is invalid.");
+  const result = validateWebPushEndpoint(value);
+
+  if (!result.ok) {
+    throw new PushSubscriptionValidationError(result.reason);
   }
 
-  const endpoint = value.trim();
-
-  if (!endpoint || endpoint.length > MAX_ENDPOINT_LENGTH) {
-    throw new PushSubscriptionValidationError("Subscription endpoint is invalid.");
-  }
-
-  try {
-    const url = new URL(endpoint);
-
-    if (url.protocol !== "https:") {
-      throw new PushSubscriptionValidationError(
-        "Subscription endpoint must use HTTPS.",
-      );
-    }
-  } catch (error) {
-    if (error instanceof PushSubscriptionValidationError) {
-      throw error;
-    }
-
-    throw new PushSubscriptionValidationError("Subscription endpoint is invalid.");
-  }
-
-  return endpoint;
+  return result.endpoint;
 }
 
 function parseKey(value: unknown, label: string): string {

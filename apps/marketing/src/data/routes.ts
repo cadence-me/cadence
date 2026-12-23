@@ -1,6 +1,6 @@
 import { developerPages } from "./developers";
 import { buildFaqMarkdown } from "./faq";
-import { siteConfig } from "./site";
+import { aiDisclosure, priceStatement, siteConfig } from "./site";
 import { exportFormats, statusDefinitions } from "./vocabulary";
 
 export type MarketingRoute = {
@@ -35,38 +35,53 @@ export const marketingRoutes = [
     title: "Cadence",
     navLabel: "Home",
     description:
-      "Cadence is an open-source behavior tracker where you decide every occurrence and export your full history as a portable BehaviorLog bundle.",
+      "Cadence is a behavioral remodeling assistant. It puts your recurring behaviors and your calendar on one timeline, records what you did, and makes that record available to the AI you already use.",
     lastModified: siteConfig.lastModified,
     includeInSitemap: true,
     includeInLlms: true,
     includeInMarkdownMirror: true,
     markdown: `# Cadence
 
-Cadence is an open-source personal behavior tracker. You define Behaviors with Schedules, and Cadence generates Occurrences on a today-first timeline. ${statusDefinitions.completed} ${statusDefinitions.notCompleted} ${statusDefinitions.unresolved} Prior-day Unresolved Occurrences surface in Needs decision. The full history exports as ${exportFormats.join(", ")}.
+Most of a day repeats. Cadence is a behavioral remodeling assistant: it puts your recurring behaviors and your calendar on one timeline, records what you did, and makes that record available to the AI you already use. ${priceStatement}
+
+## Plan the day on one screen
+
+Behaviors, the day's calendar events and the time you need to leave appear together. Google, Outlook and iCloud Calendar connect read-only. Cadence runs on the web and on the Mac, and Cadence for Mac keeps working offline.
+
+Some of the day can happen at once. Mark a Behavior as alongside, and Cadence plans it during something else at the same place, instead of giving it a slot of its own. Alongside items never overlap travel or something happening elsewhere.
+
+## Record what happened, with little effort
+
+${statusDefinitions.completed} ${statusDefinitions.notCompleted} ${statusDefinitions.unresolved} Prior-day Unresolved Occurrences collect in Needs decision until you decide them. A workout recorded in Hevy can complete a linked Behavior (Hevy Pro, turned on per Behavior).
 
 ## How Cadence Works
 
-1. Define a behavior with a title and a schedule: daily, every N days, weekly, or monthly, at exact times or time ranges. Categories, descriptions, and reminders are optional.
-2. Each Schedule produces Occurrences on a today-first timeline. Prior-day Unresolved Occurrences collect in Needs decision.
+1. Define a behavior with a title and a schedule: daily, every N days, weekly, or monthly, at exact times or time ranges. Categories, descriptions, steps and reminders are optional.
+2. Each Schedule produces Occurrences on a today-first timeline, beside calendar events and leave times.
 3. Make a Decision for each Occurrence, with an optional note. Every Decision writes an append-only status event.
-4. Review adherence across 7, 30, or 90 days on a calendar heatmap, then export the full history anytime.
-5. See your behaviors in context. Optional connectors bring context from other tools into your Timeline. See events alongside recurring behaviors to spot overlaps with the rest of your day. Google Calendar provides optional read-only context. Outlook Calendar, iCloud Calendar and Hevy workout timing have local verification only; live providers, installed desktop and release remain unverified.
+4. Review adherence across 7, 30, or 90 days, then export the full history anytime.
 
-## Philosophy
+## A record worth reasoning about
 
-Cadence deliberately has no streaks, badges, points, or guilt mechanics. Streaks collapse effort into one number that resets on one bad day. Cadence shows Adherence across 7, 30, or 90 days instead. ${statusDefinitions.unresolved} Silence is never converted into failure. The product records facts about behavioral Adherence and leaves motivation to the user.
+The record holds what a calendar and a checklist do not: each Behavior beside the day's calendar and leave times, an explicit decision for every Occurrence with Unresolved kept apart, adherence with a stated definition, and completions taken from recorded activity.
 
-Interfaces are no longer fixed: in the agentic era, an AI tool can read a personal history and build whatever View or coaching layer its owner prefers. Cadence therefore invests in the data backbone, a factual and portable Record, rather than a prescribed interface.
+- Daily Brief plans today from the record and can move an Unresolved Occurrence to a later time today when you say yes.
+- Chat answers questions about the record and changes it in plain words. The advisor gives short advice counted from your own record.
+- Claude, ChatGPT and other AI clients connect to Cadence by URL through MCP and work with the same record on your own AI plan.
 
-You can share a file from Settings with an AI service you choose. When enabled, Daily Brief separately sends selected tracking information to OpenAI; Calendar timing and other optional sources require separate choices. MCP lets a connected AI client read tracking records and make permitted changes you direct and confirm. Calendar data is never shared through MCP. Hosted MCP launch remains pending.
+Every change waits for your yes. ${aiDisclosure}
 
-## Time Tracking
+## Adherence, defined
 
-Any current-day Occurrence, or one visible in Needs decision, can carry an elapsed-time timer with start, stop, and reset. Reviews show per-Occurrence totals and range averages alongside Adherence. Exports omit time-tracking data unless the user explicitly opts in because exact session timestamps can reveal activity patterns.
+Adherence is the share of decided Occurrences marked Completed, over the last 7, 30 or 90 days. Unresolved Occurrences are left out of the calculation. Cadence measures adherence. It does not promise to raise it. There are no badges, points or scores.
+
+## The record leaves with you
+
+Export the complete record as ${exportFormats.join(", ")}. The BehaviorLog bundle keeps definitions, Schedules, Occurrences, every decision and its history, notes and optional timing in plain files.
 
 ## Read First
 
-- Use Cadence to track recurring behaviors one account at a time.
+- Use Cadence to plan and record recurring behaviors one account at a time.
 - Use BehaviorLog when a behavior history needs to move between tools without losing local dates, timezones, or explicit status history.
 - Status values are unresolved, completed, and not_completed.
 - Needs decision is a derived Cadence UI group, not a stored BehaviorLog status.
@@ -168,35 +183,39 @@ These application-origin pages are not marketing routes and have no marketing Ma
     title: "About Cadence",
     navLabel: "About",
     description:
-      "Cadence's behavioral-remodeling philosophy, Record principles, current product scope, vocabulary, and implementation links.",
+      "Cadence as a behavioral remodeling assistant: its purpose, its measure, the principles of the Record, current product scope, vocabulary, and implementation links.",
     lastModified: siteConfig.lastModified,
     includeInSitemap: true,
     includeInLlms: true,
     includeInMarkdownMirror: true,
     markdown: `# About Cadence
 
-Behavioral remodeling starts with a Record the user controls. Cadence records recurring behavior through explicit Decisions, preserved Context, longitudinal review, and portable BehaviorLog data.
+Cadence is a behavioral remodeling assistant. Behavioral remodeling is the purpose: a person deliberately changes what they repeat. Adherence is the measure. Cadence is the assistant: it arranges the day, keeps the record and reports on it. The person decides what to change.
 
 ## Behavioral Remodeling
 
-A Behavior can change over time. Cadence keeps its Schedule, Occurrences, Decisions, and optional Context available for review. JSON and BehaviorLog exports preserve title and description definition history; Cadence does not present a full in-app revision browser. ${statusDefinitions.completed} ${statusDefinitions.notCompleted} ${statusDefinitions.unresolved}
+Most of a day repeats. Cadence makes the repeating part visible, then measurable. A Behavior can change over time. Cadence keeps its Schedule, Occurrences, Decisions, and optional Context available for review. JSON and BehaviorLog exports preserve title and description definition history; Cadence does not present a full in-app revision browser. ${statusDefinitions.completed} ${statusDefinitions.notCompleted} ${statusDefinitions.unresolved}
 
-## Four Record Principles
+## Six Record Principles
 
 1. Explicit Decisions: only the user declares an Occurrence Completed or Not Completed.
 2. Preserved Context: notes and elapsed time do not rewrite an earlier Decision. JSON and BehaviorLog exports preserve title and description definition history.
 3. Longitudinal review: Cadence separates Unresolved Occurrences and shows Adherence across 7, 30, or 90 days.
-4. Portable Records: export the Record as ${exportFormats.join(", ")}.
+4. Portable Records: export the complete Record as ${exportFormats.join(", ")}.
+5. Changes on your yes: Daily Brief, Chat and connected AI clients propose; a change happens only when the user confirms it.
+6. Measures, defined: Adherence is the share of decided Occurrences marked Completed. Cadence measures it and promises no outcome.
 
 ## Current Product Scope
 
-Cadence is a single-player web app for Behavior creation, recurring Schedules, a timeline of Occurrences, explicit Decisions, notes, reminders, basic Adherence review, elapsed-time capture, and portable exports. It is not a social tracker, collaboration product, medical dosing app, payment system, or AI coach.
+Cadence runs on the web and on the Mac. It covers Behaviors and their Schedules, a Timeline with calendar events and leave times, explicit Decisions, notes, routines with steps, Periods, reminders, Adherence review, elapsed time, a Daily Brief, Chat and complete exports. Claude, ChatGPT and other AI clients can connect through MCP.
 
-You can share a file from Settings with an AI service you choose. When enabled, Daily Brief separately sends selected tracking information to OpenAI; Calendar timing and other optional sources require separate choices. MCP lets a connected AI client read tracking records and make permitted changes you direct and confirm. Calendar data is never shared through MCP. Hosted MCP launch remains pending.
+${aiDisclosure}
+
+Cadence is single-player. It is not a social tracker, a collaboration product or a medical tool, and it makes no health claims. ${priceStatement}
 
 ## Cadence and BehaviorLog
 
-Cadence is the application where a user creates and reviews a Record. BehaviorLog is the open standard that packages behavior Records for inspection and exchange between tools.
+Cadence is the assistant where a user plans the day and keeps a Record. BehaviorLog is the open standard that packages behavior Records for inspection and exchange between tools.
 
 ## Implementation
 

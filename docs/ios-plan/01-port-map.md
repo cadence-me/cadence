@@ -4,7 +4,7 @@
 > implementation. No iOS code, real ticket or ticket number exists. `docs/PRODUCT_SPEC.md`
 > lists the native mobile app under "Out of scope" until the owner activates the track.
 >
-> **Synced through:** `13a6f97f` (`origin/main`, December 14, 2026).
+> **Synced through:** `43754d1b` (`origin/main`, December 22, 2026).
 >
 > **Not a source of truth.** Product behavior is owned by `docs/UI_SPEC.md`,
 > `docs/USER_FLOWS.md`, `docs/ROUTE_MAP.md`, `interaction-registry.json` and
@@ -20,12 +20,14 @@
    (390 px) reaches iPhone with the same order, words and outcomes. Nothing is invented
    from scratch. Only the controls change: each web pattern maps to its native SwiftUI
    equivalent (Section 3).
-2. **Five primary screens**, matching `docs/ROUTE_MAP.md` and `docs/UI_SPEC.md`, "Primary
-   navigation": Timeline (default), Chat, Behaviors, Export & Import, Settings. Login and
-   Onboarding sit in front of them.
+2. **Four primary screens**, matching `docs/ROUTE_MAP.md` and `docs/UI_SPEC.md`, "Primary
+   navigation": Timeline (default), Chat, Behaviors, Settings. Login and Onboarding sit in
+   front of them. D43 (December 19, 2026) removed the Export & Import screen and its
+   planned iOS tab; Export data, Import data and Restore data live in Settings → Account
+   and data (Section 9).
 3. **Explicit sizing** across three iPhone width tiers and Dynamic Type through AX5
    (Section 4).
-4. **Every web feature shipped or decided through `2ed46141`** is mapped (Sections 5–10).
+4. **Every web feature shipped or decided through `43754d1b`** is mapped (Sections 5–10).
    Features behind a production-off flag on web port behind the same server flag; iPhone
    never turns on a feature that web has off. `CADENCE_ALONGSIDE` is on in Production
    since November 28, 2026.
@@ -88,13 +90,13 @@ this file. Messaging impact: none.
 
 | Web pattern | iPhone idiom | Notes |
 |---|---|---|
-| Mobile sticky header + left drawer with five links | Native `TabView` with five tabs (Timeline, Chat, Behaviors, Export & Import, Settings), Liquid Glass tab bar | Tab order matches the drawer order. The tab bar minimizes on scroll (`.tabBarMinimizeBehavior(.onScrollDown)`). The drawer's Sign out moves to Settings → Account and data. |
+| Mobile sticky 96px top bar (menu left, 72px agent avatar centred on the wave line, no logo; Ticket 419) + left drawer with four links | Native `TabView` with four tabs (Timeline, Chat, Behaviors, Settings), Liquid Glass tab bar; each tab root pins a 96 pt top bar (`.safeAreaInset(edge: .top)`) with the 72 pt avatar centred on the wave line | The tab bar replaces the menu button and drawer, so the bar's left side stays empty; no logo in the bar. Tab order matches the drawer order. The tab bar minimizes on scroll (`.tabBarMinimizeBehavior(.onScrollDown)`). The drawer's Sign out moves to Settings → Account and data. |
 | Unboxed list rows with native `details` disclosure | `List` with `.listStyle(.plain)`, rows that expand inline (`DisclosureGroup`-style custom row) | No row borders; one quiet divider between rows, as on web. |
 | Underlined text actions (Completed, Not Completed, Note) | Same visible underlined text buttons in the row, 44 pt targets; also **swipe actions** (leading: Completed, trailing: Not Completed) and a **context menu** (Completed, Not Completed, Note, Track Time) | Swipe and menu add speed; they never replace the visible actions. |
 | Full-page Behavior form | Editor in a **sheet** (`.sheet` with `.presentationDetents([.large])`), Save and Cancel in the toolbar | An unsaved draft asks before dismissal (`.interactiveDismissDisabled` while dirty, with a confirmation). |
 | Non-modal bottom preview and centered details dialog (Calendar, travel) | Bottom sheet with `.presentationDetents([.height(…), .medium])` and `.presentationBackgroundInteraction(.enabled)` for the preview; a `.large` sheet for View details | Preview stays non-modal: the Timeline stays scrollable behind it. |
 | Needs decision modal | Full-height sheet | Feed-led, close button top right, no global title, as on web. |
-| Pull to refresh at the top of Timeline | `.refreshable` | One pull, one refresh; Cadence and Calendar data reload. |
+| Pull to refresh at the top of Timeline | `.refreshable` with a custom indicator | One pull, one refresh; Cadence and Calendar data reload. The page moves down with the finger and the galloping horse shows in the gap while the reload runs (Ticket 420), in place of the system spinner. |
 | Search fields (Calendar list, place search, Behaviors filters) | `.searchable` where a list is filtered; `TextField` with suggestions for place search | |
 | `<input type="date">`, `<input type="time">`, presets | `DatePicker` (`.compact` in rows, `.graphical` in date review), time presets as a `Picker` | Time ranges keep the preset labels (Morning, Afternoon, Evening, Night). |
 | `<select>` | `Picker` with `.menu` style | Default option keeps "(default)" in its label. |
@@ -112,7 +114,7 @@ this file. Messaging impact: none.
 
 | Tier | Devices (portrait points) | Layout rule |
 |---|---|---|
-| **Compact** | iPhone SE (2nd/3rd gen) and mini, ~375 pt | Mobile web at 375 px is the reference. Row: time, title and both status actions on one line; the title truncates before targets shrink. Routine bulk marks move to a second line, right-aligned (web below 576 px). Travel label stacks on two lines. Opportunity sheet uses `.medium` detent. Horse 60 pt; speech pill stacked below with a top tail. |
+| **Compact** | iPhone SE (2nd/3rd gen) and mini, ~375 pt | Mobile web at 375 px is the reference. Row: time, title and both status actions on one line; the title truncates before targets shrink. Routine bulk marks move to a second line, right-aligned (web below 576 px). Travel label stacks on two lines. Opportunity sheet uses `.medium` detent. Avatar 72 pt in the top bar; speech pill below the bar with a top tail. |
 | **Standard** | iPhone 16/17 and Pro, ~390–402 pt | Mobile web at 390 px is the acceptance width (`docs/UI_SPEC.md` names 390 px). Same structure as Compact with less truncation. |
 | **Pro Max / Plus** | ~430–440 pt | Same single-column structure. Extra width goes to title length and to keeping row details on one line; no second column, no side panel. Calendar context keeps its left rail. |
 
@@ -164,7 +166,7 @@ Rules for every tier:
 |---|---|
 | Google sign-in (Supabase Auth) | `ASWebAuthenticationSession` OAuth flow against Supabase, PKCE, session tokens in Keychain. |
 | Apple sign-in (D31, web OAuth) | **Native Sign in with Apple** (`SignInWithAppleButton`) exchanging the identity token with Supabase. Hide My Email relay addresses follow the D31 rules. |
-| Email: a link or a 6-digit code, no password | 6-digit code is the primary iPhone path (`.textContentType(.oneTimeCode)` for autofill). The emailed link (`/login/confirm` with a `token_hash`) opens the app through a Universal Link when tapped on the phone. The association file exists and is off until activation (Ticket 409). |
+| Email: a link or a 6-digit code, no password | 6-digit code is the primary iPhone path (`.textContentType(.oneTimeCode)` for autofill). The emailed link (`/login/confirm` with a `token_hash`) opens the app through a Universal Link when tapped on the phone (confirmed by D42). The association file exists and is off until activation (Ticket 409). |
 | Sign-in required before use | Same: no anonymous mode. After first sign-in, tracking works offline (`04-accounts-sync-offline.md`). |
 | A sign-in never reaches an account through an unconfirmed email | Same server rule; no client change. |
 | Onboarding: AI features approval (Notes and advisor), timezone, first Behavior, optional first-run setup pop-up | Same steps as a paged flow in a sheet. The dismissible first-run setup pop-up becomes a dismissible card above the Timeline feed that does not push the feed down. Notification permission is **not** asked during onboarding; it is asked once in context after the first Behavior exists (`02-iphone-native.md`). |
@@ -186,8 +188,9 @@ Rules for every tier:
 - Same-Behavior multi-time days group as a stack; each time is its own row; no partial
   progress fill or "1 of 2" label.
 - Empty day: "No behaviors on this day".
-- **Pull to refresh** with `.refreshable`; success feedback only after successful reads;
-  partial failure is reported and data kept.
+- **Pull to refresh** with `.refreshable`; the page moves with the finger and shows the
+  galloping horse while the reload runs (Ticket 420); success feedback only after
+  successful reads; partial failure is reported and data kept.
 
 ### 6.2 Occurrence rows and statuses
 
@@ -227,7 +230,9 @@ Rules for every tier:
   no typing, immediately on a shortcut chip tap, and on focus loss without collapsing.
   **Done** (toolbar button above the keyboard, plus Return-with-modifier on hardware
   keyboards) flushes and collapses with a quiet "Saved" that fades after ~2.5 s, leaving
-  the parent row open.
+  the parent row open. "Saving..." and "Saved" sit inline beside **Done** in italic
+  Readable Ash, on Occurrence, day, Period and archive notes; errors stay upright Rust
+  Signal on their own line below the actions (Ticket 421).
 - A conflict (`expected_note` compare-and-set) or error keeps the draft and offers **Try
   again**.
 - **Note shortcut chips** inline above the field: accepted and proposed shortcuts ranked
@@ -375,12 +380,15 @@ no copy makes it read as a pause. Reference: `components/periods/PeriodControl.t
 
 ### 6.10 Advisor banner and panel
 
-- **Horse avatar at 60 pt** on the wave banner (out of the navigation bar), animated from
-  the catalog's states and gestures; Reduced Motion shows the still drawing. Assets:
-  `advisor-60-{1,2,3}x` from the master.
-- **Speech pill** stacked directly below the horse with a top tail when something is
-  waiting and the panel is closed, showing the `advisorBubbleTeaser` text; otherwise a
-  quiet "Advisor" label. The banner scrolls with the page. No `AdvisorDayLine`.
+- **Horse avatar at 72 pt in the centre of the pinned top bar** (Ticket 419, decision of
+  December 19, 2026), centred on the wave line that runs across the bar, 16 pt above and
+  8 pt below. It stays in view while the page scrolls. Animated from the catalog's states
+  and gestures; Reduced Motion shows the still drawing. Assets: `advisor-72-{1,2,3}x` from
+  the master. On Timeline it opens the advisor; on Chat it shows the reply state; on
+  Behaviors and Settings it switches to the Timeline tab.
+- **Speech pill** below the bar with a top tail when something is waiting and the panel
+  is closed, showing the `advisorBubbleTeaser` text; otherwise a quiet "Advisor" label.
+  The pill scrolls with the page. No `AdvisorDayLine`.
 - Tapping the horse or pill opens the **Advisor panel** as a sheet (`.medium` and
   `.large` detents):
   - **Daily Brief:** lines with **Yes · No · Other time**, **Accept all**, **Already did
@@ -490,26 +498,38 @@ Field order follows `components/behaviors/BehaviorForm.tsx`:
 
 ---
 
-## 9. Export & Import (tab 4)
+## 9. Export, Import and Restore (Settings → Account and data)
 
-- Options first: Last 7 / 30 / 90 days, All time, Include archived, Include occurrence
-  notes (off), Include time tracking (off, with the factual pattern-exposure copy), and
-  the selected-range scope counts.
-- Outputs: **JSONL**, **CSV**, **full JSON snapshot**, **BehaviorLog bundle**, **Copy AI
-  summary**. Exports carry Periods; BehaviorLog import and restore match a Period by
-  label, first day and last day, not by id (Ticket 373). Files are built locally from SQLite with the shared export resolver and
-  offered through `ShareLink` / `.fileExporter`. Share popovers anchor to their button
-  for iPad compatibility.
-- **Import / restore:** `.fileImporter` for supported files, then the same restore
-  **preview** web shows before anything is written.
+D43 and Ticket 418 (December 19–20, 2026) moved data portability into Settings on web and
+Mac and retired the Markdown summary and the prepared analysis prompts. The iPhone
+follows: no separate tab.
+
+- Three closed disclosure rows in Account and data, in order: **Export data**, **Import
+  data**, **Restore data**. Each opens on its own; history loads on first open, previews
+  survive a collapse, and a failed history load offers a retry. Opening Settings reads no
+  export.
+- **Export data:** one format picker with guidance (**BehaviorLog** first, for import and
+  restore; **CSV** and **JSONL** snapshots; **App JSON**, which includes saved places),
+  then Export options (range All time by default, or 7, 30 or 90 days; archived
+  Behaviors, notes and exact timestamps unchecked, with the factual pattern-exposure
+  copy), then one **Download**. Before a BehaviorLog or App JSON download, disclose the
+  title, description, schedule and reminder history. Exports carry Periods; BehaviorLog
+  import and restore match a Period by label, first day and last day, not by id (Ticket
+  373). Files are built locally from SQLite with the shared export resolver and offered
+  through `ShareLink` / `.fileExporter`. Share popovers anchor to their button for iPad
+  compatibility.
+- **Import data** and **Restore data** accept BehaviorLog only: `.fileImporter`, then the
+  same read-only **preview** web shows before anything is written. Restore stays separate
+  from import and keeps its fresh-backup check and typed `RESTORE`.
 - Long exports and imports show progress with **Cancel**, and run under
   `BGContinuedProcessingTask` so they continue with system progress UI when the person
   leaves the app.
-- Works offline for local data; the AI summary copy follows web's rules.
+- Works offline for local data. Neither flow needs Chat, AI features or an MCP
+  connection.
 
 ---
 
-## 10. Settings (tab 5)
+## 10. Settings (tab 4)
 
 Same four groups, order and state rows as web (Ticket 301), auto-save everywhere
 (Ticket 303). A section index becomes a jump menu in the navigation bar.
@@ -519,7 +539,7 @@ Same four groups, order and state rows as web (Ticket 301), auto-save everywhere
 | **General** | Profile, Timezone, Notifications (device permission state, **Reminders on this device**, **Lock Screen privacy**, **Reminders scheduled through {date}**), Categories drawer ("Edit N categories", drag to reorder, edit/delete with affected count). |
 | **Connections** | Connected sources rows (Google Calendar, Outlook, iCloud, Hevy) with icon, kind and state; opening shows the source panel. Google Calendar has one row with a state pill (Not connected, Timeline only, AI only, Timeline & AI) and two parts with separate disconnects: **Timeline & Travel** and **AI features (Daily Brief & Chat)**, the second on Google's Calendar MCP grant. AI connect chains right after Timeline connect when AI features are on, both in `ASWebAuthenticationSession`. The AI calendar picker starts collapsed as pills with checkboxes, seeded once from Timeline's selection; Timeline's picker shows the drift hint with **Sync to AI**. **Connected apps** (MCP grants): view and revoke only. OAuth **consent** screens stay web-only (`not_applicable`). |
 | **Planning** | **Travel** (usual travel, Travel estimates toggle with Google Maps disclosure, Home with Geoapify autocomplete and **Use my current location**, remembered places, How you travel, Completion places, **leave reminders** opt-in), **Daily Brief** (one choice for every connected source, per-source exclusions under Advanced; **Connect Google Calendar for AI** shortcut when only Timeline is connected; the separate opt-in, off by default, for the weekly or monthly longitudinal calendar-load review). |
-| **Account and data** | **Sign-in methods** (list, add Google / Apple, change email, remove while another way in remains, 15-minute recent sign-in rule), **AI features** (one approval covering Notes, Daily Brief, Coach and Chat, with the "not medical advice" line), Open Export, Privacy / Terms / Trust links, Sign out, **Delete account** (a sign-in within 15 minutes, a typed confirmation, then `POST /api/account/delete`, which revokes Apple and deletes the Sequenzy subscriber, Ticket 404; the web types the address or `DELETE`, the API takes `DELETE`: Q4 in `docs/IOS_PLAN.md`; in-app deletion is required by App Store rules). |
+| **Account and data** | **Sign-in methods** (list, add Google / Apple, change email, remove while another way in remains, 15-minute recent sign-in rule), **AI features** (one approval covering Notes, Daily Brief, Coach and Chat, with the "not medical advice" line), **Export data**, **Import data** and **Restore data** (Section 9), Privacy / Terms / Trust links, Sign out, **Delete account** (a sign-in within 15 minutes, typed `DELETE` as on web since D42, then `POST /api/account/delete`, which revokes Apple, then removes the Sequenzy subscriber best-effort, Ticket 404; in-app deletion is required by App Store rules). Calendar connect for an Apple-only or email-only account adds Google as a sign-in method in the app first, as the Mac does since Ticket 417. |
 | **This iPhone** (new, like Mac's "This Mac") | **Live Activities** (global switch, default on; timer Live Activity on/off), **Spotlight** (index Behaviors; off clears the index at once), **Siri & Shortcuts** link to system settings, storage and sync status. |
 
 Not on iPhone: the Mac-only Daily Brief on the person's ChatGPT plan (D27) stays outside

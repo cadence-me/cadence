@@ -1,3 +1,5 @@
+import { isIP } from "node:net";
+
 import { InMemoryRateLimiter } from "@/lib/security/rate-limiter";
 
 const AUTH_FAILURE_LIMIT = 5;
@@ -59,13 +61,30 @@ export function resetAuthFailureRateLimitersForTests(): void {
   agentCalendarRetirementAuthFailureLimiter.clear();
 }
 
-export function getClientIp(headers: Pick<Headers, "get">): string {
-  return (
-    firstHeaderValue(headers.get("cf-connecting-ip")) ??
-    firstHeaderValue(headers.get("x-real-ip")) ??
-    firstHeaderValue(headers.get("x-forwarded-for")) ??
-    UNKNOWN_CLIENT_IP
+type ClientIpEnv = Readonly<Record<string, string | undefined>>;
+
+export function getClientIp(
+  headers: Pick<Headers, "get">,
+  env: ClientIpEnv = process.env,
+): string {
+  const candidates: Array<string | null> = [];
+
+  if (env.CADENCE_TRUST_CLOUDFLARE_IP?.trim() === "true") {
+    candidates.push(firstHeaderValue(headers.get("cf-connecting-ip")));
+  }
+
+  candidates.push(
+    firstHeaderValue(headers.get("x-real-ip")),
+    firstHeaderValue(headers.get("x-forwarded-for")),
   );
+
+  for (const candidate of candidates) {
+    if (candidate && isIP(candidate) !== 0) {
+      return candidate;
+    }
+  }
+
+  return UNKNOWN_CLIENT_IP;
 }
 
 function firstHeaderValue(value: string | null): string | null {

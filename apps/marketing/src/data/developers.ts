@@ -1,6 +1,6 @@
 import reference from "./developer-reference.json";
 
-export const developerReleaseNotice = "Local implementation verified. Hosted launch, live Claude and ChatGPT acceptance, and directory approval are pending.";
+export const developerReleaseNotice = "The hosted MCP server is live at https://app.cadence-me.com/mcp. The Claude and ChatGPT plugins are not yet in their directories; connect by URL.";
 const fence = (language: string, text: string) => `\n\`\`\`${language}\n${text}\n\`\`\`\n`;
 const guides = [
   {
@@ -23,7 +23,7 @@ Start with [quickstarts](/developers/quickstarts), then use the [tool reference]
 
 ## Transport
 
-One remote HTTP endpoint exposes 16 tools. The official MCP SDK serves protocol 2026-07-28 and stateless legacy versions 2025-11-25, 2025-06-18, 2025-03-26, 2024-11-05 and 2024-10-07. Use an SDK for protocol headers and negotiation.
+One remote HTTP endpoint exposes ${reference.tools.length} tools. The official MCP SDK serves protocol 2026-07-28 and stateless legacy versions 2025-11-25, 2025-06-18, 2025-03-26, 2024-11-05 and 2024-10-07. Use an SDK for protocol headers and negotiation.
 
 Modern clients use server/discover; legacy clients initialize before tools/list. Successful calls contain structuredContent and a short text result. Legacy transport may use SSE responses. Cadence has no sessions, resumption, unsolicited messages, resources, prompts or MCP Apps widgets. Authenticated GET and DELETE requests return 405.
 
@@ -37,7 +37,7 @@ Cadence runs no autonomous agent through MCP. The outside client chooses tool ca
 
 Report reproducible technical problems in [Cadence GitHub issues](https://github.com/cadence-me/cadence/issues). Include the tool name, stable error code and client version. Omit tokens, account identifiers, notes and other personal data.
 
-For private reports, email [privacy@identityscaffolding.com](mailto:privacy@identityscaffolding.com). The canonical [Privacy notice](https://app.cadence-me.com/privacy) and [Terms](https://app.cadence-me.com/terms) remain on the app site. MCP disclosure wording is approved for local implementation; publication and hosted launch remain pending.`,
+For private reports, email [privacy@identityscaffolding.com](mailto:privacy@identityscaffolding.com). The canonical [Privacy notice](https://app.cadence-me.com/privacy) and [Terms](https://app.cadence-me.com/terms) remain on the app site. The Privacy notice describes what MCP shares.`,
   },
   {
     slug: "quickstarts", title: "Quickstarts", description: "Connect Claude, Claude Code, ChatGPT, MCP Inspector, and other clients to a configured Cadence MCP endpoint.",
@@ -57,7 +57,7 @@ Add the remote HTTP server:
 ${fence("bash", "claude mcp add --transport http cadence https://app.cadence-me.com/mcp")}
 Open Claude Code and run /mcp to authenticate the Cadence connection. Complete the browser consent, then request the account timezone or Timeline. Do not paste an access token into a project configuration.
 
-The command format follows [Claude Code's MCP documentation](https://code.claude.com/docs/en/mcp). Cadence-specific live acceptance remains pending.
+The command format follows [Claude Code's MCP documentation](https://code.claude.com/docs/en/mcp).
 
 ## Claude plugin
 
@@ -166,9 +166,9 @@ Cadence stores token hashes. Clients must protect their own token storage and av
 
 In Cadence Settings, open Connected apps to review permissions, connection dates, last use and recent activity. Disconnect revokes the grant and tokens; the next request fails. Clients can also use /oauth/revoke. Reconnecting creates a new grant and does not reactivate revoked tokens.
 
-The optional OpenAI profile marker is absent because its identity-only schema conflicts with Cadence's account-context schema. Account labels and duplicate detection may be less reliable. All 16 tool schemas remain unchanged.`,
+The optional OpenAI profile marker is absent because its identity-only schema conflicts with Cadence's account-context schema. Account labels and duplicate detection may be less reliable. All tool schemas remain unchanged.`,
   },
-  { slug: "tools", title: "Tools reference", description: "All 16 Cadence MCP tools, generated from the versioned operation registry.", markdown: `# Tools reference
+  { slug: "tools", title: "Tools reference", description: `All ${reference.tools.length} Cadence MCP tools, generated from the versioned operation registry.`, markdown: `# Tools reference
 
 The reference and examples are generated from contract ${reference.version}. Each page lists input and output fields, permissions, annotations and errors. Examples use synthetic records and validate against contract fixtures.
 
@@ -256,7 +256,7 @@ ${reference.data}
 
 User-authored Behavior location text can be part of a Behavior definition. This is distinct from excluded device coordinates, route computations and travel settings. Tracking text may itself include sensitive information, including health-related notes. Read permission covers the included tracking data, not a per-Behavior selection.
 
-A connected client receives tool results and applies its own data handling policies. Cadence's MCP server does not run an AI model. MCP disclosure wording is approved for local implementation; publication and hosted launch remain pending.
+A connected client receives tool results and applies its own data handling policies. Cadence's MCP server does not run an AI model.
 
 ## Activity and retention
 
@@ -304,7 +304,7 @@ ${developerReleaseNotice} The repository contains local plugin packages; a packa
 - Weekly review: review counts and notes with Unresolved separate from adherence; avoid invented causes or medical advice.
 - Routine setup: prepare structured Behavior schedules and create them only with the user's direction.
 
-Skills never skip host confirmations or grant permissions. They use the same 16 tools and OAuth endpoint as a direct connection.
+Skills never skip host confirmations or grant permissions. They use the same ${reference.tools.length} tools and OAuth endpoint as a direct connection.
 
 ## Source and local packaging
 
@@ -322,7 +322,7 @@ After the reviewed package reaches the default branch, the marketplace commands 
 ${fence("bash", "claude plugin marketplace add cadence-me/cadence\nclaude plugin install cadence@cadence-plugins")}
 These installation commands have not been exercised against a live Cadence deployment. ChatGPT package installation follows [OpenAI's local plugin testing guide](https://developers.openai.com/plugins/deploy/connect-chatgpt).
 
-After installation, connect the account through Cadence consent. Test a read before enabling writes. Disconnect in Cadence Settings when finished. Directory submission, publication and live installation acceptance remain pending.`, },
+After installation, connect the account through Cadence consent. Test a read before enabling writes. Disconnect in Cadence Settings when finished. Directory submission and publication are pending.`, },
   { slug: "versioning", title: "Versioning and changelog", description: "Cadence MCP contract versioning, compatibility rules, deprecation, and the local implementation changelog.", markdown: `# Versioning and changelog
 
 ## Contract version
@@ -346,7 +346,7 @@ The implementation uses official MCP server/client SDK 2.3.1 with modern 2026-07
 
 ## Claude: Couldn't reach the MCP server
 
-Confirm the exact endpoint ends in /mcp and is reachable by the client. The documented production URL is still pending hosted acceptance. A server with integrations disabled returns service_unavailable; changing client credentials cannot fix that.
+Confirm the exact endpoint ends in /mcp and is reachable by the client. The production URL is https://app.cadence-me.com/mcp. A server with integrations disabled returns service_unavailable; changing client credentials cannot fix that.
 
 Test discovery and OAuth with Inspector against the same configured endpoint. Use remote HTTP, not an invented SSE path. A browser GET to /mcp is not a connection test: authenticated GET returns 405. Check HTTPS, protocol negotiation, proxy headers and the Origin allowlist. Send only the error code and client version to [Support](/developers#support).
 

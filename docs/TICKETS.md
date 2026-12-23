@@ -15358,6 +15358,16 @@ resolved with file, deployment and date.
 Messaging impact: resolves all open entries. Platform impact: web legal and copy,
 desktop in-app copy, marketing site; future mobile not applicable.
 
+**Progress, December 19, 2026: marketing site rewrite (P-048, P-108).** The homepage,
+About, FAQ, their Markdown mirrors, the site description and title, the developer release
+notice, the README opening and both plugin listings now derive from `docs/NARRATIVE.md`
+(D41). Claims used were checked against production the same day (Claims table, C3, C8,
+C20, C22). `tests/public-content-contract.test.ts` holds the AI limit line, the price
+statement and the narrative's banned words. Privacy, Terms, Trust, in-app copy, the user
+guide and the deeper `/developers` pages (tool count history, changelog) remain for the
+rest of this ticket. Impact: marketing site and README; web, desktop in-app copy and
+future mobile unchanged.
+
 ## Automated MCP client acceptance: Tickets 247–256
 
 Filed October 30, 2026 after the owner approved the automated MCP client acceptance
@@ -22339,3 +22349,25 @@ Acceptance criteria:
 | Future mobile | Deferred: host mobile apps render the view at 375px width. |
 
 Messaging impact: none until Ticket 380 / Ticket 246.
+
+---
+
+## Ticket 426: Harden auth-failure rate-limit IP extraction and Web Push endpoint validation
+
+Status: complete. December 22, 2026. Fixes two medium-severity security findings from the codebase security audit:
+
+1. **Auth-failure rate-limit IP spoofing & unbounded bucket growth** (`lib/security/auth-failure-rate-limits.ts`, `lib/security/rate-limiter.ts`): `getClientIp()` now validates IP addresses with `node:net` `isIP()`, prioritizes Vercel-set `x-real-ip` and `x-forwarded-for`, and only reads `cf-connecting-ip` when `CADENCE_TRUST_CLOUDFLARE_IP=true`. `InMemoryRateLimiter` now prunes expired buckets and caps map size (`maxBuckets`, default `10_000`) by evicting the oldest entries.
+2. **Web Push endpoint SSRF & arbitrary-audience VAPID signing** (`lib/security/web-push-endpoint.ts`, `lib/services/push-subscription.service.ts`, `lib/services/web-push.service.ts`): Enforces a shared validator at both subscription registration and notification dispatch requiring `https:`, default port (`443`), no userinfo or fragment, no IP literals, and a recognized browser push service host (`fcm.googleapis.com`, `android.googleapis.com`, `updates.push.services.mozilla.com`, `*.push.services.mozilla.com`, `*.push.apple.com`, `*.notify.windows.com`).
+
+| Platform | Impact |
+| --- | --- |
+| Web | Hardens auth-failure rate limiting on 8 API routes and browser Web Push registration/dispatch. |
+| Desktop | No runtime impact (uses native notifications, not Web Push; bearer requests to `/api/account/delete` inherit hardened IP rate limiting). |
+| Marketing | No impact. |
+| Future mobile | No impact. |
+
+Messaging impact: none (validation error string returned only on rejected API payloads).
+
+Rules: no numeric product-data threshold added (rate-limiter memory cap is operational, not product-data decision logic).
+
+Verification: `npm run verify -- --fast` passed, including `tests/security-hardening.test.ts`.
