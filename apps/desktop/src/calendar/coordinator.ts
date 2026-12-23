@@ -12,39 +12,81 @@ export type CalendarSnapshotResult = Readonly<{
 }>;
 
 type CalendarCacheOperations = Pick<DesktopCalendarCache, "read" | "begin" | "replace" | "clear">;
+type RunningCalendarRefresh = {
+  promise: Promise<CalendarSnapshotResult>;
+  forceNetwork: boolean;
+  upgradable: boolean;
+};
 
 const REFRESH_INTERVAL_MS = 15 * 60_000;
 
 export class DesktopCalendarCoordinator {
-  private readonly running = new Map<string, Promise<CalendarSnapshotResult>>();
+  private readonly running = new Map<string, RunningCalendarRefresh>();
   private epoch = 0;
   constructor(private readonly broker: Pick<DesktopCalendarBroker, "events">, private readonly cache: CalendarCacheOperations = new DesktopCalendarCache()) {}
 
   async read(request: CalendarCacheRequest, now = Date.now()): Promise<CalendarSnapshotResult> {
-    const snapshot = await this.cache.read(request);
+    const epoch = this.epoch;
+    let snapshot: ExternalEventSnapshotV1 | null;
+    try {
+      snapshot = await this.cache.read(request);
+    } catch (error) {
+      if (epoch !== this.epoch) return cleared();
+      throw error;
+    }
+    if (epoch !== this.epoch) return cleared();
     return snapshot ? { snapshot, source: "cache", stale: isStale(snapshot, now), refreshError: null }
       : { snapshot: null, source: "none", stale: true, refreshError: null };
   }
 
   refresh(request: CalendarCacheRequest, trigger: CalendarRefreshTrigger, now = Date.now()): Promise<CalendarSnapshotResult> {
     const key = JSON.stringify(request);
+    const wantsNetwork = trigger === "manual";
     const existing = this.running.get(key);
-    if (existing) return existing;
-    const refresh = this.runRefresh(request, trigger, now).finally(() => this.running.delete(key));
-    this.running.set(key, refresh);
-    return refresh;
+    if (existing) {
+      if (!wantsNetwork || existing.forceNetwork) return existing.promise;
+      if (existing.upgradable) {
+        // Ticket 432: upgrade the in-flight cache-read refresh in place so it hits the network
+        // without launching a competing native `calendar_cache_begin`.
+        existing.forceNetwork = true;
+        return existing.promise;
+      }
+    }
+    const epoch = this.epoch;
+    const entry: RunningCalendarRefresh = { promise: null!, forceNetwork: wantsNetwork, upgradable: true };
+    entry.promise = this.runRefresh(key, request, trigger, now, epoch, entry).finally(() => {
+      if (this.running.get(key) === entry) this.running.delete(key);
+    });
+    this.running.set(key, entry);
+    return entry.promise;
   }
 
-  clear(): Promise<void> { this.epoch += 1; return this.cache.clear(); }
+  clear(): Promise<void> {
+    this.epoch += 1;
+    this.running.clear();
+    return this.cache.clear();
+  }
 
-  private async runRefresh(request: CalendarCacheRequest, trigger: CalendarRefreshTrigger, now: number): Promise<CalendarSnapshotResult> {
-    const epoch = this.epoch;
-    const cached = await this.cache.read(request);
+  private async runRefresh(key: string, request: CalendarCacheRequest, trigger: CalendarRefreshTrigger, now: number, epoch: number, entry: RunningCalendarRefresh): Promise<CalendarSnapshotResult> {
+    let cached: ExternalEventSnapshotV1 | null;
+    try {
+      cached = await this.cache.read(request);
+    } catch (error) {
+      if (epoch !== this.epoch) return cleared();
+      throw error;
+    }
     if (epoch !== this.epoch) return cleared();
-    if (!shouldRefresh(cached, trigger, now)) return { snapshot: cached, source: cached ? "cache" : "none", stale: false, refreshError: null };
+    if (!entry.forceNetwork && !shouldRefresh(cached, trigger, now)) {
+      entry.upgradable = false;
+      if (this.running.get(key) === entry) this.running.delete(key);
+      return { snapshot: cached, source: cached ? "cache" : "none", stale: false, refreshError: null };
+    }
+    entry.forceNetwork = true;
+    entry.upgradable = false;
     const requestId = crypto.randomUUID();
     try {
       await this.cache.begin(request, requestId);
+      if (epoch !== this.epoch) return cleared();
       const snapshot = validateExternalEventSnapshot(await this.broker.events(request));
       if (epoch !== this.epoch) return cleared();
       assertSnapshotMatches(snapshot, request);

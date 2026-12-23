@@ -106,6 +106,10 @@ Check the cited entry before acting on a row.
 
 ## Recent entries
 
+## Ticket 432 complete in source: Harden desktop calendar and connector refresh coordination — December 23, 2026
+
+Cleared `running` on `clear()`, identity-checked `.finally()`, guarded `read()`, upgraded overlapping `manual`/`open` cache-read refreshes in place without competing native `begin` calls, added post-`begin` epoch checks, and fenced stale validation cache clears across `apps/desktop/src/calendar/coordinator.ts`, `connector-coordinator.ts`, and `cache.ts`. Verified with `npm run verify`.
+
 ## Ticket 431 complete in source: Harden SyncCoordinator lifecycle and sync-loop empty-review fallback — December 23, 2026
 
 Added `sessionGeneration` fencing on `stop()`, preserved underlying-operation serialization across `stop()`, drained waiters on stop/suppressed follow-ups, guarded `answer()` re-entrancy and post-round review revalidation in `packages/local-runtime/src/sync-coordinator.ts`, wired manual Disconnect and sync-request cleanup in `apps/desktop/src/product.tsx`, and replaced `runAccountSyncRound`'s empty-review fallback with a retryable failure in `packages/local-runtime/src/sync-loop.ts`. Verified with `npm run core:check` and `npm run verify`.
