@@ -1,7 +1,7 @@
 import type { AccountSyncConflictDecision } from "@cadence/core/resolvers/account-sync.resolver";
 import type { ClockPort, CryptoPort, LogPort, NotifierPort, TimerHandle } from "./ports";
 import {
-  accountSyncRetryDelay, accountSyncReviewKey, answerAccountSyncReview, runAccountSyncRound, shouldRetryAccountSync,
+  accountSyncRetryDelay, accountSyncReviewKey, answerAccountSyncReview, runAccountSyncRound, shouldRetryAccountSync, STALE_ACCOUNT_SYNC_REVIEW,
   type AccountSyncLoopOperations, type AccountSyncReview, type SyncStatus,
 } from "./sync-loop";
 
@@ -60,9 +60,13 @@ export class SyncCoordinator<Inputs, FirstLink = never> {
   private syncPending = false;
   private reviewAnswering = false;
   private syncRound: Promise<void> | null = null;
+  /** Underlying sync/answer I/O promise; kept across `stop()` so a new round never overlaps a still-settling one. */
+  private activeOperation: Promise<void> | null = null;
   private waiters: Array<(completion: SyncCompletion) => void> = [];
   private retryAttempts = 0;
   private retryTimer: TimerHandle | null = null;
+  /** Ticket 431: incremented on `stop()` so in-flight rounds/answers cannot republish state or arm retries. */
+  private sessionGeneration = 0;
 
   constructor(private readonly ports: SyncCoordinatorPorts, initial: SyncCoordinatorState<Inputs, FirstLink> = { status: { state: "offline" }, review: null }) {
     this.state = initial;
@@ -76,8 +80,8 @@ export class SyncCoordinator<Inputs, FirstLink = never> {
     return () => { this.listeners.delete(listener); };
   };
 
-  /** True while a sync round runs (the updater's restart guard reads it). */
-  get running() { return this.syncRunning; }
+  /** True while a sync round or underlying sync/answer operation is settling (the updater's restart guard reads it). */
+  get running() { return this.syncRunning || this.activeOperation !== null; }
 
   setStatus(status: SyncStatus) { this.update({ ...this.state, status }); }
 
@@ -90,11 +94,17 @@ export class SyncCoordinator<Inputs, FirstLink = never> {
     if (this.retryTimer !== null) { this.ports.clock.clearTimer(this.retryTimer); this.retryTimer = null; }
   }
 
-  /** Sync ends for good (a deleted account): no retry, no review, offline. */
+  /** Sync ends for good (a deleted account or disconnect): invalidate in-flight work, no retry, no review, offline. */
   stop() {
+    this.sessionGeneration += 1;
     this.cancelRetry();
     this.retryAttempts = 0;
+    this.syncPending = false;
+    this.syncRunning = false;
+    this.reviewAnswering = false;
+    this.syncRound = null;
     this.update({ status: { state: "offline" }, review: null });
+    this.resolveWaiters({ status: { state: "offline" }, localCurrent: false });
   }
 
   /**
@@ -103,20 +113,35 @@ export class SyncCoordinator<Inputs, FirstLink = never> {
    * finished current it runs again, otherwise it gets that round's result.
    */
   sync(request: SyncRoundRequest<Inputs>): Promise<SyncCompletion> {
-    if (!request.loop) return Promise.resolve({ status: { state: "offline" }, localCurrent: false });
+    if (!request.loop) {
+      const completion: SyncCompletion = { status: { state: "offline" }, localCurrent: false };
+      if (!this.syncRunning && !this.reviewAnswering) this.resolveWaiters(completion);
+      return Promise.resolve(completion);
+    }
     // Ticket 406: an open account review is planned again on every sync. The first-link
     // review is its own flow and still waits for its answer.
     const firstLinkReview = this.state.review?.firstLink ? this.state.review.conflicts.length : 0;
-    if (firstLinkReview) return Promise.resolve({ status: { state: "conflict", count: firstLinkReview }, localCurrent: false });
+    if (firstLinkReview) {
+      const completion: SyncCompletion = { status: { state: "conflict", count: firstLinkReview }, localCurrent: false };
+      if (!this.syncRunning && !this.reviewAnswering) this.resolveWaiters(completion);
+      return Promise.resolve(completion);
+    }
     const completion = new Promise<SyncCompletion>((resolve) => this.waiters.push(resolve));
     if (this.syncRunning || this.reviewAnswering) { this.syncPending = true; return completion; }
     this.syncRunning = true;
     this.syncPending = false;
     this.cancelRetry();
     this.setStatus({ state: "syncing" });
+    const generation = this.sessionGeneration;
     let completedStatus: SyncStatus = NOT_COMPLETED;
     let localCurrent = false;
-    this.syncRound = runAccountSyncRound(request.loop).then(async ({ status, review }) => {
+    const priorOperation = this.activeOperation;
+    const round = (priorOperation
+      ? priorOperation.catch(() => undefined).then(() => this.stale(generation) ? null : runAccountSyncRound(request.loop!))
+      : runAccountSyncRound(request.loop!)
+    ).then(async (outcome) => {
+      if (!outcome || this.stale(generation)) return;
+      const { status, review } = outcome;
       completedStatus = status;
       if (!this.active()) return;
       this.setStatus(status);
@@ -132,22 +157,32 @@ export class SyncCoordinator<Inputs, FirstLink = never> {
       else if (shouldRetryAccountSync(status, this.retryAttempts)) {
         const attempt = this.retryAttempts++;
         const delay = accountSyncRetryDelay(attempt, this.ports.crypto.random());
-        this.retryTimer = this.ports.clock.setTimer(delay, () => { this.retryTimer = null; this.ports.notifier.requestSync(); });
+        this.retryTimer = this.ports.clock.setTimer(delay, () => {
+          this.retryTimer = null;
+          if (!this.stale(generation)) this.ports.notifier.requestSync();
+        });
       }
     }).catch((failure) => {
+      if (this.stale(generation)) return;
       completedStatus = { state: "failed", message: this.message(failure) };
       if (this.active()) this.setStatus(completedStatus);
     }).finally(() => {
+      if (this.activeOperation === round) this.activeOperation = null;
+      if (this.stale(generation)) return;
       this.syncRunning = false;
+      if (this.syncRound === round) this.syncRound = null;
       if (completedStatus.state === "current" && this.syncPending && this.active()) {
+        // If an answer is already waiting on this round, leave syncPending set so answer().finally() triggers it.
+        if (this.reviewAnswering) return;
         this.syncPending = false;
         this.ports.notifier.requestSync();
         return;
       }
       this.syncPending = false;
-      const completed = { status: completedStatus, localCurrent };
-      this.waiters.splice(0).forEach((resolve) => resolve(completed));
+      this.resolveWaiters({ status: completedStatus, localCurrent });
     });
+    this.syncRound = round;
+    this.activeOperation = round;
     return completion;
   }
 
@@ -158,28 +193,59 @@ export class SyncCoordinator<Inputs, FirstLink = never> {
    * records the answer's result first or puts an answered review back.
    */
   answer(request: SyncAnswerRequest<Inputs>): Promise<void> {
-    const answering = this.state.review;
-    if (!answering || answering.firstLink) { if (this.active()) request.settled?.(); return Promise.resolve(); }
+    if (this.reviewAnswering) { if (this.active()) request.settled?.(); return Promise.resolve(); }
+    const initial = this.state.review;
+    if (!initial || initial.firstLink) { if (this.active()) request.settled?.(); return Promise.resolve(); }
     this.setReview((value) => value ? { ...value, error: undefined } : value);
+    const generation = this.sessionGeneration;
     let answered: SyncStatus = NOT_COMPLETED;
     this.reviewAnswering = true;
-    return (this.syncRound ?? Promise.resolve()).then(() => answerAccountSyncReview(request.loop, answering, request.decisions)).then(({ status, review }) => {
+    const priorOperation = this.syncRound ?? this.activeOperation;
+    const operation = (priorOperation ? priorOperation.catch(() => undefined) : Promise.resolve()).then(() => {
+      if (this.stale(generation) || !this.active()) return null;
+      const current = this.state.review;
+      if (!current || current.firstLink) {
+        answered = this.state.status;
+        return null;
+      }
+      if (accountSyncReviewKey(current.conflicts) !== accountSyncReviewKey(initial.conflicts)) {
+        this.setReview((value) => value && !value.firstLink ? { ...value, error: STALE_ACCOUNT_SYNC_REVIEW } : value);
+        answered = { state: "failed", message: STALE_ACCOUNT_SYNC_REVIEW };
+        return null;
+      }
+      return answerAccountSyncReview(request.loop, current, request.decisions);
+    }).then((outcome) => {
+      if (!outcome || this.stale(generation)) return;
+      const { status, review } = outcome;
       answered = status;
       if (!this.active()) return;
       this.setStatus(status);
       if (review !== undefined) this.setReview(review);
       if (status.state === "current") void request.refresh();
       else if (status.state === "deleted") request.deleted();
-    }).catch((failure) => { if (this.active()) this.setReview((value) => value ? { ...value, error: this.message(failure) } : value); })
+    }).catch((failure) => { if (!this.stale(generation) && this.active()) this.setReview((value) => value ? { ...value, error: this.message(failure) } : value); })
       .finally(() => {
+        if (this.activeOperation === operation) this.activeOperation = null;
+        if (this.stale(generation)) {
+          if (this.active()) request.settled?.();
+          return;
+        }
         this.reviewAnswering = false;
         const waiting = this.syncPending || this.waiters.length > 0;
         this.syncPending = false;
         if (this.active()) request.settled?.();
         // A sync asked for meanwhile runs now; when the answer did not finish, its callers get the answer's result.
         if (answered.state === "current" && waiting && this.active()) this.ports.notifier.requestSync();
-        else this.waiters.splice(0).forEach((resolve) => resolve({ status: answered, localCurrent: false }));
+        else this.resolveWaiters({ status: answered, localCurrent: false });
       });
+    this.activeOperation = operation;
+    return operation;
+  }
+
+  private stale(generation: number) { return generation !== this.sessionGeneration; }
+
+  private resolveWaiters(completion: SyncCompletion) {
+    this.waiters.splice(0).forEach((resolve) => resolve(completion));
   }
 
   private active() { return this.ports.isActive?.() ?? true; }

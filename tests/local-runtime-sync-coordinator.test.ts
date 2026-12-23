@@ -128,4 +128,147 @@ describe("SyncCoordinator", () => {
     const { coordinator, request } = setup([]);
     await expect(coordinator.sync({ ...request, loop: null })).resolves.toEqual({ status: { state: "offline" }, localCurrent: false });
   });
+
+  it("drains waiting sync callers on stop(), suppressed follow-up (loop: null), and open first-link review (Ticket 431)", async () => {
+    // 1. Overlapping syncs stopped mid-round resolve cleanly as offline.
+    let release!: (status: SyncStatus) => void;
+    const first = setup([]);
+    (first.loop.synchronize as ReturnType<typeof vi.fn>).mockImplementationOnce(() => new Promise<SyncStatus>((resolve) => { release = resolve; }));
+    const a = first.coordinator.sync(first.request);
+    const b = first.coordinator.sync(first.request);
+    first.coordinator.stop();
+    await expect(Promise.all([a, b])).resolves.toEqual([
+      { status: { state: "offline" }, localCurrent: false },
+      { status: { state: "offline" }, localCurrent: false },
+    ]);
+    release(current);
+    await Promise.resolve();
+    expect(first.coordinator.getState()).toEqual({ status: { state: "offline" }, review: null });
+    expect(first.requestSync).not.toHaveBeenCalled();
+
+    // 2. Follow-up sync requested after a current round, then host calls sync({ loop: null }).
+    const second = setup([current]);
+    const c = second.coordinator.sync(second.request);
+    const d = second.coordinator.sync(second.request);
+    await vi.waitFor(() => expect(second.requestSync).toHaveBeenCalledOnce());
+    const e = second.coordinator.sync({ ...second.request, loop: null });
+    await expect(Promise.all([c, d, e])).resolves.toEqual([0, 1, 2].map(() => ({ status: { state: "offline" }, localCurrent: false })));
+
+    // 3. Follow-up sync suppressed by an open first-link review.
+    const third = setup([current]);
+    const f = third.coordinator.sync(third.request);
+    const g = third.coordinator.sync(third.request);
+    await vi.waitFor(() => expect(third.requestSync).toHaveBeenCalledOnce());
+    third.coordinator.setReview({ inputs: "inputs", conflicts: [conflict], firstLink: "first-link" as never });
+    const h = third.coordinator.sync(third.request);
+    await expect(Promise.all([f, g, h])).resolves.toEqual([0, 1, 2].map(() => ({ status: { state: "conflict", count: 1 }, localCurrent: false })));
+  });
+
+  it("ignores concurrent re-entrant answer() calls while an answer is already in flight (Ticket 431)", async () => {
+    let releaseAnswer!: (status: SyncStatus) => void;
+    const { coordinator, request, loop } = setup([{ state: "conflict", count: 1 }]);
+    await coordinator.sync(request);
+    (loop.answer as ReturnType<typeof vi.fn>).mockImplementationOnce(() => new Promise<SyncStatus>((resolve) => { releaseAnswer = resolve; }));
+
+    const settledFirst = vi.fn();
+    const settledSecond = vi.fn();
+    const first = coordinator.answer({ ...request, decisions: [{ kind: "behavior", id: "b", choice: "hosted" }], settled: settledFirst });
+    const second = coordinator.answer({ ...request, decisions: [{ kind: "behavior", id: "b", choice: "local" }], settled: settledSecond });
+
+    await second;
+    expect(settledSecond).toHaveBeenCalledOnce();
+    expect(settledFirst).not.toHaveBeenCalled();
+    expect(loop.answer).toHaveBeenCalledTimes(1);
+
+    releaseAnswer(current);
+    await first;
+    expect(settledFirst).toHaveBeenCalledOnce();
+    expect(coordinator.getState()).toEqual({ status: current, review: null });
+  });
+
+  it("revalidates the open review after awaiting an in-flight sync round instead of submitting stale decisions (Ticket 431)", async () => {
+    const otherConflict: AccountSyncConflict = { kind: "behavior", id: "b", reason: "concurrent_update", baseline: { title: "Walk" }, local: { title: "Run" }, hosted: { title: "Walk the dog" } };
+    let releaseRound!: (status: SyncStatus) => void;
+    const { coordinator, request, loop } = setup([{ state: "conflict", count: 1 }]);
+    await coordinator.sync(request);
+
+    // Case A: in-flight round replaces the review with different conflicts -> answer() must not submit old decisions.
+    (loop.synchronize as ReturnType<typeof vi.fn>).mockImplementationOnce(() => new Promise<SyncStatus>((resolve) => { releaseRound = resolve; }));
+    (loop.plan as ReturnType<typeof vi.fn>).mockResolvedValueOnce({ inputs: "inputs-2", plan: { conflicts: [otherConflict] } });
+    const round = coordinator.sync(request);
+    const answered = coordinator.answer({ ...request, decisions: [{ kind: "behavior", id: "b", choice: "local" }] });
+    releaseRound({ state: "conflict", count: 1 });
+    await round;
+    await answered;
+    expect(loop.answer).not.toHaveBeenCalled();
+    expect(coordinator.getState().review).toMatchObject({ inputs: "inputs-2", conflicts: [otherConflict], error: expect.stringMatching(/stale/i) });
+
+    // Case B: in-flight round resolves to current (closes the review) -> answer() must not submit.
+    (loop.synchronize as ReturnType<typeof vi.fn>).mockImplementationOnce(() => new Promise<SyncStatus>((resolve) => { releaseRound = resolve; }));
+    const round2 = coordinator.sync(request);
+    const answered2 = coordinator.answer({ ...request, decisions: [{ kind: "behavior", id: "b", choice: "local" }] });
+    releaseRound(current);
+    await round2;
+    await answered2;
+    expect(loop.answer).not.toHaveBeenCalled();
+    expect(coordinator.getState()).toEqual({ status: current, review: null });
+  });
+
+  it("fences an in-flight round against stop() so it never overwrites offline status or arms a retry timer (Ticket 431)", async () => {
+    let releaseRound!: (status: SyncStatus) => void;
+    const { coordinator, request, loop, time, requestSync } = setup([]);
+    (loop.synchronize as ReturnType<typeof vi.fn>).mockImplementationOnce(() => new Promise<SyncStatus>((resolve) => { releaseRound = resolve; }));
+
+    const pending = coordinator.sync(request);
+    coordinator.stop();
+    await expect(pending).resolves.toEqual({ status: { state: "offline" }, localCurrent: false });
+
+    releaseRound({ state: "failed", message: "network hiccup" });
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(coordinator.getState()).toEqual({ status: { state: "offline" }, review: null });
+    expect(time.timers.size).toBe(0);
+    time.advance(60_000);
+    expect(requestSync).not.toHaveBeenCalled();
+  });
+
+  it("serializes a new sync behind a stopped in-flight round so two rounds never overlap I/O (Ticket 431)", async () => {
+    let releaseFirst!: (status: SyncStatus) => void;
+    let activeCalls = 0;
+    let maxActiveCalls = 0;
+    const { coordinator, request, loop } = setup([]);
+    (loop.synchronize as ReturnType<typeof vi.fn>)
+      .mockImplementationOnce(() => {
+        activeCalls += 1;
+        maxActiveCalls = Math.max(maxActiveCalls, activeCalls);
+        return new Promise<SyncStatus>((resolve) => {
+          releaseFirst = (status) => { activeCalls -= 1; resolve(status); };
+        });
+      })
+      .mockImplementationOnce(async () => {
+        activeCalls += 1;
+        maxActiveCalls = Math.max(maxActiveCalls, activeCalls);
+        activeCalls -= 1;
+        return current;
+      });
+
+    const first = coordinator.sync(request);
+    await vi.waitFor(() => expect(loop.synchronize).toHaveBeenCalledTimes(1));
+    coordinator.stop();
+    await expect(first).resolves.toEqual({ status: { state: "offline" }, localCurrent: false });
+    expect(coordinator.running).toBe(true);
+
+    const second = coordinator.sync(request);
+    await Promise.resolve();
+    await Promise.resolve();
+    // Second synchronize() must not start while the stopped round is still in flight.
+    expect(loop.synchronize).toHaveBeenCalledTimes(1);
+
+    releaseFirst({ state: "failed", message: "aborted" });
+    await expect(second).resolves.toEqual({ status: current, localCurrent: true });
+    expect(loop.synchronize).toHaveBeenCalledTimes(2);
+    expect(maxActiveCalls).toBe(1);
+    expect(coordinator.running).toBe(false);
+  });
 });

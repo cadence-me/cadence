@@ -106,6 +106,10 @@ Check the cited entry before acting on a row.
 
 ## Recent entries
 
+## Ticket 431 complete in source: Harden SyncCoordinator lifecycle and sync-loop empty-review fallback — December 23, 2026
+
+Added `sessionGeneration` fencing on `stop()`, preserved underlying-operation serialization across `stop()`, drained waiters on stop/suppressed follow-ups, guarded `answer()` re-entrancy and post-round review revalidation in `packages/local-runtime/src/sync-coordinator.ts`, wired manual Disconnect and sync-request cleanup in `apps/desktop/src/product.tsx`, and replaced `runAccountSyncRound`'s empty-review fallback with a retryable failure in `packages/local-runtime/src/sync-loop.ts`. Verified with `npm run core:check` and `npm run verify`.
+
 ## Ticket 429 complete in source: Fence reminder worker completions on status and claim token — December 23, 2026
 
 Fenced `markReminderDeliverySent`, `markReminderDeliveryFailed`, and `cancelPendingReminderDeliveryById` on `status = 'pending'` and the claimed `processing_started_at` token across email and browser push workers (`lib/db/reminderDeliveries.repo.ts`, `lib/services/reminder.service.ts`), aligned unclaimed-only reactivation in `packages/core/src/resolvers/reminder.resolver.ts` and `reactivateCancelledReminderDeliveriesById`, and updated `docs/DATA_MODEL.md`. Verified with `npm run verify`.
