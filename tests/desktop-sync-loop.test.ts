@@ -82,6 +82,13 @@ describe("the review is planned again (B15)", () => {
     const cleared = loop({ synchronize: [{ state: "conflict", count: 1 }, current], plans: [[]] });
     await expect(runAccountSyncRound(cleared)).resolves.toEqual({ status: current, review: null });
     expect(cleared.synchronize).toHaveBeenCalledTimes(2);
+    // If the conflict clears twice between synchronize and plan, fail retryably instead of opening an empty review (Ticket 431).
+    const clearedTwice = loop({ synchronize: [{ state: "conflict", count: 1 }, { state: "conflict", count: 1 }], plans: [[], []] });
+    await expect(runAccountSyncRound(clearedTwice)).resolves.toEqual({
+      status: { state: "failed", message: "The hosted account changed during synchronization." },
+      review: undefined,
+    });
+    expect(clearedTwice.synchronize).toHaveBeenCalledTimes(2);
   });
 
   it("applies the same answers to the current data when the stale review asked the same questions", async () => {
