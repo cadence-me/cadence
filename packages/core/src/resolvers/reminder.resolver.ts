@@ -119,7 +119,12 @@ export function resolveReminderDeliveryReconciliation(input: {
     const isExpected = expectedByIdentity.has(reminderDeliveryIdentity(delivery));
     const isFuture = isScheduledAfter(delivery.scheduledSendAt, input.now);
 
-    if (isExpected && delivery.status === "cancelled" && isFuture) {
+    if (
+      isExpected &&
+      delivery.status === "cancelled" &&
+      delivery.processingStartedAt === null &&
+      isFuture
+    ) {
       reactivateIds.push(delivery.id);
       continue;
     }

@@ -1177,11 +1177,18 @@ must still satisfy the normal idempotence key
 second operational delivery for the same occurrence/channel/send time.
 
 Authenticated owner-scoped writes continue to plan pending deliveries, cancel
-pending deliveries, and reactivate unclaimed cancelled deliveries. A
-before-update guard prevents non-`service_role` callers from moving `sent` or
-`failed` deliveries back to `pending`, or from clearing a non-null
-`processing_started_at`. Server-only reminder processing retains the
-`service_role` exception for provider-result recording and claim maintenance.
+pending deliveries, and reactivate unclaimed cancelled deliveries (both
+`resolveReminderDeliveryReconciliation` and
+`reactivateCancelledReminderDeliveriesById` require
+`processing_started_at IS NULL`). A before-update guard prevents
+non-`service_role` callers from moving `sent` or `failed` deliveries back to
+`pending`, or from clearing a non-null `processing_started_at`. Server-only
+reminder processing retains the `service_role` exception for provider-result
+recording and claim maintenance; worker completions (`markReminderDeliverySent`,
+`markReminderDeliveryFailed`, and `cancelPendingReminderDeliveryById`) fence on
+both `status = 'pending'` and the worker's claimed `processing_started_at`
+token so stale or superseded workers cannot overwrite `sent`, `cancelled`, or
+reclaimed deliveries (Ticket 429).
 
 ### `launch_rate_limits`
 

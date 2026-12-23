@@ -152,6 +152,8 @@ const runPush = (sendBrowserPush: unknown, extra: object = {}) =>
 function arrangeDue() {
   vi.clearAllMocks();
   vi.mocked(markReminderDeliverySent).mockResolvedValue(true);
+  vi.mocked(markReminderDeliveryFailed).mockResolvedValue(true);
+  vi.mocked(cancelPendingReminderDeliveryById).mockResolvedValue(true);
   vi.mocked(listDuePendingEmailReminderDeliveries).mockResolvedValue([BASE_DELIVERY]);
   vi.mocked(listDuePendingBrowserPushReminderDeliveries).mockResolvedValue([BASE_BROWSER_DELIVERY]);
   vi.mocked(claimPendingEmailReminderDelivery).mockResolvedValue(claimed(BASE_DELIVERY));
@@ -307,7 +309,7 @@ describe("processDueEmailReminders", () => {
         BEHAVIOR_TITLE: "Drink water", OCCURRENCE_ID: "occurrence-1", REMINDER_SCHEDULED_SEND_AT: "2026-06-08T14:00:00Z", SCHEDULED_TIME: "10:00 AM",
       }),
     }, ANY_SIGNAL);
-    expect(markReminderDeliverySent).toHaveBeenCalledWith(SUPABASE, { id: "delivery-1", userId: "user-1", sentAt: NOW_STRING });
+    expect(markReminderDeliverySent).toHaveBeenCalledWith(SUPABASE, { id: "delivery-1", userId: "user-1", processingStartedAt: NOW_STRING, sentAt: NOW_STRING });
     expect(markReminderDeliveryFailed).not.toHaveBeenCalled();
   });
 
@@ -341,12 +343,12 @@ describe("processDueEmailReminders", () => {
     const sendEmail = vi.fn();
     await expect(runEmail(sendEmail)).resolves.toMatchObject({ sent: 0, failed: 0, cancelled: 1 });
     expect(sendEmail).not.toHaveBeenCalled();
-    expect(cancelPendingReminderDeliveryById).toHaveBeenCalledWith(SUPABASE, { id: "delivery-1", userId: "user-1" });
+    expect(cancelPendingReminderDeliveryById).toHaveBeenCalledWith(SUPABASE, { id: "delivery-1", userId: "user-1", processingStartedAt: NOW_STRING });
   });
 
   it("logs provider failures on the delivery", async () => {
     await expect(runEmail(vi.fn().mockRejectedValue(new Error("Template disabled")))).resolves.toMatchObject({ sent: 0, failed: 1, cancelled: 0 });
-    expect(markReminderDeliveryFailed).toHaveBeenCalledWith(SUPABASE, { id: "delivery-1", userId: "user-1", error: "Template disabled" });
+    expect(markReminderDeliveryFailed).toHaveBeenCalledWith(SUPABASE, { id: "delivery-1", userId: "user-1", processingStartedAt: NOW_STRING, error: "Template disabled" });
     expect(markReminderDeliverySent).not.toHaveBeenCalled();
   });
 
@@ -404,7 +406,7 @@ describe("processDueBrowserPushReminders", () => {
         badge: "/icons/cadence-notification-badge.png",
       },
     }, ANY_SIGNAL);
-    expect(markReminderDeliverySent).toHaveBeenCalledWith(SUPABASE, { id: "browser-delivery-1", userId: "user-1", sentAt: NOW_STRING });
+    expect(markReminderDeliverySent).toHaveBeenCalledWith(SUPABASE, { id: "browser-delivery-1", userId: "user-1", processingStartedAt: NOW_STRING, sentAt: NOW_STRING });
     expect(markReminderDeliveryFailed).not.toHaveBeenCalled();
   });
 
@@ -438,7 +440,7 @@ describe("processDueBrowserPushReminders", () => {
     await expect(runPush(sendBrowserPush)).resolves.toMatchObject({ sent: 0, failed: 1, cancelled: 0 });
     expect(sendBrowserPush).not.toHaveBeenCalled();
     expect(markReminderDeliveryFailed).toHaveBeenCalledWith(SUPABASE, {
-      id: "browser-delivery-1", userId: "user-1", error: "No active browser push subscription is available.",
+      id: "browser-delivery-1", userId: "user-1", processingStartedAt: NOW_STRING, error: "No active browser push subscription is available.",
     });
   });
 
@@ -446,14 +448,14 @@ describe("processDueBrowserPushReminders", () => {
     const sendBrowserPush = vi.fn().mockRejectedValue(new BrowserPushSubscriptionExpiredError("Gone"));
     await expect(runPush(sendBrowserPush)).resolves.toMatchObject({ sent: 0, failed: 1, cancelled: 0 });
     expect(deactivatePushSubscriptionById).toHaveBeenCalledWith(SUPABASE, { userId: "user-1", subscriptionId: "push-subscription-1" });
-    expect(markReminderDeliveryFailed).toHaveBeenCalledWith(SUPABASE, { id: "browser-delivery-1", userId: "user-1", error: "Gone" });
+    expect(markReminderDeliveryFailed).toHaveBeenCalledWith(SUPABASE, { id: "browser-delivery-1", userId: "user-1", processingStartedAt: NOW_STRING, error: "Gone" });
   });
 
   it("logs missing VAPID configuration on claimed browser push deliveries", async () => {
     await withoutEnv(["NEXT_PUBLIC_VAPID_PUBLIC_KEY", "VAPID_PRIVATE_KEY"], () =>
       expect(processDueBrowserPushReminders({ supabase: SUPABASE, now: NOW })).resolves.toMatchObject({ checked: 1, claimed: 1, skipped: 0, failed: 1 }));
     expect(markReminderDeliveryFailed).toHaveBeenCalledWith(SUPABASE, {
-      id: "browser-delivery-1", userId: "user-1", error: "Browser push sending is not configured.",
+      id: "browser-delivery-1", userId: "user-1", processingStartedAt: NOW_STRING, error: "Browser push sending is not configured.",
     });
   });
 });
@@ -505,13 +507,25 @@ describe.each([
     const send = vi.fn();
     await expect(run(send)).resolves.toMatchObject({ sent: 0, failed: 0, cancelled: 1 });
     expect(send).not.toHaveBeenCalled();
-    expect(cancelPendingReminderDeliveryById).toHaveBeenCalledWith(SUPABASE, { id: delivery.id, userId: "user-1" });
+    expect(cancelPendingReminderDeliveryById).toHaveBeenCalledWith(SUPABASE, { id: delivery.id, userId: "user-1", processingStartedAt: NOW_STRING });
   });
 
   it("fails a hung provider call through the delivery failure path", async () => {
     const send = vi.fn(() => new Promise<never>(() => undefined));
     await expect(run(send, { providerTimeoutMs: 5 })).resolves.toMatchObject({ sent: 0, failed: 1, cancelled: 0 });
-    expect(markReminderDeliveryFailed).toHaveBeenCalledWith(SUPABASE, expect.objectContaining({ id: delivery.id, error: expect.stringMatching(/timed out/i) }));
+    expect(markReminderDeliveryFailed).toHaveBeenCalledWith(SUPABASE, expect.objectContaining({ id: delivery.id, processingStartedAt: NOW_STRING, error: expect.stringMatching(/timed out/i) }));
+  });
+
+  it("counts a stale-claim failure or cancellation as skipped instead of overwriting a sent or cancelled delivery (Ticket 429)", async () => {
+    vi.mocked(markReminderDeliveryFailed).mockResolvedValueOnce(false);
+    const send = vi.fn().mockRejectedValue(new Error("late provider failure"));
+    await expect(run(send)).resolves.toMatchObject({ claimed: 1, skipped: 1, sent: 0, failed: 0, cancelled: 0 });
+    expect(markReminderDeliveryFailed).toHaveBeenCalledWith(SUPABASE, expect.objectContaining({ id: delivery.id, processingStartedAt: NOW_STRING }));
+
+    vi.mocked(getBehaviorById).mockResolvedValueOnce({ ...STORED_BEHAVIOR, ...disabled });
+    vi.mocked(cancelPendingReminderDeliveryById).mockResolvedValueOnce(false);
+    await expect(run(vi.fn())).resolves.toMatchObject({ claimed: 1, skipped: 1, sent: 0, failed: 0, cancelled: 0 });
+    expect(cancelPendingReminderDeliveryById).toHaveBeenCalledWith(SUPABASE, { id: delivery.id, userId: "user-1", processingStartedAt: NOW_STRING });
   });
 });
 
@@ -635,6 +649,8 @@ describe("reminder correctness audit", () => {
     vi.mocked(listDuePendingBrowserPushReminderDeliveries).mockResolvedValue([delivery]);
     vi.mocked(claimPendingBrowserPushReminderDelivery).mockResolvedValue({ ...delivery, processing_started_at: now.toString() });
     vi.mocked(markReminderDeliverySent).mockResolvedValue(true);
+    vi.mocked(markReminderDeliveryFailed).mockResolvedValue(true);
+    vi.mocked(cancelPendingReminderDeliveryById).mockResolvedValue(true);
   });
 
   it("records an accepted browser reminder even if another subscription's cleanup fails", async () => {

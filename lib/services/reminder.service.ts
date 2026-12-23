@@ -319,12 +319,17 @@ export async function processDueEmailReminders(
 
       reportReclaimedDelivery(delivery);
       result.claimed += 1;
-      result.failed += 1;
-      await markReminderDeliveryFailed(supabase, {
+      const markedFailed = await markReminderDeliveryFailed(supabase, {
         id: claimedDelivery.id,
         userId: claimedDelivery.user_id,
+        processingStartedAt: claimedDelivery.processing_started_at ?? processingStartedAt,
         error: error.message,
       });
+      if (markedFailed) {
+        result.failed += 1;
+      } else {
+        result.skipped += 1;
+      }
     }
 
     return result;
@@ -431,12 +436,17 @@ export async function processDueBrowserPushReminders(
 
       reportReclaimedDelivery(delivery);
       result.claimed += 1;
-      result.failed += 1;
-      await markReminderDeliveryFailed(supabase, {
+      const markedFailed = await markReminderDeliveryFailed(supabase, {
         id: claimedDelivery.id,
         userId: claimedDelivery.user_id,
+        processingStartedAt: claimedDelivery.processing_started_at ?? processingStartedAt,
         error: error.message,
       });
+      if (markedFailed) {
+        result.failed += 1;
+      } else {
+        result.skipped += 1;
+      }
     }
 
     return result;
@@ -488,7 +498,9 @@ async function processClaimedEmailReminder(input: {
   sendEmail: ReminderEmailSender;
   processedAt: string;
   providerTimeoutMs?: number;
-}): Promise<"sent" | "failed" | "cancelled"> {
+}): Promise<"sent" | "failed" | "cancelled" | "skipped"> {
+  const processingStartedAt =
+    input.delivery.processing_started_at ?? input.processedAt;
   const occurrence = await getOccurrenceById(
     input.supabase,
     input.delivery.user_id,
@@ -496,11 +508,15 @@ async function processClaimedEmailReminder(input: {
   );
 
   if (!occurrence) {
-    await cancelPendingReminderDeliveryById(input.supabase, {
-      id: input.delivery.id,
-      userId: input.delivery.user_id,
-    });
-    return "cancelled";
+    const markedCancelled = await cancelPendingReminderDeliveryById(
+      input.supabase,
+      {
+        id: input.delivery.id,
+        userId: input.delivery.user_id,
+        processingStartedAt,
+      },
+    );
+    return markedCancelled ? "cancelled" : "skipped";
   }
 
   const [behavior, profile] = await Promise.all([
@@ -515,22 +531,27 @@ async function processClaimedEmailReminder(input: {
     behaviorHasEnded(behavior, input.processedAt) ||
     !isCurrentExpectedEmailDelivery(input.delivery, behavior, occurrence)
   ) {
-    await cancelPendingReminderDeliveryById(input.supabase, {
-      id: input.delivery.id,
-      userId: input.delivery.user_id,
-    });
-    return "cancelled";
+    const markedCancelled = await cancelPendingReminderDeliveryById(
+      input.supabase,
+      {
+        id: input.delivery.id,
+        userId: input.delivery.user_id,
+        processingStartedAt,
+      },
+    );
+    return markedCancelled ? "cancelled" : "skipped";
   }
 
   const recipientEmail = profile?.email.trim();
 
   if (!recipientEmail) {
-    await markReminderDeliveryFailed(input.supabase, {
+    const markedFailed = await markReminderDeliveryFailed(input.supabase, {
       id: input.delivery.id,
       userId: input.delivery.user_id,
+      processingStartedAt,
       error: "Profile email is missing for email reminder delivery.",
     });
-    return "failed";
+    return markedFailed ? "failed" : "skipped";
   }
 
   try {
@@ -545,17 +566,19 @@ async function processClaimedEmailReminder(input: {
       { timeoutMs: input.providerTimeoutMs },
     );
   } catch (error) {
-    await markReminderDeliveryFailed(input.supabase, {
+    const markedFailed = await markReminderDeliveryFailed(input.supabase, {
       id: input.delivery.id,
       userId: input.delivery.user_id,
+      processingStartedAt,
       error: errorToMessage(error),
     });
-    return "failed";
+    return markedFailed ? "failed" : "skipped";
   }
 
   const markedSent = await markReminderDeliverySent(input.supabase, {
     id: input.delivery.id,
     userId: input.delivery.user_id,
+    processingStartedAt,
     sentAt: input.processedAt,
   });
 
@@ -573,7 +596,9 @@ async function processClaimedBrowserPushReminder(input: {
   sendBrowserPush: BrowserPushReminderSender;
   processedAt: string;
   providerTimeoutMs?: number;
-}): Promise<"sent" | "failed" | "cancelled"> {
+}): Promise<"sent" | "failed" | "cancelled" | "skipped"> {
+  const processingStartedAt =
+    input.delivery.processing_started_at ?? input.processedAt;
   const occurrence = await getOccurrenceById(
     input.supabase,
     input.delivery.user_id,
@@ -581,11 +606,15 @@ async function processClaimedBrowserPushReminder(input: {
   );
 
   if (!occurrence) {
-    await cancelPendingReminderDeliveryById(input.supabase, {
-      id: input.delivery.id,
-      userId: input.delivery.user_id,
-    });
-    return "cancelled";
+    const markedCancelled = await cancelPendingReminderDeliveryById(
+      input.supabase,
+      {
+        id: input.delivery.id,
+        userId: input.delivery.user_id,
+        processingStartedAt,
+      },
+    );
+    return markedCancelled ? "cancelled" : "skipped";
   }
 
   const behavior = await getBehaviorById(
@@ -601,11 +630,15 @@ async function processClaimedBrowserPushReminder(input: {
     behaviorHasEnded(behavior, input.processedAt) ||
     !isCurrentExpectedBrowserPushDelivery(input.delivery, behavior, occurrence)
   ) {
-    await cancelPendingReminderDeliveryById(input.supabase, {
-      id: input.delivery.id,
-      userId: input.delivery.user_id,
-    });
-    return "cancelled";
+    const markedCancelled = await cancelPendingReminderDeliveryById(
+      input.supabase,
+      {
+        id: input.delivery.id,
+        userId: input.delivery.user_id,
+        processingStartedAt,
+      },
+    );
+    return markedCancelled ? "cancelled" : "skipped";
   }
 
   const subscriptions = await listActivePushSubscriptionsForUser(
@@ -614,12 +647,13 @@ async function processClaimedBrowserPushReminder(input: {
   );
 
   if (subscriptions.length === 0) {
-    await markReminderDeliveryFailed(input.supabase, {
+    const markedFailed = await markReminderDeliveryFailed(input.supabase, {
       id: input.delivery.id,
       userId: input.delivery.user_id,
+      processingStartedAt,
       error: "No active browser push subscription is available.",
     });
-    return "failed";
+    return markedFailed ? "failed" : "skipped";
   }
 
   const sendResult = await sendBrowserPushToSubscriptions({
@@ -638,6 +672,7 @@ async function processClaimedBrowserPushReminder(input: {
     const markedSent = await markReminderDeliverySent(input.supabase, {
       id: input.delivery.id,
       userId: input.delivery.user_id,
+      processingStartedAt,
       sentAt: input.processedAt,
     });
 
@@ -649,12 +684,13 @@ async function processClaimedBrowserPushReminder(input: {
     return "sent";
   }
 
-  await markReminderDeliveryFailed(input.supabase, {
+  const markedFailed = await markReminderDeliveryFailed(input.supabase, {
     id: input.delivery.id,
     userId: input.delivery.user_id,
+    processingStartedAt,
     error: sendResult.error ?? "Browser push reminder could not be sent.",
   });
-  return "failed";
+  return markedFailed ? "failed" : "skipped";
 }
 
 function isCurrentExpectedEmailDelivery(

@@ -22265,3 +22265,26 @@ Rules: no numeric product-data threshold added.
 
 Verification: `npm run core:check` and `npm run verify` passed, including regression tests in `tests/local-runtime-sync-journal.test.ts`, `tests/desktop-account-sync-adapter.test.ts`, and `tests/desktop-sync-loop.test.ts`.
 
+---
+
+## Ticket 429: Fence reminder worker completions on status and claim token
+
+Status: complete in source. December 23, 2026. Prevents slow or superseded reminder workers from overwriting terminal `sent` (and wiping `sent_at`), `cancelled`, or newly reclaimed deliveries, and aligns cancelled-delivery reactivation with the unclaimed-only rule:
+
+- **Fenced worker completions** (`lib/db/reminderDeliveries.repo.ts`, `lib/services/reminder.service.ts`): `markReminderDeliverySent`, `markReminderDeliveryFailed`, and `cancelPendingReminderDeliveryById` now share a fenced update requiring `status = 'pending'` and `processing_started_at = input.processingStartedAt` for both email and browser push workers (mirroring `lib/db/leave-reminders.repo.ts`). Workers treat unmatched failure/cancellation updates as `skipped` instead of miscounting `failed`/`cancelled`.
+- **Unclaimed-only reactivation** (`packages/core/src/resolvers/reminder.resolver.ts`, `lib/db/reminderDeliveries.repo.ts`): both `resolveReminderDeliveryReconciliation` and `reactivateCancelledReminderDeliveriesById` now require `processing_started_at IS NULL`, matching the before-update database trigger and `docs/DATA_MODEL.md`.
+- **Specification update** (`docs/DATA_MODEL.md`): records worker completion fencing and unclaimed-only reactivation under `### reminder_deliveries`.
+
+| Platform | Impact |
+| --- | --- |
+| Web | Protects hosted email and browser push reminder workers and owner-scoped reconciliation writes against stale-worker overwrites. |
+| Desktop | Shares `@cadence/core/resolvers/reminder.resolver.ts`; hosted reminder workers protect synced reminder delivery state. |
+| Marketing | Not applicable. |
+| Future mobile | Shares `@cadence/core/resolvers/reminder.resolver.ts` and hosted reminder worker state transitions. |
+
+Messaging impact: none (no user-facing copy changes).
+
+Rules: no numeric product-data threshold added.
+
+Verification: `npm run verify` passed, including updated and new fencing tests in `tests/reminder-deliveries.repo.test.ts`, `tests/reminder.service.test.ts`, and `tests/reminder.resolver.test.ts`.
+
