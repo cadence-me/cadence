@@ -37,7 +37,7 @@ Read from the repository on November 25, 2026. Recheck at activation.
 | Fact | Value | Source |
 |---|---|---|
 | Bundle identifier | `app.cadence.desktop` | `apps/desktop/src-tauri/tauri.conf.json` |
-| Version in source | `0.1.20`, published December 1, 2026 (schema 32, contract 13). Source on `main` is at schema 35 and contract 15 (Tickets 414, 410) for the next release. Ticket 410's design plans one hosted push for contracts 14 and 15; the owner orders it against that release (design §6) | `tauri.conf.json`; `STATUS.md`; `docs/TICKETS.md` |
+| Version in source | `0.1.21`, published December 19, 2026 (schema 35, contract 15), right after the owner pushed hosted contract 15 with writer floor 14. Source after it adds the Calendar "Add Google" sign-in (Ticket 417), the centred agent top bar (Ticket 419) and data portability in Settings (Ticket 418, D43) | `tauri.conf.json`; `STATUS.md`; `docs/TICKETS.md` |
 | Minimum macOS | 14.0 declared and compiled; macOS 14 runtime untested (owner-deferred) | `tauri.conf.json`; `docs/DESKTOP_RELEASE.md` |
 | Architecture | Apple silicon only (`aarch64`) | `docs/DESKTOP_RELEASE.md` |
 | Team ID | `HK26VT477G` | `apps/desktop/src-tauri/Entitlements.plist` |
@@ -278,8 +278,9 @@ released store build.
       session survives; sign-out clears it.
 - [ ] Location: When In Use prompt appears once; Travel and completion place
       labels work.
-- [ ] Export (all five formats), BehaviorLog import and restore, and raw
-      database backup and restore through the native dialogs.
+- [ ] Export data (all four formats), BehaviorLog import and restore from Settings →
+      Account and data (D43), and raw database backup and restore through the native
+      dialogs.
 - [ ] Sync with web and a direct-download Mac on the same account converges.
 - [ ] Native reminders schedule, fire and read back; coverage shows in Settings.
 - [ ] No updater surface appears. No request goes to `desktop-stable/latest.json`.
