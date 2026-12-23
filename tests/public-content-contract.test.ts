@@ -31,7 +31,7 @@ const publicCopy = [
     "apps/marketing/src/pages/about.astro",
     "apps/marketing/src/pages/docs.astro",
     "apps/marketing/src/components/HeroVisual.astro",
-    "apps/marketing/src/components/HowItWorks.astro",
+    "apps/marketing/src/components/StepVisual.astro",
     "apps/marketing/src/components/ProductCapture.astro",
   ].map((path) => readFileSync(resolve(path), "utf8")),
 ].join("\n");
@@ -81,7 +81,7 @@ describe("public content contract", () => {
       ...[
         "apps/marketing/src/pages/index.astro",
         "apps/marketing/src/pages/about.astro",
-        "apps/marketing/src/components/HowItWorks.astro",
+        "apps/marketing/src/components/StepVisual.astro",
         "apps/marketing/src/layouts/BaseLayout.astro",
       ].map((path) => readFileSync(resolve(path), "utf8")),
     ].join("\n").toLowerCase();

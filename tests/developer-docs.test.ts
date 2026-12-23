@@ -26,7 +26,7 @@ import { MAX_ROUTES, collectRoutes, marketingContracts } from "../scripts/compar
 /** The hand-written guides in apps/marketing/src/data/developers.ts; every other developer page is one generated tool page. */
 const HAND_WRITTEN_GUIDES = 13;
 /** Public routes besides the tool pages: marketing pages, the guides and the route candidates. */
-const ROUTES_WITHOUT_TOOL_PAGES = 43;
+const ROUTES_WITHOUT_TOOL_PAGES = 45;
 
 describe("developer documentation", () => {
   it("renders schema regex, enum and const values literally", async () => {
