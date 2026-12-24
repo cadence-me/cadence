@@ -102,7 +102,7 @@ describe('draft skill scenario (Ticket 380)', () => {
     expect(DRAFT_SKILL_NAMES).toEqual(['daily-check-in']);
     // Every draft folder is one the runner can read, and nothing else is there.
     expect(readdirSync(new URL('../integrations/drafts/skills/', import.meta.url)).sort()).toEqual([...DRAFT_SKILL_NAMES].sort());
-    expect(TRANSPORT_TOOLS).toEqual(['show_day']);
+    expect(TRANSPORT_TOOLS).toContain('show_day');
     expect(skillText('daily-check-in', { draft: true })).toBe(DRAFT_FILE('daily-check-in'));
     expect(skillText('daily-check-in')).toBe(SKILL_FILE('daily-check-in'));
     expect(skillText('daily-check-in', { draft: true })).not.toBe(skillText('daily-check-in'));

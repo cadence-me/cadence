@@ -5,13 +5,13 @@
 // descriptor 3. stdout and stderr stay free for product logging (the MCP route logs a
 // `cadence_mcp` line per request), which the driver keeps in a log file.
 //
-//   { id, op: "registry" }                         tool names, scopes, access; show_day when MCP Apps is on
+//   { id, op: "registry" }                         tool names, scopes, access; the view tools when MCP Apps is on
 //   { id, op: "setup", email, password, clientId, clientName, grants: { label: scopes[] } }
 //                                                  a real OAuth client, consent and code exchange per grant
 //   { id, op: "call", via, grant, name, input, now? }
 //                                                  executeMcpOperation, or app/mcp/route.ts POST
 //   { id, op: "route-handshake", grant }           initialize + notifications/initialized + tools/list
-//   { id, op: "apps", via, grant, input }          show_day and the day view resource
+//   { id, op: "apps", via, grant, tool, input }    one MCP Apps view tool and its view resource
 //
 // Auth is the product's own: registerOAuthClient, approveOAuthConsent (as the signed-in
 // account), exchangeAuthorizationCode, then verifyMcpAccessToken on the opaque bearer and
@@ -24,15 +24,15 @@ import { createClient } from "@supabase/supabase-js";
 import {
   INTEGRATION_OPERATION_NAMES, getIntegrationOperation, integrationErrorSchema, listIntegrationToolDescriptors,
   resolveOperationName, validateAgainstSchema, validateOperationInput, validateOperationOutput,
-  type IntegrationError, type IntegrationOperationName, type ValidationIssue,
+  type IntegrationError, type IntegrationOperationName, type JsonSchemaObject, type ValidationIssue,
 } from "@cadence/core/integration";
 import { POST } from "@/app/mcp/route";
 import { approveOAuthConsent, exchangeAuthorizationCode, registerOAuthClient, type OAuthScope } from "@/lib/db/oauth.repo";
 import type { Database } from "@/lib/db/database.types";
 import { executeMcpOperation } from "@/lib/integrations/operations/execute";
 import { createIntegrationContext, type VerifiedIntegrationGrant } from "@/lib/integrations/request-context";
-import { DAY_VIEW_URI, MCP_APP_MIME_TYPE, mcpAppsEnabled, SHOW_DAY_TOOL_NAME } from "@/lib/mcp/apps/config";
-import { SHOW_DAY_OUTPUT_SCHEMA, showDay, showDayTool } from "@/lib/mcp/apps/show-day";
+import { MCP_APP_MIME_TYPE, mcpAppsEnabled } from "@/lib/mcp/apps/config";
+import { VIEW_TOOLS } from "@/lib/mcp/apps/view-tools";
 import { readAppResource } from "@/lib/mcp/apps/view-resources";
 import { mcpListedTools } from "@/lib/mcp/server";
 import { integrationContractOptions } from "@/lib/services/integration-contract-options";
@@ -101,8 +101,8 @@ function registry() {
       idempotentHint: operation.annotations.idempotentHint, listed: descriptors.has(name),
     };
   });
-  if (apps) {
-    const tool = showDayTool();
+  for (const view of apps ? VIEW_TOOLS : []) {
+    const tool = view.descriptor();
     tools.push({
       name: tool.name, title: tool.title ?? tool.name, access: "read", scope: "cadence.read", transport: true,
       readOnlyHint: tool.annotations?.readOnlyHint ?? true, destructiveHint: tool.annotations?.destructiveHint ?? false,
@@ -159,13 +159,16 @@ function inputValidity(name: string, input: unknown): boolean | null {
   return validateOperationInput(resolved.value, input, contract()).ok;
 }
 
+const viewToolNamed = (name: string) => VIEW_TOOLS.find((tool) => tool.name === name);
+
 function outputValidity(name: string, ok: boolean, value: unknown): { outputValid: boolean; issues: ValidationIssue[] } {
   if (!ok) {
     const issues = errorIssues(value);
     return { outputValid: issues.length === 0, issues };
   }
-  if (name === SHOW_DAY_TOOL_NAME) {
-    const checked = validateAgainstSchema(SHOW_DAY_OUTPUT_SCHEMA, value);
+  const view = viewToolNamed(name);
+  if (view) {
+    const checked = validateAgainstSchema(view.descriptor().outputSchema as JsonSchemaObject, value);
     return checked.ok ? { outputValid: true, issues: [] } : { outputValid: false, issues: checked.issues };
   }
   const resolved = resolveOperationName(name);
@@ -189,8 +192,9 @@ async function callExecutor(grant: Grant, name: string, input: unknown, now: unk
   const started = performance.now();
   const context = contextFor(grant, now);
   let result: { ok: true; value: unknown } | { ok: false; error: IntegrationError };
-  if (name === SHOW_DAY_TOOL_NAME) {
-    const shown = await showDay(context, input);
+  const view = viewToolNamed(name);
+  if (view) {
+    const shown = await view.run(context, input);
     result = shown.ok ? { ok: true, value: shown.value } : shown;
   } else {
     // The route resolves the name first; the executor assumes a registry name.
@@ -235,7 +239,7 @@ async function routeHandshake(grant: Grant) {
   const initResult = (init.body?.result ?? null) as Record<string, unknown> | null;
   const initialized = await postRoute(grant, "notifications/initialized", undefined, { notification: true });
   const list = await postRoute(grant, "tools/list", {});
-  const tools = ((list.body?.result as { tools?: Array<{ name: string; _meta?: Record<string, unknown> }> } | undefined)?.tools ?? []);
+  const tools = ((list.body?.result as { tools?: Array<{ name: string }> } | undefined)?.tools ?? []);
   const anonymous = await postRoute(null, "tools/list", {});
   return {
     ms: elapsed(started),
@@ -246,8 +250,7 @@ async function routeHandshake(grant: Grant) {
       capabilities: initResult?.capabilities ?? null, error: init.body?.error ?? null,
     },
     initializedStatus: initialized.status,
-    toolsList: { status: list.status, names: tools.map((tool) => tool.name), error: list.body?.error ?? null,
-      showDayResourceUri: (tools.find((tool) => tool.name === SHOW_DAY_TOOL_NAME)?._meta?.ui as { resourceUri?: string } | undefined)?.resourceUri ?? null },
+    toolsList: { status: list.status, names: tools.map((tool) => tool.name), error: list.body?.error ?? null },
     anonymous: { status: anonymous.status, challenged: /resource_metadata=/.test(anonymous.wwwAuthenticate ?? "") },
   };
 }
@@ -279,28 +282,30 @@ async function callRoute(grant: Grant, name: string, input: unknown): Promise<Ca
   };
 }
 
-/** show_day plus the view resource it points at. */
+/** One view tool plus the view resource it points at. */
 async function apps(request: Request) {
   const grant = grantFor(request.grant);
   const input = (request.input ?? {}) as Record<string, unknown>;
   if (!mcpAppsEnabled()) return { enabled: false };
-  const call = request.via === "route" ? await callRoute(grant, SHOW_DAY_TOOL_NAME, input) : await callExecutor(grant, SHOW_DAY_TOOL_NAME, input, request.now);
+  const view = viewToolNamed(String(request.tool));
+  if (!view) throw new Error(`${JSON.stringify(request.tool)} is not an MCP Apps view tool`);
+  const uri = (view.descriptor()._meta as { ui: { resourceUri: string } }).ui.resourceUri;
+  const call = request.via === "route" ? await callRoute(grant, view.name, input) : await callExecutor(grant, view.name, input, request.now);
   const started = performance.now();
   let resource: { ok: boolean; uri: string | null; mimeType: string | null; bytes: number; looksLikeHtml: boolean; error: unknown };
   if (request.via === "route") {
-    const read = await postRoute(grant, "resources/read", { uri: DAY_VIEW_URI });
+    const read = await postRoute(grant, "resources/read", { uri });
     const contents = ((read.body?.result as { contents?: Array<{ uri: string; mimeType: string; text: string }> } | undefined)?.contents ?? [])[0];
     resource = { ok: read.status === 200 && Boolean(contents), uri: contents?.uri ?? null, mimeType: contents?.mimeType ?? null,
       bytes: Buffer.byteLength(contents?.text ?? ""), looksLikeHtml: /<html[\s>]/i.test(contents?.text ?? ""), error: read.body?.error ?? null };
   } else {
-    const read = await readAppResource(contextFor(grant, null), DAY_VIEW_URI);
+    const read = await readAppResource(contextFor(grant, null), uri);
     const contents = read.ok ? read.contents[0] : undefined;
     resource = { ok: read.ok, uri: contents?.uri ?? null, mimeType: contents?.mimeType ?? null,
       bytes: Buffer.byteLength(contents?.text ?? ""), looksLikeHtml: /<html[\s>]/i.test(contents?.text ?? ""), error: read.ok ? null : read.error };
   }
   return {
-    enabled: true, call, descriptorResourceUri: (showDayTool()._meta as { ui?: { resourceUri?: string } } | undefined)?.ui?.resourceUri ?? null,
-    expectedUri: DAY_VIEW_URI, expectedMimeType: MCP_APP_MIME_TYPE, resource, resourceMs: elapsed(started),
+    enabled: true, call, expectedUri: uri, expectedMimeType: MCP_APP_MIME_TYPE, resource, resourceMs: elapsed(started),
   };
 }
 

@@ -1864,6 +1864,11 @@
       "id": "INT-DAYVIEW-004",
       "classification": "browser_only",
       "reason": "The reconnect line is drawn from scopes already in the show_day result; it sends no request."
+    },
+    {
+      "id": "INT-DAYVIEW-005",
+      "classification": "not_load_bearing",
+      "reason": "One paged read sent from an AI client's frame through MCP, outside the web app's routes and under the per-grant read limit. Host acceptance is Ticket 378."
     }
   ]
 }

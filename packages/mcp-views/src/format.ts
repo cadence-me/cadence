@@ -1,11 +1,11 @@
 // Display formatting only. Every value and the timezone come from the server; the view
 // reads no clock and decides no date.
-import type { Day, DayOccurrence } from "./contract";
+import type { DayOccurrence } from "./contract";
 
 const LOCALE = "en-US";
 
 /** "Wednesday, November 25" from the server's `local_date` (YYYY-MM-DD), without parsing it as a Date string. */
-export function dayLabel(day: Day): string {
+export function dayLabel(day: Readonly<{ local_date: string }>): string {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day.local_date);
   if (!match) return day.local_date;
   const [, year, month, date] = match;

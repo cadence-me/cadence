@@ -1202,7 +1202,12 @@ off, `tools/list`, every output and every error are byte-identical to 1.8.0
   Production throughout, so only preview and local test clients saw the edition as
   1.8.0. The edition is derived from the registry, so it serves the Period tools too.
 
-## MCP Apps trial: `show_day`, a transport tool outside this contract
+## MCP Apps trial: view tools, transport tools outside this contract
+
+The view tools are `show_day` and `show_needs_decision`. Both follow the rules under
+`show_day` unless their own section says otherwise.
+
+### `show_day`
 
 Ticket 376 (`docs/DECISIONS.md`, 2026-11-25, D36). **`show_day` is not part of the
 published contract.** It is not in the registry, the generated reference above, the
@@ -1255,7 +1260,30 @@ served schemas with that note.
   alongside edition folds in (Ticket 365). This section, the generated reference and the
   developer reference change then (`P-099`).
 
-The view resources that go with it are transport features, described in
+### `show_needs_decision` (Ticket 434, D44)
+
+Earlier Unresolved Occurrences by date, for `ui://cadence/needs-decision/v1.html`. Code:
+`lib/mcp/apps/show-needs-decision.ts` and
+`lib/services/integration-needs-decision.service.ts`. It shares `show_day`'s descriptor
+shape, scope, annotations, admission, result `_meta`, errors, exclusions, rollback and
+Chat rule (`lib/mcp/apps/view-tool.ts`).
+
+- **Input.** Optional `max_days` (1 to 14, default 5) and `before_local_date`.
+- **Output.** `days`, newest first, each with `local_date`, `occurrences` (as in
+  `show_day`) and `parent_groups`; `total_count` and `truncated`; `before_local_date`
+  (the bound used), `has_more_days` and `next_before_local_date`; `timezone`,
+  `today_local_date`, `lookback_start_local_date` and `freshness`.
+- **Which items.** The Timeline's Needs decision list over the 90-day lookback. It holds
+  the outstanding items, plus earlier items the person decided today, so a decision can
+  be changed. The parent slots cover the listed Occurrences only.
+- **Count.** `total_count` counts Unresolved items in the whole lookback, not only the
+  days returned. Above 100 it is 100 and `truncated` is true.
+- **Paging.** Pass `next_before_local_date` as `before_local_date`. A page drops its
+  earliest days when it would pass the 100,000-byte response limit, and
+  `next_before_local_date` then names the last day kept. One day above the limit is
+  `internal_error`.
+
+The view resources that go with them are transport features, described in
 `docs/MCP_INTEGRATION.md`, section 17.
 
 ## Behaviors of Opportunity (contract 1.6.0)

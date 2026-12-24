@@ -9,7 +9,7 @@ import { POST } from "@/app/mcp/route";
 import { recordIntegrationActivity } from "@/lib/db/integration.repo";
 import { executeMcpOperation } from "@/lib/integrations/operations/execute";
 import { createIntegrationContext } from "@/lib/integrations/request-context";
-import { DAY_VIEW_URI, GRANTED_SCOPES_META_KEY, MCP_APP_MIME_TYPE, MCP_APPS_EXTENSION, MCP_APPS_READ_LABELS, SHOW_DAY_TOOL_NAME } from "@/lib/mcp/apps/config";
+import { DAY_VIEW_URI, GRANTED_SCOPES_META_KEY, MCP_APP_MIME_TYPE, MCP_APPS_EXTENSION, MCP_APPS_READ_LABELS, MCP_APPS_TOOL_NAMES, NEEDS_DECISION_VIEW_URI } from "@/lib/mcp/apps/config";
 import { DAY_VIEW_HTML } from "@/lib/mcp/apps/day-view-html";
 import { SHOW_DAY_OUTPUT_SCHEMA } from "@/lib/mcp/apps/show-day";
 import { mcpCapabilities, mcpListedTools, mcpTools } from "@/lib/mcp/server";
@@ -108,8 +108,10 @@ describe.each(PATHS)("MCP Apps with the flag on, %s path", (label, pin) => {
     expect(made.getServerCapabilities()?.prompts).toBeUndefined();
 
     const listed = await made.listResources();
-    expect(listed.resources).toEqual([{ uri: "ui://cadence/day/v1.html", name: "cadence-day", title: "Cadence day", description: expect.any(String),
-      mimeType: "text/html;profile=mcp-app", _meta: { ui: { prefersBorder: true, csp: { connectDomains: [], resourceDomains: [] } } } }]);
+    expect(listed.resources.map((resource) => resource.uri)).toEqual([DAY_VIEW_URI, NEEDS_DECISION_VIEW_URI]);
+    for (const resource of listed.resources) {
+      expect(resource).toMatchObject({ mimeType: "text/html;profile=mcp-app", _meta: { ui: { prefersBorder: true, csp: { connectDomains: [], resourceDomains: [] } } } });
+    }
     expect(JSON.stringify(listed)).not.toContain("<html");
 
     const read = await made.readResource({ uri: DAY_VIEW_URI });
@@ -123,15 +125,18 @@ describe.each(PATHS)("MCP Apps with the flag on, %s path", (label, pin) => {
     else expect(posts[0]).toEqual({ method: "initialize", protocol: null });
   });
 
-  it("lists show_day after the registry, whatever the client declares", async () => {
+  it("lists the view tools after the registry, whatever the client declares", async () => {
     const { made, transport } = sdkClient(pin);
     await made.connect(transport);
     const tools = (await made.listTools()).tools;
-    expect(tools.map((tool) => tool.name)).toEqual([...listIntegrationToolDescriptors().map((tool) => tool.name), "show_day"]);
-    expect(tools.at(-1)).toMatchObject({ name: "show_day", title: "Show day", _meta: { ui: { resourceUri: DAY_VIEW_URI } },
+    expect(tools.map((tool) => tool.name)).toEqual([...listIntegrationToolDescriptors().map((tool) => tool.name), "show_day", "show_needs_decision"]);
+    expect(tools.at(-MCP_APPS_TOOL_NAMES.length)).toMatchObject({ name: "show_day", title: "Show day", _meta: { ui: { resourceUri: DAY_VIEW_URI } },
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false } });
+    // Each view tool points at a resource the server serves.
+    const served = (await made.listResources()).resources.map((resource) => resource.uri);
+    for (const tool of tools.slice(-MCP_APPS_TOOL_NAMES.length)) expect(served).toContain((tool._meta?.ui as { resourceUri: string }).resourceUri);
     // The registry tools are the published ones, unchanged by the flag.
-    expect(sha256(mcpListedTools().slice(0, -1))).toBe(PUBLISHED_TOOLS_SHA256);
+    expect(sha256(mcpListedTools().slice(0, -MCP_APPS_TOOL_NAMES.length))).toBe(PUBLISHED_TOOLS_SHA256);
     await made.close();
   });
 
@@ -318,7 +323,7 @@ describe.each(PATHS)("MCP Apps with the flag off, %s path", (label, pin) => {
 describe("MCP Apps flag and names", () => {
   it("reads the flag per request, so turning it off takes effect without a restart", async () => {
     expect(mcpCapabilities()).toEqual({ tools: {}, resources: {}, extensions: { "io.modelcontextprotocol/ui": {} } });
-    expect((await message(await raw("2026-07-28", "tools/list"))).result?.tools).toHaveLength(mcpTools().length + 1);
+    expect((await message(await raw("2026-07-28", "tools/list"))).result?.tools).toHaveLength(mcpTools().length + MCP_APPS_TOOL_NAMES.length);
     vi.stubEnv("CADENCE_MCP_APPS", "false");
     expect(mcpCapabilities()).toEqual({ tools: {} });
     expect((await message(await raw("2026-07-28", "tools/list"))).result?.tools).toHaveLength(mcpTools().length);
@@ -327,19 +332,19 @@ describe("MCP Apps flag and names", () => {
     expect(mcpCapabilities()).toEqual({ tools: {} });
   });
 
-  it("keeps the registry edition independent: the alongside edition and show_day list together", async () => {
+  it("keeps the registry edition independent: the alongside edition and the view tools list together", async () => {
     vi.stubEnv("CADENCE_ALONGSIDE", "on");
     const names = mcpListedTools().map((tool) => tool.name);
-    expect(names.at(-1)).toBe("show_day");
-    expect(names.slice(0, -1)).toEqual(mcpTools().map((tool) => tool.name));
-    expect(sha256(mcpListedTools().slice(0, -1))).not.toBe(PUBLISHED_TOOLS_SHA256);
+    expect(names.slice(-MCP_APPS_TOOL_NAMES.length)).toEqual([...MCP_APPS_TOOL_NAMES]);
+    expect(names.slice(0, -MCP_APPS_TOOL_NAMES.length)).toEqual(mcpTools().map((tool) => tool.name));
+    expect(sha256(mcpListedTools().slice(0, -MCP_APPS_TOOL_NAMES.length))).not.toBe(PUBLISHED_TOOLS_SHA256);
   });
 
   it("keeps the protocol acceptance suite's transport names equal to the server's", async () => {
     // A plain-JavaScript module with no type declarations, loaded as tests/behavior-store-supabase.contract.test.ts loads one.
     const modulePath = "../scripts/acceptance/protocol.mjs";
     const protocol = await import(modulePath) as { TRANSPORT_TOOLS: readonly string[]; MCP_APPS_EXTENSION: string; expectedTools: (apps: boolean) => string[] };
-    expect([...protocol.TRANSPORT_TOOLS]).toEqual([SHOW_DAY_TOOL_NAME]);
+    expect([...protocol.TRANSPORT_TOOLS]).toEqual([...MCP_APPS_TOOL_NAMES]);
     expect(protocol.MCP_APPS_EXTENSION).toBe(MCP_APPS_EXTENSION);
     expect(protocol.expectedTools(true)).toEqual(mcpListedTools().map((tool) => tool.name));
     vi.stubEnv("CADENCE_MCP_APPS", "");

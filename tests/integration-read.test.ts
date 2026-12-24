@@ -6,6 +6,7 @@ import type { IntegrationContext } from "@/lib/integrations/request-context";
 import type { AppSupabaseClient, BehaviorWithCategory } from "@/lib/db/behaviors.repo";
 import type { Occurrence } from "@/lib/types/database";
 import { getIntegrationDay } from "@/lib/services/integration-day.service";
+import { getIntegrationNeedsDecision } from "@/lib/services/integration-needs-decision.service";
 import { periodsOverlappingRange, type PeriodRecord } from "@cadence/core/resolvers/period.resolver";
 
 const mocks = vi.hoisted(() => ({
@@ -172,6 +173,16 @@ describe("integration read handlers", () => {
     expect(result).toMatchObject({ ok: true, value: { needs_decision: { occurrences: [
       { id: id(31), needs_decision: true }, { id: id(32), needs_decision: false },
     ], total_count: 2, truncated: false }, days: [{ local_date: "2026-03-07", is_today: false }, { local_date: "2026-03-08", is_today: true }] } });
+  });
+
+  it("pages the same list for show_needs_decision, newest day first, counting only what is left (Ticket 434)", async () => {
+    occurrences = [occurrence(31, { local_date: "2026-03-07" }), occurrence(32, { local_date: "2026-03-06", status: "completed", status_marked_at: "2026-03-08T06:00:00Z" }),
+      occurrence(33, { local_date: "2026-03-05", status: "completed", status_marked_at: "2026-03-07T06:00:00Z" }), occurrence(34, { local_date: "2026-03-04" }), occurrence(30)];
+    const first = await getIntegrationNeedsDecision(context, { max_days: 2 });
+    expect(first).toMatchObject({ total_count: 2, has_more_days: true, next_before_local_date: "2026-03-06", lookback_start_local_date: "2025-12-08",
+      days: [{ local_date: "2026-03-07", occurrences: [{ id: id(31) }] }, { local_date: "2026-03-06", occurrences: [{ id: id(32), status: "completed" }] }] });
+    expect(await getIntegrationNeedsDecision(context, { before_local_date: "2026-03-06" })).toMatchObject({
+      total_count: 2, has_more_days: false, next_before_local_date: null, days: [{ local_date: "2026-03-04", occurrences: [{ id: id(34) }] }] });
   });
 
   it.each([[1, 100, false], [100, 1, false], [101, 0, true]])(

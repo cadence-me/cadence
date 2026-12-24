@@ -9,9 +9,9 @@ import { executeMcpOperation } from "@/lib/integrations/operations/execute";
 import { verifyMcpAccessToken } from "@/lib/services/oauth/server";
 import { boundedBody, OAuthError, oauthConfig, requireOAuthEnabled } from "@/lib/services/oauth/protocol";
 import { fetchWithJwtIssuedAtFutureRetry } from "@/lib/supabase/server";
-import { mcpAppsEnabled, MCP_APPS_EXTENSION, MCP_APPS_READ_LABELS, SHOW_DAY_TOOL_NAME } from "./apps/config";
-import { showDay, showDayTool } from "./apps/show-day";
+import { mcpAppsEnabled, MCP_APPS_EXTENSION, MCP_APPS_READ_LABELS } from "./apps/config";
 import { listAppResources, readAppResource } from "./apps/view-resources";
+import { VIEW_TOOLS } from "./apps/view-tools";
 
 export const MCP_BODY_LIMIT = 65_536;
 export const MCP_DEADLINE_MS = 45_000;
@@ -27,13 +27,13 @@ export function mcpTools(): Tool[] {
 }
 
 /**
- * What `tools/list` serves: the registry, plus the transport tool `show_day` while
- * `CADENCE_MCP_APPS` is on (Ticket 376). `show_day` is always listed with the flag on,
- * whatever the client declares: legacy requests carry no client capabilities on
- * `tools/list`, and its text result serves a host without views.
+ * What `tools/list` serves: the registry, plus the view tools while `CADENCE_MCP_APPS`
+ * is on (Tickets 376 and 434). They are always listed with the flag on, whatever the
+ * client declares: legacy requests carry no client capabilities on `tools/list`, and
+ * their text results serve a host without views.
  */
 export function mcpListedTools(apps: boolean = mcpAppsEnabled()): Tool[] {
-  return apps ? [...mcpTools(), showDayTool()] : mcpTools();
+  return apps ? [...mcpTools(), ...VIEW_TOOLS.map((tool) => tool.descriptor())] : mcpTools();
 }
 
 /** Server capabilities: tools only, plus view resources and the MCP Apps extension while the flag is on. */
@@ -178,13 +178,14 @@ export async function handleMcpRequest(request: Request): Promise<Response> {
         });
       }
       server.setRequestHandler("tools/call", async ({ params }) => {
-        // `show_day` is a transport tool, outside the registry. With the flag off the name falls
+        // View tools are transport tools, outside the registry. With the flag off a name falls
         // through to the registry lookup below, so a host holding a stale descriptor gets a tool error.
-        if (apps && params.name === SHOW_DAY_TOOL_NAME) {
-          operation = MCP_APPS_READ_LABELS.showDay;
-          const result = await showDay(context, params.arguments ?? {});
+        const viewTool = apps ? VIEW_TOOLS.find((tool) => tool.name === params.name) : undefined;
+        if (viewTool) {
+          operation = viewTool.name;
+          const result = await viewTool.run(context, params.arguments ?? {});
           if (!result.ok) return refuse(result.error);
-          return { structuredContent: result.value, content: [{ type: "text", text: JSON.stringify(result.value) }], _meta: result.meta };
+          return { structuredContent: result.value as Record<string, unknown>, content: [{ type: "text", text: JSON.stringify(result.value) }], _meta: result.meta };
         }
         const resolved = resolveOperationName(params.name);
         if (!resolved.ok) { code = resolved.error.code; return toolError(resolved.error, issuer); }

@@ -258,6 +258,22 @@ export async function readIntegrationDayTimeline(context: IntegrationContext, da
   return { ...page, unresolvedCount };
 }
 
+/** The Needs decision days of the Timeline read, oldest first, for the MCP `show_needs_decision` tool (Ticket 434). */
+export async function readIntegrationNeedsDecisionTimeline(context: IntegrationContext) {
+  const { page, needsDays, lookback, serialized } = await readTimelineSections(context, { days: 1 });
+  return {
+    timezone: page.timezone, today_local_date: page.today_local_date, lookback_start_local_date: lookback,
+    days: needsDays.map((day) => ({
+      local_date: day.localDate,
+      occurrences: day.occurrences.map((row) => serialized.get(row.id)!),
+      parent_groups: day.parentGroups.map(serializeIntegrationParentGroup),
+      // The section also keeps earlier items decided today, so the person can change them. They are not outstanding.
+      unresolvedCount: day.unresolvedOccurrenceCount,
+    })),
+    freshness: page.freshness,
+  };
+}
+
 export async function getIntegrationTimeline(context: IntegrationContext, input: IntegrationOperationInput<"get_timeline">): Promise<IntegrationOperationOutput<"get_timeline">> {
   const { page, needsDays, lookback, serialized } = await readTimelineSections(context, input);
   if (input.include_needs_decision === false) return { ...page, needs_decision: null };

@@ -1,14 +1,15 @@
-// Runs the SHIPPED "Cadence day" bundle (lib/mcp/apps/day-view-html.ts) in a jsdom window
-// with no network: jsdom loads no subresource, and every network API is replaced by a
+// Runs a SHIPPED view bundle (lib/mcp/apps/*-view-html.ts) in a jsdom window with no network: jsdom loads no subresource, and every network API is replaced by a
 // recorder. The mock host stands where an AI client's frame would be.
 import { Script } from "node:vm";
 
 import { JSDOM } from "jsdom";
 
 import { DAY_VIEW_HTML } from "@/lib/mcp/apps/day-view-html";
+import type { FixtureDay } from "@/packages/mcp-views/src/fixtures";
 import { createMockHost, type MockHost, type MockHostOptions } from "@/packages/mcp-views/src/mock-host";
+import { createDayServer, type MockDayServer } from "@/packages/mcp-views/src/mock-servers";
 
-export type MountedDayView = Readonly<{
+export type MountedView = Readonly<{
   window: JSDOM["window"];
   document: Document;
   host: MockHost;
@@ -28,7 +29,7 @@ export type MountedDayView = Readonly<{
 
 const INLINE_MODULE = /<script type="module"[^>]*>([\s\S]*?)<\/script>/;
 
-export function inlineScript(html: string = DAY_VIEW_HTML): string {
+export function inlineScript(html: string): string {
   const match = INLINE_MODULE.exec(html);
   if (!match) throw new Error("The view bundle has no inline module script.");
   return match[1]!;
@@ -36,12 +37,26 @@ export function inlineScript(html: string = DAY_VIEW_HTML): string {
 
 const SHORT_TIMER_MS = 50;
 
-// Parse and compile the bundle once per test file, not once per mount.
-let compiled: Script | null = null;
-const compiledScript = () => (compiled ??= new Script(inlineScript(), { filename: "day-view-bundle.js" }));
+// Parse and compile each bundle once per test file, not once per mount.
+const compiled = new Map<string, Script>();
+function compiledScript(html: string): Script {
+  const script = compiled.get(html) ?? new Script(inlineScript(html), { filename: "view-bundle.js" });
+  compiled.set(html, script);
+  return script;
+}
 
-export async function mountDayView(options: Omit<MockHostOptions, "post">): Promise<MountedDayView> {
-  const dom = new JSDOM(DAY_VIEW_HTML, { runScripts: "outside-only", pretendToBeVisual: true, url: "https://view.invalid/" });
+export type MountOptions = Omit<MockHostOptions, "post">;
+
+export type MountedDayView = Omit<MountedView, "host"> & Readonly<{ host: MockHost & Pick<MockDayServer, "day" | "changeNoteElsewhere"> }>;
+
+export async function mountDayView({ day, ...options }: Omit<MountOptions, "server"> & { day: FixtureDay }): Promise<MountedDayView> {
+  const server = createDayServer(day);
+  const view = await mountView(DAY_VIEW_HTML, { ...options, server });
+  return { ...view, host: { ...view.host, day: server.day, changeNoteElsewhere: server.changeNoteElsewhere } };
+}
+
+export async function mountView(html: string, options: MountOptions): Promise<MountedView> {
+  const dom = new JSDOM(html, { runScripts: "outside-only", pretendToBeVisual: true, url: "https://view.invalid/" });
   const window = dom.window;
   const network: string[] = [];
   const errors: string[] = [];
@@ -101,7 +116,7 @@ export async function mountDayView(options: Omit<MockHostOptions, "post">): Prom
     },
   });
 
-  compiledScript().runInContext(dom.getInternalVMContext());
+  compiledScript(html).runInContext(dom.getInternalVMContext());
 
   const timedOut = (label: string) => new Error(`Timed out waiting for ${label}. Errors: ${errors.join(" | ") || "none"}`);
   // Idle means no short timer pending across two consecutive event-loop turns.

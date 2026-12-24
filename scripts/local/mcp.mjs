@@ -24,6 +24,7 @@ import { fileURLToPath } from "node:url";
 import { Temporal } from "@js-temporal/polyfill";
 import { build } from "esbuild";
 import { bundleOptions } from "./bundle.mjs";
+import acceptanceRegistry from "../acceptance/registry.generated.json" with { type: "json" };
 import { createLocalAppEnv, DEFAULT_APP_PORT, proveLocalAppEnv, readDotenvKeyNames, safeBaseEnv } from "./env.mjs";
 import { runSeed, SEED_TIMEZONE, seedAccount, seedAccountEmail } from "./seed.mjs";
 import { activeChildren, localSql, requireLocalStack, signalChild, sqlLiteral } from "./stack.mjs";
@@ -61,7 +62,7 @@ const LOG_ROTATE_BYTES = 5 * 1024 * 1024;
 const USAGE = `Usage: npm run local:mcp -- <command> [options]
 
   list [--json]           Tool names, scope and read/write from this worktree's registry,
-                          plus show_day while MCP Apps is on. Needs no stack.
+                          plus the view tools while MCP Apps is on. Needs no stack.
   call <tool> ['<json>'|@file] [--account <slug>] [--via executor|route] [--now <iso>] [--raw] [--scopes full|read]
                           One real call as the seeded account. Prints sorted, normalised JSON.
   smoke [--account <slug>] [--via executor|route] [--only a,b] [--out <dir>] [--keep-data]
@@ -84,8 +85,8 @@ const HELP = {
   list: `Usage: npm run local:mcp -- list [--json]
 
 Prints every tool of this worktree's integration registry (packages/core/src/integration)
-with its access (read | write), OAuth scope and hints, and show_day (a transport tool)
-while CADENCE_MCP_APPS is on, which the local environment sets. Needs no stack and no
+with its access (read | write), OAuth scope and hints, and the MCP Apps view tools
+(transport tools) while CADENCE_MCP_APPS is on, which the local environment sets. Needs no stack and no
 shared state folder: it only bundles the registry.`,
   call: `Usage: npm run local:mcp -- call <tool> ['<json input>'|@file] [options]
 
@@ -118,7 +119,7 @@ Re-creates the account from the seed (deterministic data), then runs one recipe 
 registry tool in dependency order (create a Behavior, read, update, pause and resume it,
 its Occurrences, move and revert, status, notes, a routine slot, day notes, Periods,
 an opportunity logged now and one added at ${SMOKE_TIMES.opportunity}, timeline, adherence, search, fetch,
-archive, restore, end), show_day and the day view resource while MCP Apps is on, and
+archive, restore, end), each view tool and its view resource while MCP Apps is on, and
 must-fail probes (unknown tool, invalid input, a write on a read-only grant, another
 account's ids). One line per call. Writes <tool>.json (normalised) and summary.json to
 the output folder.
@@ -754,6 +755,10 @@ const PROVIDES = Object.freeze({
 export const SMOKE_PROVIDES = PROVIDES;
 /** Pseudo-names --only accepts besides tool names. */
 export const SMOKE_EXTRAS = Object.freeze(["apps", "probes"]);
+/** The MCP Apps view tools, which the route lists after the registry while CADENCE_MCP_APPS is on. */
+const VIEW_TOOLS = Object.freeze([...acceptanceRegistry.transport.tools]);
+/** What the smoke run sends each view tool. */
+const viewToolInput = (tool, state) => (tool === "show_day" && state.today ? { date: state.today } : {});
 
 /** `{ missing, unknown }`: registry tools without a recipe, and recipes for tools the registry lacks. Pure. */
 export function smokeCoverage(registryNames, plan = SMOKE_PLAN) {
@@ -787,9 +792,9 @@ export function selectSteps(only = [], plan = SMOKE_PLAN, provides = PROVIDES) {
   return plan.filter((_, index) => chosen.has(index));
 }
 
-/** Which names in `only` are neither registry tools nor extras. Pure. */
+/** Which names in `only` are neither registry tools, view tools nor extras. Pure. */
 export function unknownOnlyNames(only, registryNames) {
-  return only.filter((name) => !registryNames.includes(name) && !SMOKE_EXTRAS.includes(name) && name !== "show_day");
+  return only.filter((name) => !registryNames.includes(name) && !SMOKE_EXTRAS.includes(name) && !VIEW_TOOLS.includes(name));
 }
 
 /**
@@ -1085,7 +1090,7 @@ async function commandList({ repoDir, options }) {
       const flags = [tool.destructiveHint ? "destructive" : "", tool.idempotentHint ? "idempotent" : "", tool.transport ? "transport tool (MCP Apps)" : ""].filter(Boolean).join(", ");
       out(`${tool.name.padEnd(width)}  ${tool.access.padEnd(5)}  ${tool.scope.padEnd(25)}  ${flags}`);
     }
-    out(`${registry.names.length} registry tools${registry.apps ? " + show_day (CADENCE_MCP_APPS on)" : ""}; the route's tools/list would serve ${registry.listedNames.length} (smoke --via route checks it).`);
+    out(`${registry.names.length} registry tools${registry.apps ? ` + ${VIEW_TOOLS.join(" + ")} (CADENCE_MCP_APPS on)` : ""}; the route's tools/list would serve ${registry.listedNames.length} (smoke --via route checks it).`);
     return 0;
   } finally {
     await caller.close();
@@ -1299,24 +1304,21 @@ async function runSmoke({ repoDir, paths, options, account, via, only, started }
       if (wanted(name) && !results.tools[name]) { results.tools[name] = { ok: false, calls: 0, outputValid: false }; failed = true; out(`FAIL ${name.padEnd(30)} no call ran`); }
     }
 
-    if (wanted("apps") || wanted("show_day")) {
-      if (!registry.apps) {
-        out("skip MCP Apps (show_day): CADENCE_MCP_APPS is off in this environment");
-      } else {
-        const apps = await session.request("apps", { via, grant: "full", input: state.today ? { date: state.today } : {} });
-        const appsOk = apps.call.ok && apps.call.outputValid && apps.resource.ok && apps.resource.uri === apps.expectedUri
-          && apps.resource.mimeType === apps.expectedMimeType && apps.resource.looksLikeHtml && apps.descriptorResourceUri === apps.expectedUri;
-        results.apps = { ok: appsOk, call: { ok: apps.call.ok, outputValid: apps.call.outputValid, ms: apps.call.ms }, resource: apps.resource, descriptorResourceUri: apps.descriptorResourceUri };
-        if (!appsOk) failed = true;
-        const document = {
-          tool: "show_day", calls: [{ step: "show-day", input: state.today ? { date: state.today } : {}, ok: apps.call.ok, outputValid: apps.call.outputValid,
-            ...(apps.call.ok ? { output: apps.call.output } : { error: apps.call.error }) }],
-          resource: { uri: apps.resource.uri, mimeType: apps.resource.mimeType, looksLikeHtml: apps.resource.looksLikeHtml },
-        };
-        servedOrder.show_day = servedOrderHash(document, clock);
-        writeFileSync(join(outDir, "show_day.json"), stableJson(normalizeResult(document, { clock })), { mode: 0o600 });
-        out(`${appsOk ? "ok  " : "FAIL"} ${"show_day (MCP Apps)".padEnd(30)} ${String(apps.call.ms).padStart(5)}ms outputValid=${apps.call.outputValid} view ${apps.resource.uri ?? "missing"} ${apps.resource.mimeType ?? ""} ${apps.resource.bytes} bytes`);
-      }
+    const viewTools = VIEW_TOOLS.filter((tool) => wanted("apps") || wanted(tool));
+    if (viewTools.length > 0 && !registry.apps) out(`skip MCP Apps (${viewTools.join(", ")}): CADENCE_MCP_APPS is off in this environment`);
+    for (const tool of registry.apps ? viewTools : []) {
+      const input = viewToolInput(tool, state);
+      const { call, resource, expectedUri, expectedMimeType } = await session.request("apps", { via, grant: "full", tool, input });
+      const ok = call.ok && call.outputValid && resource.ok && resource.uri === expectedUri && resource.mimeType === expectedMimeType && resource.looksLikeHtml;
+      results.apps = { ...results.apps, [tool]: { ok, call: { ok: call.ok, outputValid: call.outputValid, ms: call.ms }, resource } };
+      if (!ok) failed = true;
+      const document = {
+        tool, calls: [{ step: tool.replaceAll("_", "-"), input, ok: call.ok, outputValid: call.outputValid, ...(call.ok ? { output: call.output } : { error: call.error }) }],
+        resource: { uri: resource.uri, mimeType: resource.mimeType, looksLikeHtml: resource.looksLikeHtml },
+      };
+      servedOrder[tool] = servedOrderHash(document, clock);
+      writeFileSync(join(outDir, `${tool}.json`), stableJson(normalizeResult(document, { clock })), { mode: 0o600 });
+      out(`${ok ? "ok  " : "FAIL"} ${`${tool} (MCP Apps)`.padEnd(30)} ${String(call.ms).padStart(5)}ms outputValid=${call.outputValid} view ${resource.uri ?? "missing"} ${resource.mimeType ?? ""} ${resource.bytes} bytes`);
     }
 
     if (wanted("probes")) {
@@ -1354,7 +1356,7 @@ async function runSmoke({ repoDir, paths, options, account, via, only, started }
   const passed = tools.filter((tool) => tool.ok).length;
   const probeFails = Object.values(results.probes).filter((probe) => !probe.ok).length;
   const times = clock?.start ? ` Times: Behavior ${clock.start}, moved to ${clock.moveTo} (${clock.timezone}).` : "";
-  out(`smoke ${failed ? "FAILED" : "PASSED"} via ${via}: ${passed}/${tools.length} tools ok, ${Object.keys(results.probes).length - probeFails}/${Object.keys(results.probes).length} probes ok${results.apps ? `, MCP Apps ${results.apps.ok ? "ok" : "FAIL"}` : ""}, ${summary.timings.seconds}s.${times} Results: ${displayPath(outDir)}/`);
+  out(`smoke ${failed ? "FAILED" : "PASSED"} via ${via}: ${passed}/${tools.length} tools ok, ${Object.keys(results.probes).length - probeFails}/${Object.keys(results.probes).length} probes ok${results.apps ? `, MCP Apps ${Object.values(results.apps).every((app) => app.ok) ? "ok" : "FAIL"}` : ""}, ${summary.timings.seconds}s.${times} Results: ${displayPath(outDir)}/`);
   if (problems.length > 0) {
     out(`Failed calls (${problems.length}):`);
     for (const line of problems) out(`  ${line}`);

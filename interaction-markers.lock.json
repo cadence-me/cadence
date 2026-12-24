@@ -281,14 +281,14 @@
     "app/design-system/McpCandidatesBench.tsx textarea[onChange]",
     "app/design-system/McpCandidatesBench.tsx textarea[onChange]",
 
-    "app/design-system/McpDayViewBench.tsx a",
-    "app/design-system/McpDayViewBench.tsx a",
-    "app/design-system/McpDayViewBench.tsx a",
-    "app/design-system/McpDayViewBench.tsx a",
-    "app/design-system/McpDayViewBench.tsx a",
-    "app/design-system/McpDayViewBench.tsx a",
-    "app/design-system/McpDayViewBench.tsx button[onClick]",
-    "app/design-system/McpDayViewBench.tsx button[onClick]",
+    "app/design-system/McpViewBench.tsx a",
+    "app/design-system/McpViewBench.tsx a",
+    "app/design-system/McpViewBench.tsx a",
+    "app/design-system/McpViewBench.tsx a",
+    "app/design-system/McpViewBench.tsx a",
+    "app/design-system/McpViewBench.tsx a",
+    "app/design-system/McpViewBench.tsx button[onClick]",
+    "app/design-system/McpViewBench.tsx button[onClick]",
 
     "app/design-system/SettingsRegroupBench.tsx Choice[onChange]",
     "app/design-system/SettingsRegroupBench.tsx Choice[onChange]",
@@ -1201,13 +1201,15 @@
     "components/trust/TrustEvidencePanel.tsx a",
     "components/trust/TrustEvidencePanel.tsx a",
 
-    "packages/mcp-views/src/DayView.tsx button[onClick]",
-    "packages/mcp-views/src/DayView.tsx button[onClick]",
-    "packages/mcp-views/src/DayView.tsx button[onClick]",
-    "packages/mcp-views/src/DayView.tsx button[onClick]",
-    "packages/mcp-views/src/DayView.tsx button[onClick]",
-    "packages/mcp-views/src/DayView.tsx button[onClick]",
-    "packages/mcp-views/src/DayView.tsx textarea",
+    "packages/mcp-views/src/NeedsDecisionView.tsx button[onClick]",
+
+    "packages/mcp-views/src/use-occurrence-rows.tsx button[onClick]",
+    "packages/mcp-views/src/use-occurrence-rows.tsx button[onClick]",
+    "packages/mcp-views/src/use-occurrence-rows.tsx button[onClick]",
+    "packages/mcp-views/src/use-occurrence-rows.tsx button[onClick]",
+    "packages/mcp-views/src/use-occurrence-rows.tsx button[onClick]",
+    "packages/mcp-views/src/use-occurrence-rows.tsx button[onClick]",
+    "packages/mcp-views/src/use-occurrence-rows.tsx textarea",
 
     "public/push-service-worker.js self.addEventListener[notificationclick]"
   ]

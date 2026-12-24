@@ -7,7 +7,7 @@ import { DAY_VIEW_HTML } from "@/lib/mcp/apps/day-view-html";
 import { noticeText } from "@cadence/core/notices";
 import { FIXTURE_DAYS, HOSTILE_NOTE_TEXT } from "@/packages/mcp-views/src/fixtures";
 import { FULL_SCOPES, READ_ONLY_SCOPES } from "@/packages/mcp-views/src/mock-host";
-import { inlineScript, mountDayView, type MountedDayView } from "./helpers/day-view-harness";
+import { inlineScript, mountDayView, type MountedDayView } from "./helpers/view-harness";
 
 let view: MountedDayView | null = null;
 const mount = async (options: Parameters<typeof mountDayView>[0]) => (view = await mountDayView(options));
@@ -411,7 +411,7 @@ describe("Cadence day view: the shipped bundle is inert and offline", () => {
   });
 
   it("is one self-contained file: no external script, style, image, font, frame or link", () => {
-    const script = inlineScript();
+    const script = inlineScript(DAY_VIEW_HTML);
     const styles = [...DAY_VIEW_HTML.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)].map((match) => match[1]!).join("\n");
     const markup = DAY_VIEW_HTML.replace(script, "").replace(styles, "");
     // Booleans, so a failure does not print the whole bundle.

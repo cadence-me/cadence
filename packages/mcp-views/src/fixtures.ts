@@ -1,12 +1,14 @@
-// Synthetic `show_day` results for the bench page and the tests. They follow the frozen
-// contract's shape, including fields the view ignores. Never shipped in the view bundle.
+// Synthetic view tool results for the bench page and the tests. They follow each tool's
+// output shape, including fields the views ignore. Never shipped in a view bundle.
 import type { ShowDayOutput } from "../../../lib/mcp/apps/show-day";
+import type { ShowNeedsDecisionOutput } from "../../../lib/mcp/apps/show-needs-decision";
 import type { OccurrenceStatus } from "./contract";
 
 /** The server's own `show_day` output type (Ticket 376), so a fixture cannot drift from it. */
 export type FixtureDay = ShowDayOutput;
 export type FixtureOccurrence = ShowDayOutput["occurrences"][number];
 export type FixtureParentGroup = ShowDayOutput["parent_groups"][number];
+export type FixtureNeedsDecision = ShowNeedsDecisionOutput;
 
 const TIMEZONE = "America/New_York";
 const TODAY = "2026-11-25";
@@ -20,6 +22,8 @@ type Seed = {
   /** UTC instant of the planned start. */
   at: string;
   label: string;
+  /** The day it belongs to. Defaults to today. */
+  date?: string;
   status?: OccurrenceStatus;
   note?: string | null;
   origin?: "opportunity";
@@ -32,12 +36,13 @@ type Seed = {
 
 function occurrence(seed: Seed): FixtureOccurrence {
   const status = seed.status ?? "unresolved";
+  const date = seed.date ?? TODAY;
   const base: FixtureOccurrence = {
     id: uuid(seed.n),
     behavior_id: uuid(1000 + seed.n),
     behavior_title: seed.title,
     category_name: null,
-    local_date: TODAY,
+    local_date: date,
     timezone: TIMEZONE,
     scheduled_for: seed.at,
     effective_start_at: seed.movedTo ?? seed.at,
@@ -45,7 +50,7 @@ function occurrence(seed: Seed): FixtureOccurrence {
     schedule: { kind: "exact", preset: null, start_time: "07:30", end_time: null, label: seed.label },
     status,
     status_label: STATUS_LABEL[status],
-    needs_decision: false,
+    needs_decision: date < TODAY && status === "unresolved",
     origin: seed.origin ?? "scheduled",
     added_by: seed.origin ? seed.addedBy ?? "user" : null,
     completed_at: status === "completed" ? "2026-11-25T13:05:00Z" : null,
@@ -71,7 +76,7 @@ export function rollup(parent: { n: number; title: string }, slotKey: string, la
   return {
     parent_behavior_id: uuid(parent.n),
     title: parent.title,
-    local_date: TODAY,
+    local_date: children[0]?.local_date ?? TODAY,
     slot_key: slotKey,
     scheduled_time_label: label,
     derived_status: derived,
@@ -80,7 +85,7 @@ export function rollup(parent: { n: number; title: string }, slotKey: string, la
     not_completed_count: notCompleted,
     unresolved_count: unresolved,
     total_count: children.length,
-    needs_decision: false,
+    needs_decision: children.some((child) => child.needs_decision),
     occurrence_ids: children.map((child) => child.id),
   };
 }
@@ -170,3 +175,63 @@ export const FIXTURE_DAYS = {
 
 export type FixtureDayId = keyof typeof FIXTURE_DAYS;
 export const HOSTILE_NOTE_TEXT = HOSTILE_NOTE;
+
+type NeedsDecisionFixtureDay = FixtureNeedsDecision["days"][number];
+
+const earlierDay = (local_date: string, occurrences: FixtureOccurrence[], parent_groups: FixtureParentGroup[] = []): NeedsDecisionFixtureDay =>
+  ({ local_date, occurrences, parent_groups });
+
+/** One plain item on each of `count` days, from yesterday back. */
+const plainDays = (count: number, from = 0): NeedsDecisionFixtureDay[] => Array.from({ length: count }, (_, index) => {
+  const n = from + index;
+  const date = new Date(Date.UTC(2026, 10, 24 - n)).toISOString().slice(0, 10);
+  return earlierDay(date, [occurrence({ n: 600 + n, title: `Read, ${n + 1} back`, at: `${date}T14:00:00Z`, label: "9:00 AM", date })]);
+});
+
+/** Every day in the lookback. The mock server pages them and computes the counts. */
+function needsDecision(days: NeedsDecisionFixtureDay[]): FixtureNeedsDecision {
+  return {
+    timezone: TIMEZONE, today_local_date: TODAY, lookback_start_local_date: "2026-08-27",
+    total_count: days.flatMap((entry) => entry.occurrences).filter((entry) => entry.status === "unresolved").length, truncated: false,
+    before_local_date: null, has_more_days: false, next_before_local_date: null, days,
+    freshness: { as_of: "2026-11-25T14:00:00Z", occurrences_generated_through: "2026-12-25" },
+  };
+}
+
+export const FIXTURE_NEEDS_DECISION = {
+  /** Yesterday with a parent slot, the day before with a note, and an item already decided today. */
+  normal: () => {
+    const [first, second] = ["2026-11-24", "2026-11-22"];
+    const steps = [
+      occurrence({ n: 20, title: "Cleanser", at: `${first}T12:00:00Z`, label: "7:00 AM", date: first, parent: SKIN }),
+      occurrence({ n: 21, title: "Moisturizer", at: `${first}T12:00:00Z`, label: "7:00 AM", date: first, parent: SKIN }),
+    ];
+    return needsDecision([
+      earlierDay(first, [...steps, occurrence({ ...WALK, at: `${first}T12:30:00Z`, date: first })], [rollup(SKIN, `${first}T12:00:00Z`, "7:00 AM", steps)]),
+      earlierDay(second, [
+        occurrence({ ...VITAMINS, at: `${second}T13:00:00Z`, date: second, status: "unresolved" }),
+        occurrence({ ...READ, at: `${second}T23:30:00Z`, label: "6:30 PM", date: second, status: "unresolved" }),
+      ]),
+    ]);
+  },
+  empty: () => needsDecision([]),
+  /** Twenty days with one item each: five load at first. */
+  manyDays: () => needsDecision(plainDays(20)),
+  /** More than 100 outstanding items. */
+  over100: () => needsDecision([
+    earlierDay("2026-11-24", Array.from({ length: 101 }, (_, index) =>
+      occurrence({ n: 700 + index, title: `Item ${index + 1}`, at: "2026-11-24T14:00:00Z", label: "9:00 AM", date: "2026-11-24" }))),
+  ]),
+  /** Everything was decided today: the rows stay so each can be changed. */
+  allDecided: () => needsDecision([
+    earlierDay("2026-11-24", [occurrence({ ...WALK, at: "2026-11-24T12:30:00Z", date: "2026-11-24", status: "completed" })]),
+  ]),
+  hostile: () => needsDecision([
+    earlierDay("2026-11-24", [
+      occurrence({ n: 50, title: "<b>Bold</b> <script>alert(1)</script> title", at: "2026-11-24T12:30:00Z", label: "7:30 AM", date: "2026-11-24", note: HOSTILE_NOTE }),
+      occurrence({ n: 51, title: `A long title ${LONG_WORD}`, at: "2026-11-24T13:00:00Z", label: "8:00 AM", date: "2026-11-24", note: LONG_WORD }),
+    ]),
+  ]),
+} satisfies Record<string, () => FixtureNeedsDecision>;
+
+export type FixtureNeedsDecisionId = keyof typeof FIXTURE_NEEDS_DECISION;

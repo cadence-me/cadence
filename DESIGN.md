@@ -901,9 +901,9 @@ timezone dates, app-named Disconnect buttons, and a closed native Recent activit
 disclosure. Loading failures, empty grants, pending actions, and action results
 have separate text. Controls preserve 44px targets and semantic live feedback.
 
-## Cadence day view (MCP Apps, Tickets 377 & 389, D44)
+## Cadence views in AI clients (MCP Apps, Tickets 377, 389 & 434, D44)
 
-`packages/mcp-views/src/day.css` and `DayView.tsx`. The outer frame stays host-aware
+`packages/mcp-views/src/day.css`, `use-occurrence-rows.tsx` and one component per view. The outer frame stays host-aware
 (light/dark theme, outer ground, safe-area insets) so the widget sits naturally inside
 Claude, ChatGPT and VS Code, while the interior uses Cadence's own visual grammar (D44).
 
@@ -927,16 +927,20 @@ Claude, ChatGPT and VS Code, while the interior uses Cadence's own visual gramma
   Monolith Blue (Completed) or Rust Signal (Not Completed) and are also written in words on
   the facts line. Secondary actions (`Note` / `Edit note`, `Cancel`) use Cadence's
   underlined-text style with a 44px tap target and no box border.
+- **Date groups (Needs decision):** the date is a 12px uppercase grey heading over its own
+  ruled list, 16px below the group before it. "Load earlier days" is a secondary action.
 - **Alert and outcome:** one line in `--alert-signal`, label first ("Not changed."), no box
   or icon, `role="alert"`. After a note save closes the editor, one italic `--muted-readable`
   `12px` status line ("Note saved." or "Note removed.", `role="status"`) appears on that
   row until the next action. Notes and the reconnect line are grey.
 - **Loading:** three grey placeholder rows and a screen-reader status. No spinner.
 - **Motion:** the disclosure triangle turns in 180ms; reduced motion turns that off.
-- **Words:** `packages/core/src/notices/catalog/day-view.json`. The bundle carries that one
-  catalog file and the catalog's formatter.
+- **Words:** `day-view.json` and one `*-view.json` per later view in
+  `packages/core/src/notices/catalog/`. A bundle carries its own catalog files and the
+  catalog's formatter.
 
-Bench: `/design-system?preview=mcp-day-view` (shipped Day view bundle in a sandboxed frame)
+Bench: `/design-system?preview=mcp-day-view` and `?preview=mcp-needs-decision-view` (the
+shipped bundles in a sandboxed frame)
 and `/design-system?preview=mcp-candidates` (Ticket 388 fixture mocks for the four approved
 pre-submission views).
 

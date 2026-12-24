@@ -4,10 +4,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { INTEGRATION_FORBIDDEN_OUTPUT_FIELD_FRAGMENTS, INTEGRATION_OPERATION_NAMES, validateAgainstSchema, type JsonSchemaObject } from "@cadence/core/integration";
 import { recordIntegrationActivity } from "@/lib/db/integration.repo";
 import type { IntegrationContext } from "@/lib/integrations/request-context";
-import { DAY_VIEW_URI, GRANTED_SCOPES_META_KEY, MCP_APP_MIME_TYPE, MCP_APP_RESOURCE_BYTE_CAP, MCP_APPS_READ_LABELS, SHOW_DAY_TOOL_NAME, mcpAppsEnabled } from "@/lib/mcp/apps/config";
+import { DAY_VIEW_URI, GRANTED_SCOPES_META_KEY, MCP_APP_MIME_TYPE, MCP_APP_RESOURCE_BYTE_CAP, MCP_APPS_READ_LABELS, NEEDS_DECISION_VIEW_URI, SHOW_DAY_TOOL_NAME, mcpAppsEnabled } from "@/lib/mcp/apps/config";
 import { DAY_VIEW_HTML } from "@/lib/mcp/apps/day-view-html";
-import { SHOW_DAY_INPUT_SCHEMA, SHOW_DAY_OUTPUT_SCHEMA, showDay, showDayTool } from "@/lib/mcp/apps/show-day";
-import { dayViewHtml, listAppResources, readAppResource } from "@/lib/mcp/apps/view-resources";
+import { NEEDS_DECISION_VIEW_HTML } from "@/lib/mcp/apps/needs-decision-view-html";
+import { SHOW_DAY_INPUT_SCHEMA, SHOW_DAY_OUTPUT_SCHEMA, showDayTool } from "@/lib/mcp/apps/show-day";
+import { listAppResources, readAppResource, viewHtml } from "@/lib/mcp/apps/view-resources";
 import { getIntegrationDay } from "@/lib/services/integration-day.service";
 import { IntegrationReadError, listIntegrationCategories } from "@/lib/services/integration-read.service";
 import { consumeMcpRateLimit } from "@/lib/services/oauth/server";
@@ -20,6 +21,7 @@ import { gzipSync } from "node:zlib";
 import * as viewContract from "@/packages/mcp-views/src/contract";
 import { FIXTURE_DAYS } from "@/packages/mcp-views/src/fixtures";
 import catalog from "@/packages/core/src/notices/catalog/day-view.json";
+import needsDecisionCatalog from "@/packages/core/src/notices/catalog/needs-decision-view.json";
 import { NOTICES } from "@cadence/core/notices";
 
 vi.mock("@/lib/services/oauth/server", () => ({ consumeMcpRateLimit: vi.fn() }));
@@ -35,6 +37,7 @@ vi.mock("@/lib/integrations/operations/write", () => ({ writeOperationHandlers: 
 // Ticket 376: the `show_day` transport tool and the view resources, below the HTTP route.
 // The frozen schema lives in docs/qa/2026-11-26-mcp-apps-spike.md; this file reads it from there.
 describe("mcp-apps-show-day", () => {
+  const showDay = showDayTool.run;
   const NOTE = "Private note: knee hurt after the run";
   const context = (scopes: string[] = ["cadence.occurrences.write", "cadence.read"]) => ({ userId: "user-a", supabase: {}, now: new Date("2026-11-25T15:00:00Z"),
     tokenExpiresAt: new Date(), actor: { channel: "mcp", clientId: "client", clientLabel: "Test", grantId: "grant-a", grantedScopes: scopes } }) as unknown as IntegrationContext;
@@ -84,7 +87,7 @@ describe("mcp-apps-show-day", () => {
     });
 
     it("serves the frozen tool descriptor", () => {
-      const tool = showDayTool() as unknown as Record<string, unknown>;
+      const tool = showDayTool.descriptor() as unknown as Record<string, unknown>;
       expect(tool).toMatchObject({ name: "show_day", title: "Show day",
         annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
         securitySchemes: [{ type: "oauth2", scopes: ["cadence.read"] }],
@@ -250,17 +253,20 @@ describe("mcp-apps-show-day", () => {
   describe("view resources", () => {
     it("lists descriptors only", async () => {
       const listed = await listAppResources(context());
-      expect(listed).toEqual({ ok: true, resources: [{ uri: "ui://cadence/day/v1.html", name: "cadence-day", title: "Cadence day",
-        description: expect.any(String), mimeType: "text/html;profile=mcp-app",
-        _meta: { ui: { prefersBorder: true, csp: { connectDomains: [], resourceDomains: [] } } } }] });
+      const shared = { description: expect.any(String), mimeType: "text/html;profile=mcp-app",
+        _meta: { ui: { prefersBorder: true, csp: { connectDomains: [], resourceDomains: [] } } } };
+      expect(listed).toEqual({ ok: true, resources: [
+        { uri: "ui://cadence/day/v1.html", name: "cadence-day", title: "Cadence day", ...shared },
+        { uri: "ui://cadence/needs-decision/v1.html", name: "cadence-needs-decision", title: "Cadence Needs decision", ...shared },
+      ] });
       expect(JSON.stringify(listed)).not.toContain("<html");
       expect(consumeMcpRateLimit).toHaveBeenCalledExactlyOnceWith("grant-a", "read");
       expect(activity()).toEqual([{ operation: "list_view_resources", targetIds: [], outcome: "success", errorCode: null }]);
     });
 
-    it("reads the HTML for the exact URI with an explicit empty CSP", async () => {
-      expect(await readAppResource(context(), DAY_VIEW_URI)).toEqual({ ok: true, contents: [{ uri: DAY_VIEW_URI, mimeType: MCP_APP_MIME_TYPE,
-        text: DAY_VIEW_HTML, _meta: { ui: { prefersBorder: true, csp: { connectDomains: [], resourceDomains: [] } } } }] });
+    it.each([[DAY_VIEW_URI, DAY_VIEW_HTML], [NEEDS_DECISION_VIEW_URI, NEEDS_DECISION_VIEW_HTML]])("reads the HTML for the exact URI %s with an explicit empty CSP", async (uri, html) => {
+      expect(await readAppResource(context(), uri)).toEqual({ ok: true, contents: [{ uri, mimeType: MCP_APP_MIME_TYPE,
+        text: html, _meta: { ui: { prefersBorder: true, csp: { connectDomains: [], resourceDomains: [] } } } }] });
       expect(consumeMcpRateLimit).toHaveBeenCalledExactlyOnceWith("grant-a", "read");
       expect(activity()).toEqual([{ operation: "read_view_resource", targetIds: [], outcome: "success", errorCode: null }]);
     });
@@ -299,22 +305,22 @@ describe("mcp-apps-show-day", () => {
     });
 
     it("enforces the byte cap in UTF-8 bytes and never truncates", () => {
-      expect(dayViewHtml("a".repeat(MCP_APP_RESOURCE_BYTE_CAP))).toMatchObject({ ok: true });
-      expect(dayViewHtml("a".repeat(MCP_APP_RESOURCE_BYTE_CAP + 1))).toMatchObject({ ok: false, error: { code: "internal_error" } });
+      expect(viewHtml("a".repeat(MCP_APP_RESOURCE_BYTE_CAP))).toMatchObject({ ok: true });
+      expect(viewHtml("a".repeat(MCP_APP_RESOURCE_BYTE_CAP + 1))).toMatchObject({ ok: false, error: { code: "internal_error" } });
       // 3 bytes each: under the cap in characters, over it in bytes.
-      expect(dayViewHtml("€".repeat(Math.ceil(MCP_APP_RESOURCE_BYTE_CAP / 3) + 1))).toMatchObject({ ok: false });
-      expect(dayViewHtml()).toEqual({ ok: true, html: DAY_VIEW_HTML });
+      expect(viewHtml("€".repeat(Math.ceil(MCP_APP_RESOURCE_BYTE_CAP / 3) + 1))).toMatchObject({ ok: false });
+      expect(viewHtml(DAY_VIEW_HTML)).toEqual({ ok: true, html: DAY_VIEW_HTML });
     });
 
-    it("ships the built view (Ticket 377) as one self-contained file under the byte cap", () => {
-      // What the view does and requests is tested on the bundle itself in tests/mcp-day-view.dom.test.ts.
-      expect(DAY_VIEW_HTML.startsWith("<!doctype html>")).toBe(true);
-      expect(DAY_VIEW_HTML.includes("<title>Cadence day</title>")).toBe(true);
-      expect(DAY_VIEW_HTML.includes('<script type="module"')).toBe(true);
+    it.each([["Cadence day", DAY_VIEW_HTML], ["Cadence Needs decision", NEEDS_DECISION_VIEW_HTML]])("ships %s as one self-contained file under the byte cap", (title, html) => {
+      // What each view does and requests is tested on the bundle itself in tests/mcp-*-view.dom.test.ts.
+      expect(html.startsWith("<!doctype html>")).toBe(true);
+      expect(html.includes(`<title>${title}</title>`)).toBe(true);
+      expect(html.includes('<script type="module"')).toBe(true);
       // Inline code only. The bundle's own tests check that no tag loads a file and nothing is requested.
-      expect(DAY_VIEW_HTML.includes("<script src")).toBe(false);
-      expect(DAY_VIEW_HTML.includes("<link")).toBe(false);
-      expect(Buffer.byteLength(DAY_VIEW_HTML, "utf8")).toBeLessThan(MCP_APP_RESOURCE_BYTE_CAP);
+      expect(html.includes("<script src")).toBe(false);
+      expect(html.includes("<link")).toBe(false);
+      expect(Buffer.byteLength(html, "utf8")).toBeLessThan(MCP_APP_RESOURCE_BYTE_CAP);
     });
   });
 });
@@ -369,18 +375,20 @@ describe("Cadence day view build", () => {
   it("rebuilds to the committed bytes", () => {
     const output = execFileSync(process.execPath, ["packages/mcp-views/scripts/build.mjs", "--check"], { cwd: root, encoding: "utf8", timeout: 120_000 });
     expect(output).toContain("lib/mcp/apps/day-view-html.ts matches the build");
+    expect(output).toContain("lib/mcp/apps/needs-decision-view-html.ts matches the build");
   }, 130_000);
 
-  it("stays within the size the spike measured for Preact with ext-apps", () => {
+  it.each([["day", DAY_VIEW_HTML], ["needs decision", NEEDS_DECISION_VIEW_HTML]])("keeps the %s view within the size the spike measured for Preact with ext-apps", (_view, html) => {
     // Ticket 375 measured 261 KB raw and 70 KB gzip. A jump past these limits means a
     // dependency entered the bundle; one view read costs this many bytes per grant.
-    expect(Buffer.byteLength(DAY_VIEW_HTML)).toBeLessThan(300_000);
-    expect(gzipSync(DAY_VIEW_HTML, { level: 9 }).length).toBeLessThan(80_000);
-    expect(Buffer.byteLength(DAY_VIEW_HTML)).toBeLessThan(MCP_APP_RESOURCE_BYTE_CAP);
+    expect(Buffer.byteLength(html)).toBeLessThan(300_000);
+    expect(gzipSync(html, { level: 9 }).length).toBeLessThan(80_000);
+    expect(Buffer.byteLength(html)).toBeLessThan(MCP_APP_RESOURCE_BYTE_CAP);
   });
 
-  it("uses the server's resource URI and scopes key, and fixtures the server's schema accepts", () => {
+  it("uses the server's resource URIs and scopes key, and fixtures the server's schema accepts", () => {
     expect(viewContract.DAY_VIEW_RESOURCE_URI).toBe(DAY_VIEW_URI);
+    expect(viewContract.NEEDS_DECISION_VIEW_RESOURCE_URI).toBe(NEEDS_DECISION_VIEW_URI);
     expect(viewContract.GRANTED_SCOPES_META_KEY).toBe(GRANTED_SCOPES_META_KEY);
     for (const [id, build] of Object.entries(FIXTURE_DAYS)) {
       const checked = validateAgainstSchema(SHOW_DAY_OUTPUT_SCHEMA, build());
@@ -389,10 +397,14 @@ describe("Cadence day view build", () => {
   });
 
   it("carries its words from the notices library and from nowhere else", () => {
-    for (const [id, entry] of Object.entries(catalog.notices)) {
-      expect(NOTICES[id as keyof typeof NOTICES].text, id).toBe(entry.text);
-      // The catalog text is in the bundle as written (JSON escapes aside).
-      expect(DAY_VIEW_HTML.includes(entry.text.replaceAll("\"", "\\\"")) || DAY_VIEW_HTML.includes(entry.text), id).toBe(true);
+    // The needs decision view draws the day view's rows, so it carries both catalogs.
+    const carried = [[DAY_VIEW_HTML, catalog.notices], [NEEDS_DECISION_VIEW_HTML, { ...catalog.notices, ...needsDecisionCatalog.notices }]] as const;
+    for (const [html, notices] of carried) {
+      for (const [id, entry] of Object.entries(notices)) {
+        expect(NOTICES[id as keyof typeof NOTICES].text, id).toBe(entry.text);
+        // The catalog text is in the bundle as written (JSON escapes aside).
+        expect(html.includes(entry.text.replaceAll("\"", "\\\"")) || html.includes(entry.text), id).toBe(true);
+      }
     }
     expect(DAY_VIEW_HTML).toContain("Reconnect to allow changes");
   });

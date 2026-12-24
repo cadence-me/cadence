@@ -80,7 +80,7 @@ export function buildManifest(contract, apps) {
     }),
     transport: {
       extension: apps.MCP_APPS_EXTENSION,
-      tools: [apps.SHOW_DAY_TOOL_NAME],
+      tools: [...apps.MCP_APPS_TOOL_NAMES],
       activityLabels: Object.values(apps.MCP_APPS_READ_LABELS),
     },
   };

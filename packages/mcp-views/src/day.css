@@ -1,5 +1,5 @@
 /*
- * "Cadence day" view styles (Tickets 377, 389; D44).
+ * MCP Apps view styles (Tickets 377, 389, 434; D44). Every view loads this file.
  *
  * The outer shell stays host-aware: light/dark theme, outer background and safe-area insets
  * follow the host so the card sits naturally inside Claude, ChatGPT and VS Code. Inside the
@@ -101,6 +101,12 @@ ul {
 .day {
   display: grid;
   gap: 8px;
+}
+
+.date-group {
+  display: grid;
+  gap: 4px;
+  margin-top: 8px;
 }
 
 h1 {
@@ -316,7 +322,7 @@ textarea {
   background: transparent;
   border: 1px solid var(--control-line);
   border-radius: var(--radius);
-  /* DayView sizes the field to its text, so it never scrolls inside the view. */
+  /* The view sizes the field to its text, so it never scrolls inside the view. */
   resize: none;
   overflow: hidden;
   /* 16px keeps iOS from zooming the page when the field takes focus. */

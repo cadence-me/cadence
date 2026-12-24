@@ -1156,8 +1156,20 @@ Behind `CADENCE_MCP_APPS`, off in production (D36).
 7. If the view says "Reconnect to allow changes", reconnect Cadence in the AI client with
    the permission to change Occurrences, then ask for the day again.
 
-Earlier Unresolved items appear only as a count. Ask the AI client about them, or open
+Earlier Unresolved items appear only as a count. Ask the AI client to show them, or open
 Needs decision in Cadence.
+
+## Decide earlier items from an AI client (Ticket 434)
+
+Behind `CADENCE_MCP_APPS`, off in production (D44).
+
+1. In a connected AI client that draws MCP Apps views, ask what still needs a decision in
+   Cadence.
+2. The client calls `show_needs_decision` and draws the days, newest first, with the count
+   that is left.
+3. Click Completed or Not Completed on a row or a routine. The row keeps its place and the
+   count drops. Click the same status again to return it to Unresolved.
+4. Click Load earlier days to reach older items.
 
 ## Calendar for Daily Brief (Tickets 187, 306 and 307)
 

@@ -13,7 +13,7 @@ import { HorseAvatarTrialBench } from "./HorseAvatarTrial";
 import { AdvisorAvatarBench } from "./AdvisorAvatarBench";
 import { AdvisorPlacementBench, type PlacementOption, type PlacementView } from "./AdvisorPlacementBench";
 import { AdvisorBench, type AdvisorBenchState } from "./AdvisorBench";
-import { McpDayViewBench } from "./McpDayViewBench";
+import { McpViewBench } from "./McpViewBench";
 import { McpCandidatesBench } from "./McpCandidatesBench";
 import type { Metadata } from "next";
 import Image from "next/image";
@@ -426,14 +426,13 @@ export default async function DesignSystemPage({
 
   if (selectedPreviewId === "horse-avatar") return <HorseAvatarTrialBench />;
 
-  // Ticket 377: the "Cadence day" MCP Apps view, the shipped bundle in a sandboxed frame with a mock host.
-  // ?state=normal|empty|read-only|conflict|rate-limit|rejected|connector|parent|opportunity|alongside|hostile|many-earlier|loading|unavailable
-  // &theme=light|dark&host=cadence|claude&layout=phone|desktop
-  if (selectedPreviewId === "mcp-day-view") {
+  // Tickets 377 and 434: the MCP Apps views, each shipped bundle in a sandboxed frame with a mock host.
+  // &state= one of the states the page lists, &theme=light|dark&host=cadence|claude&layout=phone|desktop
+  if (selectedPreviewId === "mcp-day-view" || selectedPreviewId === "mcp-needs-decision-view") {
     const theme = firstSearchParam(params?.theme);
     const host = firstSearchParam(params?.host);
     const layout = firstSearchParam(params?.layout);
-    return <McpDayViewBench key={`${selectedFixtureState}/${theme}/${host}/${layout}`} state={selectedFixtureState ?? undefined} theme={theme ?? undefined} host={host ?? undefined} layout={layout ?? undefined} />;
+    return <McpViewBench key={`${selectedPreviewId}/${selectedFixtureState}/${theme}/${host}/${layout}`} view={selectedPreviewId} state={selectedFixtureState ?? undefined} theme={theme ?? undefined} host={host ?? undefined} layout={layout ?? undefined} />;
   }
 
   // Ticket 388: fixture-only mocks for the four approved pre-submission MCP Apps views (D44).
@@ -609,6 +608,7 @@ function BenchNav() {
       <BenchAnchor href="#bench-traces">Trace cards</BenchAnchor>
       <BenchAnchor href="?preview=departure-states">Travel timing states</BenchAnchor>
       <BenchAnchor href="?preview=mcp-day-view">Cadence day view (MCP Apps)</BenchAnchor>
+      <BenchAnchor href="?preview=mcp-needs-decision-view">Needs decision view (MCP Apps)</BenchAnchor>
       <BenchAnchor href="?preview=mcp-candidates">MCP Apps candidate mocks (388)</BenchAnchor>
       <BenchAnchor href="?preview=settings-regroup">Settings regroup proposal</BenchAnchor>
       <BenchAnchor href="?preview=ai-features">AI features question and Settings (advisor 4F)</BenchAnchor>
