@@ -1,12 +1,11 @@
 /*
- * "Cadence day" view styles (Ticket 377).
+ * "Cadence day" view styles (Tickets 377, 389; D44).
  *
- * Colors, type and radius come from the host's style variables (MCP Apps spec,
- * `--color-*`, `--font-*`, `--border-radius-*`). Each one falls back to a Cadence token
- * with the name and value it has in packages/ui/tokens.css. Cadence has no dark theme,
- * so the dark fallbacks below exist only for a host that sends a dark theme and no
- * variables: Cadence's ink and paper swapped, with Monolith Blue lightened to keep
- * contrast. The view never hard-codes a color outside these fallbacks.
+ * The outer shell stays host-aware: light/dark theme, outer background and safe-area insets
+ * follow the host so the card sits naturally inside Claude, ChatGPT and VS Code. Inside the
+ * card, Cadence's own visual grammar applies: square corners (0px), Ash Line hairlines, Cold
+ * Surface note blocks, no-bold (400) typography, tabular numerals, underlined secondary
+ * actions, and Monolith Blue / Rust Signal semantic states (with dark-mode contrast pairs).
  */
 :root {
   color-scheme: light dark;
@@ -20,6 +19,7 @@
   --theme-primary: #3572b3;
   --theme-primary-foreground: oklch(99.16% 0.0017 67.8);
   --theme-accent: oklch(57.69% 0.1656 33.1);
+  --theme-accent-foreground: oklch(99.16% 0.0017 67.8);
 
   --day-safe-top: 0px;
   --day-safe-right: 0px;
@@ -37,6 +37,7 @@
     --theme-primary: oklch(72% 0.1 250);
     --theme-primary-foreground: oklch(14.89% 0.0027 248.1);
     --theme-accent: oklch(74% 0.13 33.1);
+    --theme-accent-foreground: oklch(14.89% 0.0027 248.1);
   }
 }
 
@@ -49,20 +50,23 @@
   --theme-primary: oklch(72% 0.1 250);
   --theme-primary-foreground: oklch(14.89% 0.0027 248.1);
   --theme-accent: oklch(74% 0.13 33.1);
+  --theme-accent-foreground: oklch(14.89% 0.0027 248.1);
 }
 
 :root {
-  /* Surface-scoped semantic tokens: the host's variable first, Cadence's token after. */
+  /* Host-aware ink; Cadence grammar for lines, Cold Surface, corners and semantic states. */
   --foreground: var(--color-text-primary, var(--theme-foreground));
   --muted-readable: var(--color-text-secondary, var(--theme-muted-readable));
-  --line: var(--color-border-secondary, var(--theme-line));
-  --alert-signal: var(--color-text-danger, var(--theme-accent));
-  --focus: var(--color-ring-primary, var(--theme-foreground));
-  --surface: var(--color-background-secondary, var(--theme-surface));
-  --selected: var(--color-background-inverse, var(--theme-primary));
-  --selected-foreground: var(--color-text-inverse, var(--theme-primary-foreground));
-  --control-line: var(--color-border-primary, var(--theme-line));
-  --radius: var(--border-radius-md, 0px);
+  --line: var(--theme-line);
+  --control-line: var(--theme-line);
+  --surface: var(--theme-surface);
+  --alert-signal: var(--theme-accent);
+  --focus: var(--theme-accent);
+  --selected: var(--theme-primary);
+  --selected-foreground: var(--theme-primary-foreground);
+  --not-completed: var(--theme-accent);
+  --not-completed-foreground: var(--theme-accent-foreground);
+  --radius: 0px;
 }
 
 * {
@@ -78,10 +82,10 @@ body {
   margin: 0;
   padding: calc(12px + var(--day-safe-top)) calc(12px + var(--day-safe-right)) calc(12px + var(--day-safe-bottom)) calc(12px + var(--day-safe-left));
   color: var(--foreground);
-  font-family: var(--font-sans, "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif);
+  font-family: "IBM Plex Sans", var(--font-sans, system-ui, -apple-system, "Segoe UI", sans-serif);
   font-size: var(--font-text-sm-size, 14px);
   line-height: var(--font-text-sm-line-height, 1.45);
-  font-weight: var(--font-weight-normal, 400);
+  font-weight: 400;
   -webkit-text-size-adjust: 100%;
   container-type: inline-size;
 }
@@ -102,7 +106,7 @@ ul {
 h1 {
   font-size: var(--font-heading-md-size, 18px);
   line-height: var(--font-heading-md-line-height, 1.25);
-  font-weight: var(--font-weight-semibold, 400);
+  font-weight: 400;
 }
 
 .muted,
@@ -114,7 +118,7 @@ h1 {
 
 .label {
   font-size: var(--font-text-xs-size, 12px);
-  font-weight: var(--font-weight-normal, 400);
+  font-weight: 400;
   letter-spacing: 0.04em;
   text-transform: uppercase;
 }
@@ -125,12 +129,16 @@ h1 {
   overflow-wrap: anywhere;
 }
 
-.day-note {
-  display: grid;
-  gap: 2px;
+.day-note,
+.note {
   padding: 8px 12px;
   background: var(--surface);
   border-radius: var(--radius);
+}
+
+.day-note {
+  display: grid;
+  gap: 2px;
 }
 
 .alert {
@@ -224,11 +232,30 @@ textarea {
   white-space: nowrap;
 }
 
-/* The selected status is filled and also said in words on the row, so it never rests on color alone. */
+/* The selected status uses Cadence's Monolith Blue or Rust Signal and is also said in words on the row. */
 .action[aria-pressed="true"] {
   background: var(--selected);
   border-color: var(--selected);
   color: var(--selected-foreground);
+}
+
+.action[data-action="not_completed"][aria-pressed="true"] {
+  background: var(--not-completed);
+  border-color: var(--not-completed);
+  color: var(--not-completed-foreground);
+}
+
+/* Underlined secondary actions keep a 44px tap target without a competing box border. */
+.action-secondary {
+  border-color: transparent;
+  padding: 0 6px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-thickness: 1px;
+}
+
+.action-secondary[aria-expanded="true"] {
+  color: var(--selected);
 }
 
 .action:disabled {
@@ -238,6 +265,10 @@ textarea {
 .action:disabled:not([aria-pressed="true"]) {
   color: var(--color-text-disabled, var(--muted-readable));
   border-color: var(--line);
+}
+
+.action-secondary:disabled {
+  border-color: transparent;
 }
 
 .disclosure {

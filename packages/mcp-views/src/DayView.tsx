@@ -156,7 +156,7 @@ export function DayView({ connect }: Props) {
             <div className="actions">
               {statusButton(occurrence, "completed", LABELS.completed)}
               {statusButton(occurrence, "not_completed", LABELS.notCompleted)}
-              <button type="button" className="action" disabled={disabled} aria-expanded={editing} data-action="note"
+              <button type="button" className="action action-secondary" disabled={disabled} aria-expanded={editing} data-action="note"
                 aria-label={`${noteLabel}, ${occurrence.behavior_title}`} onClick={() => (editing ? setNoteBase(null) : openNote(occurrence))}>
                 {noteLabel}
               </button>
@@ -185,7 +185,7 @@ export function DayView({ connect }: Props) {
                 onClick={() => void send({ tool: "update_occurrence_note", occurrence, note: draft, expectedRevision: noteBase ? noteSaveRevision(noteBase, occurrence) : occurrence.revision })}>
                 {LABELS.saveNote}
               </button>
-              <button type="button" className="action" disabled={busy} data-action="cancel-note" onClick={() => setNoteBase(null)}>
+              <button type="button" className="action action-secondary" disabled={busy} data-action="cancel-note" onClick={() => setNoteBase(null)}>
                 {LABELS.cancel}
               </button>
             </div>

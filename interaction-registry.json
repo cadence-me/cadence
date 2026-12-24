@@ -197,6 +197,10 @@
       "reason": "Ticket 377 development-only bench for the Cadence day view: the shipped bundle in a sandboxed frame with a mock host and fixture days. Its links and buttons pick a fixture, theme and width. No account or provider access."
     },
     {
+      "path": "app/design-system/McpCandidatesBench.tsx",
+      "reason": "Ticket 388 development-only bench for the four approved pre-submission MCP Apps view mocks (D44). Fixture data only; no account or provider access."
+    },
+    {
       "path": "app/design-system/SettingsRegroupBench.tsx",
       "reason": "Development-only Settings regroup bench (usability evaluation, 2026-11-09 and 2026-11-10): layout and account-state toggles over the real Ticket 301 Settings groups, index, rows and drawers on synthetic clients, plus non-saving sketches of the Categories list (Ticket 304) and Daily Brief controls (Tickets 306-307). No provider call, account access or product write."
     },
