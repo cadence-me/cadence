@@ -23,11 +23,9 @@ updates:
       - dependency-name: "typescript"
         update-types:
           - version-update:semver-major
-      # Supabase CLI v3 platform-optional binary packaging fails Linux CI under
-      # Dependabot lockfile updates; revisit as a deliberate migration.
+      # Supabase CLI is intentionally pinned to 2.105.0 in scripts/supabase-rehearsal.sh
+      # and docs/SUPABASE_WORKFLOW.md; upgrade deliberately rather than via Dependabot.
       - dependency-name: "supabase"
-        update-types:
-          - version-update:semver-major
   - package-ecosystem: github-actions
     directories:
       - /
