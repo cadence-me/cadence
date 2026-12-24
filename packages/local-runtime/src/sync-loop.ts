@@ -25,7 +25,8 @@ export type AccountSyncOperations = Readonly<{
   readInputs: () => Promise<SyncInputs & { outboxHighWater: number }>;
   plan: (input: SyncInputs) => AccountSyncPlan;
   applyHosted: (plan: AccountSyncPlan) => Promise<{ fingerprint: string }>;
-  applyLocal: (plan: AccountSyncPlan) => Promise<void>;
+  /** Split stores only. Atomic stores apply local writes in complete. */
+  applyLocal?: (plan: AccountSyncPlan) => Promise<void>;
   complete: (input: { plan: AccountSyncPlan; fingerprint: string; outboxHighWater: number; completedAt: string }) => Promise<void>;
   now: () => string;
 }>;
@@ -45,7 +46,7 @@ export async function runAccountSync(operations: AccountSyncOperations): Promise
     if (!inputs.committedDayNoteCheckpoints && plan.dayNoteCheckpoint) {
       confirmedCheckpoints.set(operations, [...(remembered ?? []), plan.dayNoteCheckpoint]);
     }
-    await operations.applyLocal(plan);
+    if (operations.applyLocal) await operations.applyLocal(plan);
     const completedAt = operations.now();
     await operations.complete({ plan, fingerprint: hosted.fingerprint, outboxHighWater: inputs.outboxHighWater, completedAt });
     confirmedCheckpoints.delete(operations);

@@ -68,13 +68,18 @@ export async function readUserReadThroughCache<T>(
   try {
     value = await input.load();
   } catch (error) {
-    if (slot.loading === 1 && !slot.entry) {
+    if (slot.loading === 1 && !slot.entry && cache.get(key) === slot) {
       cache.delete(key);
     }
 
     throw error;
   } finally {
     slot.loading -= 1;
+  }
+
+  // Ticket 433: if clearUserReadCache() detached this slot while loading, never prune or write.
+  if (cache.get(key) !== slot) {
+    return value;
   }
 
   if (slot.generation === generation) {

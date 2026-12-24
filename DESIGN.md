@@ -555,7 +555,8 @@ Settings. Local mode keeps Local profile. Disconnect choices remain in Settings.
 ### Astro Marketing Site
 
 - **Routes:** The marketing site lives under `apps/marketing` and implements
-  `/`, `/faq`, `/examples`, `/docs`, and `/about`. `/standard` and `/cadence`
+  `/`, `/faq`, `/examples`, `/docs`, `/about`, `/contact`, and the standalone
+  `/cadent` teaser. `/standard` and `/cadence`
   remain compatibility redirects to `/`.
 - **Layout:** Use full-width page sections separated by 1px Ash Line rules.
   Keep hero text unboxed and leave the next section visible in the first
@@ -572,20 +573,29 @@ Settings. Local mode keeps Local profile. Disconnect choices remain in Settings.
   and use only the Cadence logo and name in the marketing header. Do not use a
   combined BehaviorLog/Cadence lockup in top navigation. Header navigation
   links use the underlined text-action convention and no bottom divider. The
-  launch header shows the Cadence brand link, a compact Download for Mac
-  button to the disclosed preview release, and Log in. The logo keeps its square
-  dimensions; narrow headers wrap the actions before compressing the brand. About and FAQ are
-  footer-only, and Docs/Examples stay available by direct link and
-  machine-readable outputs rather than top navigation.
+  header shows the Cadence brand link, six plain links (How it works, AI
+  clients, Developers, About, FAQ, Cadent), Log in, and one compact filled
+  Start your record button. The logo keeps its square dimensions; below 820px
+  the links move to a second row that scrolls sideways. Docs and Examples are
+  footer links.
+- **Footer:** Four labelled link groups (Product, Developers, Company, Trust
+  and legal) beside the brand and one line of copy, then a base row with the
+  copyright and the price line. Each group is a `nav` with a visible heading.
+  The homepage ends with the running-horse scene directly above the footer;
+  other pages show a drawn line pair with three dots there. `llms.txt` and the
+  Trust evidence JSON are not footer links: agents request them by path, and
+  `/docs` lists both.
 - **Captures:** Product visuals are sanitized static captures of the Timeline
   and BehaviorLog bundle file set. They reuse real Cadence row language:
   scheduled time, behavior title, Completed, Not Completed, Needs decision,
   Note, and status-history authority. They do not render real account data.
-  The homepage hero layers the trajectory-horse backplate with sanitized Timeline and behavior-row captures positioned in CSS. The composition must stay quiet, keep the captures readable, and fit the available lane without colliding with the headline or clipping offscreen at any viewport width.
-- **CTAs:** The launch marketing site uses filled-button CTAs rather than the app's underlined text actions: a Monolith Blue filled primary (Try Cadence), a 1px-bordered secondary, and underlined ghost links for tertiary actions. The header uses a compact Monolith Blue Download for Mac button and keeps Log in as an underlined text action. This is a deliberate marketing-register exception; the authenticated app keeps its underlined text-action vocabulary.
+  The homepage hero layers the horse illustration with sanitized Timeline and behavior-row captures positioned in CSS. The composition must stay quiet, keep the captures readable, and fit the available lane without colliding with the headline or clipping offscreen at any viewport width.
+- **Illustration layers and motion:** Each horse is one image layer (`/brand/cadence-horse-head-layer.webp`, `/brand/cadence-horse-running-layer.webp`), separated from the source drawings in `apps/marketing/art`. Arcs, curves, waves, bars, axis labels and dots are drawn in code from `apps/marketing/src/scripts/scene.ts`. A horse never moves. Scroll may move small drawn parts only: the orange dot along the hero arc, and the waves, dots and bars of the closing scene. Movement stays small, never moves text, never pins a section, and is off under `prefers-reduced-motion`, where the drawings rest as built.
+- **Section drawings:** Seven homepage sections carry one drawing each from `SceneArt.astro`, in the same pencil style as the two horses. Each is a still image in `/brand/scenes` with no caption or label. Where a drawing needs a line, tick, star or dot that moves, that part is drawn in code over the image and follows the same motion rules: the ruler and its dot in Plan, the dot in Record, and the lines between stars in AI clients. Drawings sit beside or under a heading, stay decorative (`aria-hidden`), and never replace a product visual. This is a working pass; drawings may change or go as the copy is cut.
+- **Rust in illustrations:** The dots in the horse illustrations and section drawings keep the rust of the source drawings. This is the only place rust may appear outside Not Completed and real caution (owner decision, 2026-12-22). Rust never colors a call to action, a heading, or any other decoration.
+- **CTAs:** The marketing site uses filled-button CTAs rather than the app's underlined text actions: one Monolith Blue filled primary site-wide (Start your record), a 1px-bordered secondary, and underlined links for tertiary actions. The header keeps Log in as an underlined text action. Download for Mac is a text link in the closing section and the footer, with the system requirement stated beside it. This is a deliberate marketing-register exception; the authenticated app keeps its underlined text-action vocabulary.
 - **Mobile marketing examples:** Below 620px, walkthrough form fields stack and
-  Occurrence actions sit below the time and title. Chat example footers and file
-  names wrap within their panels. The heatmap legend wraps when its panel is too
+  Occurrence actions sit below the time and title. The heatmap legend wraps when its panel is too
   narrow for both columns. The mobile hero stays inside its content lane.
 - **Docs route:** `/docs` is agent-first and developer-familiar. It links to
   Markdown mirrors, `llms.txt`, `llms-full.txt`, `/data/route-manifest.json`,
@@ -614,7 +624,7 @@ Settings. Local mode keeps Local profile. Disconnect choices remain in Settings.
 - **Do** keep categories hidden from primary navigation and Timeline filtering.
 - **Do** make mobile layouts stack vertically with comfortable 24px spacing.
 - **Do** use Timeline Row Hover for active navigation, Monolith Blue for selected states and completed cells, Ink Black for primary actions, and Readable Ash for secondary actions.
-- **Do** use Rust Signal for explicit Not Completed decisions and true caution states.
+- **Do** use Rust Signal for explicit Not Completed decisions and true caution states. The marketing horse illustrations hold the one named exception.
 - **Do** show every error, stale state, budget stop or refused write with the Alert notice, so a person never mistakes it for advice.
 
 ### Don't:
@@ -708,8 +718,9 @@ completion or failure feedback after Cadence and connector reads.
 
 ## Marketing connector walkthrough
 
-`HowItWorks.astro` has five divider-separated modules. The connector module
-reuses the step typography, spacing, square frame, and mobile stack. Its static
+`StepVisual.astro` draws the five homepage step illustrations as variants:
+`form`, `timeline`, `rows`, `review`, and `context`. The `context` variant
+shares the square frame and mobile stack of the others. Its static
 Timeline illustration shows an event left of the axis, a behavior overlap in
 `--calendar-overlap`, and event details beneath the ledger. The illustration uses
 synthetic content and the bundled Google Calendar icon; it has no live controls.
@@ -890,35 +901,32 @@ timezone dates, app-named Disconnect buttons, and a closed native Recent activit
 disclosure. Loading failures, empty grants, pending actions, and action results
 have separate text. Controls preserve 44px targets and semantic live feedback.
 
-## Cadence day view (MCP Apps, Tickets 377 & 389)
+## Cadence day view (MCP Apps, Tickets 377 & 389, D44)
 
-`packages/mcp-views/src/day.css` and `DayView.tsx`. The view runs inside an AI client's
-frame, so it takes the client's look first and Cadence's second.
+`packages/mcp-views/src/day.css` and `DayView.tsx`. The outer frame stays host-aware
+(light/dark theme, outer ground, safe-area insets) so the widget sits naturally inside
+Claude, ChatGPT and VS Code, while the interior uses Cadence's own visual grammar (D44).
 
-- **Tokens:** the view defines Cadence's surface-scoped names (`--foreground`,
-  `--muted-readable`, `--line`, `--alert-signal`, `--focus`) from the client's MCP Apps
-  style variables, each falling back to the matching `--theme-*` value copied from
-  `packages/ui/tokens.css`: `--color-text-primary`, `--color-text-secondary`,
-  `--color-border-secondary`, `--color-text-danger`, `--color-ring-primary`. Controls use
-  `--color-border-primary`; the day note block uses `--color-background-secondary` (Cold
-  Surface); a selected status uses `--color-background-inverse` with `--color-text-inverse`
-  (Monolith Blue with its foreground). The page ground is `--color-background-primary`
-  (Bleached Newsprint).
-- **Dark:** Cadence has no dark theme. The view has dark fallbacks for a client that sends
-  a dark theme and no variables: ink and paper swapped, Monolith Blue lightened. They live
-  only in `day.css`. The client's theme arrives as `data-theme` on the root.
-- **Type:** the client's `--font-sans` and size variables, else IBM Plex Sans if installed,
-  then system fonts. No font file loads. Three sizes: 18px heading, 16px Behavior title,
-  14px body, with 12px for the grey facts line. Fallback weight is 400 everywhere, as in the
-  product; a client's semibold applies to the heading only.
+- **Tokens:** `--foreground` and `--muted-readable` follow the host's `--color-text-primary`
+  and `--color-text-secondary` with Cadence fallbacks (`packages/ui/tokens.css`), and the
+  page ground follows `--color-background-primary` (Bleached Newsprint fallback). Inside the
+  card, Cadence tokens win: `--line` and `--control-line` are Ash Line, `--surface` is Cold
+  Surface, `--focus` is Rust Signal, `--radius` is `0px` (square corners), Completed uses
+  Monolith Blue (`#3572b3`) and Not Completed uses Rust Signal (`oklch(57.69% 0.1656 33.1)`).
+- **Dark:** Cadence has no dark theme. The view carries dark-mode contrast pairs in `day.css`
+  (ink/paper swapped, Monolith Blue and Rust Signal lightened for contrast) when the host
+  sends `data-theme="dark"` or prefers dark mode.
+- **Type:** `"IBM Plex Sans"` first, then the host's `--font-sans` and system sans. Weight
+  is `400` everywhere (no bold, including `h1`). Three sizes: 18px heading, 16px Behavior
+  title, 14px body, with 12px for the grey facts line; tabular numerals on times and counts.
 - **Rows:** unboxed, divided by one `--line` rule, as on the Timeline. Time in grey with
   tabular figures, then the title. Facts ("Completed · From Hevy", "Alongside") are one grey
-  line under them, never chips.
-- **Buttons:** unlike the Timeline's text links, row actions are outlined buttons at least
-  44px high and wide, because the view is touched on phones inside another app. The current
-  status is filled and also written on the facts line, so it does not rest on color. The
-  note button reads "Note" on rows without a note and "Edit note" on rows with a saved
-  note. Radius is the client's `--border-radius-md`, else square.
+  line under them, never chips. Saved notes sit in a Cold Surface block with square corners.
+- **Buttons:** primary status buttons (`Completed`, `Not Completed`) and `Save note` are
+  square-cornered outlined buttons at least 44px high and wide; selected status fills use
+  Monolith Blue (Completed) or Rust Signal (Not Completed) and are also written in words on
+  the facts line. Secondary actions (`Note` / `Edit note`, `Cancel`) use Cadence's
+  underlined-text style with a 44px tap target and no box border.
 - **Alert and outcome:** one line in `--alert-signal`, label first ("Not changed."), no box
   or icon, `role="alert"`. After a note save closes the editor, one italic `--muted-readable`
   `12px` status line ("Note saved." or "Note removed.", `role="status"`) appears on that
@@ -928,9 +936,9 @@ frame, so it takes the client's look first and Cadence's second.
 - **Words:** `packages/core/src/notices/catalog/day-view.json`. The bundle carries that one
   catalog file and the catalog's formatter.
 
-Bench: `/design-system?preview=mcp-day-view`. It frames the shipped bundle in a sandbox and
-can send no variables (Cadence fallbacks) or Claude's published ones, light or dark, at 375px
-or 720px.
+Bench: `/design-system?preview=mcp-day-view` (shipped Day view bundle in a sandboxed frame)
+and `/design-system?preview=mcp-candidates` (Ticket 388 fixture mocks for the four approved
+pre-submission views).
 
 ## Developer documentation (Ticket 229)
 

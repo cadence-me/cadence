@@ -9,7 +9,7 @@ import type {
 } from "@cadence/local-runtime/ports";
 import type { SyncJournalEntry, SyncJournalPort } from "@cadence/local-runtime/sync-journal";
 import type { SyncStatus } from "@cadence/local-runtime/sync-loop";
-import { localCommand } from "../local-store";
+import { finishAccountSync, localCommand } from "../local-store";
 import { macClock, macCrypto } from "../local-runtime-ports";
 
 // Ticket 408: the account sync round lives in the local runtime (`packages/local-runtime`). This
@@ -24,7 +24,7 @@ export type { AccountSyncInputs, AccountSyncReadOperations, HostedEnvelope, Sync
 // Ticket 414: the Mac's store keeps the journal (`account_sync_journal`, SQLite migration 0034),
 // so an entry survives a quit or a crash and recovery finishes the local apply from it
 // (`durable: true`). The store deletes the entry when it records the result
-// (`auth_complete_account_sync`) and on Disconnect, which an account deleted elsewhere also runs.
+// (`auth_finish_sync_journal` or baseline-only completion) and on Disconnect.
 export const macSyncJournal: SyncJournalPort = {
   durable: true,
   read: async () => (await invoke<SyncJournalEntry | null>("auth_read_sync_journal")) ?? null,
@@ -61,6 +61,7 @@ export function macAccountStore(): AccountStorePort {
     stageDayNoteCheckpoint: async (input) => { await invoke("auth_stage_day_note_checkpoint", input); },
     applyAccountSync: async ({ profileId, writes }) => { await localCommand("applyAccountSync", { profileId, writes }); },
     completeAccountSync: async (input) => { await invoke("auth_complete_account_sync", input); },
+    finishAccountSync,
     journal: macSyncJournal,
     delta: macSyncDeltaStore,
   };

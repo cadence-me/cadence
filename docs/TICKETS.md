@@ -20779,8 +20779,8 @@ Goal: Show, with real hosts and Cadence's own records, that the day view reads a
 Scope:
 
 - `mcp-acceptance` suites on the local stack and a Vercel preview, as test accounts A and B.
-- Required hosts: Claude web, ChatGPT web, ChatGPT desktop, Claude Desktop, Claude mobile, VS Code Copilot and Gemini Apps Developer Mode (D38 added ChatGPT desktop). Claude web and ChatGPT web run in the QA Chrome profile. The other five need new harnesses. Claude mobile runs on the owner's phone, checked against Cadence's records.
-- Views under test: "Cadence day" and each view from a Ticket 388 split ticket marked "before submission".
+- Required hosts: Claude web, ChatGPT web, ChatGPT desktop, ChatGPT Mobile (added by D44), Claude Desktop, Claude mobile, VS Code Copilot, Gemini Apps Developer Mode (web) and Gemini Mobile (added by D44; D38 added ChatGPT desktop). Secondary hosts tracked outside the release gate: Cursor and Microsoft 365 Copilot. Claude web and ChatGPT web run in the QA Chrome profile; mobile hosts run on the owner's phone checked against Cadence's records.
+- Views under test: "Cadence day" (Ticket 389 / v2 in Ticket 437) and the pre-submission views split from Ticket 388 (Tickets 434–436).
 - Cases per host: a status write, a note save, a parent slot write, a denied approval, an expired grant, a read-only consent, and a reconnect that does not replay a pending write.
 - Each run records the host, client version, connection method and the text fallback.
 - Each step is checked against Cadence's records with `npm run mcp:watch`.
@@ -20925,20 +20925,22 @@ Messaging impact: `P-101`.
 
 ## Ticket 382: Later MCP Apps views
 
-Status: not started. November 28, 2026 (D38): no longer deferred until the first view's release. Ticket 388 ranks this list and splits it into one ticket per view; no view work starts before that.
+Status: not started (post-submission backlog). Updated December 21, 2026 (D44): Ticket 388 split the four "before submission" views into Tickets 434–437. This ticket now holds the remaining "after submission" views (#5–9 in `docs/qa/2026-12-21-mcp-apps-view-discovery.md`); #10 (Search & history) is marked "not planned" (keep as native chat text).
 
-Owner decision: `docs/DECISIONS.md`, 2026-11-25, D36, and 2026-11-28, D38. Plan: package I.
+Owner decision: `docs/DECISIONS.md`, 2026-11-25, D36; 2026-11-28, D38; and 2026-12-21, D44. Plan: package I.
 
-Dependencies: Tickets 376 and 377, and Ticket 388 for the order and the split.
+Dependencies: Tickets 376, 377 and 388.
 
-Goal: Record the later views so they are not built inside the first-view tickets.
+Goal: Record the post-submission views so they stay out of the pre-submission release path.
 
-Scope, one future ticket each:
+Scope, one future ticket each (after submission):
 
-- A Needs decision view.
-- A weekly adherence review.
-- A Behavior preview and confirm view.
-- In the day view: day-note editing, opportunity add and remove, move controls and tracked time.
+- Periods overview & manager (#5).
+- Behavior library & lifecycle manager (#6).
+- Behavior detail & schedule inspector (#7, or unified with Ticket 435's card).
+- Multi-day / week timeline (#8, or date-strip upgrade to Day view).
+- Opportunity picker (#9).
+- Tracked time display in Day view (requires extending `get_timeline` / `show_day` projection).
 
 Acceptance criteria:
 
@@ -21129,7 +21131,7 @@ Messaging impact: none until step 3; step 3 logs an entry.
 
 ## Ticket 388: Discovery: which MCP Apps views come next
 
-Status: not started. Filed November 28, 2026.
+Status: complete. Filed November 28, 2026; completed December 21, 2026 (D44). Ranked 10 candidates in `docs/qa/2026-12-21-mcp-apps-view-discovery.md`, recorded the owner's cut line (#1–4 before submission, Cadence visual grammar inside host-aware cards, per-view creation enabled, and ChatGPT Mobile + Gemini Mobile added to Ticket 378) in `docs/DECISIONS.md` (D44), built fixture-only bench mocks at `/design-system?preview=mcp-candidates` (`app/design-system/McpCandidatesBench.tsx`), split Tickets 434–437, and updated Ticket 382 with the remaining post-submission list. No view code shipped to the MCP server from this ticket.
 
 Owner decision: `docs/DECISIONS.md`, 2026-11-28, D38. Plan: `docs/plans/2026-11-25-mcp-apps-expansion.md`, package J.
 
@@ -21175,7 +21177,7 @@ Messaging impact: none. Each split ticket states its own.
 
 ## Ticket 389: Day view polish from the first host runs
 
-Status: in_progress. Filed November 28, 2026; started December 21, 2026.
+Status: in_progress. Filed November 28, 2026; started December 21, 2026. PR #562 landed the three functional fixes (note saved confirmation, Edit note cue, and read-only timeout fallback); December 21, 2026 added the owner's D44 Cadence visual grammar alignment (`0px` square corners, Ash Line hairlines, Cold Surface note blocks, no-bold `400`, underlined secondary actions, and Monolith Blue / Rust Signal semantic states with dark-mode contrast pairs) in `packages/mcp-views/src/day.css`, `DayView.tsx`, `DESIGN.md` and `lib/mcp/apps/day-view-html.ts` (247 KB raw / 67 KB gzip, under the 1 MB cap). Remaining: live confirmation on Claude web, VS Code Copilot and one phone host.
 
 Owner decision: `docs/DECISIONS.md`, 2026-11-28, D38. Findings: `docs/qa/2026-11-28-mcp-apps-claude-chatgpt.md`.
 
@@ -22168,8 +22170,6 @@ Messaging impact: none.
 Rules: no numeric product-data threshold added.
 
 Verification: `npm run verify -- --fast` passed.
-
-
 ---
 
 ## Ticket 421: Inline "Saved" note status placement and Readable Ash italic styling
@@ -22219,6 +22219,161 @@ Rules: reuses existing Hevy inactivity cutoff rule; no new numeric threshold add
 
 Verification: `npm run verify -- --fast` passed.
 
+---
+
+## Ticket 434: MCP Apps view — Needs decision triage
+
+Status: not started. Split from Ticket 388 on December 21, 2026 (D44).
+
+Owner decision: `docs/DECISIONS.md`, 2026-12-21, D44. Discovery: `docs/qa/2026-12-21-mcp-apps-view-discovery.md` (#1). Bench mock: `/design-system?preview=mcp-candidates&view=needs-decision`.
+
+Dependencies: Tickets 376, 377, 388, 389.
+
+Goal: Serve an interactive "Needs decision" MCP Apps view (`ui://cadence/needs-decision/v1.html`) behind `CADENCE_MCP_APPS` so users can resolve earlier Unresolved Occurrences grouped by date without leaving the chat.
+
+Scope:
+
+- Transport read tool `show_needs_decision` (`cadence.read`), returning earlier Unresolved Occurrences (up to 90-day lookback, paginated/chunked, with `connector_completion` and `_meta` granted scopes) and clean text fallback.
+- Preact view in `packages/mcp-views` inheriting D44's host-aware + Cadence visual grammar, reusing Day view row controls (`set_occurrence_status`, `set_parent_occurrence_status`, `update_occurrence_note`) and live remaining count.
+- Bench preview under `/design-system`, DOM tests, and protocol/chat-exclusion tests.
+
+Acceptance criteria:
+
+- Resolves Occurrences, parent slots and notes with idempotency keys, conflict refresh, rate-limit handling, and read-only reconnect notice.
+- Stays under the 1,048,576-byte HTML resource cap and shows zero excluded data.
+- Passes Ticket 378 acceptance on every required host.
+
+| Platform | Impact |
+| --- | --- |
+| Web | `lib/mcp/apps/`, `packages/mcp-views/`, `packages/core/src/notices/`, `app/design-system/`. |
+| Desktop | Not applicable: Cadence for Mac renders no MCP view (receives writes via account sync). |
+| Marketing | Deferred: listing screenshots and copy wait for Ticket 380 and Ticket 246. |
+| Future mobile | Deferred: host mobile apps render the view at 375px width. |
+
+Messaging impact: none until Ticket 380 / Ticket 246.
+
+---
+
+## Ticket 435: MCP Apps view — Behavior preview and create/edit confirm
+
+Status: not started. Split from Ticket 388 on December 21, 2026 (D44).
+
+Owner decision: `docs/DECISIONS.md`, 2026-12-21, D44. Discovery: `docs/qa/2026-12-21-mcp-apps-view-discovery.md` (#2). Bench mock: `/design-system?preview=mcp-candidates&view=behavior-preview`.
+
+Dependencies: Tickets 376, 377, 388, 389.
+
+Goal: Serve an interactive Behavior preview and confirmation view (`ui://cadence/behavior-preview/v1.html`) behind `CADENCE_MCP_APPS` so an AI can propose a new or edited Behavior and the person can inspect, make targeted inline edits, and confirm creation/update with one click.
+
+Scope:
+
+- Read-only validation/preview tool `preview_behavior` (`cadence.read`) that validates proposed `create_behavior` / `update_behavior` payloads against `@cadence/core` schemas before rendering and returns a structured text fallback.
+- Preact view in `packages/mcp-views` (D44 Cadence visual grammar) showing plain-English schedule, reminders, intended duration, routine sub-behaviors, compact inline edits (title, time, weekdays, opportunity flag) for 375px width, and explicit **Create Behavior** / **Save changes** calling `create_behavior` / `update_behavior` (`cadence.behaviors.write`).
+- Read-only reconnect notice when `cadence.behaviors.write` is absent; full-form/destructive edge cases stay in the Cadence web/Mac app.
+
+Acceptance criteria:
+
+- Invalid schedules are rejected by `preview_behavior` before rendering.
+- Clicking Create/Save sends an `idempotency_key` (and `expected_revision` on update), reports saved state, and updates model context without leaking notes/private fields.
+- Stays under the 1 MB resource cap and passes DOM, protocol and Ticket 378 acceptance checks.
+
+| Platform | Impact |
+| --- | --- |
+| Web | `lib/mcp/apps/`, `packages/mcp-views/`, `packages/core/src/notices/`, `app/design-system/`. |
+| Desktop | Not applicable: Cadence for Mac renders no MCP view (receives new/updated Behaviors via account sync). |
+| Marketing | Deferred: listing screenshots and copy wait for Ticket 380 and Ticket 246. |
+| Future mobile | Deferred: host mobile apps render the view at 375px width. |
+
+Messaging impact: none until Ticket 380 / Ticket 246.
+
+---
+
+## Ticket 436: MCP Apps view — Weekly and range adherence review
+
+Status: not started. Split from Ticket 388 on December 21, 2026 (D44).
+
+Owner decision: `docs/DECISIONS.md`, 2026-12-21, D44. Discovery: `docs/qa/2026-12-21-mcp-apps-view-discovery.md` (#3). Bench mock: `/design-system?preview=mcp-candidates&view=adherence`.
+
+Dependencies: Tickets 376, 377, 388, 389.
+
+Goal: Serve a read-only adherence review view (`ui://cadence/adherence/v1.html`) behind `CADENCE_MCP_APPS` answering "how am I doing?" across a 7-day, 30-day, or custom range (up to 366 days).
+
+Scope:
+
+- Transport read tool `show_adherence` (`cadence.read` only) over `get_adherence_summary`, returning overall counts/rate, per-Behavior breakdown, `opportunity_completed_count`, and `period_split`, with text fallback.
+- Preact view in `packages/mcp-views` (D44 Cadence visual grammar): range switcher (7d / 30d), summary stats (strictly excluding Unresolved, no streaks), Period split callout when overlapping, and horizontal Monolith Blue proportion bars capped at 8 rows with "Show all".
+
+Acceptance criteria:
+
+- Works on read-only grants (`cadence.read` only) with zero write calls.
+- Never displays streaks or excluded private data; shows "—" when nothing is resolved.
+- Stays under the 1 MB resource cap and passes DOM, protocol and Ticket 378 acceptance checks.
+
+| Platform | Impact |
+| --- | --- |
+| Web | `lib/mcp/apps/`, `packages/mcp-views/`, `packages/core/src/notices/`, `app/design-system/`. |
+| Desktop | Not applicable: Cadence for Mac renders no MCP view. |
+| Marketing | Deferred: listing screenshots and copy wait for Ticket 380 and Ticket 246. |
+| Future mobile | Deferred: host mobile apps render the view at 375px width. |
+
+Messaging impact: none until Ticket 380 / Ticket 246.
+
+---
+
+## Ticket 437: MCP Apps view — Day view v2 controls (day-note edit, Move/Undo, opportunities)
+
+Status: not started. Split from Ticket 388 on December 21, 2026 (D44).
+
+Owner decision: `docs/DECISIONS.md`, 2026-12-21, D44. Discovery: `docs/qa/2026-12-21-mcp-apps-view-discovery.md` (#4). Bench mock: `/design-system?preview=mcp-candidates&view=day-v2`.
+
+Dependencies: Tickets 376, 377, 388, 389.
+
+Goal: Upgrade the "Cadence day" view to `ui://cadence/day/v2.html` (behind `CADENCE_MCP_APPS`) with inline day-note editing, Move for today / Undo move (showing server-suggested free times), and adding/removing Opportunities for today.
+
+Scope:
+
+- New view URI `ui://cadence/day/v2.html` so the frozen v1 contract is not broken; extend `show_day` (or v2 projection) with `day_note_revision` and running opportunity summaries as needed while keeping excluded data out.
+- Preact controls in `packages/mcp-views` (D44 Cadence visual grammar): collapsible day-note editor (`update_day_note`), per-row underlined Move disclosure showing up to 3 free-slot buttons (`move_occurrence_for_day`, `revert_occurrence_move`), and footer "+ Add opportunity" drawer (`add_opportunity_occurrence`, `remove_opportunity_occurrence`).
+- Out of scope: tracked time display (deferred to Ticket 382).
+
+Acceptance criteria:
+
+- All new writes carry `idempotency_key` and `expected_revision`, handle conflicts/refusals cleanly, and respect read-only grants.
+- Fits 375px phone width without crowding status buttons; stays under the 1 MB resource cap.
+- Passes DOM, protocol and Ticket 378 acceptance checks.
+
+| Platform | Impact |
+| --- | --- |
+| Web | `lib/mcp/apps/`, `packages/mcp-views/`, `packages/core/src/notices/`, `app/design-system/`. |
+| Desktop | Not applicable: Cadence for Mac renders no MCP view (receives writes via account sync). |
+| Marketing | Deferred: listing screenshots and copy wait for Ticket 380 and Ticket 246. |
+| Future mobile | Deferred: host mobile apps render the view at 375px width. |
+
+Messaging impact: none until Ticket 380 / Ticket 246.
+## Ticket 424: Marketing site redesign: story order, navigation, footer, illustration layers
+
+Status: in progress. December 22, 2026. Follows an audit of the live marketing site and owner choices made the same day.
+
+- **Homepage story order** (`apps/marketing/src/pages/index.astro`): hero with a reader line, the problem, the reader situations, Plan, Record, Adherence, A record worth reasoning about, Yours to keep and to check, Begin with one Behavior. The "How Cadence works" block is removed; its visuals move into the section that makes the same point (`StepVisual.astro`). The imitation Claude and ChatGPT composers are replaced by one example question and answer.
+- **Navigation and footer** (`BaseLayout.astro`, `global.css`): six header links, Log in and one primary action (Start your record) site-wide. The footer has four labelled groups. `llms.txt` and Trust evidence JSON leave the footer; `/docs` still lists both.
+- **Illustration layers** (`HeroArt.astro`, `ClosingArt.astro`, `FooterRule.astro`, `src/scripts/scene.ts`, `src/scripts/scene-motion.ts`): each horse is one image layer, lines and dots are drawn in code, and only small drawn parts move with scroll. Homepage image weight drops from 1,636 KB of PNG to 82 KB of WebP.
+- **New and changed pages**: `/contact` (three channels), `/cadent` rewritten as a short teaser. The earlier Cadent copy and unused images move out of the public folder to `apps/marketing/art/cadent`.
+- **Section drawings**: seven homepage sections carry one pencil drawing each (`SceneArt.astro`, images in `public/brand/scenes`). The owner chose them from a variant study on 2026-12-22. The drawings came from an image model with the running horse as the style reference; moving lines and dots are drawn in code. Working pass, to be revisited as the copy is cut.
+- **Agent output** (`agent-output.ts`): `/llms.txt` opens with the core sentence instead of "open personal behavior tracker".
+
+| Platform | Impact |
+| --- | --- |
+| Web | Not applicable. |
+| Desktop | Not applicable. The Mac download link and requirement line move from the header to the closing section and footer. |
+| Marketing | All of the above. |
+| Future mobile | Not applicable. |
+
+Messaging impact: `P-112`.
+
+Rules: no numeric rule change.
+
+Open items: the contact address, the setup video for the homepage, the short AI limit line (not adopted), the phone-size hero visual, and the Trust page check results (web app).
+
+Verification: `npm run verify -- --fast` and the marketing build; see the pull request.
 
 ---
 
@@ -22290,13 +22445,33 @@ Verification: `npm run verify` passed, including updated and new fencing tests i
 
 ---
 
-## Ticket 432: Harden desktop calendar and connector refresh coordination
+## Ticket 430: Atomic full-sync local finish
 
-Status: complete in source. December 23, 2026. Fixes cache-clear and refresh-coalescing races in `DesktopCalendarCoordinator`, `DesktopConnectorSnapshots`, and `DesktopCalendarCache`:
+Status: complete in source. P0. December 23, 2026.
 
-- **Clear & identity-checked cleanup** (`apps/desktop/src/calendar/coordinator.ts`): `clear()` now clears `running` in addition to incrementing `epoch`, `.finally()` deletes `key` only when the map still holds that exact refresh entry, and `read()` checks `epoch` before returning cached snapshots.
-- **In-place upgrade for overlapping `manual`/`open` refreshes** (`apps/desktop/src/calendar/coordinator.ts`, `apps/desktop/src/calendar/connector-coordinator.ts`): tracks `{ promise, forceNetwork, upgradable }` per key so a `manual` (Google Calendar) or `manual`/`open` (connectors) refresh overlapping an in-flight cache read upgrades that refresh to hit the network without launching a competing native `begin` call.
-- **Post-`begin` epoch checks & stale validation-clear guards** (`apps/desktop/src/calendar/coordinator.ts`, `apps/desktop/src/calendar/connector-coordinator.ts`, `apps/desktop/src/calendar/cache.ts`): checks `epoch` immediately after `await cache.begin(...)` before firing network calls, and fences validation-failure `cache.clear()` calls on `epoch` / `clearGeneration` so a stale read cannot wipe a newer cache.
+A crash could leave a downloaded Beta visible with an Alpha baseline. Recovery could then undo
+a person's edit back to Alpha. Automatic full sync, reviewed answers and durable recovery now
+commit local writes and baseline metadata together. Both SQLite completion commands clear
+only the matching journal key. Recovery uses the lost-reply baseline only for a changed write
+target. Storage failures leave the entry available for retry.
+
+| Platform | Impact |
+| --- | --- |
+| Web | No hosted changes. Account sync stays at contract 15. |
+| Desktop | Mac uses one SQLite transaction for full-sync completion. Schema stays at 35. |
+| Marketing | No impact. |
+| Future mobile | The shared Rust store exposes the command through the C ABI. Hosts opt in through `finishAccountSync`. |
+
+Messaging impact: none. Existing conflict review and error messages apply.
+
+Rules: no numeric product-data threshold changed.
+
+Verification: `npm run core:check`, `npm run desktop:native:test`, `npm run desktop:contract:test` and `npm run verify` passed.
+The native suite passed 257 tests. The contract suite passed 115 and skipped one optional private database test.
+Tests cover rollback, matching-key cleanup, lost replies, conflicting edits and storage failures.
+
+---
+
 ## Ticket 431: Harden SyncCoordinator lifecycle and sync-loop empty-review fallback
 
 Status: complete in source. December 23, 2026. Fixes concurrency and lifecycle races in `SyncCoordinator`, manual Disconnect on Mac, and `runAccountSyncRound`:
@@ -22305,6 +22480,29 @@ Status: complete in source. December 23, 2026. Fixes concurrency and lifecycle r
 - **Review answer re-entrancy & staleness guard** (`packages/local-runtime/src/sync-coordinator.ts`): ignores concurrent re-entrant `answer()` calls while `reviewAnswering` is active, and re-reads/revalidates `this.state.review` after awaiting any in-flight `syncRound` so decisions for a closed or replaced review are never submitted.
 - **Manual Disconnect & suppressed follow-up wiring** (`apps/desktop/src/product.tsx`): calls `syncCoordinator.stop()` when starting and completing manual Disconnect, and lets the sync-request effect invoke `syncAccount()` even when `syncReady` flips false so queued waiters drain as `offline` without touching `revoked` or `firstLink` state.
 - **No empty conflict review** (`packages/local-runtime/src/sync-loop.ts`): when a conflict clears twice between `synchronize()` and `plan()`, `runAccountSyncRound` returns a retryable failure instead of `{ state: "conflict", count: 0 }` with an empty review.
+
+| Platform | Impact |
+| --- | --- |
+| Web | No runtime impact. |
+| Desktop | Eliminates hung sync waiters, post-disconnect retry/status leaks, duplicate/stale conflict answers, and empty conflict reviews on Cadence for Mac. |
+| Marketing | Not applicable. |
+| Future mobile | Shared via `@cadence/local-runtime`, so the future iOS host inherits all `SyncCoordinator` and `sync-loop` lifecycle fixes. |
+
+Messaging impact: none (reuses existing sync failure messages).
+
+Rules: no numeric product-data threshold added.
+
+Verification: `npm run core:check` and `npm run verify` passed, including regression tests in `tests/local-runtime-sync-coordinator.test.ts` and `tests/desktop-sync-loop.test.ts`.
+
+---
+
+## Ticket 432: Harden desktop calendar and connector refresh coordination
+
+Status: complete in source. December 23, 2026. Fixes cache-clear and refresh-coalescing races in `DesktopCalendarCoordinator`, `DesktopConnectorSnapshots`, and `DesktopCalendarCache`:
+
+- **Clear & identity-checked cleanup** (`apps/desktop/src/calendar/coordinator.ts`): `clear()` now clears `running` in addition to incrementing `epoch`, `.finally()` deletes `key` only when the map still holds that exact refresh entry, and `read()` checks `epoch` before returning cached snapshots.
+- **In-place upgrade for overlapping `manual`/`open` refreshes** (`apps/desktop/src/calendar/coordinator.ts`, `apps/desktop/src/calendar/connector-coordinator.ts`): tracks `{ promise, forceNetwork, upgradable }` per key so a `manual` (Google Calendar) or `manual`/`open` (connectors) refresh overlapping an in-flight cache read upgrades that refresh to hit the network without launching a competing native `begin` call.
+- **Post-`begin` epoch checks & stale validation-clear guards** (`apps/desktop/src/calendar/coordinator.ts`, `apps/desktop/src/calendar/connector-coordinator.ts`, `apps/desktop/src/calendar/cache.ts`): checks `epoch` immediately after `await cache.begin(...)` before firing network calls, and fences validation-failure `cache.clear()` calls on `epoch` / `clearGeneration` so a stale read cannot wipe a newer cache.
 
 | Platform | Impact |
 | --- | --- |
@@ -22319,13 +22517,26 @@ Rules: no numeric product-data threshold added.
 
 Verification: `npm run verify` passed, including regression tests in `tests/desktop-calendar.test.ts`.
 
-| Desktop | Eliminates hung sync waiters, post-disconnect retry/status leaks, duplicate/stale conflict answers, and empty conflict reviews on Cadence for Mac. |
-| Marketing | Not applicable. |
-| Future mobile | Shared via `@cadence/local-runtime`, so the future iOS host inherits all `SyncCoordinator` and `sync-loop` lifecycle fixes. |
+---
 
-Messaging impact: none (reuses existing sync failure messages).
+## Ticket 433: Hardening bundle for occurrence command ledger, user read cache, and desktop updater
+
+Status: complete in source. December 23, 2026. Fixes three low-severity concurrency/cleanup edge cases uncovered during model checking:
+
+- **Occurrence command ledger concurrent identity check** (`packages/core/src/services/occurrence.service.ts`): `inFlight` now tracks `{ operation, requestFingerprint, promise }` per `commandId` and immediately rejects mismatched concurrent reuse with `OccurrenceCommandConflict("command_reused")` instead of letting the second caller inherit the first caller's failure.
+- **User read cache detached-slot guards** (`lib/cache/user-read-cache.ts`): guards error cleanup, `pruneCache`, and entry writes in `readUserReadThroughCache` with `cache.get(key) === slot` so a load detached by `clearUserReadCache()` can neither evict a fresh post-clear entry nor prune live entries at capacity.
+- **Desktop updater post-`stop()` snooze timer guard** (`apps/desktop/src/desktop-updater.ts`): tracks `stopped` across `start()`/`stop()` so an in-flight `check()` or `download()` publishing a snoozed candidate after `stop()` never arms a leaked `snoozeTimer`.
+
+| Platform | Impact |
+| --- | --- |
+| Web | Protects `readUserReadThroughCache` against detached-slot eviction/pruning and hardens shared `@cadence/core` occurrence command reuse. |
+| Desktop | Shares `@cadence/core` occurrence command ledger hardening and prevents post-`stop()` snooze timer leaks in Cadence for Mac. |
+| Marketing | Not applicable. |
+| Future mobile | Shares `@cadence/core` occurrence command ledger hardening. |
+
+Messaging impact: none.
 
 Rules: no numeric product-data threshold added.
 
-Verification: `npm run core:check` and `npm run verify` passed, including regression tests in `tests/local-runtime-sync-coordinator.test.ts` and `tests/desktop-sync-loop.test.ts`.
+Verification: `npm run core:check` and `npm run verify` passed, including regression tests in `tests/occurrence-command-contract.test.ts`, `tests/user-read-cache.test.ts`, and `tests/desktop-updater.test.ts`.
 

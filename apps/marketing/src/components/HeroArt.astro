@@ -1,0 +1,38 @@
+---
+// Hero illustration as layers: the horse head is one image, and the arc, day
+// curve, bars and dot are drawn here in code (see src/scripts/scene.ts).
+// Only the orange dot moves with scroll. Canvas matches the original 850 x 620 drawing.
+import { heroArc, heroBars, heroDot, pointOnCircle } from "../scripts/scene";
+
+const [ax, ay] = pointOnCircle(heroArc.cx, heroArc.cy, heroArc.r, heroArc.from);
+const [bx, by] = pointOnCircle(heroArc.cx, heroArc.cy, heroArc.r, heroArc.to);
+const [dx, dy] = heroDot(0);
+---
+
+<svg class="hero-art" viewBox="0 0 850 620" aria-hidden="true" focusable="false">
+  <path class="art-faint" d="M366 8V92" stroke-dasharray="10 7"></path>
+  <path class="art-faint" d="M360 445V548" stroke-dasharray="8 6"></path>
+  <path class="art-faint" d="M45 293H148M45 395H135M45 518H130"></path>
+  <path class="art-line" d={`M${ax.toFixed(1)} ${ay.toFixed(1)}A${heroArc.r} ${heroArc.r} 0 0 1 ${bx.toFixed(1)} ${by.toFixed(1)}`}></path>
+  {heroBars.map(([x, h]) => <path class="art-line" d={`M${x} 550V${550 - h}`} />)}
+  <path class="art-curve" d="M57 545C80 530 118 498 152 496S205 516 228 515S285 492 320 465S385 420 420 408"></path>
+  <path class="art-line" d="M57 550H493"></path>
+  <circle class="art-ring" cx="48" cy="550" r="8"></circle>
+  <g class="art-label" text-anchor="middle">
+    <text x="121" y="580">6A</text><text x="238" y="580">12P</text><text x="355" y="580">6P</text><text x="471" y="580">12A</text>
+  </g>
+  <image href="/brand/cadence-horse-head-layer.webp" x="149" y="92" width="362" height="343"></image>
+  <circle class="art-dot" data-hero-dot cx={dx.toFixed(1)} cy={dy.toFixed(1)} r="8.5"></circle>
+</svg>
+
+<style is:global>
+  .art-line,.art-faint,.art-curve{fill:none;vector-effect:non-scaling-stroke}
+  .art-line{stroke:#7e9bc8;stroke-width:1.2}
+  .art-faint{stroke:#b9c8de;stroke-width:1}
+  .art-curve{stroke:var(--primary);stroke-width:2}
+  .art-ring{fill:var(--background);stroke:var(--primary);stroke-width:1.5}
+  .art-label{fill:#7e9bc8;font-family:var(--font-mono);font-size:12px}
+  .art-dot{fill:#d9683a}
+  .art-dot--blue{fill:var(--primary)}
+  .art-dot--rust{fill:var(--accent)}
+</style>
