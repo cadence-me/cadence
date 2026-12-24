@@ -1,0 +1,61 @@
+{
+  "feature": "cadence-day-view",
+  "notices": {
+    "needs-decision-view.loading": {
+      "meaning": "Says, to a screen reader, that the Cadence Needs decision view in an AI client is waiting for its items. Sighted people see placeholder rows.",
+      "text": "Loading earlier items…",
+      "style": "note",
+      "platforms": ["web"],
+      "interactions": ["INT-DAYVIEW-001"]
+    },
+    "needs-decision-view.unavailable": {
+      "meaning": "Says the Cadence Needs decision view could not reach the AI client that opened it, or got no list from Cadence.",
+      "text": "This view could not load Needs decision. Ask for it again.",
+      "style": "error",
+      "alert": "data_stale",
+      "platforms": ["web"],
+      "interactions": ["INT-DAYVIEW-001"]
+    },
+    "needs-decision-view.remaining": {
+      "meaning": "Counts, in the Cadence Needs decision view, every earlier Unresolved item that is left, including days not loaded yet.",
+      "text": "{truncated, select, yes {More than {count} earlier items need a decision} other {{count, plural, one {# earlier item needs a decision} other {# earlier items need a decision}}}}",
+      "style": "note",
+      "platforms": ["web"],
+      "interactions": ["INT-DAYVIEW-001"]
+    },
+    "needs-decision-view.empty": {
+      "meaning": "Says in the Cadence Needs decision view that no earlier item is Unresolved. Items decided today may still be listed under it.",
+      "text": "Nothing earlier needs a decision.",
+      "style": "note",
+      "platforms": ["web"],
+      "interactions": ["INT-DAYVIEW-001"]
+    },
+    "needs-decision-view.earlier-failed": {
+      "meaning": "Says the Cadence Needs decision view could not load more days. The days already shown stay.",
+      "text": "Earlier days did not load. Try again.",
+      "style": "error",
+      "alert": "data_stale",
+      "label": "Not loaded",
+      "platforms": ["web"],
+      "interactions": ["INT-DAYVIEW-005"]
+    },
+    "needs-decision-view.earlier-limited": {
+      "meaning": "Says the Cadence Needs decision view could not load more days because the AI client read too often, and says how long to wait.",
+      "text": "Too many requests for now. Try again in {seconds, plural, one {# second} other {# seconds}}.",
+      "style": "error",
+      "alert": "data_stale",
+      "label": "Not loaded",
+      "platforms": ["web"],
+      "interactions": ["INT-DAYVIEW-005"]
+    },
+    "needs-decision-view.reload-failed": {
+      "meaning": "Says a change from the Cadence Needs decision view was saved but the view could not read the list again, so its rows may be old.",
+      "text": "Saved. The list did not reload, so this view may be out of date.",
+      "style": "error",
+      "alert": "data_stale",
+      "label": "Out of date",
+      "platforms": ["web"],
+      "interactions": ["INT-DAYVIEW-001"]
+    }
+  }
+}

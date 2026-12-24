@@ -133,6 +133,14 @@
       "routes": [
         "ui://cadence/day/v1.html"
       ]
+    },
+    {
+      "id": "mcp_needs_decision_view",
+      "label": "Cadence Needs decision view in an AI client",
+      "kind": "authenticated",
+      "routes": [
+        "ui://cadence/needs-decision/v1.html"
+      ]
     }
   ],
   "source_exclusions": [
@@ -193,8 +201,8 @@
       "reason": "Development-only trial of an animated advisor horse avatar with sample advice. Not a product surface; no account or provider access."
     },
     {
-      "path": "app/design-system/McpDayViewBench.tsx",
-      "reason": "Ticket 377 development-only bench for the Cadence day view: the shipped bundle in a sandboxed frame with a mock host and fixture days. Its links and buttons pick a fixture, theme and width. No account or provider access."
+      "path": "app/design-system/McpViewBench.tsx",
+      "reason": "Tickets 377 and 434 development-only bench for the MCP Apps views: each shipped bundle in a sandboxed frame with a mock host and fixtures. Its links and buttons pick a fixture, theme and width. No account or provider access."
     },
     {
       "path": "app/design-system/McpCandidatesBench.tsx",
@@ -22114,19 +22122,21 @@
     },
     {
       "id": "INT-DAYVIEW-001",
-      "name": "Mark an Occurrence from the Cadence day view",
+      "name": "Mark an Occurrence from a Cadence view in an AI client",
       "feature": "cadence-day-view",
       "status": "implemented",
       "surfaces": [
-        "mcp_day_view"
+        "mcp_day_view",
+        "mcp_needs_decision_view"
       ],
       "routes": [
-        "ui://cadence/day/v1.html"
+        "ui://cadence/day/v1.html",
+        "ui://cadence/needs-decision/v1.html"
       ],
       "journeys": [
         "J28"
       ],
-      "intent": "Mark one of the day's Occurrences Completed or Not Completed, or return it to Unresolved, without leaving the AI client.",
+      "intent": "Mark one of the Occurrences shown Completed or Not Completed, or return it to Unresolved, without leaving the AI client.",
       "triggers": [
         {
           "kind": "activate",
@@ -22137,7 +22147,7 @@
           "control": "Not Completed"
         }
       ],
-      "availability": "An AI client that renders MCP Apps views has called show_day for a connected account. Behind CADENCE_MCP_APPS, off in production (D36). The grant includes cadence.occurrences.write.",
+      "availability": "An AI client that renders MCP Apps views has called show_day or show_needs_decision for a connected account. Behind CADENCE_MCP_APPS, off in production (D36). The grant includes cadence.occurrences.write.",
       "success_result": "Calls set_occurrence_status with the displayed status as expected_status and a new idempotency key. Clicking the status a row already has returns it to Unresolved. The view then reads the day again and sends the AI client one line naming the Behavior and the new status.",
       "failure_result": "A conflict reloads the day and shows \"Not changed. This changed somewhere else. Check it and try again.\"; nothing is sent again without a new click. A rate limit shows the wait and holds the controls until it ends. A rejected call reloads the day and applies its scopes. Other failures show \"Not changed. Cadence could not save that. Try again.\"",
       "effects": [
@@ -22148,10 +22158,14 @@
       "risk": "moderate",
       "confirmation": "none",
       "implementation": [
+        "packages/mcp-views/src/use-occurrence-rows.tsx",
         "packages/mcp-views/src/DayView.tsx",
+        "packages/mcp-views/src/NeedsDecisionView.tsx",
+        "packages/mcp-views/src/occurrences.ts",
         "packages/mcp-views/src/model.ts",
         "packages/mcp-views/src/bridge.ts",
-        "lib/mcp/apps/day-view-html.ts"
+        "lib/mcp/apps/day-view-html.ts",
+        "lib/mcp/apps/needs-decision-view-html.ts"
       ],
       "user_guidance": {
         "audience": "user",
@@ -22162,7 +22176,8 @@
       "test_coverage": {
         "level": "direct",
         "references": [
-          "tests/mcp-day-view.dom.test.ts"
+          "tests/mcp-day-view.dom.test.ts",
+          "tests/mcp-needs-decision-view.dom.test.ts"
         ],
         "notes": "The tests drive the shipped bundle in jsdom through a mock MCP Apps host. Acceptance on real hosts is Ticket 378."
       },
@@ -22171,13 +22186,18 @@
           "applicability": "applicable",
           "status": "implemented",
           "implementation": [
+            "packages/mcp-views/src/use-occurrence-rows.tsx",
             "packages/mcp-views/src/DayView.tsx",
+            "packages/mcp-views/src/NeedsDecisionView.tsx",
+            "packages/mcp-views/src/occurrences.ts",
             "packages/mcp-views/src/model.ts",
             "packages/mcp-views/src/bridge.ts",
-            "lib/mcp/apps/day-view-html.ts"
+            "lib/mcp/apps/day-view-html.ts",
+            "lib/mcp/apps/needs-decision-view-html.ts"
           ],
           "evidence": [
-            "tests/mcp-day-view.dom.test.ts"
+            "tests/mcp-day-view.dom.test.ts",
+            "tests/mcp-needs-decision-view.dom.test.ts"
           ],
           "reason": "Served by the hosted MCP server and drawn by the AI client. Host acceptance is Ticket 378."
         },
@@ -22200,14 +22220,16 @@
     },
     {
       "id": "INT-DAYVIEW-002",
-      "name": "Mark a parent Behavior slot from the Cadence day view",
+      "name": "Mark a parent Behavior slot from a Cadence view in an AI client",
       "feature": "cadence-day-view",
       "status": "implemented",
       "surfaces": [
-        "mcp_day_view"
+        "mcp_day_view",
+        "mcp_needs_decision_view"
       ],
       "routes": [
-        "ui://cadence/day/v1.html"
+        "ui://cadence/day/v1.html",
+        "ui://cadence/needs-decision/v1.html"
       ],
       "journeys": [
         "J28"
@@ -22227,7 +22249,7 @@
           "control": "Show steps / Hide steps"
         }
       ],
-      "availability": "An AI client that renders MCP Apps views has called show_day for a connected account. Behind CADENCE_MCP_APPS, off in production (D36). The grant includes cadence.occurrences.write.",
+      "availability": "An AI client that renders MCP Apps views has called show_day or show_needs_decision for a connected account. Behind CADENCE_MCP_APPS, off in production (D36). The grant includes cadence.occurrences.write.",
       "success_result": "Calls set_parent_occurrence_status with the slot's Occurrence ids and each displayed step's status as expected_statuses. The slot then shows the server's derived progress. Opening the slot shows each step once, with its own controls.",
       "failure_result": "A conflict reloads the day and shows \"Not changed. This changed somewhere else. Check it and try again.\"; nothing is sent again without a new click. A rate limit shows the wait and holds the controls until it ends. A rejected call reloads the day and applies its scopes. Other failures show \"Not changed. Cadence could not save that. Try again.\"",
       "effects": [
@@ -22239,10 +22261,14 @@
       "risk": "moderate",
       "confirmation": "none",
       "implementation": [
+        "packages/mcp-views/src/use-occurrence-rows.tsx",
         "packages/mcp-views/src/DayView.tsx",
+        "packages/mcp-views/src/NeedsDecisionView.tsx",
+        "packages/mcp-views/src/occurrences.ts",
         "packages/mcp-views/src/model.ts",
         "packages/mcp-views/src/bridge.ts",
-        "lib/mcp/apps/day-view-html.ts"
+        "lib/mcp/apps/day-view-html.ts",
+        "lib/mcp/apps/needs-decision-view-html.ts"
       ],
       "user_guidance": {
         "audience": "user",
@@ -22253,7 +22279,8 @@
       "test_coverage": {
         "level": "direct",
         "references": [
-          "tests/mcp-day-view.dom.test.ts"
+          "tests/mcp-day-view.dom.test.ts",
+          "tests/mcp-needs-decision-view.dom.test.ts"
         ],
         "notes": "The tests drive the shipped bundle in jsdom through a mock MCP Apps host. Acceptance on real hosts is Ticket 378."
       },
@@ -22262,13 +22289,18 @@
           "applicability": "applicable",
           "status": "implemented",
           "implementation": [
+            "packages/mcp-views/src/use-occurrence-rows.tsx",
             "packages/mcp-views/src/DayView.tsx",
+            "packages/mcp-views/src/NeedsDecisionView.tsx",
+            "packages/mcp-views/src/occurrences.ts",
             "packages/mcp-views/src/model.ts",
             "packages/mcp-views/src/bridge.ts",
-            "lib/mcp/apps/day-view-html.ts"
+            "lib/mcp/apps/day-view-html.ts",
+            "lib/mcp/apps/needs-decision-view-html.ts"
           ],
           "evidence": [
-            "tests/mcp-day-view.dom.test.ts"
+            "tests/mcp-day-view.dom.test.ts",
+            "tests/mcp-needs-decision-view.dom.test.ts"
           ],
           "reason": "Served by the hosted MCP server and drawn by the AI client. Host acceptance is Ticket 378."
         },
@@ -22295,10 +22327,12 @@
       "feature": "cadence-day-view",
       "status": "implemented",
       "surfaces": [
-        "mcp_day_view"
+        "mcp_day_view",
+        "mcp_needs_decision_view"
       ],
       "routes": [
-        "ui://cadence/day/v1.html"
+        "ui://cadence/day/v1.html",
+        "ui://cadence/needs-decision/v1.html"
       ],
       "journeys": [
         "J28"
@@ -22322,7 +22356,7 @@
           "control": "Cancel"
         }
       ],
-      "availability": "An AI client that renders MCP Apps views has called show_day for a connected account. Behind CADENCE_MCP_APPS, off in production (D36). The grant includes cadence.occurrences.write.",
+      "availability": "An AI client that renders MCP Apps views has called show_day or show_needs_decision for a connected account. Behind CADENCE_MCP_APPS, off in production (D36). The grant includes cadence.occurrences.write.",
       "success_result": "Note (labeled Edit note on rows with a saved note) opens one inline editor; opening another closes the first. Save note calls update_occurrence_note with the displayed revision as expected_revision. The view reads the day again, closes the editor, shows Note saved. (or Note removed. when cleared) on that row until the next action, and tells the AI client only that a note was saved, never its text.",
       "failure_result": "A conflict keeps the draft open and shows the note that is saved now above it, so a second Save note is the person's decision. Other failures match marking an Occurrence.",
       "effects": [
@@ -22334,10 +22368,14 @@
       "risk": "moderate",
       "confirmation": "none",
       "implementation": [
+        "packages/mcp-views/src/use-occurrence-rows.tsx",
         "packages/mcp-views/src/DayView.tsx",
+        "packages/mcp-views/src/NeedsDecisionView.tsx",
+        "packages/mcp-views/src/occurrences.ts",
         "packages/mcp-views/src/model.ts",
         "packages/mcp-views/src/bridge.ts",
-        "lib/mcp/apps/day-view-html.ts"
+        "lib/mcp/apps/day-view-html.ts",
+        "lib/mcp/apps/needs-decision-view-html.ts"
       ],
       "user_guidance": {
         "audience": "user",
@@ -22348,7 +22386,8 @@
       "test_coverage": {
         "level": "direct",
         "references": [
-          "tests/mcp-day-view.dom.test.ts"
+          "tests/mcp-day-view.dom.test.ts",
+          "tests/mcp-needs-decision-view.dom.test.ts"
         ],
         "notes": "The tests drive the shipped bundle in jsdom through a mock MCP Apps host. Acceptance on real hosts is Ticket 378."
       },
@@ -22357,13 +22396,18 @@
           "applicability": "applicable",
           "status": "implemented",
           "implementation": [
+            "packages/mcp-views/src/use-occurrence-rows.tsx",
             "packages/mcp-views/src/DayView.tsx",
+            "packages/mcp-views/src/NeedsDecisionView.tsx",
+            "packages/mcp-views/src/occurrences.ts",
             "packages/mcp-views/src/model.ts",
             "packages/mcp-views/src/bridge.ts",
-            "lib/mcp/apps/day-view-html.ts"
+            "lib/mcp/apps/day-view-html.ts",
+            "lib/mcp/apps/needs-decision-view-html.ts"
           ],
           "evidence": [
-            "tests/mcp-day-view.dom.test.ts"
+            "tests/mcp-day-view.dom.test.ts",
+            "tests/mcp-needs-decision-view.dom.test.ts"
           ],
           "reason": "Served by the hosted MCP server and drawn by the AI client. Host acceptance is Ticket 378."
         },
@@ -22390,10 +22434,12 @@
       "feature": "cadence-day-view",
       "status": "implemented",
       "surfaces": [
-        "mcp_day_view"
+        "mcp_day_view",
+        "mcp_needs_decision_view"
       ],
       "routes": [
-        "ui://cadence/day/v1.html"
+        "ui://cadence/day/v1.html",
+        "ui://cadence/needs-decision/v1.html"
       ],
       "journeys": [
         "J28"
@@ -22405,7 +22451,7 @@
           "control": "Reconnect to allow changes (text, no control)"
         }
       ],
-      "availability": "An AI client that renders MCP Apps views has called show_day for a connected account. Behind CADENCE_MCP_APPS, off in production (D36).",
+      "availability": "An AI client that renders MCP Apps views has called show_day or show_needs_decision for a connected account. Behind CADENCE_MCP_APPS, off in production (D36).",
       "success_result": "When the grant lacks cadence.occurrences.write, or a write returns insufficient_scope or fails/times out after scope loss and the day reload shows no write scope, the line \"Reconnect to allow changes\" replaces every write control. The day stays readable and routine slots still open.",
       "failure_result": "The view starts no sign-in itself. The person reconnects Cadence in the AI client, then asks for the day again.",
       "effects": [
@@ -22414,10 +22460,14 @@
       "risk": "low",
       "confirmation": "none",
       "implementation": [
+        "packages/mcp-views/src/use-occurrence-rows.tsx",
         "packages/mcp-views/src/DayView.tsx",
+        "packages/mcp-views/src/NeedsDecisionView.tsx",
+        "packages/mcp-views/src/occurrences.ts",
         "packages/mcp-views/src/model.ts",
         "packages/mcp-views/src/bridge.ts",
-        "lib/mcp/apps/day-view-html.ts"
+        "lib/mcp/apps/day-view-html.ts",
+        "lib/mcp/apps/needs-decision-view-html.ts"
       ],
       "user_guidance": {
         "audience": "user",
@@ -22428,7 +22478,8 @@
       "test_coverage": {
         "level": "direct",
         "references": [
-          "tests/mcp-day-view.dom.test.ts"
+          "tests/mcp-day-view.dom.test.ts",
+          "tests/mcp-needs-decision-view.dom.test.ts"
         ],
         "notes": "The tests drive the shipped bundle in jsdom through a mock MCP Apps host. Acceptance on real hosts is Ticket 378."
       },
@@ -22437,13 +22488,18 @@
           "applicability": "applicable",
           "status": "implemented",
           "implementation": [
+            "packages/mcp-views/src/use-occurrence-rows.tsx",
             "packages/mcp-views/src/DayView.tsx",
+            "packages/mcp-views/src/NeedsDecisionView.tsx",
+            "packages/mcp-views/src/occurrences.ts",
             "packages/mcp-views/src/model.ts",
             "packages/mcp-views/src/bridge.ts",
-            "lib/mcp/apps/day-view-html.ts"
+            "lib/mcp/apps/day-view-html.ts",
+            "lib/mcp/apps/needs-decision-view-html.ts"
           ],
           "evidence": [
-            "tests/mcp-day-view.dom.test.ts"
+            "tests/mcp-day-view.dom.test.ts",
+            "tests/mcp-needs-decision-view.dom.test.ts"
           ],
           "reason": "Served by the hosted MCP server and drawn by the AI client. Host acceptance is Ticket 378."
         },
@@ -22451,6 +22507,87 @@
           "applicability": "not_applicable",
           "status": "not_applicable",
           "reason": "Cadence for Mac renders no MCP view. A linked Mac receives the change through account sync."
+        },
+        "marketing": {
+          "applicability": "not_applicable",
+          "status": "not_applicable",
+          "reason": "Marketing does not operate tracking data. Screenshots and copy wait for the marketing overhaul (P-097)."
+        },
+        "mobile": {
+          "applicability": "deferred",
+          "status": "deferred",
+          "reason": "No Cadence mobile app exists. Host mobile apps draw the same view, built phone width first; Ticket 378 tests Claude mobile."
+        }
+      }
+    },
+    {
+      "id": "INT-DAYVIEW-005",
+      "name": "Load earlier days in the Cadence Needs decision view",
+      "feature": "cadence-day-view",
+      "status": "implemented",
+      "surfaces": [
+        "mcp_needs_decision_view"
+      ],
+      "routes": [
+        "ui://cadence/needs-decision/v1.html"
+      ],
+      "journeys": [
+        "J28"
+      ],
+      "intent": "Reach items that need a decision from before the days shown.",
+      "triggers": [
+        {
+          "kind": "activate",
+          "control": "Load earlier days"
+        }
+      ],
+      "availability": "The Cadence Needs decision view is open in an AI client and earlier days remain in the 90-day lookback. Behind CADENCE_MCP_APPS, off in production (D36). Read access is enough.",
+      "success_result": "Calls show_needs_decision with the last shown day as before_local_date and adds the next five days under the ones shown. The count line does not change. The button leaves when no earlier day remains.",
+      "failure_result": "The days shown stay. The view says \"Not loaded. Earlier days did not load. Try again.\", or names the wait after a rate limit and holds the controls until it ends.",
+      "effects": [
+        "network_request",
+        "ui_state"
+      ],
+      "risk": "low",
+      "confirmation": "none",
+      "implementation": [
+        "packages/mcp-views/src/NeedsDecisionView.tsx",
+        "packages/mcp-views/src/needs-decision-model.ts",
+        "packages/mcp-views/src/bridge.ts",
+        "lib/mcp/apps/needs-decision-view-html.ts"
+      ],
+      "user_guidance": {
+        "audience": "user",
+        "references": [
+          "docs/user-guide/privacy-and-account.md#connect-and-disconnect-an-ai-client"
+        ]
+      },
+      "test_coverage": {
+        "level": "direct",
+        "references": [
+          "tests/mcp-needs-decision-view.dom.test.ts"
+        ],
+        "notes": "The tests drive the shipped bundle in jsdom through a mock MCP Apps host. Acceptance on real hosts is Ticket 378."
+      },
+      "platforms": {
+        "web": {
+          "applicability": "applicable",
+          "status": "implemented",
+          "implementation": [
+            "packages/mcp-views/src/NeedsDecisionView.tsx",
+            "packages/mcp-views/src/needs-decision-model.ts",
+            "packages/mcp-views/src/bridge.ts",
+            "lib/mcp/apps/needs-decision-view-html.ts"
+          ],
+          "evidence": [
+            "tests/mcp-needs-decision-view.dom.test.ts"
+          ],
+          "reason": "Served by the hosted MCP server and drawn by the AI client. Host acceptance is Ticket 378."
+        },
+        "desktop": {
+          "applicability": "not_applicable",
+          "status": "not_applicable",
+          "reason": "Cadence for Mac renders no MCP view."
         },
         "marketing": {
           "applicability": "not_applicable",

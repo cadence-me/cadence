@@ -641,9 +641,9 @@ field by the `alongside` input that `create_behavior` lists, not by a version nu
 The owner moved MCP Apps into scope on November 25, 2026 (`docs/DECISIONS.md`, D36).
 The plan is `docs/plans/2026-11-25-mcp-apps-expansion.md`. Ticket 375 froze the
 `show_day` schema and the view contract in `docs/qa/2026-11-26-mcp-apps-spike.md`.
-**Implemented: the server half (Ticket 376), behind `CADENCE_MCP_APPS`, off in
-production.** The view (Ticket 377), host acceptance (Ticket 378) and everything public
-are not done.
+**Implemented behind `CADENCE_MCP_APPS`, off in production:** the server half (Ticket
+376), the Day view (Ticket 377) and the Needs decision view (Ticket 434, D44). Host
+acceptance (Ticket 378) and everything public are not done.
 
 - **Standard.** MCP Apps (extension `io.modelcontextprotocol/ui`). A tool links to a
   view with `_meta.ui.resourceUri`. The host reads the HTML with `resources/read` and
@@ -651,7 +651,9 @@ are not done.
   text result.
 - **First view.** "Cadence day" shows today only: each Occurrence with Completed, Not
   Completed and Note, and Needs decision as one count line.
-- **Writes.** The view calls the existing tools `set_occurrence_status`,
+- **Needs decision view.** "Cadence Needs decision" lists earlier Unresolved Occurrences
+  by date, with the same row controls (Ticket 434).
+- **Writes.** Each of these views calls the existing tools `set_occurrence_status`,
   `set_parent_occurrence_status` and `update_occurrence_note` through the host, under the
   user's existing grant, with the displayed precondition and an idempotency key. A click
   is the user's confirmation. No new scope.
@@ -671,10 +673,12 @@ are not done.
 
 ### Server implementation (Ticket 376)
 
-Code: `lib/mcp/apps/` (`config.ts`, `show-day.ts`, `view-resources.ts`,
-`day-view-html.ts`), wired in `lib/mcp/server.ts`. Admission and the activity row are
-`lib/integrations/transport-read.ts`. The day projection is
-`lib/services/integration-day.service.ts`.
+Code: `lib/mcp/apps/`, wired in `lib/mcp/server.ts`. `view-tool.ts` holds what every view
+tool shares, `view-tools.ts` lists the tools, `view-resources.ts` lists the views, and
+each `*-view-html.ts` is one generated view. Admission and the activity row are
+`lib/integrations/transport-read.ts`. The
+projections are `integration-day.service.ts` and `integration-needs-decision.service.ts` in
+`lib/services/`.
 
 **Flag.** `CADENCE_MCP_APPS`, server-only, read on every request. Only the exact value
 `true` enables the trial. Any other value, or none, is off.
@@ -682,19 +686,19 @@ Code: `lib/mcp/apps/` (`config.ts`, `show-day.ts`, `view-resources.ts`,
 | | Flag off (production) | Flag on |
 |---|---|---|
 | Capabilities | `tools: {}` | `tools: {}`, `resources: {}`, `extensions: { "io.modelcontextprotocol/ui": {} }` |
-| `tools/list` | The registry, byte-identical to before the trial | The registry, then `show_day` |
-| `tools/call` `show_day` | Tool error `invalid_input`, "Unknown Cadence tool name." | The day |
+| `tools/list` | The registry, byte-identical to before the trial | The registry, then `show_day` and `show_needs_decision` |
+| `tools/call` on a view tool | Tool error `invalid_input`, "Unknown Cadence tool name." | Its result |
 | `resources/list`, `resources/read` | JSON-RPC `-32601` | Served |
 | `resources/templates/list`, `resources/subscribe`, prompts | JSON-RPC `-32601` | JSON-RPC `-32601` |
 
-- **`show_day`.** A transport tool outside the contract registry. Its descriptor, output
-  and rules are in `docs/MCP_CONTRACT.md`, "MCP Apps trial". It is always listed with the
+- **View tools.** Transport tools outside the contract registry. Their descriptors, outputs
+  and rules are in `docs/MCP_CONTRACT.md`, "MCP Apps trial". They are always listed with the
   flag on: a legacy request carries no client capabilities on `tools/list`, and the text
   result serves a host without views.
-- **`resources/list`.** One descriptor and no HTML: `uri` `ui://cadence/day/v1.html`,
-  `name` `cadence-day`, `title` "Cadence day", `mimeType` `text/html;profile=mcp-app`,
-  and `_meta.ui`.
-- **`resources/read`.** The exact URI only. One `contents` entry with the HTML as
+- **`resources/list`.** One descriptor per view and no HTML: `uri`
+  (`ui://cadence/day/v1.html`, `ui://cadence/needs-decision/v1.html`), `name`, `title`,
+  `mimeType` `text/html;profile=mcp-app`, and `_meta.ui`.
+- **`resources/read`.** An exact listed URI only. One `contents` entry with the HTML as
   `text`, the same `mimeType`, and
   `_meta.ui: { prefersBorder: true, csp: { connectDomains: [], resourceDomains: [] } }`.
   The CSP is explicit and empty. `_meta.ui.domain` is not set. Any other URI, including
@@ -704,7 +708,7 @@ Code: `lib/mcp/apps/` (`config.ts`, `show-day.ts`, `view-resources.ts`,
   refused with `internal_error`, never truncated.
 - **Admission.** Every request to `/mcp` already needs a valid grant with
   `cadence.read`: no token, an unknown token and a grant without read get 401 or 403
-  before any handler runs. `show_day`, `resources/list` and `resources/read` then each
+  before any handler runs. Each view tool, `resources/list` and `resources/read` then each
   check the scope again, consume one read from the per-grant limit (120 a minute, shared
   with the registry read tools) and write one activity row. An unknown URI still costs
   one read. Past the limit the response is HTTP 429 with `Retry-After`. A resource
@@ -713,7 +717,7 @@ Code: `lib/mcp/apps/` (`config.ts`, `show-day.ts`, `view-resources.ts`,
 - **Never fails open.** When the limit counter or the activity write fails, the call
   returns `service_unavailable` and no data, as `executeMcpOperation` does for registry
   reads.
-- **Activity rows.** Operation labels `show_day`, `list_view_resources` and
+- **Activity rows.** Operation labels: the view tool's name, `list_view_resources` and
   `read_view_resource`. The activity table accepts only `^[a-z][a-z0-9_]{0,63}$`, so the
   method name `resources/read` cannot be a label. No schema change was needed: the
   table has no list of allowed operations. Rows hold the label, the outcome and an error
@@ -721,16 +725,15 @@ Code: `lib/mcp/apps/` (`config.ts`, `show-day.ts`, `view-resources.ts`,
   resource".
 - **Log line.** The existing `cadence_mcp` line, with the same labels as `operation`.
   Never the URI, the HTML, a token, arguments or note text.
-- **View HTML seam.** `lib/mcp/apps/day-view-html.ts` exports
-  `DAY_VIEW_HTML: string`. Since Ticket 377 it is generated: `npm run mcp-views:build`
-  builds `packages/mcp-views` to one HTML file and writes it there, and
-  `tests/mcp-apps-show-day.test.ts` fails when the file differs from a fresh build. The
-  view makes no request; `docs/UI_SPEC.md`, "Cadence day view in an AI client".
+- **View HTML seam.** Each `lib/mcp/apps/*-view-html.ts` exports one HTML string.
+  `npm run mcp-views:build` builds `packages/mcp-views` to one HTML file per view and
+  writes them there, and `tests/mcp-apps-show-day.test.ts` fails when a file differs from
+  a fresh build. A view makes no request; `docs/UI_SPEC.md`, "Cadence day view in an AI client".
 - **Rollback.** Set the flag to anything but `true`. No migration and no stored state
-  belong to the trial. Clients may hold `tools/list` for five minutes; a call to
-  `show_day` in that window gets the stable tool error above.
+  belong to the trial. Clients may hold `tools/list` for five minutes; a call to a
+  view tool in that window gets the stable tool error above.
 - **Protocol suite.** `scripts/acceptance/protocol.mjs` expects the registry plus
-  `show_day` when the server declares the `io.modelcontextprotocol/ui` extension, and
+  the view tools when the server declares the `io.modelcontextprotocol/ui` extension, and
   exactly the registry otherwise.
 - **Not done here.** `resources/templates/list` stays unimplemented; MCP Inspector calls
   it and continues on `-32601`. Host behavior (approval prompts, the 403 step-up on a

@@ -303,7 +303,7 @@ binding; completion additionally requires a same-origin POST. Ticket 228 calls
 Vercel maximum. The official SDK handles stateless Streamable HTTP, discovery,
 version negotiation and JSON-RPC. No MCP session, subscriptions, prompts or
 resources persist. While `CADENCE_MCP_APPS` is `true` (off in production), the same
-route also serves the MCP Apps trial: `show_day` in `tools/list` and `tools/call`, and
+route also serves the MCP Apps trial: the view tools in `tools/list` and `tools/call`, and
 `resources/list` and `resources/read` for view HTML only, each with the read scope, the
 per-grant read limit, an activity row and the fixed log label
 (`docs/MCP_INTEGRATION.md`, section 17; Ticket 376). `OPTIONS` is credential-free browser preflight; every other

@@ -255,10 +255,10 @@ describe('Ticket 249 protocol acceptance suite', () => {
   it('expects the transport tools only when the server reports MCP Apps (Ticket 376)', async () => {
     // tests/mcp-apps-server.test.ts keeps TRANSPORT_TOOLS and the extension name equal to lib/mcp.
     expect(expectedTools(false)).toEqual([...REGISTRY_TOOLS]);
-    expect(expectedTools(true)).toEqual([...REGISTRY_TOOLS, 'show_day']);
+    expect(expectedTools(true)).toEqual([...REGISTRY_TOOLS, 'show_day', 'show_needs_decision']);
     const inventory = (result) => result.checks.find((c) => c.check === 'tools-list-equals-registry');
     const withApps = [...REGISTRY_TOOLS, ...TRANSPORT_TOOLS];
-    // Flag on: the registry plus show_day passes, and the registry alone fails.
+    // Flag on: the registry plus the view tools passes, and the registry alone fails.
     const on = await runFake({ fake: createFakeCadence({ reportsApps: true, listedTools: withApps }) });
     expect(inventory(on)).toMatchObject({ ok: true, detail: `count=${withApps.length} apps=on` });
     expect(failed(on.checks)).toEqual([]);

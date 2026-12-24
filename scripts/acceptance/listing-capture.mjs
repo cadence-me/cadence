@@ -34,7 +34,7 @@ export const REPO_ROOT = fileURLToPath(new URL('../../', import.meta.url));
 export const DEFAULT_OUT_DIR = join(REPO_ROOT, '.local', 'listing-captures');
 export const MIN_WIDTH_PX = 1000;
 export const BENCH_PREVIEW = 'mcp-day-view';
-/** The bench frame that holds the shipped view bundle (app/design-system/McpDayViewBench.tsx). */
+/** The bench frame that holds the shipped view bundle (app/design-system/McpViewBench.tsx). */
 export const BENCH_FRAME = '[data-bench-card] iframe';
 export const BENCH_LABEL = 'Bench capture from design-system fixtures. Not a listing screenshot: no AI client rendered it.';
 export const HOST_LABEL = 'Host capture from an acceptance run on a test account. The owner reviews it before any listing use.';

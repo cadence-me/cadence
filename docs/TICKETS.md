@@ -22223,7 +22223,17 @@ Verification: `npm run verify -- --fast` passed.
 
 ## Ticket 434: MCP Apps view — Needs decision triage
 
-Status: not started. Split from Ticket 388 on December 21, 2026 (D44).
+Status: complete in source, December 24, 2026. Host acceptance is Ticket 378. Split from Ticket 388 on December 21, 2026 (D44).
+
+Built:
+
+- `show_needs_decision` (`lib/mcp/apps/show-needs-decision.ts`) over the Timeline's own Needs decision read. It returns five days a page (up to 14), newest first. A page drops its earliest days before it passes the 100,000-byte limit.
+- `packages/mcp-views/src/NeedsDecisionView.tsx`. The rows, note editor, write rules and connection are now shared with the Day view (`use-occurrence-rows.tsx`, `occurrences.ts`, `model.ts`, `use-view.ts`). `lib/mcp/apps/view-tool.ts` and `view-tools.ts` hold what the server side of every view shares, for Tickets 435–437.
+- Earlier work on this view was ported from an uncommitted branch (then numbered 427). Three defects were fixed: a routine mark named the whole slot, so it could change steps the view did not list; the count included items already decided today; and a reload after Load earlier days lost days past the fourteenth.
+
+Decisions made while building: an item decided today stays listed until the day ends, as on the Timeline, so it can be changed. The count covers the whole lookback and not only the loaded days.
+
+Bundle: 256,745 bytes raw, 69,374 bytes gzip (cap 1,048,576). Bench: `/design-system?preview=mcp-needs-decision-view`. Tests: `tests/mcp-apps-show-needs-decision.test.ts`, `tests/mcp-needs-decision-view.dom.test.ts`, `tests/mcp-apps-chat.test.ts`, `tests/mcp-apps-server.test.ts`, `tests/integration-read.test.ts`.
 
 Owner decision: `docs/DECISIONS.md`, 2026-12-21, D44. Discovery: `docs/qa/2026-12-21-mcp-apps-view-discovery.md` (#1). Bench mock: `/design-system?preview=mcp-candidates&view=needs-decision`.
 

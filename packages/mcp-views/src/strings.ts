@@ -1,20 +1,8 @@
-// The view's words. Notices come from the notices library: the bundle carries the day
-// view's catalog file and the catalog's own formatter, never words written here.
-// `@cadence/core/notices` is not imported because it would bundle every catalog.
+// The words every view shares: the day view's notices, the controls and the status words.
 import catalog from "../../core/src/notices/catalog/day-view.json";
-import { formatNoticeTemplate, type NoticeParams } from "../../core/src/notices/format";
+import { words } from "./words";
 
-export type DayViewNoticeId = keyof typeof catalog.notices;
-
-export function notice(id: DayViewNoticeId, params?: NoticeParams): string {
-  return formatNoticeTemplate(catalog.notices[id].text, params);
-}
-
-/** An error notice's short label ("Not changed"), when it has one. */
-export function noticeLabel(id: DayViewNoticeId): string | null {
-  const entry = catalog.notices[id];
-  return "label" in entry ? entry.label : null;
-}
+export const { text: notice, alert: noticeAlert } = words(catalog);
 
 /** Control and section labels. The status words are Cadence's domain terms. */
 export const LABELS = {

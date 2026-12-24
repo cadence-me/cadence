@@ -102,7 +102,7 @@ describe('mcp-contract generator', () => {
       expect(operation).toEqual({ name: operation.name, access: contract.INTEGRATION_OPERATIONS[operation.name].access, scope: contract.INTEGRATION_OPERATIONS[operation.name].scope });
     }
     expect(manifest).toMatchObject({ contractVersion: PUBLISHED, alongsideContractVersion: ALONGSIDE, scopes: [...contract.INTEGRATION_SCOPE_LIST] });
-    expect(manifest.transport.tools).toEqual(['show_day']);
+    expect(manifest.transport.tools).toEqual(['show_day', 'show_needs_decision']);
   });
 
   it('substitutes the contract version into fixtures, so a bump edits none of them', () => {

@@ -6,6 +6,7 @@ const root = fileURLToPath(new URL(".", import.meta.url));
 
 // One HTML file with its script and styles inline: an MCP Apps host serves it from a
 // `ui://` resource and blocks every network request, so nothing may load separately.
+// scripts/build.mjs passes each view's HTML entry.
 export default defineConfig({
   root,
   plugins: [viteSingleFile()],
@@ -16,6 +17,5 @@ export default defineConfig({
     sourcemap: false,
     // Vite's module-preload polyfill calls fetch(). The view has nothing to preload.
     modulePreload: false,
-    rolldownOptions: { input: `${root}day.html` },
   },
 });

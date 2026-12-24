@@ -1594,6 +1594,33 @@ A closed native Recent activity disclosure shows the latest twenty operations,
 times, and outcomes without payloads. Empty and failed loads have distinct text.
 Controls have 44px minimum targets; long client names and hosts wrap at 390px.
 
+## Cadence Needs decision view in an AI client (Ticket 434)
+
+The "Cadence Needs decision" view is served at `ui://cadence/needs-decision/v1.html` for
+the tool `show_needs_decision` (MCP Apps, D44). It is behind `CADENCE_MCP_APPS`, off in
+production. Contract: `docs/MCP_CONTRACT.md`, "`show_needs_decision`". Its rows, note
+editor, write rules, refusals, read-only state and offline rules are the Day view's, in
+the next section.
+
+What it shows, top to bottom:
+
+- "Needs decision", and the count that is left: "4 earlier items need a decision", "More
+  than 100 earlier items need a decision", or "Nothing earlier needs a decision." The
+  count covers the whole 90-day lookback, including days not loaded.
+- "Reconnect to allow changes" when the grant has no write scope, and one alert line when
+  something was refused.
+- One section per day, newest first, headed by its date, with the day's rows.
+- "Load earlier days" while earlier days remain. It adds five days under the ones shown.
+  If they do not load, the days shown stay and the view says "Not loaded. Earlier days did
+  not load. Try again."
+
+A decided item stays in place with its status for the rest of the day, as in the app's
+Needs decision, so one more click changes it. The count drops at once. A routine slot
+marks only the steps listed under it: a step decided on an earlier day does not change.
+After a write the view reads every loaded day again.
+
+Bench: `/design-system?preview=mcp-needs-decision-view`.
+
 ## Cadence day view in an AI client (Ticket 377)
 
 Updated in Ticket 389 with note-saved confirmation, the "Edit note" cue on rows with a
