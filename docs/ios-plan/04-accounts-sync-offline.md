@@ -117,9 +117,12 @@ reaches the same account. No passwords.
 - Connecting Google Calendar adds that Google account as a sign-in method (D31).
   Ticket 404's audit (`tests/calendar-identity-audit.test.ts`) settled the gap:
   on the web, an Apple or email account with no Google identity connects, because
-  Connect adds Google as a sign-in method first (Ticket 335, D31.5); the Mac
-  answers `add_on_web` and refuses with `same_account_required`. The iPhone
-  follows mobile web 1:1 and adds Google itself.
+  Connect adds Google as a sign-in method first (Ticket 335, D31.5). Hosted still
+  answers a bearer caller with `add_on_web` and refuses a mismatched Google with
+  `same_account_required`; since Ticket 417 (D42 item 4, source after Mac 0.1.21) the
+  Mac adds Google itself through Supabase `linkIdentity` (`beginAddGoogleSignIn` on the
+  shared coordinator, `lib/ui/google-calendar.ts`) and then connects. The iPhone
+  uses the same contract.
 - A sign-in never reaches an existing account through an unconfirmed email
   address (D31).
 
@@ -288,17 +291,19 @@ Hosted: Supabase, Next.js APIs
   package the static XCFramework (plus macOS for host-side Swift tests), and write the
   Swift wrapper. Keep debug symbols and every archive.
 - One schema and migration chain for desktop and iOS, in
-  `apps/desktop/src-tauri/migrations/`. The crate embeds it and
+  `apps/desktop/src-tauri/migrations/`, which stays the single source until iOS
+  activation needs a move (D42 item 10). The crate embeds it and
   `crates/cadence-local-store/migrations.sha256` pins each file's hash; native tests fail on
   a difference. On `13a6f97f` the chain ends at `0035_incremental_account_sync.sql`
   (schema 35): 0034 adds the durable sync journal and the Occurrence command ledger
   (Ticket 414), 0035 adds baseline rows and the local change log (Ticket 410).
 - `ACCOUNT_SYNC_CONTRACT = 15`
   (`packages/core/src/sync-contract/account-sync.contract.ts`, Ticket 410). It adds the
-  delta cursor and no field. The writer floor is 14: once the owner pushes
-  `20261210180833`, hosted refuses contracts 1–13 ("Update Cadence before synchronizing
-  account data."). On December 13 hosted still served contract 13
-  (`docs/plans/2026-12-10-incremental-delta-sync.md`, §6).
+  delta cursor and no field. The writer floor is 14: hosted refuses contracts 1–13
+  ("Update Cadence before synchronizing account data."). The owner pushed the six
+  hosted migrations (`20261210165213`–`20261213140000`) on December 19, 2026; hosted
+  now serves contract 15 with floor 14, and Cadence for Mac 0.1.21 speaks it
+  (`docs/qa/2026-12-19-desktop-0.1.21-release-packet.md`).
 - The sync contract is one source since Ticket 397: `account-sync.contract.ts`
   generates the TypeScript kinds, the Mac's Rust row types
   (`sync_contract.generated.rs`) and add-only SQL shape files. A Swift generator
@@ -489,7 +494,9 @@ SYNC-01 to SYNC-10.
   changes, not the account size.
 - It runs in `packages/local-runtime` (`account-sync-delta.ts`) behind ports. The iPhone
   host supplies the same store commands through the C ABI and the same hosted functions.
-- Hosted keeps the IDs of deleted rows for 90 days.
+- Hosted keeps the IDs of deleted rows for 90 days (`SYNC-01`, purged on account
+  deletion) and runs a 24-hour digest audit (`SYNC-07`); both confirmed by D42 item 6,
+  as is the ~1.1 MB 35-day catch-up page with no byte cap.
 
 Measured December 13, 2026 on a one-year account (17,731 entities) with
 `node --jitless` on the build machine. These are not iPhone numbers.
@@ -502,14 +509,18 @@ Measured December 13, 2026 on a one-year account (17,731 entities) with
 | Full round | 15.8 s | 45.0 s |
 | First link (a new device) | 22.3 s | 47.4 s |
 
-State on `13a6f97f`:
+State on `43754d1b`:
 
-- Parts A, B and C are on `main`, and the benchmark half of Part D. The simulator half of
-  Part D and Part E are open. On an account with 40 Behaviors and weekly edits the
-  one-day round took 3.7 s with JIT; Part E addresses that.
-- Nothing is live. The hosted migrations wait for the owner's push, with the Mac release
-  that speaks contract 15. The iPhone needs the hosted push before it can sync at
-  contract 15.
+- Parts A–E are complete. Part E (Ticket 410e) narrowed R0 to the definition set and
+  brings a Behavior's history in per Behavior: the `year` one-day round is 645 ms with
+  JIT and 1.7 s without, and on `year-2x-behaviors` it is 1.6 s without JIT instead of
+  growing with every Behavior edit. D42 keeps the §8.5 growth target as a per-change
+  target (met).
+- The Part D simulator gate passed: 500 of 500 seeds converged in delta mode, with no
+  divergence (Ticket 411).
+- **Live since December 19, 2026.** Hosted serves contract 15, and Cadence for Mac 0.1.21
+  ran a live delta round and hosted digest audit after its real-updater upgrade. The
+  iPhone syncs at contract 15 from its first build.
 
 ### 11.3 What still runs a full round
 
@@ -521,9 +532,9 @@ a full round.
   (Section 13) even on the build machine. `IOS-189b` measures it on device.
 - A read-and-plan attempt stops after 30 seconds (`ACCOUNT_SYNC_TIME_LIMIT_MS`). A slower
   phone may pass that on a full round or a long catch-up (inference, not measured).
-- Ticket 410 asks the owner whether a slow but rare full round is acceptable on iPhone
-  (design §11, question 5). The alternative is a separate streaming first link. No answer
-  is recorded.
+- D42 item 6 (December 19, 2026) accepts rare full rounds on iPhone (first link,
+  fallbacks, conflict review) for v1.0, without a separate streaming first-link design.
+  `IOS-189b` still measures them on device.
 
 ### 11.4 Fallback: full rounds in a hidden `WKWebView`
 
@@ -613,7 +624,8 @@ fallback with the owner.
 
 The two sync rows are new for v1.0 and are proposals, not measured on a phone. On the
 build machine without JIT the one-day round took 1.4 s and the first link 47.4 s
-(Section 11.2), so the second row is at risk.
+(Section 11.2), so the second row is at risk. D42 item 6 accepts rare slow full rounds,
+first link included, for v1.0.
 
 Fallbacks: tracking misses → D-lite (policy change). Portability misses →
 heavy-job `WKWebView` evaluation or algorithm work. Sync misses → owner
@@ -662,7 +674,7 @@ iOS track tickets them at activation.
 
 | Change | Web | Desktop |
 |---|---|---|
-| Delta sync, contract 15 | Built, not live (Ticket 410; hosted push left) | Built, not released (Ticket 410; Part D simulator half and Part E open) |
+| Delta sync, contract 15 | Live since December 19, 2026 (Ticket 410; hosted contract 15, floor 14) | Released in 0.1.21 (December 19, 2026) |
 | `history_branch` as a reviewable conflict | Done (Ticket 405) | Done (Ticket 405) |
 | Uniqueness rules in the merge | Done (Tickets 405, 412) | Done (Tickets 405, 412) |
 | Sync journal; `SyncCoordinator` into `packages/local-runtime` | — | Done (Tickets 408, 414) |
@@ -673,7 +685,8 @@ iOS track tickets them at activation.
 | Typed Behavior validation in core | Done (Ticket 398) | Done (Ticket 398) |
 | Store crate, FFI, `auth.rs` operations | — | Done (Ticket 407); XCFramework left for iOS |
 | Terminal "account deleted" state | — | Done (Ticket 406) |
-| Deletion API with bearer auth, Apple revocation, server notifications, Sequenzy deletion | Done (Ticket 404; owner steps left) | Done (Ticket 404 API) |
+| Deletion API with bearer auth, Apple revocation, server notifications, Sequenzy deletion | Done (Ticket 404; web types `DELETE` since Ticket 416; notification migration pushed December 19; native client secret and notification URL left) | Done (Ticket 404 API) |
+| Add Google as a sign-in method from Calendar settings | Done (Ticket 335) | Done in source (Ticket 417; next release after 0.1.21) |
 | `apple-app-site-association` | Built, off until two variables are set (Ticket 409) | — |
 | APNs Live Activity sender | Contract built, no transport, route or storage (Ticket 409) | — |
 | Private Email Relay sender registration | Hosted | — |

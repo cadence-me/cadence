@@ -25,7 +25,8 @@ export type AccountSyncOperations = Readonly<{
   readInputs: () => Promise<SyncInputs & { outboxHighWater: number }>;
   plan: (input: SyncInputs) => AccountSyncPlan;
   applyHosted: (plan: AccountSyncPlan) => Promise<{ fingerprint: string }>;
-  applyLocal: (plan: AccountSyncPlan) => Promise<void>;
+  /** Split stores only. Atomic stores apply local writes in complete. */
+  applyLocal?: (plan: AccountSyncPlan) => Promise<void>;
   complete: (input: { plan: AccountSyncPlan; fingerprint: string; outboxHighWater: number; completedAt: string }) => Promise<void>;
   now: () => string;
 }>;
@@ -45,7 +46,7 @@ export async function runAccountSync(operations: AccountSyncOperations): Promise
     if (!inputs.committedDayNoteCheckpoints && plan.dayNoteCheckpoint) {
       confirmedCheckpoints.set(operations, [...(remembered ?? []), plan.dayNoteCheckpoint]);
     }
-    await operations.applyLocal(plan);
+    if (operations.applyLocal) await operations.applyLocal(plan);
     const completedAt = operations.now();
     await operations.complete({ plan, fingerprint: hosted.fingerprint, outboxHighWater: inputs.outboxHighWater, completedAt });
     confirmedCheckpoints.delete(operations);
@@ -122,8 +123,12 @@ export async function runAccountSyncRound<Inputs>(operations: AccountSyncLoopOpe
       const failure = syncFailureStatus(error);
       return { status: failure, review: failure.state === "deleted" ? null : undefined };
     }
-    // The conflict cleared between the two reads: sync again, once.
-    if (!planned.plan.conflicts.length && attempt === 0) continue;
+    // The conflict cleared between the two reads: sync again, once. If it clears twice, fail
+    // retryably instead of opening an empty conflict review with count 0 (Ticket 431).
+    if (!planned.plan.conflicts.length) {
+      if (attempt === 0) continue;
+      return { status: { state: "failed", message: "The hosted account changed during synchronization." }, review: undefined };
+    }
     return { status: { state: "conflict", count: planned.plan.conflicts.length }, review: { inputs: planned.inputs, conflicts: planned.plan.conflicts } };
   }
 }

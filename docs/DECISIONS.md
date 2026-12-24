@@ -3587,6 +3587,49 @@ audit, the writer floor of 14 at push time, the rollout order (hosted push first
 first), and whether rare full rounds on iPhone are acceptable (design §11). Nothing reaches
 people until the owner pushes the hosted migrations and releases the Mac build.
 
+## 2026-12-17: Beta launch audience and narrative revision (D41)
+
+The owner decided on December 17, 2026, answering the open questions from the
+November 13 launch work and the Ticket 328 report. `docs/NARRATIVE.md` is revised under
+Ticket 415.
+
+1. **D41.1: beta audience.** Professionals who already use AI agents are the primary
+   beta audience. Time-pressed parents in professional jobs share the copy with one
+   example changed; people who train to a plan in Hevy get a small test.
+   Self-improvement practitioners wait for the iPhone app. No separate executive
+   campaign.
+2. **D41.2: protocol followers and self-trackers are targeted** in the beta, which
+   reverses the report's recommendation to hold them. Copy supports their own
+   remodeling schemes and makes no health, treatment or outcome claim.
+3. **D41.3: people in recovery are added** as a beta segment, because many keep a daily
+   record of what they did. Copy describes the record only: no treatment, sobriety or
+   outcome claim, and no named program or fellowship.
+4. **D41.4: open source is kept low.** Whether Cadence stays open source is an open
+   question. Public copy does not lead with it or promise it; where a reader needs it,
+   the source is stated as public.
+5. **D41.5: few disclaimers.** A limit appears only where a claim would mislead without
+   it, as one short line beside that claim.
+6. **D41.6: claim 3 leads with what the record contains,** then names who can read it.
+7. **D41.7: citations and defined measures** are a commitment for marketing copy.
+   Re-verifying the sources of the evidence base is its own task.
+8. **D41.8: process.** Ten or more interviews (an agent drafts the guide and outreach,
+   the owner runs the calls) and research on newsletters, creators, podcasts and press
+   are approved. The site rewrite (Ticket 246) and interview preparation run in
+   parallel. The official MCP Registry and Glama listings follow right after the site
+   rewrite. Android stays out of public copy. Named contact lists live outside this
+   public repository and are kept as code with validation.
+9. **D41.9: MCP Apps and alongside Behaviors are beta launch features.** Their copy is
+   drafted now in `docs/NARRATIVE.md` and goes live with each feature, once its flag is
+   on in production.
+
+`docs/NARRATIVE.md` also absorbs the product decisions made after November 13: Chat and
+the advisor (D32), which replace "Do not imply an in-app conversation"; routines,
+Periods (D35), tracked time (D34) and sign-in (D31) as claims; and alongside Behaviors
+(D33) and MCP Apps (D36, D38) as claims held until their flags are on.
+
+Platform impact: web, desktop and future mobile, none (no product change). Marketing:
+the narrative revision; the site rewrite follows under Ticket 246. Messaging impact:
+P-108.
 ## 2026-12-19: Service-role functions for Apple notifications and sync tombstone purge (Tickets 404 and 410)
 
 The owner said yes on December 19, 2026 (in chat, answering Ticket 411 handoff report §7 item 10)
@@ -3690,3 +3733,14 @@ Retire the prepared prompts and Markdown summary. Keep file access independent
 of AI and account linking. Web and Mac share Export data, Import data and
 Restore data in Account and data. Preserve four structured formats and keep
 destructive restore separate from import. Old web links redirect to Settings.
+
+## 2026-12-21: MCP Apps view cut line (#1–4), Cadence visual grammar and mobile host parity (D44)
+
+The owner decided in chat on December 21, 2026, completing Ticket 388 (`docs/qa/2026-12-21-mcp-apps-view-discovery.md`).
+
+- **Before-submission cut line (#1–4).** Four views are approved to build before directory submissions, each split into its own ticket: (1) Needs decision triage (Ticket 434), (2) Behavior preview and create/edit confirm (Ticket 435), (3) Weekly/range adherence review (Ticket 436), and (4) Day view v2 controls—day-note editing, Move/Undo, and Opportunity add/remove (Ticket 437). Candidates #5–9 (Periods manager, Behavior library, Behavior detail, Week timeline, Opportunity picker) remain in Ticket 382 as "after submission"; #10 (Search & history) is "not planned" (keep as native chat text).
+- **Per-view creation enabled.** Creation from an MCP Apps view is decided per view; Ticket 435 enables creating and editing Behaviors through `create_behavior` and `update_behavior` (`cadence.behaviors.write`) after inline preview and confirmation.
+- **Cadence visual grammar inside host-aware cards.** MCP views remain host-aware for light/dark theme, outer background and safe-area insets, while using Cadence's own visual grammar inside: `0px` square corners, Ash Line hairlines, Cold Surface inline note blocks, no-bold (`400`) typography, tabular numerals, underlined secondary actions, and Monolith Blue (`#3572b3`) / Rust Signal semantic colors (with dark-mode contrast pairs) instead of host inverse-fill overrides. Applied to the Day view in Ticket 389 and inherited by Tickets 434–437. Inlining a Latin-subset `IBM Plex Sans` weight-400 `.woff2` (~24–30 KB base64, well under the 1 MB cap) is evaluated and gated on verifying host `font-src data:` behavior during Ticket 378.
+- **Mobile host parity in acceptance.** **ChatGPT Mobile** and **Gemini Mobile** join Ticket 378's required host acceptance matrix alongside Claude web/Desktop/mobile, ChatGPT web/desktop, VS Code Copilot and Gemini web Developer Mode.
+
+Platform impact: web in Ticket 388 (bench mocks and docs), Ticket 389 (Day view styling alignment), Tickets 434–437 (new views) and Ticket 378 (acceptance); desktop not applicable; marketing deferred to Ticket 380 / Ticket 246; future mobile has no Cadence code (host mobile apps render each view). Messaging impact: none from this decision; Tickets 434–437 state their own.

@@ -1,0 +1,36 @@
+---
+// Closing illustration as layers: the running horse is one image, and the arc,
+// waves, dots, axis and bars are drawn in code (see src/scripts/scene.ts).
+// The horse never moves. The lines and dots shift a little with scroll.
+import { closingArc, closingDots, closingState, closingWaves, pointOnCircle } from "../scripts/scene";
+
+const rest = closingState(0.5);
+const [ax, ay] = pointOnCircle(closingArc.cx, closingArc.cy, closingArc.r, -165);
+const [bx, by] = pointOnCircle(closingArc.cx, closingArc.cy, closingArc.r, -29);
+---
+
+<svg class="closing-art" viewBox="0 0 2000 667" preserveAspectRatio="xMidYMid slice" aria-hidden="true" focusable="false" data-closing-art>
+  <path class="art-faint" d="M1153 10V96" stroke-dasharray="10 7"></path>
+  <path class="art-faint" d="M806 241H868"></path>
+  <path class="art-line" d={`M${ax.toFixed(1)} ${ay.toFixed(1)}A${closingArc.r} ${closingArc.r} 0 0 1 ${bx.toFixed(1)} ${by.toFixed(1)}`}></path>
+  {closingWaves.map((wave, i) => !wave.front && <path class={wave.faint ? "art-faint" : "art-line"} data-wave={i} d={rest.waves[i]} />)}
+  {rest.bars.map((d, i) => <path class="art-line" data-bar={i} d={d} />)}
+  {[895, 1045, 1205, 1350].map((x) => <path class="art-line" d={`M${x} 600V594`} />)}
+  <path class="art-line" d="M804 600H1386"></path>
+  <circle class="art-ring art-ring--quiet" cx="798" cy="600" r="5"></circle>
+  <g class="art-label art-label--small" text-anchor="middle">
+    <text x="895" y="628">6A</text><text x="1045" y="628">12P</text><text x="1205" y="628">6P</text><text x="1350" y="628">12A</text>
+  </g>
+  <image href="/brand/cadence-horse-running-layer.webp" x="509.2" y="96.7" width="816.8" height="503.7"></image>
+  {closingWaves.map((wave, i) => wave.front && <path class="art-faint" data-wave={i} d={rest.waves[i]} />)}
+  {closingDots.map((dot, i) => <circle class={`art-dot art-dot--${dot.tone}`} data-wave-dot={i} cx={rest.dots[i][0].toFixed(1)} cy={rest.dots[i][1].toFixed(1)} r={dot.r} />)}
+  <circle class="art-dot art-dot--blue" data-arc-dot="0" cx={rest.arcDots[0][0].toFixed(1)} cy={rest.arcDots[0][1].toFixed(1)} r="3.5"></circle>
+  <circle class="art-dot art-dot--rust" data-arc-dot="1" cx={rest.arcDots[1][0].toFixed(1)} cy={rest.arcDots[1][1].toFixed(1)} r="4"></circle>
+</svg>
+
+<style>
+  .closing-art{display:block;width:100%;height:auto;aspect-ratio:2000/667}
+  .closing-art :global(.art-ring--quiet){stroke:#7e9bc8;stroke-width:1.2}
+  .closing-art :global(.art-label--small){font-size:11px}
+  @media(width < 620px){.closing-art{height:clamp(16rem,70vw,18rem);aspect-ratio:auto}}
+</style>

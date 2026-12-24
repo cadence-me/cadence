@@ -14,6 +14,7 @@ import { AdvisorAvatarBench } from "./AdvisorAvatarBench";
 import { AdvisorPlacementBench, type PlacementOption, type PlacementView } from "./AdvisorPlacementBench";
 import { AdvisorBench, type AdvisorBenchState } from "./AdvisorBench";
 import { McpDayViewBench } from "./McpDayViewBench";
+import { McpCandidatesBench } from "./McpCandidatesBench";
 import type { Metadata } from "next";
 import Image from "next/image";
 import { notFound } from "next/navigation";
@@ -435,6 +436,15 @@ export default async function DesignSystemPage({
     return <McpDayViewBench key={`${selectedFixtureState}/${theme}/${host}/${layout}`} state={selectedFixtureState ?? undefined} theme={theme ?? undefined} host={host ?? undefined} layout={layout ?? undefined} />;
   }
 
+  // Ticket 388: fixture-only mocks for the four approved pre-submission MCP Apps views (D44).
+  if (selectedPreviewId === "mcp-candidates") {
+    const view = firstSearchParam(params?.view);
+    const theme = firstSearchParam(params?.theme);
+    const host = firstSearchParam(params?.host);
+    const layout = firstSearchParam(params?.layout);
+    return <McpCandidatesBench key={`${view}/${theme}/${host}/${layout}`} view={view ?? undefined} theme={theme ?? undefined} host={host ?? undefined} layout={layout ?? undefined} />;
+  }
+
   // Tickets 343 to 346: the advisor avatar on the approved drawing, every state and gesture.
   if (selectedPreviewId === "advisor-avatar") return <AdvisorAvatarBench />;
 
@@ -599,6 +609,7 @@ function BenchNav() {
       <BenchAnchor href="#bench-traces">Trace cards</BenchAnchor>
       <BenchAnchor href="?preview=departure-states">Travel timing states</BenchAnchor>
       <BenchAnchor href="?preview=mcp-day-view">Cadence day view (MCP Apps)</BenchAnchor>
+      <BenchAnchor href="?preview=mcp-candidates">MCP Apps candidate mocks (388)</BenchAnchor>
       <BenchAnchor href="?preview=settings-regroup">Settings regroup proposal</BenchAnchor>
       <BenchAnchor href="?preview=ai-features">AI features question and Settings (advisor 4F)</BenchAnchor>
     </nav>

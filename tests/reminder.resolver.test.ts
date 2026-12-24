@@ -203,6 +203,15 @@ describe("resolveReminderDeliveryReconciliation", () => {
             status: "pending",
             processingStartedAt: "2026-06-08T14:30:01Z",
           },
+          {
+            id: "claimed-cancelled",
+            userId: "user-1",
+            occurrenceId: "occurrence-1",
+            channel: "email",
+            scheduledSendAt: expected.scheduledSendAt,
+            status: "cancelled",
+            processingStartedAt: "2026-06-08T12:00:01Z",
+          },
         ],
       }),
     ).toEqual({ create: [], reactivateIds: [], cancelIds: [] });

@@ -32,7 +32,7 @@ describe("web push VAPID subject", () => {
     const sendBrowserPush = createWebPushReminderSender();
 
     await sendBrowserPush({
-      endpoint: "https://push.example.com/subscription/1",
+      endpoint: "https://fcm.googleapis.com/fcm/send/subscription-1",
       p256dh: "test-p256dh",
       auth: "test-auth",
       payload: { title: "Test reminder", body: "Test body", tag: "test-reminder", url: "/timeline" },

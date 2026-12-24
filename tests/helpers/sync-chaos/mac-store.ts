@@ -22,7 +22,7 @@ export type NativeFault = {
 const ACCOUNT_COMMANDS = new Set([
   "auth_account_metadata", "auth_record_account_metadata", "auth_read_day_note_checkpoints",
   "auth_stage_day_note_checkpoint", "auth_begin_first_link", "auth_first_link_baseline",
-  "auth_account_sync_context", "auth_complete_account_sync",
+  "auth_account_sync_context", "auth_complete_account_sync", "auth_finish_sync_journal",
   // Ticket 414: the durable sync journal and the Occurrence command ledger.
   "auth_write_sync_journal", "auth_read_sync_journal", "auth_clear_sync_journal",
   "occurrence_command_read", "occurrence_command_record",

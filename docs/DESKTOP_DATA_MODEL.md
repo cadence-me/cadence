@@ -545,7 +545,7 @@ same native boundary. It accepts a temporary database path only and is excluded
 from normal builds. It does not expose a SQL operation. A line of the form
 `{"nativeCommand": "auth_…", "args": {…}}` runs one of the account commands the
 app registers as separate Tauri commands (account metadata, day-note checkpoints,
-first link, sync context and `auth_complete_account_sync`) through the same Rust
+first link, sync context, `auth_finish_sync_journal` and `auth_complete_account_sync`) through the same Rust
 functions, without the Keychain, so the multi-device sync simulator
 (`tests/sync-chaos.sim.test.ts`, Ticket 395) can link and synchronize two real
 stores.
@@ -1153,26 +1153,31 @@ questions sorts by code point instead of the host locale (the key is only compar
 equality, so the same questions still match).
 
 **The two-commit sync journal.** A sync commits twice, to the account
-(`apply_account_sync_plan`) and to this Mac (`applyAccountSync`). Before the hosted call the
-runtime writes one journal entry (`SyncJournalEntry`): the account and profile, the
-idempotency key, the merged fingerprint, the saved baseline it started from, the outbox
-high-water, both stores' writes, the merged rows, this Mac's planning-time version of each row
-it writes, the day-note checkpoint keys and whether it is a first link. Once this Mac records
-the result (`auth_complete_account_sync`) the entry is cleared. A day-note plan writes no entry;
-it keeps its persisted checkpoint. The next sync recovers an entry first:
+(`apply_account_sync_plan`) and to this Mac (`auth_finish_sync_journal` for full rounds). While the pure resolver
+keeps its deterministic `plan.idempotencyKey`, each full-sync hosted apply (automatic full
+rounds, reviewed conflict answers, first link, and day-note checkpoints; Ticket 428) derives a
+per-attempt 64-hex idempotency key from `plan.idempotencyKey` and `CryptoPort.randomId()` and
+persists it before the hosted call, so repeated transitions back to an earlier state never
+collide with a permanent historical receipt in `account_sync_apply_receipts`. Before the hosted
+call the runtime writes one journal entry (`SyncJournalEntry`): the account and profile, the
+attempt's idempotency key, the merged fingerprint, the saved baseline it started from, the
+outbox high-water, both stores' writes, the merged rows, this Mac's planning-time version of
+each row it writes, the day-note checkpoint keys and whether it is a first link. A definite
+hosted refusal (a server-returned error code whose transaction rolled back) clears that
+attempt's journal entry at once. A successful local finish clears that attempt's entry in
+the same commit. A day-note plan keeps its own checkpoint under the per-attempt key and
+writes no journal entry. The next sync recovers an entry first:
 
 1. The account's receipt for the idempotency key decides. No receipt, or another result
    fingerprint: the plan never committed; the entry is discarded and the sync plans afresh.
-2. A matching receipt with a durable journal: the runtime finishes the local apply from the
-   entry (the writes still carry their expected rows, so the store refuses them if a row
-   changed since) and records the merged rows as the baseline, under the saved-baseline CAS.
-   When the store refuses the writes, which happens when the person edited a row the plan
-   writes, or when the writes had already committed before a crash, the runtime records
-   Ticket 406's lost-reply baseline instead (the merged rows, with this Mac's version of the
-   rows still to write); the next plan then brings those rows in, or finds them equal, and
-   nothing is written twice. An entry whose link or baseline moved on is discarded without
-   writing. A first-link entry is cleared once the first link commits, and is never replayed
-   (the first-link retry owns it).
+2. With a matching receipt and a durable journal, the runtime finishes the local writes
+   and records the merged baseline together (Ticket 430). If a write target changed after
+   planning, SQLite rolls back the whole finish. Only that expected-row refusal permits
+   Ticket 406's lost-reply baseline. It retains the planning-time local values for unwritten
+   targets so the next plan can surface conflicting edits. A storage, lock or constraint
+   error leaves the baseline and entry intact for retry. When the baseline is stale, recovery
+   clears only the matching entry and returns false. First-link retries own their separate guarded
+   commit. Recovery never replays a first-link entry.
 3. A matching receipt without a durable journal: Ticket 406's rule, unchanged.
 
 Crash points, each tested through the ports (`tests/local-runtime-sync-journal.test.ts`):
@@ -1184,8 +1189,8 @@ sync with every write applied once.
 schema 34, `account_sync_journal`), and the Mac's journal is durable (`durable: true`, over
 `auth_write_sync_journal`, `auth_read_sync_journal` and `auth_clear_sync_journal`): quitting
 Cadence or a crash between the hosted commit and the local record keeps the entry, and the next
-sync finishes the local apply from it (rule 2). `auth_complete_account_sync` deletes the entry in
-the transaction that records the result, and both Disconnect paths delete it, so an account
+sync finishes the local apply from it (rule 2). Both completion commands delete only the
+matching entry. Both Disconnect paths delete the profile's entry, so an account
 deleted elsewhere (which runs "Disconnect, keep local copy") leaves none behind. Before Ticket 414
 the journal lived in memory per account client (`durable: false`, Ticket 406's rule), and
 quitting forgot it. The crash points above are also tested against the real store
@@ -1236,13 +1241,10 @@ store differs from the plan below:
 - "Disconnect, keep local copy" deletes the journal entry and keeps the command ledger, which
   belongs to the kept local data as the outbox does; removing the account data removes both
   with the profile (the cascade).
-- `auth_finish_sync_journal` is not built. Recovery is already crash-safe without it: a crash
-  after the local apply committed and before the result was recorded leaves the entry; the
-  replayed writes are then refused (their expected rows changed), the lost-reply baseline is
-  recorded, and the next plan finds those rows equal, so nothing is written twice or lost (the
-  contract-binary run tests that crash point). The optional command would only record the
-  merged baseline in that window instead of the lost-reply one.
-
+- Ticket 430 closes the crash window between applying a downloaded row and recording its
+  baseline. A crash before commit leaves both unchanged. After commit, a lost IPC reply
+  leaves no entry for that attempt. If the person changes Beta back to Alpha, the next
+  sync compares Alpha with the committed Beta baseline and sends the edit to the account.
 
 1. Table `account_sync_journal` (one row per profile):
    `local_profile_id TEXT PRIMARY KEY REFERENCES profiles(id) ON DELETE CASCADE`,
@@ -1257,21 +1259,19 @@ store differs from the plan below:
    - `auth_read_sync_journal {}` → `SyncJournalEntry | null`.
    - `auth_clear_sync_journal { idempotencyKey: string }` → `null`. Deletes the row only when
      it holds that key.
-   - `auth_complete_account_sync` gains, in its existing transaction, `DELETE FROM
-     account_sync_journal WHERE local_profile_id=?1` (so recording a result and clearing its
-     entry are one commit), and `disconnect_keep_local_copy` / the remove path delete the row.
-   - Optional, to close the last window: `auth_finish_sync_journal { idempotencyKey,
-     writes, baselineFingerprint, baselineJson, outboxHighWater, completedAt }` applies the
-     writes (the `applyAccountSync` validation), records the baseline under the CAS and deletes
-     the row in one transaction; the runtime would then call it instead of `applyAccountSync`
-     plus `auth_complete_account_sync` during recovery.
-   The Mac adapter (`macAccountStore` in `apps/desktop/src/account/account-sync.ts`) then
-   returns a journal with `durable: true` over these commands, and the simulator's
-   `MacStore.ACCOUNT_COMMANDS` lists them. Tests to switch from the in-memory adapter:
-   `tests/local-runtime-sync-journal.test.ts` gains a run against the contract binary; the
-   B24 case in `tests/desktop-sync-loop.test.ts` ("forgets the plan ... after a restart")
-   becomes "recovers after a restart"; Rust tests for write/read/clear, the clearing inside
-   `complete_account_sync`, and the cascade on disconnect.
+   - `auth_finish_sync_journal` accepts `profileId`, `localWrites` and the completion fields
+     in `FinishAccountSyncInput`. The Mac calls it for automatic full rounds, reviewed
+     answers and durable full recovery. One `IMMEDIATE` transaction checks the linked
+     account and `expectedBaselineFingerprint`, validates ownership and applies the same
+     expected-row checks as `applyAccountSync`. It records the baseline, marks the outbox
+     through `outboxHighWater`, removes settled tombstones, clears observed day-note
+     checkpoints and deletes the matching journal entry. A failure rolls back every step.
+     Full replies include the contract 15 baseline rows and cursor when available. Journal
+     recovery lacks the read mark and cursor, so it saves the JSON baseline and forces
+     a fresh full read. SQLite stays at schema 35.
+   - `auth_complete_account_sync` records a baseline without applying local writes.
+     Both commands delete the journal row only where `local_profile_id` and
+     `idempotency_key` match the completed attempt. A replacement entry survives.
 2. Command replay by id: a table that keeps the runtime's own `OccurrenceCommandRecord`.
    The outbox cannot serve: its `request_json` is the store-level payload (it carries `now`, a
    random event id and the `mutationId`), not the command-level request the fingerprint is
@@ -1388,7 +1388,7 @@ one of its triggers after all migrations.
 `readImportSnapshot` returns it as `logMark`, read with the rows. Every transaction that sets a
 new baseline compacts:
 
-- a full round (`auth_complete_account_sync` with rows) and the first-link commit delete the
+- a full round (`auth_finish_sync_journal` with rows) and the first-link commit delete the
   entries with `seq <= logMark`;
 - a delta round deletes the entries with `seq <= logMark` only for keys in `workingKeys`;
   every other entry stays (keys outside the working set, local trigger side effects);
@@ -1401,7 +1401,7 @@ Each of these refuses a `logMark` above the log's current mark, which would dele
 planner never read. A delta round and `auth_advance_sync_cursor` refuse a new cursor from
 another epoch or with a lower `seq` than the expected one; either means a full round.
 
-A completion without rows (today's runtime) keeps `baseline_json`, and deletes the baseline
+A completion without rows (full journal recovery) keeps `baseline_json`, and deletes the baseline
 rows, the digest, the cursor and the whole log: the next round is full anyway, and the log
 does not grow while no runtime reads it.
 
@@ -1426,7 +1426,7 @@ does not grow while no runtime reads it.
 | `auth_append_sync_log` | `keys, auditedAt` | `null`; one entry per key, and `audit_checked_at` |
 | `auth_record_sync_check` | `forceFull?, digestCheckedAt?` | `null`; sets `force_full` (never clears it) and `digest_checked_at` |
 
-`auth_complete_account_sync` and `applyFirstLinkAccountSync` take `logMark`, `rowHashes` (one
+`auth_finish_sync_journal`, `auth_complete_account_sync` and `applyFirstLinkAccountSync` take `logMark`, `rowHashes` (one
 per entity of `baselineJson`, in its order) and an optional `cursor`, all or none: with them
 they replace the baseline rows, set `baseline_json = NULL`, the digest, the cursor,
 `full_round_at`, `delta_rounds = 0` and `force_full = 0`, then compact. A local BehaviorLog

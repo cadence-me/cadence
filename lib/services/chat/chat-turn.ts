@@ -298,7 +298,8 @@ export async function runChatTurn(input: ChatTurnInput): Promise<ChatTurnResult>
       if (runNow) writeAttempted = true;
       const facts = await readWriteFacts(write, (readName, readArgs) => run(readName, readArgs, false));
       if (!runNow) {
-        pending.push({ call: write, item: { text: describePendingWrite(write, facts), kind: outcomeKind(write.name) }, guard: guardFrom(facts, write) });
+        pending.push({ call: write, item: { text: describePendingWrite(write, facts), kind: outcomeKind(write.name) }, guard: guardFrom(facts, write),
+          ...(write.name === "update_occurrence_note" && facts.occurrence ? { previousNote: typeof facts.occurrence.note === "string" ? facts.occurrence.note : "" } : {}) });
         answer(WAITING);
         continue;
       }

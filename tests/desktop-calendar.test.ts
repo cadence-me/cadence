@@ -104,6 +104,92 @@ describe("desktop Calendar coordinator", () => {
     expect(() => assertSnapshotMatches(current, { ...request, accountId: "account-b" })).toThrow("account");
     expect(() => assertSnapshotMatches(current, { ...request, endLocalDate: "2026-09-19" })).toThrow("range");
   });
+
+  it("does not poison a post-clear refresh with a pre-clear in-flight promise or delete the new entry (Ticket 432)", async () => {
+    let releaseFirst!: (value: ExternalEventSnapshotV1) => void;
+    let releaseSecond!: (value: ExternalEventSnapshotV1) => void;
+    const events = vi.fn<() => Promise<ExternalEventSnapshotV1>>()
+      .mockImplementationOnce(() => new Promise((resolve) => { releaseFirst = resolve; }))
+      .mockImplementationOnce(() => new Promise((resolve) => { releaseSecond = resolve; }));
+    const cache = fakeCache(null);
+    const coordinator = new DesktopCalendarCoordinator({ events }, cache);
+
+    const first = coordinator.refresh(request, "visible");
+    await vi.waitFor(() => expect(events).toHaveBeenCalledTimes(1));
+    await coordinator.clear();
+    const second = coordinator.refresh(request, "visible");
+    await vi.waitFor(() => expect(events).toHaveBeenCalledTimes(2));
+
+    // Pre-clear promise settling must not clear or poison the post-clear refresh.
+    releaseFirst(snapshot());
+    await expect(first).resolves.toEqual({ snapshot: null, source: "none", stale: true, refreshError: "cleared" });
+
+    // A third concurrent refresh coalesces onto `second`, proving `first`'s finally did not delete `second`.
+    const third = coordinator.refresh(request, "visible");
+    releaseSecond(snapshot({ fetchedAt: "2026-09-16T12:05:00Z" }));
+    await expect(Promise.all([second, third])).resolves.toEqual([
+      expect.objectContaining({ source: "network", refreshError: null }),
+      expect.objectContaining({ source: "network", refreshError: null }),
+    ]);
+    expect(events).toHaveBeenCalledTimes(2);
+  });
+
+  it("upgrades an in-flight cache-read refresh when a manual refresh overlaps, with a single native begin (Ticket 432)", async () => {
+    const fresh = snapshot({ fetchedAt: "2026-09-16T12:00:00Z" });
+    let releaseRead!: (value: ExternalEventSnapshotV1 | null) => void;
+    const cache = fakeCache(fresh);
+    cache.read.mockImplementationOnce(() => new Promise((resolve) => { releaseRead = resolve; }));
+    const events = vi.fn(async () => snapshot({ fetchedAt: "2026-09-16T12:02:00Z" }));
+    const coordinator = new DesktopCalendarCoordinator({ events }, cache);
+    const now = Date.parse("2026-09-16T12:02:00Z");
+
+    const visible = coordinator.refresh(request, "visible", now);
+    const manual = coordinator.refresh(request, "manual", now);
+    releaseRead(fresh);
+
+    const [visibleResult, manualResult] = await Promise.all([visible, manual]);
+    expect(visibleResult).toMatchObject({ source: "network", stale: false, refreshError: null });
+    expect(manualResult).toMatchObject({ source: "network", stale: false, refreshError: null });
+    expect(cache.begin).toHaveBeenCalledTimes(1);
+    expect(events).toHaveBeenCalledTimes(1);
+  });
+
+  it("fences post-begin network calls and read() against clear(), and prevents stale cache clears on validation failure (Ticket 432)", async () => {
+    let releaseBegin!: () => void;
+    const cache = fakeCache(null);
+    cache.begin.mockImplementationOnce(() => new Promise<undefined>((resolve) => { releaseBegin = () => resolve(undefined); }));
+    const events = vi.fn(async () => snapshot());
+    const coordinator = new DesktopCalendarCoordinator({ events }, cache);
+
+    const pending = coordinator.refresh(request, "manual");
+    await vi.waitFor(() => expect(cache.begin).toHaveBeenCalledOnce());
+    await coordinator.clear();
+    releaseBegin();
+    await expect(pending).resolves.toEqual({ snapshot: null, source: "none", stale: true, refreshError: "cleared" });
+    expect(events).not.toHaveBeenCalled();
+
+    // read() returns cleared if clear() ran while reading cache.
+    let releaseRead!: (value: ExternalEventSnapshotV1 | null) => void;
+    cache.read.mockImplementationOnce(() => new Promise((resolve) => { releaseRead = resolve; }));
+    const pendingRead = coordinator.read(request);
+    await coordinator.clear();
+    releaseRead(snapshot());
+    await expect(pendingRead).resolves.toEqual({ snapshot: null, source: "none", stale: true, refreshError: "cleared" });
+
+    // DesktopCalendarCache does not wipe a newer cache when a stale read fails validation after clear().
+    let releaseRawRead!: (value: string | null) => void;
+    const calls: string[] = [];
+    const nativeCache = new DesktopCalendarCache(async <T,>(command: string) => {
+      calls.push(command);
+      if (command === "calendar_cache_read") return new Promise<T>((resolve) => { releaseRawRead = resolve as (value: string | null) => void; });
+      return null as T;
+    });
+    const staleRead = nativeCache.read(request);
+    await nativeCache.clear();
+    releaseRawRead("{not-json");
+    await expect(staleRead).rejects.toThrow();
+    expect(calls.filter((name) => name === "calendar_cache_clear")).toHaveLength(1);
+  });
 });
 
 describe("desktop Calendar transport", () => {
@@ -322,6 +408,48 @@ describe("desktop connector caches", () => {
       ["auth_secret_remove", { name: OUTLOOK_ATTEMPT_KEY }],
       ["connector_cache_clear", { provider: null }],
     ]));
+  });
+
+  it("upgrades an in-flight connector cache read when manual or open overlaps, and fences post-begin and stale validation clears (Ticket 432)", async () => {
+    const { cache } = memoryCache();
+    const snapshots = hevySnapshots(cache);
+    const fresh = hevyToday();
+    await snapshots.refresh("account-1", hevyKey, async () => fresh, "manual", now);
+
+    // Overlap a fresh cache read with a manual refresh: must hit the network once with one begin().
+    let releaseRead!: (value: string | null) => void;
+    vi.mocked(cache.read).mockImplementationOnce(() => new Promise((resolve) => { releaseRead = resolve; }));
+    const load = vi.fn(async () => hevyToday({ fetchedAt: "2026-11-01T15:05:00Z" }));
+    const visible = snapshots.refresh("account-1", hevyKey, load, "visible", now);
+    const manual = snapshots.refresh("account-1", hevyKey, load, "manual", now);
+    releaseRead(JSON.stringify(fresh));
+    await expect(Promise.all([visible, manual])).resolves.toEqual([
+      expect.objectContaining({ source: "network", refreshError: null }),
+      expect.objectContaining({ source: "network", refreshError: null }),
+    ]);
+    expect(load).toHaveBeenCalledTimes(1);
+    expect(cache.begin).toHaveBeenCalledTimes(2);
+
+    // Clear during begin() must fence load() so no stale network request launches.
+    let releaseBegin!: () => void;
+    vi.mocked(cache.begin).mockImplementationOnce(() => new Promise<void>((resolve) => { releaseBegin = resolve; }));
+    const blockedLoad = vi.fn(async () => hevyToday());
+    const pending = snapshots.refresh("account-1", hevyKey, blockedLoad, "open", now);
+    await vi.waitFor(() => expect(cache.begin).toHaveBeenCalledTimes(3));
+    await snapshots.clear();
+    releaseBegin();
+    await expect(pending).resolves.toEqual({ snapshot: null, source: "none", stale: true, refreshError: "cleared" });
+    expect(blockedLoad).not.toHaveBeenCalled();
+
+    // A stale read that fails validation after clear() must not call cache.clear() again.
+    let releaseStaleRead!: (value: string | null) => void;
+    vi.mocked(cache.read).mockImplementationOnce(() => new Promise((resolve) => { releaseStaleRead = resolve; }));
+    const staleRefresh = snapshots.refresh("account-1", hevyKey, async () => hevyToday(), "visible", now);
+    await snapshots.clear();
+    const clearsAfterClear = cache.cleared.length;
+    releaseStaleRead("{invalid-json");
+    await expect(staleRefresh).resolves.toEqual({ snapshot: null, source: "none", stale: true, refreshError: "cleared" });
+    expect(cache.cleared.length).toBe(clearsAfterClear);
   });
 });
 

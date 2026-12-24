@@ -99,17 +99,20 @@ export function createDesktopUpdater(transport: DesktopUpdateTransport, dependen
   let restartGuard: RestartGuard | undefined;
   let interval: ReturnType<typeof setInterval> | undefined;
   let lifecycleGeneration = 0;
+  let stopped = false;
   let snoozeTimer: ReturnType<typeof setTimeout> | undefined;
   const listeners = new Set<() => void>();
   const publish = (next: DesktopUpdateState) => {
     state = next;
     if (snoozeTimer) clearTimeout(snoozeTimer);
     snoozeTimer = undefined;
-    if (state.snoozed && state.version) {
+    if (!stopped && state.snoozed && state.version) {
       try {
         const until = JSON.parse(read(storage, SNOOZE_KEY) ?? "null")?.until;
         if (typeof until === "number" && Number.isFinite(until)) {
-          snoozeTimer = setTimeout(() => publish({ ...state, snoozed: false }), Math.min(DESKTOP_UPDATE_CHECK_INTERVAL_MS, Math.max(0, until - now())));
+          snoozeTimer = setTimeout(() => {
+            if (!stopped) publish({ ...state, snoozed: false });
+          }, Math.min(DESKTOP_UPDATE_CHECK_INTERVAL_MS, Math.max(0, until - now())));
         }
       } catch { /* A malformed snooze cannot prevent update review. */ }
     }
@@ -227,6 +230,7 @@ export function createDesktopUpdater(transport: DesktopUpdateTransport, dependen
     initialize,
     start() {
       if (startup) return startup;
+      stopped = false;
       const generation = ++lifecycleGeneration;
       startup = (async () => {
         await initialize();
@@ -242,6 +246,7 @@ export function createDesktopUpdater(transport: DesktopUpdateTransport, dependen
       return startup;
     },
     stop() {
+      stopped = true;
       lifecycleGeneration += 1;
       if (interval) clearInterval(interval);
       if (snoozeTimer) clearTimeout(snoozeTimer);

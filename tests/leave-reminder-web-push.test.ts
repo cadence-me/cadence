@@ -180,7 +180,7 @@ describe("web push sender options", () => {
     vi.mocked(webPush.sendNotification).mockResolvedValue({} as never);
   });
 
-  const input = { endpoint: "https://push.example/one", p256dh: "p", auth: "a", payload: { title: "T", body: "B", tag: "t", url: "/timeline" } };
+  const input = { endpoint: "https://fcm.googleapis.com/fcm/send/one", p256dh: "p", auth: "a", payload: { title: "T", body: "B", tag: "t", url: "/timeline" } };
 
   it("keeps Behavior reminders at a 24-hour lifetime and normal urgency", async () => {
     await createWebPushReminderSender()(input);

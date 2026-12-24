@@ -13,7 +13,7 @@ vi.mock("@/lib/db/pushSubscriptions.repo", () => ({ hasActivePushSubscriptionFor
 
 vi.mock("@/lib/db/launchRateLimits.repo", () => ({ consumePushSubscriptionRegistrationRateLimit: vi.fn() }));
 
-const VALID_SUBSCRIPTION = { endpoint: "https://push.example.com/subscription/1", keys: { p256dh: "public-key", auth: "auth-secret" } };
+const VALID_SUBSCRIPTION = { endpoint: "https://fcm.googleapis.com/fcm/send/subscription-1", keys: { p256dh: "public-key", auth: "auth-secret" } };
 
 describe("push subscribe route", () => {
   beforeEach(() => {
@@ -67,7 +67,7 @@ describe("push subscribe route", () => {
     expect(response.status).toBe(200);
     expect(upsertPushSubscription).toHaveBeenCalledWith(supabase, {
       userId: "user-1",
-      endpoint: "https://push.example.com/subscription/1",
+      endpoint: "https://fcm.googleapis.com/fcm/send/subscription-1",
       p256dh: "public-key",
       auth: "auth-secret",
       userAgent: "Test Browser",
@@ -85,7 +85,7 @@ describe("push subscribe route", () => {
     expect(response.status).toBe(200);
     expect(hasActivePushSubscriptionForUser).toHaveBeenCalledWith(supabase, {
       userId: "user-1",
-      endpoint: "https://push.example.com/subscription/1",
+      endpoint: "https://fcm.googleapis.com/fcm/send/subscription-1",
       p256dh: "public-key",
       auth: "auth-secret",
     });

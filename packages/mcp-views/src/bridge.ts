@@ -29,6 +29,14 @@ function applyHostContext(context: McpUiHostContext | undefined): void {
   }
 }
 
+/**
+ * Bounds how long a proxied tool call may stay pending before the view treats it as failed
+ * and re-reads the day. Prevents a host that intercepts HTTP 403 step-up without settling
+ * `tools/call` (Ticket 389, VS Code Copilot) from leaving controls disabled for the SDK's
+ * 60-second default.
+ */
+export const CALL_TOOL_TIMEOUT_MS = 15_000;
+
 export async function connectHostBridge(handlers: HostHandlers): Promise<Bridge> {
   const app = new App({ name: "Cadence day", version: "1.0.0" });
   // Handlers are set before connecting, so the first tool result is not missed.
@@ -39,7 +47,7 @@ export async function connectHostBridge(handlers: HostHandlers): Promise<Bridge>
   await app.connect();
   applyHostContext(app.getHostContext());
   return {
-    callTool: async (name, args) => (await app.callServerTool({ name, arguments: args })) as ToolResult,
+    callTool: async (name, args) => (await app.callServerTool({ name, arguments: args }, { timeout: CALL_TOOL_TIMEOUT_MS })) as ToolResult,
     updateModelContext: async (text) => {
       await app.updateModelContext({ content: [{ type: "text", text }] });
     },

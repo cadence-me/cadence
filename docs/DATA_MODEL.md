@@ -1186,11 +1186,18 @@ must still satisfy the normal idempotence key
 second operational delivery for the same occurrence/channel/send time.
 
 Authenticated owner-scoped writes continue to plan pending deliveries, cancel
-pending deliveries, and reactivate unclaimed cancelled deliveries. A
-before-update guard prevents non-`service_role` callers from moving `sent` or
-`failed` deliveries back to `pending`, or from clearing a non-null
-`processing_started_at`. Server-only reminder processing retains the
-`service_role` exception for provider-result recording and claim maintenance.
+pending deliveries, and reactivate unclaimed cancelled deliveries (both
+`resolveReminderDeliveryReconciliation` and
+`reactivateCancelledReminderDeliveriesById` require
+`processing_started_at IS NULL`). A before-update guard prevents
+non-`service_role` callers from moving `sent` or `failed` deliveries back to
+`pending`, or from clearing a non-null `processing_started_at`. Server-only
+reminder processing retains the `service_role` exception for provider-result
+recording and claim maintenance; worker completions (`markReminderDeliverySent`,
+`markReminderDeliveryFailed`, and `cancelPendingReminderDeliveryById`) fence on
+both `status = 'pending'` and the worker's claimed `processing_started_at`
+token so stale or superseded workers cannot overwrite `sent`, `cancelled`, or
+reclaimed deliveries (Ticket 429).
 
 ### `launch_rate_limits`
 
@@ -3807,12 +3814,16 @@ them; nothing else expires them.
   `archive_behavior`, `restore_behavior`, `opportunity` or `period` (a Period write,
   which has no Undo). `id` is the outcome id the
   client sends to Undo. `undo_plan` holds the exact write that reverses it;
-  `undo_state` is `available`, `undoing`, `done` or `unavailable`.
+  `undo_state` is `available`, `undoing`, `done` or `unavailable`. Each confirmed
+  write saves its action and Undo before the next write runs. Retries use the same
+  action ID and preserve the original Undo plan and any later Undo state.
 - `chat_confirms`: the writes waiting for one Yes. `state` is `pending`,
   `answering`, `accepted`, `declined` or `expired`; `expires_at` is 15 minutes
   after creation (the check allows at most an hour). A newer question in the
   conversation expires pending confirms, and a Yes re-reads every listed record
-  and expires the confirm if its revision changed.
+  and expires the confirm if its revision changed. A pending Occurrence note edit
+  keeps its previous text with the private write so a committed note can recover
+  its Undo if saving the action fails. Older confirms only kept a digest.
 
 Access: RLS on all four; `authenticated` has select, insert and update, no
 delete. The only policy admits the `chat` agent token for its own user

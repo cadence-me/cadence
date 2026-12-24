@@ -82,6 +82,13 @@ describe("the review is planned again (B15)", () => {
     const cleared = loop({ synchronize: [{ state: "conflict", count: 1 }, current], plans: [[]] });
     await expect(runAccountSyncRound(cleared)).resolves.toEqual({ status: current, review: null });
     expect(cleared.synchronize).toHaveBeenCalledTimes(2);
+    // If the conflict clears twice between synchronize and plan, fail retryably instead of opening an empty review (Ticket 431).
+    const clearedTwice = loop({ synchronize: [{ state: "conflict", count: 1 }, { state: "conflict", count: 1 }], plans: [[], []] });
+    await expect(runAccountSyncRound(clearedTwice)).resolves.toEqual({
+      status: { state: "failed", message: "The hosted account changed during synchronization." },
+      review: undefined,
+    });
+    expect(clearedTwice.synchronize).toHaveBeenCalledTimes(2);
   });
 
   it("applies the same answers to the current data when the stale review asked the same questions", async () => {
@@ -172,12 +179,15 @@ describe("a lost apply reply (B24)", () => {
   it("records that baseline once the account's receipt proves the plan committed", async () => {
     const client = account({ result_fingerprint: plan.fingerprints.merged! });
     await lose(client);
+    const attemptKey = journal.entry!.idempotencyKey;
+    expect(attemptKey).toMatch(/^[a-f0-9]{64}$/);
+    expect(attemptKey).not.toBe(plan.idempotencyKey);
     await expect(recoverLostAccountSyncApply(client as unknown as SupabaseClient, () => "2026-12-01T15:01:00Z")).resolves.toBe(true);
     expect(client.eq1).toHaveBeenCalledWith("user_id", "hosted");
-    expect(client.eq2).toHaveBeenCalledWith("idempotency_key", plan.idempotencyKey);
+    expect(client.eq2).toHaveBeenCalledWith("idempotency_key", attemptKey);
     const entities = lostReplyBaseline(plan, local), fingerprint = accountSyncFingerprint({ entities });
     expect(native.invoke).toHaveBeenCalledWith("auth_complete_account_sync", {
-      hostedUserId: "hosted", expectedBaselineFingerprint: "b".repeat(64), idempotencyKey: plan.idempotencyKey, baselineFingerprint: fingerprint,
+      hostedUserId: "hosted", expectedBaselineFingerprint: "b".repeat(64), idempotencyKey: attemptKey, baselineFingerprint: fingerprint,
       baselineJson: JSON.stringify({ schemaVersion: 1, userId: "hosted", fingerprint, entities }), dayNoteCheckpointKeys: [], outboxHighWater: 4, completedAt: "2026-12-01T15:01:00Z" });
     // Forgotten once recorded.
     expect(journal.entry).toBeNull();
@@ -205,13 +215,14 @@ describe("a lost apply reply (B24)", () => {
   it("recovers after a restart: the store kept the entry, so the receipt is read and the baseline recorded", async () => {
     const lost = account({ result_fingerprint: plan.fingerprints.merged! });
     await lose(lost);
+    const attemptKey = journal.entry!.idempotencyKey;
     // Quitting Cadence: a new account client, and the app's own forget leaves the stored entry alone.
     forgetPendingAccountSyncApply(lost as unknown as SupabaseClient);
     const restarted = account({ result_fingerprint: plan.fingerprints.merged! });
     await expect(recoverLostAccountSyncApply(restarted as unknown as SupabaseClient, () => "2026-12-01T15:01:00Z")).resolves.toBe(true);
-    expect(restarted.eq2).toHaveBeenCalledWith("idempotency_key", plan.idempotencyKey);
+    expect(restarted.eq2).toHaveBeenCalledWith("idempotency_key", attemptKey);
     const entities = lostReplyBaseline(plan, local), fingerprint = accountSyncFingerprint({ entities });
-    expect(completions()).toEqual([["auth_complete_account_sync", expect.objectContaining({ idempotencyKey: plan.idempotencyKey, baselineFingerprint: fingerprint, completedAt: "2026-12-01T15:01:00Z" })]]);
+    expect(completions()).toEqual([["auth_complete_account_sync", expect.objectContaining({ idempotencyKey: attemptKey, baselineFingerprint: fingerprint, completedAt: "2026-12-01T15:01:00Z" })]]);
     expect(journal.entry).toBeNull();
     await expect(recoverLostAccountSyncApply(restarted as unknown as SupabaseClient)).resolves.toBe(false);
   });

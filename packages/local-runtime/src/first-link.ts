@@ -252,16 +252,17 @@ async function applyFirstLinkPlan(ports: FirstLinkPorts, profileId: string, inpu
   const completedAt = instantNow(ports);
   if (guard.choice === "ignore" && plan.hostedWrites.length) throw new Error("Ignore cannot write hosted account data.");
   const applyHosted = guard.choice === "ignore"
-    ? async (): Promise<Pick<HostedApplyResult, "fingerprint" | "cursor"> & { snapshot: unknown }> => ({ fingerprint: inputs.hostedFingerprint, snapshot: inputs.hosted, cursor: inputs.hostedCursor })
+    ? async (): Promise<Pick<HostedApplyResult, "idempotencyKey" | "fingerprint" | "cursor"> & { snapshot: unknown }> =>
+      ({ idempotencyKey: plan.idempotencyKey!, fingerprint: inputs.hostedFingerprint, snapshot: inputs.hosted, cursor: inputs.hostedCursor })
     : () => applyHostedAccountSync(ports, inputs, plan, ports.clock.now(), { profileId, firstLink: true });
   return applyVerifiedFirstLinkPlan(plan.fingerprints.merged, applyHosted, async (applied) => {
     const baseline = normalizeAccountSyncBaseline(applied.snapshot as AccountSyncSnapshot | PortabilitySnapshot);
-    await ports.firstLinkStore.applyFirstLinkAccountSync({ profileId, ...guard, idempotencyKey: plan.idempotencyKey!, baselineFingerprint: accountSyncBaselineFingerprint(baseline),
+    await ports.firstLinkStore.applyFirstLinkAccountSync({ profileId, ...guard, idempotencyKey: applied.idempotencyKey, baselineFingerprint: accountSyncBaselineFingerprint(baseline),
       baselineJson: canonicalJson(baseline), dayNoteCheckpointKeys: inputs.dayNoteCheckpointKeys ?? [], completedAt, writes: [...plan.localWrites],
       ...syncBaselineRows(inputs.logMark, baseline, applied.cursor) });
     // The first link recorded its result: a durable journal entry is done (Ticket 408). An
     // in-memory one stays until the next sync, as Ticket 406's remembered plan did.
-    if (plan.idempotencyKey && ports.store.journal.durable) await ports.store.journal.clear(plan.idempotencyKey);
+    if (ports.store.journal.durable) await ports.store.journal.clear(applied.idempotencyKey);
   });
 }
 

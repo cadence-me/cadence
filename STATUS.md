@@ -52,7 +52,7 @@ Check the cited entry before acting on a row.
 | Ticket 392 | In review (PR #487) | Owner decides the merge | TICKETS |
 | Ticket 390 | Complete | Dependency audit fixes verified | TICKETS |
 | Tickets 383–386: alongside follow-ups after the audit (D37) | 383 (web + Mac, SQLite schema 30, account sync contract 11), 384, 385 (`do-it-during-something-else` reviewed and active, 2026-11-28) and 386 complete in PR #407; hosted migrations `20261126200000`–`20261126260000` pushed November 28, 2026; PR #407 merged November 28, 2026 | Finish Ticket 365 acceptance | TICKETS, Tickets 383–386; DECISIONS, 2026-11-25 (D37) |
-| Tickets 375–382, 388, 389: MCP Apps (D36, D38) | 375, 376, 377, 379 and 381 complete; all behind `CADENCE_MCP_APPS`, off in production. 378 (acceptance) `in_progress`: Claude web, ChatGPT web, VS Code Copilot and Claude on iPhone render the day view and write from it; Gemini shows text only; Claude Desktop renders no view. 380 (listing preparation) `in_progress`. 388 (view discovery) and 389 (day view polish) not started. 382 (later views) waits for 388 | Order under D38: 388 and 389 in parallel; then the views 388 marks "before submission"; then 378's final run on every required host, now including ChatGPT desktop, ending on a preview; then 380 screenshots. Production flag, listings and public copy wait for the marketing site overhaul (Ticket 246) and the owner's instruction | TICKETS, Tickets 375–382, 388, 389; `docs/qa/2026-11-28-mcp-apps-claude-chatgpt.md`; `docs/plans/2026-11-25-mcp-apps-expansion.md`; DECISIONS, 2026-11-25 (D36) and 2026-11-28 (D38) |
+| Tickets 375–382, 388, 389, 434–437: MCP Apps (D36, D38, D44) | 375–377, 379, 381, 388 complete; behind `CADENCE_MCP_APPS` (off in prod). 389 `in_progress`: PR #562 + D44 Cadence grammar in `day.css`, awaiting host check. 388 split 434–437 + `/design-system?preview=mcp-candidates`; 382 holds #5–9. 378 (adds ChatGPT/Gemini Mobile) & 380 `in_progress` | Build 434–437; confirm 389 & 434–437 in 378 (preview); capture 380 screenshots. Prod flag & submissions wait for Ticket 246 + owner | TICKETS 375–382, 388–389, 434–437; `docs/qa/2026-12-21-mcp-apps-view-discovery.md`; DECISIONS D36, D38, D44 |
 | Tickets 367–374: Periods, and day notes and Periods in the Daily Brief (D35) | 367–373 complete and live on web November 26, 2026; hosted migrations `20261126130000`, `20261126135000` and `20261126140000` pushed; 374 (Mac) `in_progress` since November 28, 2026 | Chat writes Periods since PR #423 (owner's yes, November 26; hosted migration `20261126150000` pushed). 374: implemented in two pull requests (store and sync at contract 12 and SQLite 0031; screens, export, import and restore). Hosted migration `20261128120000` pushed November 28, 2026. Remaining: a dev-signed installed check and a Mac release on the owner's instruction. Not yet done: a look at `/timeline` and `/behaviors` in a browser against a database, a live MCP client run, a live brief | TICKETS, Tickets 367–374; `docs/plans/2026-11-25-periods.md`; STATUS, "Periods: Tickets 367–373 — November 26, 2026" |
 | Ticket 366: tracked time decides a Behavior's length from 3 tracked completions (D34) | Merged November 25, 2026 (PR #403); the Timeline row checked on production web November 26 as test account A | Installed Mac check with the next Mac release | TICKETS, Ticket 366; DECISIONS, 2026-11-25 (D34) |
 | Ticket 387: the advisor compares tracked time with the intended duration | Not started; coach tips already compare for "longer" | Owner decides the three open decisions in the ticket | TICKETS, Ticket 387 |
@@ -82,7 +82,7 @@ Check the cited entry before acting on a row.
 | Travel revamp Tickets 260–283 | Merged as PRs #189–#194 and #196, November 5–7, 2026; live on web; Mac parts released in 0.1.9; hosted equals git, so the 275–277 migrations are applied; TICKETS reconciled November 11, 2026 | Release acceptance continues under Tickets 165, 284 and 285; production setting of `CADENCE_LEAVE_REMINDER_JOB` not checked | TICKETS, Tickets 260–283; STATUS, "Ledger cleanup — November 11, 2026" |
 | Ticket 165: travel release acceptance | In progress | Denied state; installed Open Location Services and Check again; installed status-only permission regression. Directions matrix: web rows in Ticket 284, installed Mac row in Ticket 285 | TICKETS, Ticket 165; STATUS, Ticket 284 and Ticket 285 entries (November 6–7) |
 | Ticket 187 / Calendar MCP migration (PR #398) | Live on web (`cadence-lo22vs16w`, November 25, 2026): `calendarmcp.googleapis.com` + Model Armor `INSPECT_AND_BLOCK` + `P-090` Privacy live; Phase 0 live wire check passed (`docs/qa/2026-11-25-google-calendar-mcp-spike.md`) | Google sensitive-scope verification (Ticket 245) held until the pre-beta marketing site overhaul (`P-048` / Ticket 246) ships (submit before Feb 1, 2027); Mac `0.1.17` publication | TICKETS, Tickets 187 & 245; `docs/qa/2026-11-25-google-calendar-mcp-spike.md` |
-| Launch narrative follow-ups (D30, Ticket 327 complete) | `docs/NARRATIVE.md` accepted November 13; positioning is "behavioral remodeling assistant"; no public copy changed | Owner decides the beta audience from the Ticket 328 report and approves interviews; the pre-beta marketing site overhaul (`P-048`), listings, visual identity and the social system each need a ticket; claims table not checked against production. **Reminder:** once the marketing site overhaul deploys, return to Ticket 245 to re-record the demo video & submit `cadence-calendar-agent-prod` before Feb 1, 2027 | TICKETS, Tickets 327 & 245; DECISIONS, 2026-11-13 (D30); P-048, P-090 |
+| Launch narrative (D30, D41; 327, 328 done; 415, 246 in review) | NARRATIVE revised Dec 17 (D41); site rewrite PR #556 in review, claims checked against production Dec 19 | Merge #546 then #556 and deploy. **Then Ticket 245:** re-record the demo video and submit `cadence-calendar-agent-prod` before Feb 1, 2027 | NARRATIVE; D41; P-048, P-108; Tickets 245, 246 |
 | Tickets 245–246: messaging track | Filed October 27; not development tickets | 245: Google verification submission (`cadence-calendar-agent-prod`, `P-090` Privacy live, dry-run video verified Nov 25; **held until pre-beta marketing site overhaul (`P-048` / Ticket 246) ships — re-record & submit before Feb 1, 2027**). 246: pre-launch messaging pass | TICKETS, Tickets 245–246; P-048, P-090; `docs/qa/2026-11-25-google-calendar-mcp-spike.md` |
 | Ticket 212: home and travel in onboarding | Live on web since October 24 | Authenticated browser QA of the setup row against a real routing report; installed desktop QA | TICKETS, Ticket 212 |
 | Ticket 216: completion place labels | Live on web since October 24 | iPhone Safari re-prompt check; installed signed-desktop CoreLocation acceptance; `P-001` | TICKETS, Ticket 216 |
@@ -106,6 +106,46 @@ Check the cited entry before acting on a row.
 
 ## Recent entries
 
+## Ticket 430 complete in source: Atomic full-sync local finish — December 23, 2026
+
+Mac full sync now commits local writes, baseline metadata and matching journal cleanup together.
+The shared runtime preserves pending work on storage failures and surfaces conflicting edits after a crash.
+The changes live in `crates/cadence-local-store/src/account.rs` and `packages/local-runtime/src/account-sync.ts`.
+`npm run core:check`, `npm run desktop:native:test`, `npm run desktop:contract:test` and `npm run verify` passed.
+The contract suite skipped the optional private database test.
+
+## Ticket 433 complete in source: Hardening bundle for occurrence command ledger, user read cache, and desktop updater — December 23, 2026
+
+Stored `{ operation, requestFingerprint, promise }` in `packages/core/src/services/occurrence.service.ts` `inFlight` to reject mismatched concurrent `commandId` reuse immediately with `command_reused`, guarded `cache.delete`/`pruneCache`/write in `lib/cache/user-read-cache.ts` with `cache.get(key) === slot`, and guarded `snoozeTimer` scheduling in `apps/desktop/src/desktop-updater.ts` against stopped state. Verified with `npm run core:check` and `npm run verify`.
+
+## Ticket 432 complete in source: Harden desktop calendar and connector refresh coordination — December 23, 2026
+
+Cleared `running` on `clear()`, identity-checked `.finally()`, guarded `read()`, upgraded overlapping `manual`/`open` cache-read refreshes in place without competing native `begin` calls, added post-`begin` epoch checks, and fenced stale validation cache clears across `apps/desktop/src/calendar/coordinator.ts`, `connector-coordinator.ts`, and `cache.ts`. Verified with `npm run verify`.
+
+## Ticket 431 complete in source: Harden SyncCoordinator lifecycle and sync-loop empty-review fallback — December 23, 2026
+
+Added `sessionGeneration` fencing on `stop()`, preserved underlying-operation serialization across `stop()`, drained waiters on stop/suppressed follow-ups, guarded `answer()` re-entrancy and post-round review revalidation in `packages/local-runtime/src/sync-coordinator.ts`, wired manual Disconnect and sync-request cleanup in `apps/desktop/src/product.tsx`, and replaced `runAccountSyncRound`'s empty-review fallback with a retryable failure in `packages/local-runtime/src/sync-loop.ts`. Verified with `npm run core:check` and `npm run verify`.
+
+## Ticket 429 complete in source: Fence reminder worker completions on status and claim token — December 23, 2026
+
+Fenced `markReminderDeliverySent`, `markReminderDeliveryFailed`, and `cancelPendingReminderDeliveryById` on `status = 'pending'` and the claimed `processing_started_at` token across email and browser push workers (`lib/db/reminderDeliveries.repo.ts`, `lib/services/reminder.service.ts`), aligned unclaimed-only reactivation in `packages/core/src/resolvers/reminder.resolver.ts` and `reactivateCancelledReminderDeliveriesById`, and updated `docs/DATA_MODEL.md`. Verified with `npm run verify`.
+
+## Ticket 428 complete in source: Full-sync per-attempt idempotency key and receipt recovery — December 23, 2026
+
+Minted per-attempt 64-hex full-sync idempotency keys via `CryptoPort.randomId()` inside `applyHostedAccountSync` (persisted in the sync journal and staged day-note checkpoints, passed to completion/first-link, and cleared immediately on definite hosted refusals) across `packages/local-runtime/src/account-sync.ts`, `sync-journal.ts`, `first-link.ts`, and `account-sync-delta.ts`, with no SQL migration and updated `docs/DESKTOP_DATA_MODEL.md`. Verified with `npm run core:check` and `npm run verify`.
+
+## Ticket 426 complete: Harden auth-failure rate-limit IPs and Web Push endpoints — December 22, 2026
+
+Stopped trusting spoofable `CF-Connecting-IP` by default in `getClientIp()`, bounded `InMemoryRateLimiter.buckets`, and enforced a browser push host allowlist at registration and dispatch. Verified with `npm run verify -- --fast`.
+
+## Ticket 423 complete: PR #473 non-migration fixes — December 21, 2026
+
+Ported 5 fixes (PR #563): Chat cache/confirm, Hevy backfill/inactivity, Brief recovery. PR #564 holds migrations. `verify --fast` ok.
+
+## Ticket 389 in progress (complete in source): Day view polish — December 21, 2026
+
+Added `day-view.note-saved` inline after Save note, `Edit note` label on rows with a saved note, and a 15s `callServerTool` timeout + read-only fallback (`packages/mcp-views`, `day-view-html.ts`, `McpDayViewBench.tsx`, `tests/mcp-day-view.dom.test.ts`). Verified with `npm run verify`. Remaining: confirm on Claude web, VS Code Copilot, and one phone host.
+
 ## Ticket 422 complete: Dependabot guardrails, cooldown, and non-major auto-merge — December 21, 2026
 
 - Updated `.github/dependabot.yml` with a 7-day cooldown and `ignore` guardrails (`@types/node >= 25.0.0`, `typescript` major, `supabase` major).
@@ -115,11 +155,11 @@ Check the cited entry before acting on a row.
 
 ## Ticket 421 complete: Inline "Saved" note status placement and Readable Ash italic styling — December 20, 2026
 
-Updated `components/notes/NoteEditor.tsx` to place `Saved` / `Saving...` inline beside `Done` on mobile and desktop (`NOTE_ACTION_FOOTER_CLASS`, removing the `flex-col` + `!items-start` gap) in Readable Ash italic (`NOTE_SAVED_STATUS_CLASS`), kept `Done` / `Try again` labels stable while saving so only one `"Saving..."` indicator renders, and kept errors upright Rust Signal (`basis-full`). Cascaded via shared exports (`NoteSavedIndicator`, `NOTE_ACTION_FOOTER_CLASS`, `NOTE_SAVED_STATUS_CLASS`) to Occurrence notes (`components/timeline/OccurrenceNoteForm.tsx`), Day notes (`components/timeline/DayNoteControl.tsx`), Period notes (`components/periods/PeriodEditor.tsx`), and archive notes (`components/behaviors/BehaviorList.tsx`) on both web and Mac. Verified with `npm run verify`.
+Updated `components/notes/NoteEditor.tsx` (`NOTE_ACTION_FOOTER_CLASS`, `NOTE_SAVED_STATUS_CLASS`, `NoteSavedIndicator`) so `Saved`/`Saving...` renders inline beside `Done` in Readable Ash italic across Occurrence, Day, Period, and archive notes on web and Mac. Verified with `npm run verify`.
 
 ## Ticket 417 complete in source: Mac Google Calendar "Add Google" parity (D42) — December 19, 2026
 
-Implemented web parity for linked Apple-only and email-only accounts on Cadence for Mac (`apps/desktop/src/account/auth.ts`, `apps/desktop/src/calendar/google-calendar.ts`, `apps/desktop/src/calendar/use-google-calendar.ts`, `apps/desktop/src/product.tsx`, `lib/ui/google-calendar.ts`, `components/settings/GoogleCalendarPanel.tsx`, `components/briefing/DailyBriefSettingsPanel.tsx`, `docs/DESKTOP_BUILD.md`). Kept `googleSignIn: "add_on_web"` on `GET /api/google-calendar/connection` for bearer callers so already-published `0.1.21` Macs stay safe, while builds with `beginAddGoogleSignIn` enable Connect directly, enforce `AUTH-01` (15-minute sign-in freshness, clearing only the local session and opening `#account` for same-account re-authentication when stale) and one Google identity per account, link Google via PKCE (`supabase.auth.linkIdentity`), and refresh the panel with the shared web-parity message. Verified with `npm run verify`. Ships in the next Mac release after `0.1.21`.
+Implemented web parity for linked Apple-only and email-only accounts on Mac (`apps/desktop/src/account/auth.ts`, `google-calendar.ts`, `GoogleCalendarPanel.tsx`, `DailyBriefSettingsPanel.tsx`, `docs/DESKTOP_BUILD.md`), keeping `0.1.21` Macs safe via `googleSignIn: "add_on_web"`, enforcing `AUTH-01` (15-min freshness) and PKCE `linkIdentity`. Verified with `npm run verify`; ships after `0.1.21`.
 
 ## Ticket 420 in progress: pull to refresh moves the page — December 19, 2026
 
@@ -128,48 +168,3 @@ Owner request. The Timeline follows the finger and opens a gap with the gallopin
 ## Ticket 419 in progress: phone top bar with the agent in the centre — December 19, 2026
 
 Owner request. Under 1024px the web and the Mac's narrow window share `components/layout/MobileTopBar.tsx`: menu on the left, 72px advisor avatar in the centre on the wave line, no logo. Remaining: merge, and a check on an installed Mac build.
-
-## Ticket 418 complete — December 19, 2026
-
-Web and Mac share Export data, Import data and Restore data under Settings → Account and data.
-Retired the standalone screen, Markdown summary, prepared prompts and their active checks.
-Import and restore refresh Recent runs after each submission. Regression tests cover consecutive attempts and form continuity.
-Updated the interaction registry, design bench, load scenarios and public format list (D43, P-110).
-`VITEST_MAX_WORKERS=6 npm run verify`, `npm run design-system:check` and all 138 Python load tests passed.
-Synthetic Settings checks passed at 390 and 1280 pixels. No live imports, restores or native save dialogs exercised.
-
-## Ticket 416 complete: Pre-iOS program owner decisions (D42) and account deletion parity — December 19, 2026
-
-Recorded all owner decisions from the Pre-iOS foundation program readout in `docs/DECISIONS.md` (D42) and updated `docs/plans/2026-12-10-incremental-delta-sync.md` §11, `docs/PRODUCT_SPEC.md`, `docs/USER_FLOWS.md`, `docs/RULES_REGISTER.md` (`AUTH-01`), and `docs/MESSAGING_CHANGES.md` (`P-107` confirmed, `P-109` logged); the `docs/IOS_PLAN.md` / `docs/ios-plan/*` update follows in its own docs-only PR per `changes:check`. Implemented web/API account deletion parity: both web Settings and `POST /api/account/delete` now require typing `DELETE` and a sign-in within the last 15 minutes (`delete_reauth_required` redirects back to `/settings#delete-account`), and Sequenzy subscriber cleanup now runs best-effort after Auth deletion succeeds so a provider outage never blocks deletion. Verified with `npm run verify`.
-
-## Cadence for Mac 0.1.21 published and 6 hosted migrations pushed (contract 15, SQLite 35) — December 19, 2026
-
-Owner-approved rollout of the Pre-iOS foundation program. Recorded the owner's approval for the three `service_role` function grants (`apple_sign_in_forget_subject_tokens`, `apple_sign_in_receive_notification`, `purge_account_sync_tombstones`) in `docs/DECISIONS.md` and bumped desktop to `0.1.21` in PR #549 (`4532e248`). Both PR #515 pre-push routine-consistency queries returned 0 rows on hosted; reconciled the already-applied renamed `20261130120000` → `20261202051349` history row and pushed all six pending migrations (`20261210165213` through `20261213140000`) at 11:53 UTC. Hosted readback confirmed `account_sync_current_contract() = 15`, 9/9 profile heads backfilled, RLS enabled on all new and core tables, and exact `service_role`-only execute grants. Built, signed, notarized (app + DMG), and locally verified `0.1.21`, switched `desktop-stable/latest.json` 18 seconds after the hosted push, verified the `0.1.20 → 0.1.21` real-updater upgrade on `test-mac` (SQLite 32 → 35, `cursor_contract = 15`, `hosted_cursor = 1`, live delta round + hosted digest audit, 24 checked tables preserved, 0 secret findings, 90/90 native reminders, sign-in callback replay ok), then promoted `Cadence_aarch64.dmg` and `desktop-preview/latest.json` and passed anonymous public readback (`docs/qa/2026-12-19-desktop-0.1.21-release-packet.md`).
-
-## Ticket 411 complete: Pre-iOS foundation program handoff report — December 19, 2026
-
-Pre-iOS foundation program close-out. Published the finalized handoff report in `docs/qa/2026-12-14-pre-ios-foundation-report.md` from `origin/main` at `2009f2df` (after Ticket 410 Part D PR #547 and the Wave 5 gate), covering Tickets 398–412 and 414, B1–B38 disposition (B39 deferred to the UI pass), `IOS-190a`–`IOS-190f`, full `sync:chaos` convergence history, the Wave 5 verification suite, the six hosted migrations awaiting the owner's push, open owner questions, M0/M1 readiness items, and open follow-ups. No hosted migration was pushed, no real email was sent, no Mac build was published, and nothing was spent.
-
-## Ticket 410 Part D (simulator) and Wave 5 gate complete — December 19, 2026
-
-Pre-iOS foundation program. `npm run sync:chaos` now defaults to `--mode delta` (with `--mode full` and `--mode both` back-to-back semantic end-state comparison via `compareModeEndStates`), injects design §7 delta-path faults, asserts I1 (baseline row hashes at cursor) and I2 (`sync_local_changes` completeness) after every step, and summarizes per-seed round tallies (`docs/OPERATIONS.md`, design §12 rows DS-1 to DS-3). `tests/sync-delta-scenarios.sim.test.ts` (12 tests) passes every §7 crash step, concurrent outside-W and in-W local edits, conflict review during delta rounds, 35-day offline catch-up with horizon generation and schedule change, local BehaviorLog backup restore, and two-slots-moved comparison. All 13 `tests/sync-known-bugs.*.sim.test.ts` suites pass 65/65 in both `delta` and `full` modes, and `--seeds 0-29 --mode both` converged 30/30 with zero `mode-divergence`, `delta-i1`, `delta-i2` or `divergence` violations. Wave 5 500-seed gate (`--seeds 0-499 --mode delta`): 498/500 converged on first pass (seeds 80 and 363 hit transient local Kong gateway 502s and both converged 1/1 alone -> 500/500 converged, 0 `divergence`, 0 `delta-i1`, 0 `delta-i2`; rounds: 12,365 `delta:current`, 8,869 `full:working_set_large`, 1,613 `delta:failed`, 632 `full:no_cursor`, 246 `full:force_full`, 108 `full:local_finish_refused`, 68 `delta:conflict`, 31 `full:planner_error`), alongside passing `npm run verify`, `desktop:contract:test` (102/1 skipped), `desktop:native:test` (254), `local rehearse` (12 phases), `local:mcp smoke` (30/30 tools), and `public-source:check` (clean clone, 0 findings). Ticket 410 is complete in source; the six hosted migrations and the contract-15 Mac release await the owner.
-
-## Ticket 410 Part E complete: R0 keeps the definition set; Behavior history joins W per Behavior — December 13, 2026
-
-Pre-iOS foundation program. R0 (`ACCOUNT_SYNC_WORKING_SET_R0_KINDS`) drops `definition_event` and `configuration_event`, and R7 brings a Behavior's history into the working set only when the Mac changed the Behavior (or its baseline lacks `routine_schedule`), the profile's timezone differs between copies for an active Behavior, or its routine names a time in a multi-slot R3b group. On `year` the one-day delta takes 645 ms with JIT and 1.7 s jitless (`|W|` 438, R0 74). On `year-2x-behaviors` growth drops from ×4.77 time and ×6.42 `|W|` to ×1.45 and ×1.47 (jitless ×0.94; hosted delta apply 296 ms vs 1,461 ms before), with the remaining growth coming from the doubled daily Occurrences and definition set (owner question on §8.5's per-change target). Departures from the design are rows E1 to E6 in its §12.
-
-## Ticket 410 Part D (benchmark) complete: a one-year fixture and the delta benchmark — December 13, 2026
-
-Pre-iOS foundation program. `npm run local -- seed --scenario year` builds a one-year account (17,731 entities) through the product writers, with two doubled variants. `tests/account-sync-delta.bench.ts` times full rounds, one-day deltas, a 35-day catch-up and the first round after a link, with JIT and without. On `year` the one-day delta meets its targets (0.77 s with JIT, 1.4 s without, no read or reply above 93 KB) after a small working-set fix for moved slots. On the fixture with twice the Behaviors the one-day delta grows ×4.8 because R0 holds every Behavior's history; Part E narrows R0 as design §4.2 prescribes. Departures from the design are rows D2-1 to D2-8 in its §12.
-
-## Ticket 410 Part C complete: the Mac's automatic sync reads only what changed — December 13, 2026
-
-Pre-iOS foundation program. The local runtime's automatic sync now runs a delta round: it recovers the journal first, reads the hosted changes since the device's cursor, plans on the working set with the unchanged resolver, applies only those rows and completes locally. Any doubt runs today's full round in the same call (the fallbacks of design §5.5, each counted). Journal entries are version 2; the hosted digest audit and the local log audit run daily. Full rounds and first link now keep the baseline rows and cursor. Nothing a person sees changes, and until the owner pushes the hosted migrations every round stays full. Departures from the design are rows PC1–PC17 in its §12.
-
-## Ticket 410 Part B complete: the Mac's store keeps a change log and baseline rows for delta rounds (desktop SQLite schema 35) — December 13, 2026
-
-Pre-iOS foundation program. SQLite migration 0035 rebuilds `account_sync_baselines` keeping every row, and adds `account_sync_baseline_rows` and `sync_local_changes`, whose triggers record the key of every write to a synced table while the store is linked. New store commands (reachable from the Mac's Tauri commands, the contract harness and the C interface) read the change context, answer the working-set lookups, apply a delta round in one transaction and compact the log by key. Today's runtime is unchanged and still runs a full round every time; Part C calls the new commands. A schema-34 database upgrades in place. Departures from the design are rows B1–B11 in its §12.
-
-## Ticket 410 Part A complete: the hosted database keeps a change index and answers delta reads (contract 15) — December 13, 2026
-
-Pre-iOS foundation program. Two new hosted migrations, `20261213120000_account_sync_change_index.sql` and `20261213130000_account_sync_delta_contract_15.sql`, give every synced write a sequence number at commit, add `read_account_sync_changes`, `read_account_sync_digest` and a delta mode of `apply_account_sync_plan`, and move the account sync contract to 15 (writer floor 14). The pure working-set planner in `packages/core` plans a delta round that equals the full plan on random histories. The daily maintenance purges tombstones older than 90 days (SYNC-01). Nothing reaches people yet: the migrations wait for the owner's push, together with `20261210180833`, in the order of design §6, and the Mac uses delta rounds only after Part C. Departures from the design are rows I1–I17 in its §12.

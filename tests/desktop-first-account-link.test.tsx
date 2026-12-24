@@ -13,7 +13,10 @@ import { applyVerifiedFirstLinkPlan, assertFirstLinkLocalUnchanged, commitFirstL
 
 // Only the travel-only first-link tests drive the native store; the rest inject their providers.
 const mocks = vi.hoisted(() => ({ command: vi.fn(), begin: vi.fn(), exported: vi.fn() }));
-vi.mock("../apps/desktop/src/local-store", () => ({ localCommand: mocks.command }));
+vi.mock("../apps/desktop/src/local-store", () => ({
+  localCommand: mocks.command,
+  finishAccountSync: () => { throw new Error("First link must use its own guarded commit."); },
+}));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: mocks.begin }));
 vi.mock("../apps/desktop/src/local-export.service", () => ({ getLocalExportPageData: mocks.exported }));
 

@@ -117,9 +117,9 @@ marketing interactions unless a specific page needs them.
 Cadence should lead the homepage as the product and site brand. BehaviorLog is
 the open bundle standard and portability layer behind Cadence exports and
 imports. Keep the existing Cadence mark, use the square ledger visual system,
-and show only the Cadence logo and name plus Log in in the marketing header.
-About and FAQ belong in the footer. Docs and Examples remain direct or in-page
-links rather than top navigation links. Marketing header links use the same
+and show the Cadence logo and name, six plain links (How it works, AI clients,
+Developers, About, FAQ, Cadent), Log in and one Start your record button in the
+marketing header. Docs, Examples and Contact are footer links. Marketing header links use the same
 underlined text-action convention as content buttons, without a divider under
 the header. The persistent Log in action uses the same primitive with stronger
 weight to distinguish it from the route links.
@@ -1596,6 +1596,10 @@ Controls have 44px minimum targets; long client names and hosts wrap at 390px.
 
 ## Cadence day view in an AI client (Ticket 377)
 
+Updated in Ticket 389 with note-saved confirmation, the "Edit note" cue on rows with a
+saved note, and a 15-second tool-call timeout / read-only fallback for stalled or uncoded
+scope errors.
+
 The "Cadence day" view is one HTML file that Cadence's MCP server serves at
 `ui://cadence/day/v1.html` and an AI client draws in a sandboxed frame (MCP Apps, D36).
 Source: `packages/mcp-views`. The server reads the built file from the generated module
@@ -1620,18 +1624,21 @@ completion; "Added", "Added from Daily Brief", "Added in Chat" or "Added by a co
 for a row whose origin is opportunity; and "Alongside" only when `alongside` is `true`.
 A moved item shows the time it sits at today. A saved note shows as text under the row.
 
-Each row has Completed, Not Completed and Note. The current status is a filled button with
-`aria-pressed`. Clicking it again returns the row to Unresolved. A connector completion
-uses the same buttons; the view never presents it as the person's mark.
+Each row has Completed, Not Completed and Note (labeled "Edit note" when the row already
+has a saved note). The current status is a filled button with `aria-pressed`. Clicking it
+again returns the row to Unresolved. A connector completion uses the same buttons; the
+view never presents it as the person's mark.
 
 A parent Behavior slot is one row: a disclosure triangle, the time, the title and the
 server's progress ("1/3"), or the status once every step shares it. It starts closed.
 Completed and Not Completed mark the whole slot. Open, it lists each step once as an
 ordinary row, indented. A step never appears outside its slot.
 
-Note opens one inline editor under the row. Opening another closes the first. The field
-grows with its text. Save note and Cancel sit below it. There is no modal and nothing
-scrolls inside the view.
+Note (or Edit note) opens one inline editor under the row. Opening another closes the
+first. The field grows with its text. Save note and Cancel sit below it. After Save note
+succeeds, the editor closes and the row shows "Note saved." (or "Note removed." when
+cleared) in muted italic until the next action. There is no modal and nothing scrolls
+inside the view.
 
 Rules the view keeps:
 
@@ -1647,8 +1654,11 @@ Rules the view keeps:
   changed, the save is refused as a conflict. The field is read-only while a save is sent.
 - Rate limit: "Not changed. Too many changes for now. Try again in 8 seconds." The controls
   stay off for that time.
-- No write scope, or a write refused for scope: the reconnect line replaces every write
-  control. Reading and opening slots still work.
+- No write scope, or a write refused, rejected or timed out after scope loss: the view
+  bounds proxied tool calls to 15 seconds, re-reads the day on failure, and replaces every
+  write control with "Reconnect to allow changes" when the grant lacks write scope (or when
+  the host strips `_meta` and reports `insufficient_scope`). Reading and opening slots still
+  work.
 - After a successful write the AI client's model receives one line, such as "Morning walk:
   Completed (set by the person in the Cadence day view)". A note save sends "note saved"
   and never the note's text.
@@ -1662,7 +1672,7 @@ width they sit beside it. Every control is at least 44px high and wide. Colors, 
 radius follow the AI client's style variables and its light or dark theme, with Cadence's
 tokens as fallbacks (`DESIGN.md`, "Cadence day view").
 
-Bench: `/design-system?preview=mcp-day-view&state=normal|empty|read-only|conflict|rate-limit|rejected|connector|parent|opportunity|alongside|hostile|many-earlier|loading|unavailable&theme=light|dark&host=cadence|claude&layout=phone|desktop`.
+Bench: `/design-system?preview=mcp-day-view&state=normal|empty|read-only|conflict|rate-limit|rejected|stalled-read-only|connector|parent|opportunity|alongside|hostile|many-earlier|loading|unavailable&theme=light|dark&host=cadence|claude&layout=phone|desktop`.
 
 ## Daily Brief source choice (Ticket 306)
 

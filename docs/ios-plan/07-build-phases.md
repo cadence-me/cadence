@@ -85,7 +85,7 @@ with its own tickets after activation.
 | `IOS-190c` | **Done (Tickets 408 and 414, December 13, 2026).** Every Occurrence write takes `commandId`, `expectedStatus`, `expectedLatestEventId`, `expectedSessionId` and `expectedNote`, in core, on the web and in the local runtime; the store's ledger replays outcomes after a restart. Left for iOS: report success when the stored status already equals the requested one, and pass a clamped `capturedAt` as the command's time (`04-accounts-sync-offline.md`, Section 8) | — | S (iOS side) |
 | `IOS-190d` | **Done for the Mac (Ticket 407, December 13, 2026).** `crates/cadence-local-store` and `crates/cadence-local-store-ffi` (`open`, `invoke`, `close`, `free`; `catch_unwind`), the account and disconnect transactions, `statfs` instead of `/bin/df` (also `IOS-MAS-1`), and one hash-pinned migration chain. Left for iOS: cross-compile, static XCFramework for device, simulator and macOS, Swift wrapper | M1 | M |
 | `IOS-190e` | **Done (Tickets 408 and 414, December 13, 2026).** `packages/local-runtime` holds `SyncCoordinator`, the sync round, first link, retry rules and Occurrence stores outside React; the sync journal is durable (SQLite schema 34). Earlier: reviewable divergent marks and merge uniqueness (Tickets 405, 412), lost-reply recovery (Ticket 406). The iPhone supplies its own ports | — | — |
-| `IOS-190f` | **Partly built.** Delta sync at contract 15 is on `main` (Ticket 410, Parts A–C; the Part D simulator half and Part E are open) and not live: the owner's hosted push and the Mac release are left. The APNs Live Activity sender contract and token validator exist, off (Ticket 409). `POST /api/account/delete`, Apple revocation and the Apple notification endpoint exist (Ticket 404), as does the Mac's terminal "account deleted" state (Ticket 406). Left: an APNs HTTP/2 transport, a token registration route and table, the Live Activity push job; owner steps: native client secret, notification URL and migration (L-025), APNs key | M1 decision | M |
+| `IOS-190f` | **Partly built.** Delta sync at contract 15 is complete (Ticket 410, Parts A–E) and live since December 19, 2026 (hosted contract 15, floor 14; Cadence for Mac 0.1.21). The APNs Live Activity sender contract and token validator exist, off (Ticket 409). `POST /api/account/delete`, Apple revocation and the Apple notification endpoint exist (Ticket 404), as does the Mac's terminal "account deleted" state (Ticket 406). Left: an APNs HTTP/2 transport, a token registration route and table, the Live Activity push job; owner steps: native client secret and notification URL (L-025; the notification migration was pushed December 19), APNs key | M1 decision | M |
 
 Exit: web and desktop suites pass, native tests pass, installed desktop smoke
 passes on the Mac (`.claude/skills/desktop-acceptance`).
@@ -95,7 +95,7 @@ passes on the Mac (`.claude/skills/desktop-acceptance`).
 | Step | Contents | Depends on | Size |
 |---|---|---|---|
 | `IOS-192` | Engine packaging (`npm run ios:prepare` builds the bundle, XCFramework, generated contracts and tokens outside Xcode; Xcode checks a stamp file); `ReadModelWriter` (atomic JSON in the App Group); offline store; foreground sync coordinator; restore detection; "Update Cadence" mode | P | L |
-| `IOS-193` | Five-tab SwiftUI shell (Timeline, Chat, Behaviors, Export & Import, Settings); generated `CadenceTokens.swift` from `packages/ui/tokens.css` (generator exists, Ticket 409); compact, standard and Pro Max widths; Dynamic Type | `IOS-192` | M |
+| `IOS-193` | Four-tab SwiftUI shell (Timeline, Chat, Behaviors, Settings; D43) with the pinned top bar and centred 72 pt avatar (Ticket 419); generated `CadenceTokens.swift` from `packages/ui/tokens.css` (generator exists, Ticket 409); compact, standard and Pro Max widths; Dynamic Type | `IOS-192` | M |
 | `IOS-203` | Native Sign in with Apple (hashed nonce to Apple, raw nonce to `signInWithIdToken`), Google (PKCE in `ASWebAuthenticationSession`, `Callback.https` with an associated domain; turn on the built association file, Ticket 409), email 6-digit code; Apple credential-state check and revocation observer; onboarding; first-launch sign-in required | `IOS-190f` | M |
 | `IOS-194a` | Timeline: statuses, Needs decision, mark details (late Done at, early "Done early?", confirmed Just now, Not Completed reason), collapsed auto-save Notes with inline shortcuts, Periods (chips, Add period, inline editor), Routines and Semantic Zoom (single-child slot rows, Ticket 391), Opportunity Basket, Alongside (row label, mark question, brief question, answered-elsewhere notice, pairing guess note) | `IOS-193` | L |
 | `IOS-194b` | Time tracking, auto-stop on Completed, the D34 duration line (intended vs. tracked from 3 completions) | `IOS-194a` | M |
@@ -129,9 +129,9 @@ behavior checked on hardware; App Intents Testing passes.
 | `IOS-195b` | Archive, Ended and Paused Behaviors, category CRUD and drag-reorder | `IOS-195a` | M |
 | `IOS-195c` | Analytics and selected-day review; Periods section and the in/out-of-period line | `IOS-193` | M |
 | `IOS-205` | Hosted connectors: Google (Timeline & Travel grant and the separate AI Calendar MCP grant, one Settings row), Outlook and iCloud Calendar; Hevy source links and connector-completion labels; Travel advisory with When In Use location and leave reminders; Calendar identity and Google verification gates | M2 | L |
-| `IOS-206` | Advisor: animated 60 pt horse and speech pill; Daily Brief moves, recheck and Undo; Coach tips and schedule proposals; Chat tab with travel cards and Period writes; longitudinal calendar-load review opt-in; unified AI consent sheet | M2 | L |
+| `IOS-206` | Advisor: animated 72 pt horse in the top bar and speech pill; Daily Brief moves, recheck and Undo; Coach tips and schedule proposals; Chat tab with travel cards and Period writes; longitudinal calendar-load review opt-in; unified AI consent sheet | M2 | L |
 | `IOS-196` | Four-group auto-save Settings; Connected apps (MCP) view; Sign-in methods; in-app account deletion | `IOS-203`, `IOS-190f` | M |
-| `IOS-208` | Export in five formats (with Periods) and BehaviorLog import and restore in the portability engine, with progress, cancel and `BGContinuedProcessingTask` | `IOS-192` | M |
+| `IOS-208` | Export data in four formats (with Periods), BehaviorLog import and restore in Settings → Account and data (D43), in the portability engine, with progress, cancel and `BGContinuedProcessingTask` | `IOS-192` | M |
 
 Exit: every deferred mobile intent in `interaction-registry.json` for v1.0 has
 evidence (`--mobile-release v1.0`); milestone release check passes.
@@ -417,8 +417,8 @@ From B 17. Most items are also wired into the modules; this is the checklist vie
    checks after each P step; P lands as ordinary Mac releases.
 3. **Sync on the v1.0 critical path.** Delta sync (Ticket 410) covers ordinary
    syncs. First sign-in and the rare full rounds stay slow without JIT; M1
-   measures them on device before M2 starts. Delta sync is not live until the
-   owner pushes the hosted migrations and releases the Mac build.
+   measures them on device before M2 starts. Delta sync is live since December
+   19, 2026, and D42 accepts the rare slow full rounds for v1.0.
 4. **Offline divergence with accounts on day one.** The command contract, the
    durable sync journal, the `history_branch` review and the uniqueness rules
    have landed (Tickets 405, 408, 412, 414); the sync chaos simulator (Ticket

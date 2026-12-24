@@ -562,10 +562,10 @@
           "sources": [
             "apps/marketing/src/components/ProductCapture.astro",
             "apps/marketing/src/components/HeroVisual.astro",
-            "apps/marketing/src/components/HowItWorks.astro"
+            "apps/marketing/src/components/StepVisual.astro"
           ],
           "implementationIds": [],
-          "notes": "Marketing uses sanitized static captures to communicate the same row vocabulary; the homepage uses the supplied exported hero image with the Timeline capture in the MacBook visual. The fifth HowItWorks module illustrates optional connector context, a behavior overlap, and bottom event details."
+          "notes": "Marketing uses sanitized static captures to communicate the same row vocabulary; the homepage uses the supplied exported hero image with the Timeline capture in the MacBook visual. The StepVisual `context` variant illustrates optional connector context, a behavior overlap, and bottom event details."
         },
         {
           "surfaceId": "desktop",

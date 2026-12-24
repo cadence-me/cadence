@@ -1,10 +1,10 @@
 {
   "name": "cadence",
   "version": "1.0.0",
-  "description": "Review Cadence routines and record user-confirmed tracking changes.",
+  "description": "Plan the day and review your Cadence record: Behaviors, Occurrences and adherence. Changes need your confirmation.",
   "author": { "name": "Identity Scaffolding LLC", "url": "https://cadence-me.com" },
   "homepage": "https://cadence-me.com/developers",
-  "repository": "https://github.com/emixd12/cadence",
+  "repository": "https://github.com/cadence-me/cadence",
   "license": "MIT",
-  "keywords": ["cadence", "routines", "behavior-tracking"]
+  "keywords": ["cadence", "behaviors", "adherence", "behavior-tracking"]
 }

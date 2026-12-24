@@ -112,7 +112,7 @@ describe("desktop account sync adapter", () => {
     const rpc = vi.fn(() => ({ abortSignal: vi.fn(async () => ({ data: hosted, error: null })) }));
     await expect(synchronizeAccount("local", { rpc } as unknown as SupabaseClient)).resolves.toEqual({ state: "update_required", message: "Update required to synchronize" });
     expect(rpc).toHaveBeenCalledExactlyOnceWith("read_account_sync_snapshot", { contract: ACCOUNT_SYNC_CONTRACT });
-    expect(native.invoke.mock.calls.some(([name, args]) => name === "auth_complete_account_sync" || args?.request?.operation === "applyAccountSync")).toBe(false);
+    expect(native.invoke.mock.calls.some(([name, args]) => name === "auth_complete_account_sync" || name === "auth_finish_sync_journal" || args?.request?.operation === "applyAccountSync")).toBe(false);
   });
 
   it("converts the legacy first-link portability baseline and produces a real planner result", async () => {
@@ -140,7 +140,10 @@ describe("desktop account sync adapter", () => {
     const lostResponse = { rpc: vi.fn(async () => { throw new TypeError("Network disconnected"); }) } as unknown as SupabaseClient;
     await expect(applyHostedAccountSync(lostResponse, first.inputs, first.plan)).rejects.toThrow("Network disconnected");
     const checkpoint = native.invoke.mock.calls.find(([name]) => name === "auth_stage_day_note_checkpoint")![1].checkpoint;
-    expect(checkpoint.idempotencyKey).toBe(first.plan.idempotencyKey);
+    const sentPayload = (lostResponse.rpc as ReturnType<typeof vi.fn>).mock.calls[0]![1].sync_payload as { idempotencyKey: string };
+    expect(checkpoint.idempotencyKey).toMatch(/^[a-f0-9]{64}$/);
+    expect(checkpoint.idempotencyKey).toBe(sentPayload.idempotencyKey);
+    expect(checkpoint.idempotencyKey).not.toBe(first.plan.idempotencyKey);
 
     const maybeSingle = vi.fn();
     const query = { eq: vi.fn().mockReturnThis(), select: vi.fn().mockReturnThis(), abortSignal: vi.fn().mockReturnThis(), maybeSingle };
@@ -198,22 +201,26 @@ describe("desktop account sync adapter", () => {
     vi.useRealTimers();
   });
 
-  it("applies one deterministic typed hosted-write payload", async () => {
+  it("applies a typed hosted-write payload with a fresh per-attempt idempotency key", async () => {
     const baseline = { entities: [{ kind: "profile", id: "profile", value: { timezone: "UTC" } }] } as const;
     const local = { entities: [{ kind: "profile", id: "profile", value: { timezone: "America/New_York" } }] } as const;
     const hostedSnapshot = { entities: [...baseline.entities] };
     const syncPlan = resolveAccountSync({ accountLinkId: "hosted", baseline, local, hosted: hostedSnapshot });
     const mergedFingerprint = accountSyncFingerprint({ entities: syncPlan.mergedEntities });
-    const payloads: unknown[] = [];
+    const payloads: Record<string, unknown>[] = [];
     const client = { rpc: vi.fn(async (_name: string, args: Record<string, unknown>) => {
-      payloads.push(args.sync_payload);
+      payloads.push(args.sync_payload as Record<string, unknown>);
       return { data: { status: "applied", fingerprint: mergedFingerprint, snapshot: { schemaVersion: 1, userId: "hosted", fingerprint: mergedFingerprint, entities: syncPlan.mergedEntities } }, error: null };
     }) } as never;
     const inputs = { accountLinkId: "hosted", baseline, local, hosted: hostedSnapshot, baselineFingerprint: accountSyncFingerprint(baseline), hostedFingerprint: accountSyncFingerprint(hostedSnapshot), outboxHighWater: 2 };
-    await applyHostedAccountSync(client, inputs, syncPlan, "2026-09-01T12:00:00Z");
-    await applyHostedAccountSync(client, inputs, syncPlan, "2026-09-01T12:00:00Z");
-    expect(payloads[0]).toEqual(payloads[1]);
-    expect(payloads[0]).toMatchObject({ schemaVersion: 1, contract: ACCOUNT_SYNC_CONTRACT, idempotencyKey: syncPlan.idempotencyKey, plan: { writes: [{ kind: "profile", operation: "upsert" }], mergedFingerprint, conflicts: [] } });
+    const first = await applyHostedAccountSync(client, inputs, syncPlan, "2026-09-01T12:00:00Z");
+    const second = await applyHostedAccountSync(client, inputs, syncPlan, "2026-09-01T12:00:00Z");
+    expect(first.idempotencyKey).toMatch(/^[a-f0-9]{64}$/);
+    expect(second.idempotencyKey).toMatch(/^[a-f0-9]{64}$/);
+    expect(first.idempotencyKey).not.toBe(second.idempotencyKey);
+    expect(first.idempotencyKey).not.toBe(syncPlan.idempotencyKey);
+    expect({ ...payloads[0], idempotencyKey: "normalized" }).toEqual({ ...payloads[1], idempotencyKey: "normalized" });
+    expect(payloads[0]).toMatchObject({ schemaVersion: 1, contract: ACCOUNT_SYNC_CONTRACT, idempotencyKey: first.idempotencyKey, plan: { writes: [{ kind: "profile", operation: "upsert" }], mergedFingerprint, conflicts: [] } });
   });
 });
 

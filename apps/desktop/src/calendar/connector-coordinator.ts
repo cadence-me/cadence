@@ -26,10 +26,16 @@ export type ConnectorSourceRules<T extends ConnectorSnapshotLike> = Readonly<{
 
 const REFRESH_INTERVAL_MS = 15 * 60_000;
 
+type RunningConnectorRefresh<T> = {
+  promise: Promise<ConnectorSourceResult<T>>;
+  forceNetwork: boolean;
+  upgradable: boolean;
+};
+
 export class DesktopConnectorSnapshots<T extends ConnectorSnapshotLike> {
   private epoch = 0;
   private readonly failures = new Map<string, string | null>();
-  private readonly running = new Map<string, Promise<ConnectorSourceResult<T>>>();
+  private readonly running = new Map<string, RunningConnectorRefresh<T>>();
 
   constructor(private readonly rules: ConnectorSourceRules<T>, private readonly cache: ConnectorCacheOperations) {}
 
@@ -46,17 +52,32 @@ export class DesktopConnectorSnapshots<T extends ConnectorSnapshotLike> {
       if (!this.failures.has(key)) this.failures.set(key, null);
       return snapshot;
     }
-    catch { await this.cache.clear(this.rules.provider); return null; }
+    catch {
+      if (epoch === this.epoch) await this.cache.clear(this.rules.provider);
+      return null;
+    }
   }
 
   refresh(accountId: string, scopeKey: string, load: () => Promise<unknown>, trigger: CalendarRefreshTrigger, now = Date.now()): Promise<ConnectorSourceResult<T>> {
     const key = JSON.stringify([accountId, scopeKey]);
+    const wantsNetwork = trigger === "manual" || trigger === "open";
     const existing = this.running.get(key);
-    if (existing) return existing;
+    if (existing) {
+      if (!wantsNetwork || existing.forceNetwork) return existing.promise;
+      if (existing.upgradable) {
+        // Ticket 432: upgrade the in-flight cache-read refresh in place so manual/open hits the
+        // network without launching a competing native `connector_cache_begin`.
+        existing.forceNetwork = true;
+        return existing.promise;
+      }
+    }
     const epoch = this.epoch;
-    const refresh = this.run(accountId, scopeKey, load, trigger, now, epoch).finally(() => { if (this.running.get(key) === refresh) this.running.delete(key); });
-    this.running.set(key, refresh);
-    return refresh;
+    const entry: RunningConnectorRefresh<T> = { promise: null!, forceNetwork: wantsNetwork, upgradable: true };
+    entry.promise = this.run(key, accountId, scopeKey, load, trigger, now, epoch, entry).finally(() => {
+      if (this.running.get(key) === entry) this.running.delete(key);
+    });
+    this.running.set(key, entry);
+    return entry.promise;
   }
 
   recordFailure(accountId: string, code: string): void {
@@ -73,23 +94,32 @@ export class DesktopConnectorSnapshots<T extends ConnectorSnapshotLike> {
     return this.cache.clear(this.rules.provider);
   }
 
-  private async read(accountId: string, scopeKey: string): Promise<T | null> {
+  private async read(accountId: string, scopeKey: string, epoch: number): Promise<T | null> {
     const json = await this.cache.read(this.rules.provider, accountId, scopeKey);
-    if (!json) return null;
+    if (!json || epoch !== this.epoch) return null;
     try { return this.rules.validate(JSON.parse(json), scopeKey); }
-    catch { await this.cache.clear(this.rules.provider); return null; }
+    catch {
+      if (epoch === this.epoch) await this.cache.clear(this.rules.provider);
+      return null;
+    }
   }
 
-  private async run(accountId: string, scopeKey: string, load: () => Promise<unknown>, trigger: CalendarRefreshTrigger, now: number, epoch: number): Promise<ConnectorSourceResult<T>> {
-    const key = JSON.stringify([accountId, scopeKey]);
+  private async run(key: string, accountId: string, scopeKey: string, load: () => Promise<unknown>, trigger: CalendarRefreshTrigger, now: number, epoch: number, entry: RunningConnectorRefresh<T>): Promise<ConnectorSourceResult<T>> {
     let cached: T | null = null;
     try {
-      cached = await this.read(accountId, scopeKey);
+      cached = await this.read(accountId, scopeKey, epoch);
       if (epoch !== this.epoch) return cleared();
       if (cached && !this.failures.has(key)) this.failures.set(key, null);
-      if (cached && !shouldRefreshConnector(cached, trigger, now)) return { snapshot: cached, source: "cache", stale: Boolean(this.failures.get(key)), refreshError: this.failures.get(key) ?? null };
+      if (cached && !entry.forceNetwork && !shouldRefreshConnector(cached, trigger, now)) {
+        entry.upgradable = false;
+        if (this.running.get(key) === entry) this.running.delete(key);
+        return { snapshot: cached, source: "cache", stale: Boolean(this.failures.get(key)), refreshError: this.failures.get(key) ?? null };
+      }
+      entry.forceNetwork = true;
+      entry.upgradable = false;
       const requestId = crypto.randomUUID();
       await this.cache.begin(this.rules.provider, accountId, scopeKey, requestId);
+      if (epoch !== this.epoch) return cleared();
       const value = await load();
       if (epoch !== this.epoch) return cleared();
       const next = this.rules.validate(value, scopeKey);

@@ -1,26 +1,14 @@
 ---
 import calendarIcon from "../../../../public/brand/google-calendar.svg?url";
-// "How Cadence works": guided walkthrough with real interface elements
-// (BehaviorForm fields, OccurrenceRow tones,
-// OverallAdherence + legend, and connector context), per the landing design.
+// Product visuals built from real interface elements (BehaviorForm fields,
+// OccurrenceRow tones, OverallAdherence + legend, connector context). Each
+// homepage section shows the one visual that makes its point.
+type Props = { variant: "form" | "timeline" | "rows" | "review" | "context" };
+const { variant } = Astro.props;
 ---
 
-<section id="how-it-works" class="page-section" aria-labelledby="how-title">
-  <div class="page-section__inner">
-    <div class="section-heading">
-      <h2 id="how-title">How Cadence works</h2>
-    </div>
-
-    <div class="hw-steps">
-      <article class="hw-step">
-        <div class="hw-copy">
-          <span class="hw-num" aria-hidden="true">01</span>
-          <div>
-            <h3>Define a Behavior and Schedule</h3>
-            <p>Name the Behavior, then set its Schedule: daily, every N days, weekly, or monthly, at exact times or ranges.</p>
-          </div>
-        </div>
-        <div class="hw-visual hw-form" aria-label="Create behavior form, as in the app">
+{variant === "form" && (
+<div class="hw-visual hw-form" aria-label="Create behavior form, as in the app">
           <div class="hw-form__row hw-form__row--head">
             <label><span>Title</span><span class="hw-field">Evening reset</span></label>
             <label><span>Category</span><span class="hw-field hw-field--select">No category<span aria-hidden="true">▾</span></span></label>
@@ -40,17 +28,9 @@ import calendarIcon from "../../../../public/brand/google-calendar.svg?url";
             <span class="hw-action hw-action--secondary">Cancel</span>
           </div>
         </div>
-      </article>
-
-      <article class="hw-step">
-        <div class="hw-copy">
-          <span class="hw-num" aria-hidden="true">02</span>
-          <div>
-            <h3>Each Schedule creates an Occurrence</h3>
-            <p>Each Schedule produces a dated Occurrence. Prior-day Unresolved Occurrences collect under Needs decision.</p>
-          </div>
-        </div>
-        <div class="hw-visual hw-timeline" aria-label="Timeline with current-day and prior-day occurrences, as in the app">
+)}
+{variant === "timeline" && (
+<div class="hw-visual hw-timeline" aria-label="Timeline with current-day and prior-day occurrences, as in the app">
           <div class="hw-timeline__head">
             <span class="hw-quiet">Current day</span>
             <span class="hw-timeline__date">Tuesday, June 30</span>
@@ -66,17 +46,9 @@ import calendarIcon from "../../../../public/brand/google-calendar.svg?url";
             <span class="hw-occ__actions"><span class="status-action"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5" /></svg><u>Completed</u></span><span class="status-action"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18" /><path d="m6 6 12 12" /></svg><u>Not Completed</u></span></span>
           </div>
         </div>
-      </article>
-
-      <article class="hw-step">
-        <div class="hw-copy">
-          <span class="hw-num" aria-hidden="true">03</span>
-          <div>
-            <h3>You make the Decision</h3>
-            <p>Choose Completed or Not Completed. Add an optional note for Context. Without a Decision, the Occurrence stays Unresolved.</p>
-          </div>
-        </div>
-        <div class="hw-visual" aria-label="Occurrence rows in each status tone, as in the app">
+)}
+{variant === "rows" && (
+<div class="hw-visual" aria-label="Occurrence rows in each status tone, as in the app">
           <div class="hw-occ">
             <span class="hw-occ__time">Morning</span>
             <span class="hw-occ__title">Morning walk</span>
@@ -93,17 +65,9 @@ import calendarIcon from "../../../../public/brand/google-calendar.svg?url";
             <span class="hw-occ__status">Not Completed</span>
           </div>
         </div>
-      </article>
-
-      <article class="hw-step">
-        <div class="hw-copy">
-          <span class="hw-num" aria-hidden="true">04</span>
-          <div>
-            <h3>Review and export the Record</h3>
-            <p>Review adherence across 7, 30, or 90 days. In Settings, export the Record as JSONL, JSON, CSV, or a BehaviorLog bundle.</p>
-          </div>
-        </div>
-        <div class="hw-visual hw-review" aria-label="Overall adherence review, as in the app">
+)}
+{variant === "review" && (
+<div class="hw-visual hw-review" aria-label="Overall adherence review, as in the app">
           <div class="hw-review__title">
             <span>Overall adherence:</span>
             <span class="hw-review__pct">80%</span>
@@ -130,17 +94,9 @@ import calendarIcon from "../../../../public/brand/google-calendar.svg?url";
             </ul>
           </div>
         </div>
-      </article>
-      <article class="hw-step">
-        <div class="hw-copy">
-          <span class="hw-num" aria-hidden="true">05</span>
-          <div>
-            <h3>See your behaviors in context</h3>
-            <p>Optional connectors bring context from other tools into your Timeline. See events alongside recurring behaviors to spot overlaps with the rest of your day.</p>
-            <p class="hw-connector-note">Google Calendar provides optional read-only context. Outlook Calendar, iCloud Calendar and Hevy workout timing have local verification only; live providers, installed desktop and release remain unverified.</p>
-          </div>
-        </div>
-        <figure class="hw-visual hw-context" aria-label="Illustrative Timeline: a Team catch-up from 9 to 9:30 AM overlaps with Morning walk at 9:15 AM. The event appears left of the timeline and the behavior on the right, with event details below.">
+)}
+{variant === "context" && (
+<figure class="hw-visual hw-context" aria-label="Illustrative Timeline: a Team catch-up from 9 to 9:30 AM overlaps with Morning walk at 9:15 AM. The event appears left of the timeline and the behavior on the right, with event details below.">
           <div class="hw-context__day" aria-hidden="true">
             <div class="hw-context__date">Tuesday, June 30</div>
             <div class="hw-context__event">
@@ -163,36 +119,10 @@ import calendarIcon from "../../../../public/brand/google-calendar.svg?url";
             <span class="hw-quiet">9:00–9:30 AM · Work · Google Calendar</span>
           </div>
         </figure>
-      </article>
-    </div>
-  </div>
-</section>
+)}
 
 <style>
-  .hw-steps { display: grid; }
-
-  .hw-step {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(20rem, 0.9fr);
-    gap: 4rem;
-    align-items: center;
-    padding-block: 3rem;
-    border-block-start: 1px solid var(--line);
-  }
-  .hw-step:first-child { border-block-start: 0; }
-
-  .hw-copy {
-    display: grid;
-    grid-template-columns: 2.25rem minmax(0, 1fr);
-    gap: 1rem;
-    align-items: start;
-  }
-  .hw-copy > div { display: grid; gap: 0.75rem; }
-  .hw-copy h3 { font-size: 1.2rem; line-height: 1.25; }
-  .hw-copy p { font-size: 0.95rem; max-width: 52ch; }
-
-  .hw-num { color: var(--primary); font-size: 0.82rem; line-height: 1.5; }
-
+  
   .hw-visual {
     min-width: 0;
     border: 1px solid var(--line);
@@ -344,8 +274,7 @@ import calendarIcon from "../../../../public/brand/google-calendar.svg?url";
   .hw-swatch--nc { background: var(--accent); }
   .hw-swatch--unresolved { background: var(--surface); }
 
-  /* step 05: static connector preview, using the product's axis and drawer layout */
-  .hw-copy .hw-connector-note { font-size: 0.75rem; }
+  /* calendar context preview, using the product's axis and drawer layout */
   .hw-context__day { position: relative; padding: 1.25rem 1rem 1.5rem 6rem; }
   .hw-context__day::before {
     content: ""; position: absolute; left: 5rem; top: 1.5rem; bottom: 1rem;
@@ -390,11 +319,6 @@ import calendarIcon from "../../../../public/brand/google-calendar.svg?url";
   }
 
   @media (width < 820px) {
-    .hw-step { grid-template-columns: 1fr; gap: 1.5rem; }
-    .hw-copy {
-      grid-template-columns: 1fr;
-      gap: 0.4rem;
-    }
     .hw-review__grid { flex-direction: column; }
   }
 </style>

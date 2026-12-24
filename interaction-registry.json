@@ -3,7 +3,7 @@
   "schema_version": "1.5.0",
   "registry_id": "cadence.user-interactions",
   "product": "Cadence",
-  "updated": "2026-12-19",
+  "updated": "2026-12-22",
   "scope": {
     "unit": "One entry per meaningful user intent; equivalent controls with the same effect are represented as variants or multiple triggers.",
     "includes": [
@@ -195,6 +195,10 @@
     {
       "path": "app/design-system/McpDayViewBench.tsx",
       "reason": "Ticket 377 development-only bench for the Cadence day view: the shipped bundle in a sandboxed frame with a mock host and fixture days. Its links and buttons pick a fixture, theme and width. No account or provider access."
+    },
+    {
+      "path": "app/design-system/McpCandidatesBench.tsx",
+      "reason": "Ticket 388 development-only bench for the four approved pre-submission MCP Apps view mocks (D44). Fixture data only; no account or provider access."
     },
     {
       "path": "app/design-system/SettingsRegroupBench.tsx",
@@ -1508,7 +1512,7 @@
     },
     {
       "id": "INT-MKT-005",
-      "name": "Use marketing footer navigation",
+      "name": "Use marketing header and footer navigation",
       "feature": "marketing-site",
       "user_guidance": {
         "audience": "user",
@@ -1522,22 +1526,32 @@
         "public_legal"
       ],
       "routes": [
+        "/",
         "/faq",
         "/about",
-        "/llms.txt",
+        "/contact",
+        "/cadent",
+        "/developers",
+        "/developers/quickstarts",
+        "/developers/tools",
+        "/examples",
+        "/docs",
+        "/login",
         "/trust",
-        "/api/public/trust-evidence",
         "/privacy",
-        "/terms",
-        "/developers"
+        "/terms"
       ],
       "journeys": [
         "J01",
         "J02",
         "J22"
       ],
-      "intent": "Open supporting product, standard, project, agent, trust, privacy, or terms material.",
+      "intent": "Open a product section, developer documentation, company, contact, trust, privacy, or terms material from the site navigation.",
       "triggers": [
+        {
+          "kind": "activate",
+          "control": "Marketing header navigation link"
+        },
         {
           "kind": "activate",
           "control": "Marketing footer link"
@@ -1545,9 +1559,39 @@
       ],
       "variants": [
         {
-          "id": "faq",
-          "label": "FAQ",
-          "result": "Navigate to /faq."
+          "id": "how_it_works",
+          "label": "How it works",
+          "result": "Navigate to the homepage How it works section."
+        },
+        {
+          "id": "ai_clients",
+          "label": "AI clients",
+          "result": "Navigate to the homepage AI clients section."
+        },
+        {
+          "id": "developers",
+          "label": "Developers",
+          "result": "Open developer documentation."
+        },
+        {
+          "id": "quickstarts",
+          "label": "Quickstarts",
+          "result": "Open the developer quickstarts."
+        },
+        {
+          "id": "tools",
+          "label": "Tools reference",
+          "result": "Open the developer tools reference."
+        },
+        {
+          "id": "examples",
+          "label": "BehaviorLog example",
+          "result": "Navigate to /examples."
+        },
+        {
+          "id": "agents",
+          "label": "For AI agents",
+          "result": "Navigate to /docs."
         },
         {
           "id": "about",
@@ -1555,24 +1599,29 @@
           "result": "Navigate to /about."
         },
         {
-          "id": "github",
-          "label": "GitHub",
-          "result": "Open the project repository."
+          "id": "faq",
+          "label": "FAQ",
+          "result": "Navigate to /faq."
         },
         {
-          "id": "llms",
-          "label": "llms.txt",
-          "result": "Open /llms.txt."
+          "id": "cadent",
+          "label": "Cadent",
+          "result": "Navigate to /cadent."
+        },
+        {
+          "id": "contact",
+          "label": "Contact",
+          "result": "Navigate to /contact, which lists the public contact channels."
+        },
+        {
+          "id": "github",
+          "label": "Source on GitHub",
+          "result": "Open the project repository."
         },
         {
           "id": "trust",
           "label": "Trust",
           "result": "Open the deployed /trust page."
-        },
-        {
-          "id": "trust_evidence",
-          "label": "Trust evidence JSON",
-          "result": "Open the deployed /api/public/trust-evidence route."
         },
         {
           "id": "privacy",
@@ -1583,14 +1632,9 @@
           "id": "terms",
           "label": "Terms",
           "result": "Open the deployed /terms page."
-        },
-        {
-          "id": "developers",
-          "label": "Developers",
-          "result": "Open developer documentation."
         }
       ],
-      "availability": "Available in the marketing footer.",
+      "availability": "Available in the marketing header and footer. The Contact page also links its listed channels.",
       "success_result": "Opens the selected internal or external destination.",
       "failure_result": "Normal internal or external navigation failure behavior applies.",
       "effects": [
@@ -1600,7 +1644,8 @@
       "risk": "low",
       "confirmation": "none",
       "implementation": [
-        "apps/marketing/src/layouts/BaseLayout.astro"
+        "apps/marketing/src/layouts/BaseLayout.astro",
+        "apps/marketing/src/pages/contact.astro"
       ],
       "test_coverage": {
         "level": "manual",
@@ -1622,7 +1667,8 @@
           "applicability": "applicable",
           "status": "implemented",
           "implementation": [
-            "apps/marketing/src/layouts/BaseLayout.astro"
+            "apps/marketing/src/layouts/BaseLayout.astro",
+            "apps/marketing/src/pages/contact.astro"
           ],
           "evidence": []
         },
@@ -1635,7 +1681,7 @@
     },
     {
       "id": "INT-MKT-006",
-      "name": "Begin a record",
+      "name": "Start your record",
       "feature": "marketing-site",
       "user_guidance": {
         "audience": "user",
@@ -1651,6 +1697,10 @@
       "routes": [
         "/",
         "/faq",
+        "/about",
+        "/contact",
+        "/docs",
+        "/examples",
         "/login"
       ],
       "journeys": [
@@ -1661,10 +1711,10 @@
       "triggers": [
         {
           "kind": "activate",
-          "control": "Begin a record"
+          "control": "Start your record"
         }
       ],
-      "availability": "Available on the marketing homepage and FAQ page.",
+      "availability": "Available in the marketing header on every page, and in the homepage hero and closing section and on the FAQ page.",
       "success_result": "Opens the deployed Cadence product entry route.",
       "failure_result": "External navigation failure leaves the marketing page unchanged.",
       "effects": [
@@ -1673,6 +1723,7 @@
       "risk": "low",
       "confirmation": "none",
       "implementation": [
+        "apps/marketing/src/layouts/BaseLayout.astro",
         "apps/marketing/src/pages/index.astro",
         "apps/marketing/src/pages/faq.astro"
       ],
@@ -1696,6 +1747,7 @@
           "applicability": "applicable",
           "status": "implemented",
           "implementation": [
+            "apps/marketing/src/layouts/BaseLayout.astro",
             "apps/marketing/src/pages/index.astro",
             "apps/marketing/src/pages/faq.astro"
           ],
@@ -1989,7 +2041,7 @@
           "control": "Agent resource or Markdown mirror link"
         }
       ],
-      "availability": "Available from the marketing Docs page and footer agent link.",
+      "availability": "Available from the marketing Docs page, which the footer links as For AI agents. The resources stay reachable by path.",
       "success_result": "Loads the selected machine-readable resource.",
       "failure_result": "Normal navigation failure behavior applies.",
       "effects": [
@@ -1998,8 +2050,7 @@
       "risk": "low",
       "confirmation": "none",
       "implementation": [
-        "apps/marketing/src/pages/docs.astro",
-        "apps/marketing/src/layouts/BaseLayout.astro"
+        "apps/marketing/src/pages/docs.astro"
       ],
       "test_coverage": {
         "level": "indirect",
@@ -2023,8 +2074,7 @@
           "applicability": "applicable",
           "status": "implemented",
           "implementation": [
-            "apps/marketing/src/pages/docs.astro",
-            "apps/marketing/src/layouts/BaseLayout.astro"
+            "apps/marketing/src/pages/docs.astro"
           ],
           "evidence": [
             "apps/marketing/scripts/check-agent-readability.mjs"
@@ -2066,7 +2116,7 @@
       "triggers": [
         {
           "kind": "activate",
-          "control": "See how it works, read docs, inspect examples, related content link, or the Cadent page's back-to-top button and Cadence link"
+          "control": "See how it works, read docs, inspect examples, related content link, or the Cadent page's Cadence links"
         }
       ],
       "availability": "Available where a marketing page supplies contextual related links.",
@@ -2137,7 +2187,8 @@
         "/faq",
         "/docs",
         "/examples",
-        "/about"
+        "/about",
+        "/contact"
       ],
       "journeys": [
         "J01"
@@ -2149,7 +2200,7 @@
           "control": "Download for Mac"
         }
       ],
-      "availability": "Available in the marketing header.",
+      "availability": "Available in the homepage closing section and in the marketing footer.",
       "success_result": "Starts the current signed Apple Silicon DMG download from the version-free Cadence_aarch64.dmg asset on the desktop-stable GitHub release.",
       "failure_result": "A blocked or unavailable external download leaves the current marketing page and Cadence data unchanged.",
       "effects": [
@@ -2159,6 +2210,7 @@
       "confirmation": "none",
       "implementation": [
         "apps/marketing/src/layouts/BaseLayout.astro",
+        "apps/marketing/src/pages/index.astro",
         "apps/marketing/src/data/site.ts"
       ],
       "test_coverage": {
@@ -2166,7 +2218,7 @@
         "references": [
           "tests/marketing-layout.test.ts"
         ],
-        "notes": "The layout test pins the header control and the version-free stable DMG destination, and rejects versioned DMG names; browser QA verifies the rendered download link."
+        "notes": "The layout test pins the version-free stable DMG destination and rejects versioned DMG names; browser QA verifies the rendered download links."
       },
       "platforms": {
         "web": {
@@ -2184,6 +2236,7 @@
           "status": "implemented",
           "implementation": [
             "apps/marketing/src/layouts/BaseLayout.astro",
+            "apps/marketing/src/pages/index.astro",
             "apps/marketing/src/data/site.ts"
           ],
           "evidence": [
@@ -22254,7 +22307,7 @@
       "triggers": [
         {
           "kind": "activate",
-          "control": "Note"
+          "control": "Note / Edit note"
         },
         {
           "kind": "input",
@@ -22270,7 +22323,7 @@
         }
       ],
       "availability": "An AI client that renders MCP Apps views has called show_day for a connected account. Behind CADENCE_MCP_APPS, off in production (D36). The grant includes cadence.occurrences.write.",
-      "success_result": "Note opens one inline editor; opening another closes the first. Save note calls update_occurrence_note with the displayed revision as expected_revision. The view reads the day again and tells the AI client only that a note was saved, never its text.",
+      "success_result": "Note (labeled Edit note on rows with a saved note) opens one inline editor; opening another closes the first. Save note calls update_occurrence_note with the displayed revision as expected_revision. The view reads the day again, closes the editor, shows Note saved. (or Note removed. when cleared) on that row until the next action, and tells the AI client only that a note was saved, never its text.",
       "failure_result": "A conflict keeps the draft open and shows the note that is saved now above it, so a second Save note is the person's decision. Other failures match marking an Occurrence.",
       "effects": [
         "occurrence_mutation",
@@ -22353,7 +22406,7 @@
         }
       ],
       "availability": "An AI client that renders MCP Apps views has called show_day for a connected account. Behind CADENCE_MCP_APPS, off in production (D36).",
-      "success_result": "When the grant lacks cadence.occurrences.write, or a write returns insufficient_scope, the line \"Reconnect to allow changes\" replaces every write control. The day stays readable and routine slots still open.",
+      "success_result": "When the grant lacks cadence.occurrences.write, or a write returns insufficient_scope or fails/times out after scope loss and the day reload shows no write scope, the line \"Reconnect to allow changes\" replaces every write control. The day stays readable and routine slots still open.",
       "failure_result": "The view starts no sign-in itself. The person reconnects Cadence in the AI client, then asks for the day again.",
       "effects": [
         "ui_state"

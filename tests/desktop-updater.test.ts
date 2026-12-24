@@ -316,4 +316,37 @@ describe("desktop updater controller", () => {
     expect(controller.getSnapshot().phase).toBe("unavailable");
     expect(transport.check).not.toHaveBeenCalled();
   });
+
+  it("does not arm a snooze timer when an in-flight check publishes a snoozed candidate after stop() (Ticket 433)", async () => {
+    vi.useFakeTimers();
+    try {
+      const saved = storage({
+        "cadence.desktop-updater.snooze": JSON.stringify({ version: "0.2.0", until: DESKTOP_UPDATE_CHECK_INTERVAL_MS + 10_000 }),
+      });
+      let resolveCheck!: (value: DesktopUpdate | null) => void;
+      const candidate = update("0.2.0");
+      const transport: DesktopUpdateTransport = {
+        configuration: vi.fn(async () => ({ configured: true, version: "0.1.0" })),
+        check: vi.fn(() => new Promise<DesktopUpdate | null>((resolve) => { resolveCheck = resolve; })),
+        restart: vi.fn(async () => {}),
+      };
+      const controller = createDesktopUpdater(transport, {
+        now: () => DESKTOP_UPDATE_CHECK_INTERVAL_MS,
+        storage: saved,
+      });
+      const pending = controller.check();
+      await vi.waitFor(() => expect(transport.check).toHaveBeenCalledOnce());
+      controller.stop();
+      resolveCheck(candidate);
+      await pending;
+      expect(controller.getSnapshot().snoozed).toBe(true);
+
+      const listener = vi.fn();
+      controller.subscribe(listener);
+      await vi.advanceTimersByTimeAsync(DESKTOP_UPDATE_CHECK_INTERVAL_MS);
+      // No snooze timer should have been armed after stop().
+      expect(controller.getSnapshot().snoozed).toBe(true);
+      expect(listener).not.toHaveBeenCalled();
+    } finally { vi.useRealTimers(); }
+  });
 });
