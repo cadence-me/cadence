@@ -51,6 +51,7 @@ import {
   OccurrenceMoveKeyReusedError,
   hasPersonMovedBefore,
   moveOccurrenceForDay,
+  replayRoutineMove,
   revertOccurrenceMove,
   type OccurrenceMoveCaller,
   type OccurrenceMoveResult,
@@ -747,11 +748,24 @@ async function answerYes(callers: BriefMoveCallers, request: Readonly<{
   const proposal = await readProposal(callers.person, request.proposalId);
   const prior = await priorAnswer(callers.person, proposal.id, request.idempotencyKey, request.kind);
   if (prior) return { result: await lineResult(callers.person, prior.proposal, prior.answer.outcome, null, prior.answer.move_id), replayed: true };
+  const line = lineFromRow(proposal);
+  const moveRequest = {
+    occurrenceId: proposal.occurrence_id, expectedRevision: request.expectedRevision,
+    startAt: Temporal.Instant.from(proposal.proposed_start_at).toString(), reason: proposal.reason,
+    proposalId: proposal.id, idempotencyKey: request.idempotencyKey, length: line?.length ?? null, routine: !!line?.routine,
+  };
+  if (proposal.status === "accepted" && moveRequest.routine && proposal.move_id) {
+    // The move commits before reminder repair and answer recording. Recover only
+    // this key's commit, so a second Yes cannot execute against a closed line.
+    const replay = await replayRoutineMove(await agentCaller(callers), moveRequest).catch(rethrowKeyReused);
+    if (replay && replay.outcome === "moved" && replay.move.id === proposal.move_id) {
+      return settleMove(callers, proposal, replay, { kind: request.kind, key: request.idempotencyKey, batchId: request.batchId });
+    }
+  }
   if (proposal.status !== "proposed") {
     if (!options.allowClosed) throw new BriefMoveError("proposal_closed");
     return { result: await lineResult(callers.person, proposal, "refused", closedRefusal(proposal), null), replayed: false };
   }
-  const line = lineFromRow(proposal);
   // Audit fix 2: a pairing line stands only while its host is unresolved at the time it
   // had, the check Re-check makes. Otherwise Yes would move the guest into an empty slot
   // and record an accepted pairing that Ticket 362's four-day rule counts.
@@ -765,16 +779,8 @@ async function answerYes(callers: BriefMoveCallers, request: Readonly<{
   }
   const calendar = await resolveBriefCalendarBusy(callers.person, proposal.local_date, request.context);
   const moved = await moveOccurrenceForDay(await agentCaller(callers), {
-    occurrenceId: proposal.occurrence_id,
-    expectedRevision: request.expectedRevision,
-    startAt: Temporal.Instant.from(proposal.proposed_start_at).toString(),
-    reason: proposal.reason,
-    proposalId: proposal.id,
-    idempotencyKey: request.idempotencyKey,
-    calendarBusy: calendar.busy,
-    length: line?.length ?? null,
+    ...moveRequest, calendarBusy: calendar.busy,
     travel: briefMoveTravel(request.context.travelTimes, travelInput(callers, proposal.local_date)),
-    routine: !!line?.routine,
   }).catch(rethrowKeyReused);
   return settleMove(callers, proposal, moved, { kind: request.kind, key: request.idempotencyKey, batchId: request.batchId,
     asked: { startAt: proposal.proposed_start_at, context: request.context, calendarBusy: calendar.busy } });
