@@ -601,6 +601,8 @@ part of L-002.
   words "From Hevy" (Ticket 380; `docs/qa/mcp-directory-submission.md`, shot
   `connected-service`). It is text, not a mark, and nothing is published. A public
   directory image is a new place for this question. Hevy's terms were not read.
+- **Update 2026-12-24:** the draft set no longer has that shot. No draft listing image names
+  a connected service.
 
 ## L-021: One Daily Brief choice for every connected source
 

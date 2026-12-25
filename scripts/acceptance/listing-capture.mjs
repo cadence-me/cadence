@@ -1,4 +1,4 @@
-// Ticket 380 (D36). Listing screenshots of the "Cadence day" MCP Apps view.
+// Ticket 380 (D36, D44). Listing screenshots of the MCP Apps views.
 //
 // Claude's directory asks an MCP App for 3 to 5 carousel screenshots: PNG, at
 // least 1000 px wide, cropped to the app response, each with its prompt given
@@ -7,7 +7,7 @@
 // no provider: bench mode loads a loopback page only, and host mode reads a
 // tab that an acceptance run already opened.
 //
-//   bench  Today's mode. Loads /design-system?preview=mcp-day-view from a local
+//   bench  Today's mode. Loads /design-system?preview=<the shot's view> from a local
 //          `npm run dev` in headless Chrome and captures the view frame from
 //          fixtures. These are BENCH captures: files are named `bench-*` and
 //          every sidecar says `listing_candidate: false`. They show what the
@@ -33,7 +33,6 @@ import { isCliEntry } from './cli-entry.mjs';
 export const REPO_ROOT = fileURLToPath(new URL('../../', import.meta.url));
 export const DEFAULT_OUT_DIR = join(REPO_ROOT, '.local', 'listing-captures');
 export const MIN_WIDTH_PX = 1000;
-export const BENCH_PREVIEW = 'mcp-day-view';
 /** The bench frame that holds the shipped view bundle (app/design-system/McpViewBench.tsx). */
 export const BENCH_FRAME = '[data-bench-card] iframe';
 export const BENCH_LABEL = 'Bench capture from design-system fixtures. Not a listing screenshot: no AI client rendered it.';
@@ -51,47 +50,48 @@ export class CaptureStop extends Error {
 const shot = (value) => Object.freeze({ ...value, bench: Object.freeze(value.bench), steps: Object.freeze((value.steps ?? []).map(Object.freeze)) });
 
 /**
- * The listing set: 3 to 5 shots, each with the prompt a person would type.
- * `bench` picks the fixture state; `steps` run inside the view frame before
- * the capture (click, then wait for `until`; or fill a field). On a real host
- * the Ticket 378 run sends the prompt and performs the same clicks.
+ * The listing set: 3 to 5 shots, each with the prompt a person would type and
+ * the view tool it should make the client call. `bench` picks the bench view and
+ * fixture state; `steps` run inside the view frame before the capture (click, then
+ * wait for `until`; or fill a field). On a real host the Ticket 378 run sends the
+ * prompt and performs the same clicks.
  */
 export const LISTING_SHOTS = Object.freeze([
   shot({
     id: 'today',
     prompt: 'Show my Cadence day.',
-    shows: 'Today with a day note, the Needs decision count line and rows with Completed, Not Completed and Note.',
-    bench: { state: 'normal', theme: 'light' },
+    tool: 'show_day',
+    shows: 'Today with a day note, a routine with its progress, rows with Completed, Not Completed and Note, and Add opportunity to today.',
+    bench: { preview: 'mcp-day-view', state: 'controls', theme: 'light' },
   }),
   shot({
-    id: 'mark-completed',
-    prompt: 'I just finished my morning walk. Open today in Cadence so I can mark it.',
-    shows: 'The same day after the person clicked Completed on Morning walk.',
-    bench: { state: 'normal', theme: 'light' },
-    steps: [{ click: '[data-action="completed"][aria-label="Completed, Morning walk"]', until: '[data-action="completed"][aria-label="Completed, Morning walk"][aria-pressed="true"]' }],
+    id: 'move',
+    prompt: 'Open my Cadence day so I can pick a new time for Strength.',
+    tool: 'show_day',
+    shows: 'The same day with Move open on Strength: up to three free times today.',
+    bench: { preview: 'mcp-day-view', state: 'controls', theme: 'light' },
+    steps: [{ click: '[data-action="move"][aria-label="Move, Strength"]', until: '[data-move-to]' }],
   }),
   shot({
-    id: 'routine-steps',
-    prompt: 'Show today in Cadence. I want to see the steps of my skin routine.',
-    shows: 'A routine opened to its steps, with the progress the server derived.',
-    bench: { state: 'parent', theme: 'light' },
-    steps: [{ click: '[data-action="steps"]', until: 'ul.steps' }],
+    id: 'needs-decision',
+    prompt: 'Show what still needs a decision in Cadence.',
+    tool: 'show_needs_decision',
+    shows: 'Earlier Unresolved items by day, with the count that is left.',
+    bench: { preview: 'mcp-needs-decision-view', state: 'normal', theme: 'light' },
   }),
   shot({
-    id: 'note',
-    prompt: 'Open my Cadence day. I want to add a note to Stretch.',
-    shows: 'The note editor open on one row, before Save note.',
-    bench: { state: 'normal', theme: 'light' },
-    steps: [
-      { click: '[data-action="note"][aria-label="Note, Stretch"]', until: '[data-note-editor] textarea' },
-      { fill: '[data-note-editor] textarea', text: 'Moved it to the afternoon.' },
-    ],
+    id: 'behavior-preview',
+    prompt: 'Preview a new Cadence routine before I save it: Morning skincare, daily at 7:30 AM, 15 minutes, with Cleanser, Vitamin C serum and Sunscreen.',
+    tool: 'preview_behavior',
+    shows: 'The proposed routine with its schedule and steps, before the person clicks Create Behavior.',
+    bench: { preview: 'mcp-behavior-preview-view', state: 'normal', theme: 'light' },
   }),
   shot({
-    id: 'connected-service',
-    prompt: 'Show today in Cadence, with anything a connected service marked.',
-    shows: 'Dark theme. A row a connected service marked reads "Completed · From Hevy"; the person can still change it.',
-    bench: { state: 'connector', theme: 'dark' },
+    id: 'adherence',
+    prompt: 'Show my Cadence adherence for the last 7 days.',
+    tool: 'show_adherence',
+    shows: 'Dark theme. Adherence for the range with Unresolved counted apart, the Period split and one bar per Behavior.',
+    bench: { preview: 'mcp-adherence-view', state: 'normal', theme: 'dark' },
   }),
 ]);
 
@@ -145,7 +145,7 @@ export function benchUrl(baseUrl, bench) {
   if (!isLoopback(baseUrl) || !/^https?:/.test(baseUrl)) throw new CaptureStop('bench-url-not-local');
   const url = new URL('/design-system', baseUrl);
   // Claude's published style variables and the 720px frame, the widest the bench offers.
-  url.search = new URLSearchParams({ preview: BENCH_PREVIEW, state: bench.state, theme: bench.theme, host: 'claude', layout: 'desktop' }).toString();
+  url.search = new URLSearchParams({ preview: bench.preview, state: bench.state, theme: bench.theme, host: 'claude', layout: 'desktop' }).toString();
   return url.href;
 }
 
@@ -171,6 +171,7 @@ export async function saveCapture({ target, shot: wanted, outDir, source, host =
     id: wanted.id,
     file: `${name}.png`,
     prompt: wanted.prompt,
+    tool: wanted.tool,
     source,
     // Only a capture from a real AI client can go on a listing, and only after the owner looks at it.
     listing_candidate: source === 'host',
@@ -260,7 +261,7 @@ export async function captureBench({ browser, baseUrl, outDir, shots = LISTING_S
         try {
           await page.goto(urls[index], { waitUntil: 'domcontentloaded', timeout: timeoutMs });
           const frame = page.frameLocator(BENCH_FRAME);
-          // The view's heading appears once the mock host has sent the day.
+          // The view's heading appears once the mock host has sent the tool's result.
           await frame.locator('main.day h1').first().waitFor({ state: 'visible', timeout: timeoutMs });
           await runSteps(frame, wanted.steps, timeoutMs);
         } catch (error) {
@@ -351,7 +352,7 @@ export async function main(argv = process.argv.slice(2), out = (line) => process
     return 2;
   }
   if (opts.command === 'list') {
-    for (const s of LISTING_SHOTS) out(JSON.stringify({ id: s.id, prompt: s.prompt, shows: s.shows }));
+    for (const s of LISTING_SHOTS) out(JSON.stringify({ id: s.id, prompt: s.prompt, tool: s.tool, shows: s.shows }));
     return 0;
   }
   const line = (record) => JSON.stringify({ step: 'capture', ok: true, id: record.id, file: record.file, source: record.source, listing_candidate: record.listing_candidate, width: record.width, height: record.height });

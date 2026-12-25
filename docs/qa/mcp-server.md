@@ -105,7 +105,9 @@ draft's fallback: read the day, write nothing. It does not test a click in a vie
   `node .claude/skills/mcp-acceptance/local-stack.mjs tier1 --name <stack> --scenario skill-check-in-unconfirmed --client claude-code`.
   The API clients and the claude.ai connector need production, as for the other
   scenarios.
-- Listing screenshots of the "Cadence day" view (Ticket 380) come from
+- Host runs of the four MCP Apps views (Ticket 378), with the Preview setup and the cases:
+  `docs/qa/2026-12-24-mcp-apps-host-handoff.md`.
+- Listing screenshots of the MCP Apps views (Ticket 380) come from
   `scripts/acceptance/listing-capture.mjs`. Its `host` mode and
   `captureHostView()` take the view frame from a tab that a web run left open:
   `docs/qa/mcp-directory-submission.md`, "Screenshot capture".

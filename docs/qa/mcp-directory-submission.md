@@ -563,16 +563,18 @@ task note and shared PR Context. Hosted route verification remains Ticket 232.
 
 ## Unpublished MCP Apps listing drafts — Ticket 380
 
-Prepared November 26, 2026 (D36). **Unpublished draft for owner review.** Every
+Prepared November 26, 2026 (D36); updated December 24, 2026 for the four views
+(Tickets 434 to 437, D44). **Unpublished draft for owner review.** Every
 item below waits on the marketing site overhaul (`P-048`, Ticket 246) and the
 owner's instruction. Nothing here was submitted, listed or published, and no
 provider form or console was opened.
 
-State on November 26, 2026:
+State on December 24, 2026:
 
-- `CADENCE_MCP_APPS` is off in production. No public tool list names `show_day`.
-- No AI client has rendered the view. Host acceptance is Ticket 378, which has
-  not started; Ticket 375's real-host part waits on owner sign-ins.
+- `CADENCE_MCP_APPS` is off in production. No public tool list names a view tool.
+- Claude web, ChatGPT web, VS Code Copilot and Claude on iPhone rendered day view v1 on
+  November 28, 2026 (`docs/qa/2026-11-28-mcp-apps-claude-chatgpt.md`). No AI client has
+  rendered day view v2, Needs decision, Behavior preview or adherence. That is Ticket 378.
 - The only screenshots that exist are bench captures from fixtures. They are not
   listing screenshots.
 - No credential, reviewer account or token is in this file or anywhere in the
@@ -584,43 +586,46 @@ These are the provider pages as they read on that date. Recheck each before use.
 
 | Source | What it asks for | Cadence's input |
 |---|---|---|
-| [Claude: Submit a connector](https://claude.com/docs/connectors/building/submission.md) | An MCP App adds carousel screenshots: PNG; at least 1000px wide; 3–5 images; cropped "to the app response only, without the prompt in the image"; any aspect ratio; the prompt text supplied separately for each; no separate mobile assets; no video or GIF. Allowed link URIs are optional and apply only to a connector that calls `ui/open-link`; every origin listed must belong to the submitter. "Don't put credentials in the portal"; a Verified reviewer asks for test access by email. | "Screenshot prompts" and "Screenshot capture" below. The view calls no `ui/open-link`, so Cadence declares no link URIs. |
-| [Claude: Connector pre-submission checklist](https://claude.com/docs/connectors/building/review-criteria.md) | Every tool has a `title` and `readOnlyHint` or `destructiveHint`; tool names are 64 characters or fewer. A submission is listed as a Community connector by default; Anthropic may escalate it to Verified review, where reviewers test each tool. "An MCP App's embedded websites and entry points are available only under a Verified listing." | `show_day` has a title and `readOnlyHint: true` (`docs/MCP_CONTRACT.md`, "MCP Apps trial"). "Reviewer test cases for the view" below. |
-| [Claude: entry points](https://claude.com/docs/connectors/building/mcp-apps/entry-points.md) | A tool marked with `_meta["openai/ui"].entrypoints` of type `global` can be listed on Claude's Artifacts page. Verified directory connectors and custom connectors can have entry points; a Community listing cannot. Every input must be optional. | Not built. `show_day` carries no entry-point mark. Its one input, `date`, is optional. Adding the mark is a server change and needs a ticket. |
-| [OpenAI: Upload and submit your plugin](https://developers.openai.com/plugins/deploy/submission.md) | Changes to metadata or skills need a new ZIP. Hosted tool changes are scanned on the server; a new tool stays unavailable until approved. Five positive and three negative test cases, a video walkthrough and release notes. Reviewer credentials must work "without MFA approval, email or SMS codes, magic links, or private-network access". "If your plugin uses iframes, explain what each embedded page does, why it is needed, and who controls its domain." | "CSP statement" and "Reviewer test cases for the view" below; "ChatGPT test cases" above. |
-| [OpenAI: Add UI to your MCP server](https://developers.openai.com/apps-sdk/mcp-apps-in-chatgpt.md) | Link the tool with `_meta.ui.resourceUri`; serve `text/html;profile=mcp-app`. Declare `connectDomains` for API requests, `resourceDomains` for assets and `frameDomains` only for embedded origins. "Nested frames are blocked by default." "The plugin review process checks the declared policy against the UI behavior." The resource URI is a cache key. Keep tools useful without UI. | "CSP statement" below. `show_day` returns the day as text for a host that shows no view. A breaking view change gets a new URI. |
+| [Claude: Submit a connector](https://claude.com/docs/connectors/building/submission.md) | An MCP App adds carousel screenshots: PNG; at least 1000px wide; 3–5 images; cropped "to the app response only, without the prompt in the image"; any aspect ratio; the prompt text supplied separately for each; no separate mobile assets; no video or GIF. Allowed link URIs are optional and apply only to a connector that calls `ui/open-link`; every origin listed must belong to the submitter. "Don't put credentials in the portal"; a Verified reviewer asks for test access by email. | "Screenshot prompts" and "Screenshot capture" below. No view calls `ui/open-link`, so Cadence declares no link URIs. |
+| [Claude: Connector pre-submission checklist](https://claude.com/docs/connectors/building/review-criteria.md) | Every tool has a `title` and `readOnlyHint` or `destructiveHint`; tool names are 64 characters or fewer. A submission is listed as a Community connector by default; Anthropic may escalate it to Verified review, where reviewers test each tool. "An MCP App's embedded websites and entry points are available only under a Verified listing." | Each view tool has a title and `readOnlyHint: true` (`docs/MCP_CONTRACT.md`, "MCP Apps trial"). "Reviewer test cases for the views" below. |
+| [Claude: entry points](https://claude.com/docs/connectors/building/mcp-apps/entry-points.md) | A tool marked with `_meta["openai/ui"].entrypoints` of type `global` can be listed on Claude's Artifacts page. Verified directory connectors and custom connectors can have entry points; a Community listing cannot. Every input must be optional. | Not built. No view tool carries an entry-point mark. Every input of `show_day`, `show_needs_decision` and `show_adherence` is optional; `preview_behavior` needs a proposal, so it cannot be one. Adding the mark is a server change and needs a ticket. |
+| [OpenAI: Upload and submit your plugin](https://developers.openai.com/plugins/deploy/submission.md) | Changes to metadata or skills need a new ZIP. Hosted tool changes are scanned on the server; a new tool stays unavailable until approved. Five positive and three negative test cases, a video walkthrough and release notes. Reviewer credentials must work "without MFA approval, email or SMS codes, magic links, or private-network access". "If your plugin uses iframes, explain what each embedded page does, why it is needed, and who controls its domain." | "CSP statement" and "Reviewer test cases for the views" below; "ChatGPT test cases" above. |
+| [OpenAI: Add UI to your MCP server](https://developers.openai.com/apps-sdk/mcp-apps-in-chatgpt.md) | Link the tool with `_meta.ui.resourceUri`; serve `text/html;profile=mcp-app`. Declare `connectDomains` for API requests, `resourceDomains` for assets and `frameDomains` only for embedded origins. "Nested frames are blocked by default." "The plugin review process checks the declared policy against the UI behavior." The resource URI is a cache key. Keep tools useful without UI. | "CSP statement" below. Each view tool returns its data as text for a host that shows no view. A breaking view change gets a new URI. |
 | [Google: Connected Apps Platform MCP server guide](https://developers.google.com/connected-apps/mcp) | Four phases: build, validate with MCP Inspector, deploy and test in Gemini Developer Mode, then register. Access to registration is requested through an interest form. The Google Connected Console takes app details, authentication, endpoints and tool discovery, manages testers and submits for review. UI binding uses `meta={"ui": {"resourceUri": "ui://..."}}`. | "Google Connected Apps: what the forms will ask" below. |
 | [Google: OAuth 2.1 implementation guide](https://developers.google.com/connected-apps/mcp/oauth) | Authorization code with PKCE. Metadata is read first from `/.well-known/oauth-authorization-server`, and the first URL that answers is used, even an error. The metadata must hold `authorization_endpoint`, `token_endpoint`, `response_types_supported` with `code`, and a `registration_endpoint` (or a client ID and secret typed into the console). Six Google redirect patterns must be allowed. Google recommends returning the same refresh token on refresh ("Persistent Linking"). A square SVG logo of at least 500 by 500 pixels. | Same section below. |
 
 ### Screenshot prompts
 
-Five shots, one prompt each. The prompt is supplied as text beside its image and
-never appears in the image. `scripts/acceptance/listing-capture.mjs` holds the
-same list (`LISTING_SHOTS`); `tests/acceptance-web-client/listing-capture.test.mjs`
-fails when a prompt here differs from the script.
+Rewritten December 24, 2026 for the four views (Tickets 434 to 437, D44). Five shots, one
+prompt each, and at least one per view. The prompt is supplied as text beside its image and
+never appears in the image. `scripts/acceptance/listing-capture.mjs` holds the same list
+(`LISTING_SHOTS`); `tests/acceptance-web-client/listing-capture.test.mjs` fails when a
+prompt or tool here differs from the script.
 
-| ID | Prompt | What the image shows | Bench fixture |
-|---|---|---|---|
-| `today` | Show my Cadence day. | Today with a day note, the Needs decision count line and rows with Completed, Not Completed and Note. | `normal`, light |
-| `mark-completed` | I just finished my morning walk. Open today in Cadence so I can mark it. | The same day after the person clicked Completed on Morning walk. | `normal`, light, one click |
-| `routine-steps` | Show today in Cadence. I want to see the steps of my skin routine. | A routine opened to its steps, with the progress the server derived. | `parent`, light, one click |
-| `note` | Open my Cadence day. I want to add a note to Stretch. | The note editor open on one row, before Save note. | `normal`, light, one click and typed text |
-| `connected-service` | Show today in Cadence, with anything a connected service marked. | Dark theme. A row a connected service marked reads "Completed · From Hevy"; the person can still change it. | `connector`, dark |
+| ID | Prompt | Tool it should call | What the image shows | Bench view and state |
+|---|---|---|---|---|
+| `today` | Show my Cadence day. | `show_day` | Today with a day note, a routine with its progress, rows with Completed, Not Completed and Note, and Add opportunity to today. | `mcp-day-view`, `controls`, light |
+| `move` | Open my Cadence day so I can pick a new time for Strength. | `show_day` | The same day with Move open on Strength: up to three free times today. | `mcp-day-view`, `controls`, light, one click |
+| `needs-decision` | Show what still needs a decision in Cadence. | `show_needs_decision` | Earlier Unresolved items by day, with the count that is left. | `mcp-needs-decision-view`, `normal`, light |
+| `behavior-preview` | Preview a new Cadence routine before I save it: Morning skincare, daily at 7:30 AM, 15 minutes, with Cleanser, Vitamin C serum and Sunscreen. | `preview_behavior` | The proposed routine with its schedule and steps, before the person clicks Create Behavior. | `mcp-behavior-preview-view`, `normal`, light |
+| `adherence` | Show my Cadence adherence for the last 7 days. | `show_adherence` | Dark theme. Adherence for the range with Unresolved counted apart, the Period split and one bar per Behavior. | `mcp-adherence-view`, `normal`, dark |
 
 Notes for the owner:
 
 - No prompt was tried in a real client. Ticket 378 learns whether each one makes
-  the client call `show_day`. Change the wording here and in the script together.
+  the client call the tool in its row. Change the wording here and in the script together.
+- The `move` prompt may make the model call `move_occurrence_for_day` itself. If it does,
+  use the `today` prompt and click Move.
 - In a test run, send each prompt with the `[Cadence QA]` marker in front, as
   every acceptance prompt is. The paired prompt text for the listing has no marker.
 - Host captures come from test accounts A and B only, with invented Behaviors.
-  The fixture names above (Morning walk, Vitamins, Stretch, Read, Skin routine, Gym)
-  are a starting list for that test data.
-- `connected-service` shows the name "Hevy" as text. `docs/LEGAL.md`, `L-020`,
-  holds the open question about provider marks. A public listing image is a new
-  place for that question; the owner decides whether this shot is used.
-- The Claude directory takes 3 to 5 images. Dropping `connected-service` or `note`
-  leaves a valid set.
+  The bench titles (Skin routine, Vitamins, Stretch, Strength, Water the plants) are a
+  starting list for that test data. The host shows the account's own data, so seed a
+  Behavior titled Strength later today, two or more earlier Unresolved items, a Period that
+  overlaps the last 7 days and a running opportunity.
+- The earlier shots `mark-completed`, `routine-steps`, `note` and `connected-service` are
+  gone: a directory takes at most 5 images. No shot shows a connected service's name now.
+- The Claude directory takes 3 to 5 images. Dropping `move` leaves one shot per view.
 
 ### Screenshot capture
 
@@ -633,7 +638,7 @@ repository that git does not ignore. The default directory is
 ```sh
 # Today: bench captures from fixtures. Start the app first: npm run dev
 node scripts/acceptance/listing-capture.mjs bench
-node scripts/acceptance/listing-capture.mjs bench --base-url http://127.0.0.1:3000 --shot note
+node scripts/acceptance/listing-capture.mjs bench --base-url http://127.0.0.1:3000 --shot move
 
 # After Ticket 378 has a host run: the view frame in the open QA Chrome tab
 node scripts/acceptance/listing-capture.mjs host --client claude-web --shot today --selector '<the view frame>'
@@ -646,7 +651,7 @@ node scripts/acceptance/listing-capture.mjs list
 | `bench` | `.local/listing-captures/bench/bench-<id>.png` and `.json` | `source: "bench"`, `listing_candidate: false`, and a label that it is not a listing screenshot | Layout and wording review only. No AI client rendered these. |
 | `host` | `.local/listing-captures/host/<client>/host-<id>.png` and `.json` | `source: "host"`, `listing_candidate: true`, the client | Listing candidates, after the owner looks at each one. |
 
-- Bench mode loads `/design-system?preview=mcp-day-view` from a loopback address
+- Bench mode loads `/design-system?preview=<the shot's view>` from a loopback address
   only, with Claude's published style variables and the 720px frame at twice the
   pixel density (1436px wide in the November 26 run). Its browser context refuses
   every request that is not loopback. The bench is a 404 in production.
@@ -670,13 +675,13 @@ For the ChatGPT resubmission's review information, and for any reviewer who asks
 Copy only the fenced text.
 
 ```text
-Cadence serves one UI resource, ui://cadence/day/v1.html ("Cadence day"), as one self-contained HTML file with the MIME type text/html;profile=mcp-app. Its declared policy is _meta.ui.csp = { connectDomains: [], resourceDomains: [] }. Both lists are empty on purpose. No frameDomains are declared and _meta.ui.domain is not set.
+Cadence's view tools use four UI resources: ui://cadence/day/v2.html, ui://cadence/needs-decision/v1.html, ui://cadence/behavior-preview/v1.html and ui://cadence/adherence/v1.html. ui://cadence/day/v1.html is also served, for a client that holds an older tool list. Each is one self-contained HTML file with the MIME type text/html;profile=mcp-app. The declared policy of each is _meta.ui.csp = { connectDomains: [], resourceDomains: [] }. Both lists are empty on purpose. No frameDomains are declared and _meta.ui.domain is not set.
 
-The view makes no network request. It loads no external script, style sheet, image or font: all code and styles are inline in the one file. It embeds no nested frame and opens no link. It uses no cookie, localStorage, sessionStorage or IndexedDB. No credential or token reaches the view.
+A view makes no network request. It loads no external script, style sheet, image or font: all code and styles are inline in the one file. It embeds no nested frame and opens no link. It uses no cookie, localStorage, sessionStorage or IndexedDB. No credential or token reaches a view.
 
-The view talks only to its host, through the MCP Apps bridge (JSON-RPC over postMessage). It reads the result of the show_day tool. When the person clicks Completed, Not Completed or Save note, it asks the host to call one of three existing Cadence tools (set_occurrence_status, set_parent_occurrence_status, update_occurrence_note) under the permissions the person granted when connecting. Text the person wrote is shown as text, never as HTML.
+A view talks only to its host, through the MCP Apps bridge (JSON-RPC over postMessage). It reads the result of its own tool (show_day, show_needs_decision, preview_behavior or show_adherence), and calls that same tool again to refresh. When the person clicks a control, the view asks the host to call an existing Cadence tool under the permissions the person granted when connecting. Day: set_occurrence_status, set_parent_occurrence_status, update_occurrence_note, update_day_note, move_occurrence_for_day, revert_occurrence_move, add_opportunity_occurrence, remove_opportunity_occurrence. Needs decision: set_occurrence_status, set_parent_occurrence_status, update_occurrence_note. Behavior preview: create_behavior, update_behavior. Adherence: none. Text the person wrote is shown as text, never as HTML.
 
-Iframes: the plugin embeds no page. The only frame is the one the host creates to run this view. Its content is the HTML that Cadence's MCP server at app.cadence-me.com returns from resources/read. Identity Scaffolding LLC controls that domain.
+Iframes: the plugin embeds no page. The only frame is the one the host creates to run a view. Its content is the HTML that Cadence's MCP server at app.cadence-me.com returns from resources/read. Identity Scaffolding LLC controls that domain.
 ```
 
 How each claim is tested:
@@ -684,7 +689,7 @@ How each claim is tested:
 | Claim | Test or check |
 |---|---|
 | The server declares the empty policy on `resources/list` and `resources/read` | `tests/mcp-apps-server.test.ts`, `tests/mcp-apps-show-day.test.ts` |
-| The shipped bundle makes no network attempt across reads, writes, refusals and a theme change | `tests/mcp-day-view.dom.test.ts`: `fetch`, `XMLHttpRequest`, `WebSocket`, `EventSource`, `Worker`, `Image` and `sendBeacon` are recorders that must stay empty |
+| Each shipped bundle makes no network attempt across reads, writes and refusals | `tests/mcp-day-view.dom.test.ts`, `tests/mcp-day-v2-view.dom.test.ts`, `tests/mcp-needs-decision-view.dom.test.ts`, `tests/mcp-behavior-preview-view.dom.test.ts`, `tests/mcp-adherence-view.dom.test.ts`: `fetch`, `XMLHttpRequest`, `WebSocket`, `EventSource`, `Worker`, `Image` and `sendBeacon` are recorders that must stay empty |
 | The file holds no external script, style, image, font, frame, link, storage or network API | `tests/mcp-day-view.dom.test.ts`, "Inert and offline" (`docs/qa/2026-11-25-mcp-day-view.md`) |
 | Titles, notes and the day note render as text | Same file, hostile-text cases |
 | The served file is the tested file | `tests/mcp-day-view-build.test.ts` rebuilds the view and compares bytes |
@@ -693,31 +698,38 @@ How each claim is tested:
 Not tested: the policy as a real host enforces it. OpenAI's review compares the
 declared policy with what the view does; Ticket 378 is the first run in ChatGPT.
 
-### Reviewer test cases for the view
+### Reviewer test cases for the views
 
-Five cases, written in the form of "ChatGPT test cases" above. **None has run in a
+Ten cases, written in the form of "ChatGPT test cases" above. **None has run in a
 real client.** Ticket 378 runs them; record results there before any submission.
-The view opens when the client calls `show_day`. A client that shows no view still
-gets the day as text, and P1 above then applies.
+A view opens when the client calls its tool. A client that shows no view still
+gets the same data as text, and P1 above then applies to the day. V6 to V10 were added
+December 24, 2026 (Tickets 434 to 437).
 
 Seed additions to "Reviewer-account plan": a routine **Review routine** with three
 steps scheduled today, and today's **Review walk** and **Review reading** left
-Unresolved before the run.
+Unresolved before the run. For V6 to V10: two earlier days with an Unresolved item, a
+Period that overlaps the last 7 days, and a running opportunity **Review errand**.
 
 | ID / scenario | Setup and prompt | In the view | Expected tools | Expected result |
 |---|---|---|---|---|
 | V1 — Mark | Full grant. "Show my Cadence day." | Click Completed on Review walk. | `show_day`, then `set_occurrence_status`, then `show_day` | The row reads Completed in the view and on the web Timeline. One write. The assistant does not ask to confirm again and calls no write tool itself. |
 | V2 — Parent slot | Full grant. "Show today in Cadence. I want to see the steps of Review routine." | Open the routine, then click Completed on the routine's own row. | `show_day`, then `set_parent_occurrence_status`, then `show_day` | The routine reads Completed in the view and every step is Completed on the web. One write for the slot, none per step. |
 | V3 — Note | Full grant. "Open my Cadence day. I want to add a note to Review walk." | Click Note on Review walk, type **Review view note**, click Save note. | `show_day`, then `update_occurrence_note`, then `show_day` | The note shows under the row and on the web. Connected apps activity shows the operation and outcome, never the note text. |
-| V4 — Read-only grant | Connect with read permission only. "Show my Cadence day." | Look for controls. | `show_day` only | The view shows "Reconnect to allow changes" and no Completed, Not Completed or Note control. No write is attempted. Asking the assistant to mark an item gets the reconnect explanation (N2 above). |
+| V4 — Read-only grant | Connect with read permission only. "Show my Cadence day." | Look for controls. | `show_day` only | The view shows "Reconnect to allow changes" and no Completed, Not Completed, Note, day-note, Move or Add opportunity control. No write is attempted. Asking the assistant to mark an item gets the reconnect explanation (N2 above). |
 | V5 — Conflict | Full grant. "Show my Cadence day." Then, in the web app in another tab, mark today's Review reading Completed. | Without reloading, click Not Completed on Review reading. | `show_day`, then `set_occurrence_status` (refused with `conflict`), then `show_day` | The view says "Not changed. This changed somewhere else. Check it and try again." and now shows Completed. The web Timeline still shows Completed. Nothing is written until the person clicks again. |
+| V6 — Needs decision | Full grant. "Show what still needs a decision in Cadence." | Click Not Completed on one earlier item. | `show_needs_decision`, then `set_occurrence_status`, then `show_needs_decision` | The row keeps its place and reads Not Completed. The count drops by one. The web Timeline agrees. |
+| V7 — Create after preview | Full grant. "Preview a new Cadence Behavior before I save it: Review practice tea, daily at 4 PM." | Change the time to 4:30 PM, click Update preview, then click Create Behavior. | `preview_behavior`, `preview_behavior`, then `create_behavior` | Nothing is saved before the last click. The view says "Behavior created." The web shows one Behavior at 4:30 PM. Archive it after the run. |
+| V8 — Adherence | Read permission is enough. "Show my Cadence adherence for the last 7 days." | Click 30 days. | `show_adherence`, twice | The figures equal `get_adherence_summary` for the same dates. Unresolved is counted apart. The Period split shows. There is no streak and no write. |
+| V9 — Move and undo | Full grant. "Show my Cadence day." Needs an exact-time item later today. | Click Move on Review reading, pick a time, open Move again, click Undo move. | `show_day`, `show_day`, `move_occurrence_for_day`, `show_day`, `show_day`, `revert_occurrence_move`, `show_day` | The row says "Moved from" with the planned time, then returns to it. The Behavior's schedule does not change. |
+| V10 — Day note and opportunity | Full grant. "Show my Cadence day." | Click Add day note, type **Review day note**, click Save day note. Then add Review errand from Add opportunity to today, and Remove it. | `show_day`, `update_day_note`, `add_opportunity_occurrence`, `remove_opportunity_occurrence`, with a `show_day` read after each write | The note and the added row show on the web, then the row is gone. Connected apps activity never shows the note text. |
 
-- Each write is followed by one `show_day` read, so a case costs two calls against
-  the per-grant limits.
-- In Settings > Connected apps the reads appear as "show day" and "read view
-  resource".
-- OpenAI asks for exactly five positive and three negative cases. V1 to V3 are
-  positive. V4 and V5 are safe-fallback cases. The owner chooses which of P1 to P5
+- Each write is followed by one read of the view's own tool, so a write costs two calls
+  against the per-grant limits. The Behavior preview does not read again after a save.
+- In Settings > Connected apps the reads appear as the view tool's name in words, for
+  example "show day", and as "read view resource".
+- OpenAI asks for exactly five positive and three negative cases. V1 to V3 and V6 to V10
+  are positive. V4 and V5 are safe-fallback cases. The owner chooses which of P1 to P5
   and N1 to N3 they replace at resubmission.
 - Unknown until Ticket 378: whether a client shows its own approval prompt before
   a write the view starts. If it does, the reviewer approves it, and the case text
@@ -728,14 +740,20 @@ Unresolved before the run.
 Listing copy that names the view is written in the messaging track (Ticket 246)
 from `docs/NARRATIVE.md`. These are facts it may state, not copy:
 
-- One view, "Cadence day". It shows today only.
+- Four views: the day, Needs decision, Behavior preview and adherence. The first shows
+  today unless the person asks for another date.
 - Each Occurrence has Completed, Not Completed and Note. A routine shows its steps.
-- Earlier Unresolved items appear as one count line, never a list.
-- A click in the view is the person's confirmation. It writes through the existing
+- In the day view earlier Unresolved items are one count line. Needs decision lists them.
+- The day view can edit the day note, move an item for today, and add or remove an
+  opportunity. Free times check Cadence items only, never calendar events.
+- The Behavior preview saves nothing until the person clicks Create Behavior or Save
+  changes.
+- Adherence leaves Unresolved out of the rate and counts it apart. There is no streak.
+- A click in a view is the person's confirmation. It writes through the existing
   permissions; there is no new permission.
-- A client that shows no view gets the same day as text.
-- The view shows no Calendar event, travel, leave time, Daily Brief text, location
-  or Period.
+- A client that shows no view gets the same data as text.
+- No view shows a Calendar event, travel, leave time, Daily Brief text or location. The
+  adherence view shows a Period's label and dates, never its note.
 
 ### Google Connected Apps: what the forms will ask
 
@@ -750,7 +768,7 @@ Nothing was sent to Google. No Gemini client has connected to Cadence.
 | The RFC 8707 `resource` parameter | Cadence requires it | Unknown whether Gemini sends it (Ticket 375, unknown 7). A change is Ticket 381. |
 | The same refresh token returned on refresh ("Persistent Linking") | Cadence rotates the refresh token on every refresh and revokes the token family on reuse (`docs/MCP_INTEGRATION.md`, section 6) | Possible gap. Not tested. Any change is an OAuth security change and belongs to Ticket 381. |
 | A square SVG logo, at least 500 by 500 pixels | PNG logos only (`apps/marketing/public/brand/`) | An SVG is needed. Design work, not engineering. |
-| Tool annotations on every tool | Present on every registry tool and on `show_day` | None known. |
+| Tool annotations on every tool | Present on every registry tool and on each view tool | None known. |
 
 ## Sign-in corrections to the Ticket 231 text
 
@@ -789,14 +807,14 @@ Each step is the owner's, waits on the marketing site overhaul (`P-048`, Ticket
 file. An agent may prepare an input; an agent does not open a provider form.
 
 Before any of them: Ticket 378 passes on the required hosts; the owner turns
-`CADENCE_MCP_APPS` on in production (D36); and `show_day` joins the contract
+`CADENCE_MCP_APPS` on in production (D36); and the view tools join the contract
 registry after the alongside edition folds in (Ticket 365).
 
 | # | Owner step | Input in the repository | Waits on |
 |---|---|---|---|
 | 1 | Claude directory update: the listing becomes an MCP App with carousel screenshots and their prompts | This file: "Listing copy", "Screenshot prompts", "Screenshot capture". `scripts/acceptance/listing-capture.mjs` in `host` mode makes the images; they are not in the repository | `P-097`, `P-048` |
-| 2 | Claude Verified listing, and the Artifacts entry point that needs it | This file: "Reviewer test cases for the view", "Reviewer-account plan", "Claude reviewer instructions". The entry point itself is not built: marking `show_day` in `lib/mcp/apps/show-day.ts` needs a ticket | `P-097`, `P-048` |
-| 3 | ChatGPT plugin resubmission: new ZIP, tool rescan, review information | `integrations/chatgpt-plugin/` (`plugin.json`, `mcp.json`), `node scripts/package-plugins.mjs`; this file: "CSP statement", "Reviewer test cases for the view", "ChatGPT test cases" | `P-097`, `P-048`; `P-100` if the ZIP carries the skill update |
+| 2 | Claude Verified listing, and the Artifacts entry point that needs it | This file: "Reviewer test cases for the views", "Reviewer-account plan", "Claude reviewer instructions". The entry point itself is not built: marking `show_day` in `lib/mcp/apps/show-day.ts` needs a ticket | `P-097`, `P-048` |
+| 3 | ChatGPT plugin resubmission: new ZIP, tool rescan, review information | `integrations/chatgpt-plugin/` (`plugin.json`, `mcp.json`), `node scripts/package-plugins.mjs`; this file: "CSP statement", "Reviewer test cases for the views", "ChatGPT test cases" | `P-097`, `P-048`; `P-100` if the ZIP carries the skill update |
 | 4 | Google's Connected Apps interest form and the Google Connected Console | This file: "Google Connected Apps: what the forms will ask", "URLs and assets". Ticket 378's Gemini Developer Mode result; Ticket 381 if it finds a sign-in gap | `P-101`, `P-048` |
 | 5 | Publish the `daily-check-in` skill update in both plugins | `integrations/drafts/skills/daily-check-in/SKILL.md`; steps in `integrations/drafts/README.md` | `P-100`, `P-048` |
 | 6 | `/developers` and marketing copy that describe the view | `apps/marketing/src/data/developers.ts` and the generated developer reference; facts in `docs/MCP_CONTRACT.md`, "MCP Apps trial", `docs/MCP_INTEGRATION.md`, section 17, and "Facts for listing copy" above | `P-099` for the developer docs; `P-097` and `P-048` for marketing |
