@@ -144,7 +144,9 @@ export async function visitCoachAccount(port: CoachVisitPort): Promise<CoachVisi
       port.reads.moves(addDays(today, -T.repeatedMove.weekdayLookbackDays)),
       port.reads.answers(addDays(today, -T.briefAnswers.windowDays)),
       port.reads.reminders(addDays(today, -T.reminderDecisionDays), today),
-      port.reads.sessions(addDays(today, -T.reminderDecisionDays), today),
+      // Ticket 387 (D45): read sessions across the full 56-day Occurrence history so the
+      // 10 most recent tracked completions align with the Timeline (LEN-01 to LEN-04).
+      port.reads.sessions(historyStart, today),
       // Ticket 372: Periods with a day in the Occurrence read window. A port without the
       // read counts none.
       port.reads.periods ? port.reads.periods(historyStart, today) : [],

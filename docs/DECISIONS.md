@@ -3744,3 +3744,13 @@ The owner decided in chat on December 21, 2026, completing Ticket 388 (`docs/qa/
 - **Mobile host parity in acceptance.** **ChatGPT Mobile** and **Gemini Mobile** join Ticket 378's required host acceptance matrix alongside Claude web/Desktop/mobile, ChatGPT web/desktop, VS Code Copilot and Gemini web Developer Mode.
 
 Platform impact: web in Ticket 388 (bench mocks and docs), Ticket 389 (Day view styling alignment), Tickets 434–437 (new views) and Ticket 378 (acceptance); desktop not applicable; marketing deferred to Ticket 380 / Ticket 246; future mobile has no Cadence code (host mobile apps render each view). Messaging impact: none from this decision; Tickets 434–437 state their own.
+
+## 2026-12-25: Advisor tracked-vs-intended duration scope (D45)
+
+The owner confirmed the three open decisions for Ticket 387 on December 25, 2026:
+
+1. **Daily Brief length mention:** Leave tracked-vs-intended length comparisons to coach tips for now; do not add `intendedSeconds` to the Daily Brief model input yet (no new Daily Brief recipe candidate and no `docs/MESSAGING_CHANGES.md` entry).
+2. **Shorter-than-intended Behaviors:** Stay silent when a Behavior takes less time than intended. Do not add a `shorter` advice card; `set-the-length-it-takes` remains `longer`-only.
+3. **Window alignment:** Align the coach `session_length` signal (`packages/core/src/resolvers/coach-signals-v2.resolver.ts`) with the Timeline's 10 most recent tracked completions and floor of 3 (LEN-01–LEN-04), reading Completed Occurrences before today within the 56-day coach visit history (`lib/services/coach-signals-job.service.ts`) and keeping TIP-03's 0.8 and 1.2 ratios so the coach tip and the Timeline row never disagree.
+
+Platform impact: web (`packages/core/src/resolvers/coach-signals-v2.resolver.ts`, `lib/services/coach-signals-job.service.ts`, `docs/RULES_REGISTER.md`); desktop receives the same hosted coach tips with no Mac change; marketing not applicable; future mobile inherits `@cadence/core`. Messaging impact: none (no model input or user-facing wording change).

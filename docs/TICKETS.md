@@ -21082,9 +21082,9 @@ Messaging impact: none.
 
 ## Ticket 387: The advisor compares tracked time with the intended duration
 
-Status: not_started
+Status: complete (December 25, 2026). Owner decisions recorded in `docs/DECISIONS.md` (D45): leave length comparisons to coach tips (no Daily Brief model input change), stay silent on `shorter` Behaviors (no `shorter` advice card), and align `session_length` with the Timeline's 10 most recent tracked completions and floor of 3 (LEN-01–LEN-04), keeping TIP-03's 0.8 and 1.2 ratios. Implemented in `packages/core/src/resolvers/coach-signals-v2.resolver.ts` and `lib/services/coach-signals-job.service.ts`, updated `docs/RULES_REGISTER.md` (TIP-01, TIP-02, SIG-06), and added resolver/job tests covering 2, 3, and 10 tracked completions and the 0.8/1.2 ratio boundaries.
 
-Owner decision: `docs/DECISIONS.md`, 2026-11-25 (D34): the intended duration stays as a marker the advisor can compare tracked time against. The choices under "Open decisions" are not made.
+Owner decision: `docs/DECISIONS.md`, 2026-11-25 (D34) and 2026-12-25 (D45).
 
 Dependencies: Ticket 366. The Daily Brief part follows Ticket 184's promotion rules.
 

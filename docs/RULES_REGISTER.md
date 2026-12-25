@@ -65,14 +65,16 @@ The coach tip that offers to update a Behavior's intended duration
 
 | ID | Rule | Value | Where | Decided | What to look at |
 |---|---|---|---|---|---|
-| TIP-01 | Window the tip reads | 28 days | `windowDays`, `coach-signals-v2.resolver.ts` | Advisor plan, Phase 4 | Tips shown against tips accepted |
-| TIP-02 | Tracked completions needed in the window | 4 | `sessionLength.minSessions` | Advisor plan, Phase 4 | Whether 4 here should equal LEN-02 |
-| TIP-03 | "Longer" and "shorter" than intended | above 1.2 times, below 0.8 times | `sessionLength.longerAbove`, `shorterBelow` | Advisor plan, Phase 4 | Accepted and refused tips by ratio |
+| TIP-01 | Samples the tip reads | the 10 most recent tracked completions (inside the 56-day coach read window) | `sessionLength.recentSamples` (`TRACKED_DURATION_RECENT_SAMPLES`), `coach-signals-v2.resolver.ts`; `historyStart` in `coach-signals-job.service.ts` | D45, owner, 2026-12-25 (Ticket 387) | Tips shown against tips accepted |
+| TIP-02 | Tracked completions needed | 3 | `sessionLength.minSessions` (`TRACKED_DURATION_WINS_MIN_SAMPLES`), `coach-signals-v2.resolver.ts` | D45, owner, 2026-12-25 (Ticket 387) | Accepted and refused tips at 3 samples |
+| TIP-03 | "Longer" and "shorter" than intended | above 1.2 times, below 0.8 times | `sessionLength.longerAbove`, `shorterBelow` | Advisor plan, Phase 4; kept by D45 | Accepted and refused tips by ratio |
 | TIP-04 | Sessions left out as too long | over 12 hours | `sessionLength.maxSessionMinutes` | Advisor plan, Phase 4 | Sessions over 3 hours on short Behaviors |
 | TIP-05 | The offered duration | tracked median rounded to 5 minutes, from 5 to 720 | `roundLengthToMinutes`, `minLengthMinutes`, `maxLengthMinutes`, `behavior-change-proposal.ts` | Advisor plan, Phase 4 | Offers that differ from the LEN-04 figure |
 
-Known difference: the tip takes its median over a 28-day window and LEN-03 takes the 10
-most recent completions. The two figures can differ for one Behavior.
+Aligned with LEN-01 to LEN-04 by D45: the signal counts Completed Occurrences before
+today, uses the 10 most recent tracked completions (within the 56-day coach visit history)
+with a floor of 3, and computes the median with `recentMedianSeconds`. Cadence stays
+silent when a Behavior takes less time than intended (no `shorter` advice card; D45).
 
 ## Periods
 
@@ -142,7 +144,7 @@ Every counting period ends yesterday. The session-length values are rows TIP-01 
 | SIG-03 | The same move repeats | 28 days; 3 days the same way, and two thirds of moves; per weekday, 4 of the last 5 matching weekdays in 35 days | `repeatedMove`, `repeatedMoveWeekday` | Advisor plan, Phases 3D and 4C | Moves per Behavior in 28 days; whether PROP-01 fires on the same Behaviors |
 | SIG-04 | Marks are recorded late | 14 days; one Behavior: 5 decisions, half late; the account: 10 decisions, 40% late | `lateMarking` | Advisor plan, Phase 3D | Whether this and ANA-06 agree for one account |
 | SIG-05 | A Behavior is new | settled after 14 days; reported for 7 | `newBehavior` | Advisor plan, Phase 3D | Rates in a Behavior's first 14 days against its next 14 |
-| SIG-06 | Window for Daily Brief answers, decisions, reminders and timed sessions | 28 days each | `briefAnswers.windowDays`, `reminderDecisionDays`, `V.windowDays` | Advisor plan, Phases 3D and 4 | Whether 28 days holds enough records for weekly Behaviors |
+| SIG-06 | Window for Daily Brief answers, decisions and reminders | 28 days each | `briefAnswers.windowDays`, `reminderDecisionDays`, `V.windowDays` | Advisor plan, Phases 3D and 4 | Whether 28 days holds enough records for weekly Behaviors |
 | SIG-07 | This week against earlier weeks | 4 prior weeks; 3 resolved this week; 8 before | `weeklyNumbers` | Advisor plan, Phase 4 | Weeks with under 3 resolved |
 | SIG-08 | A weekday gap | one Behavior: 4 and 8 resolved, gap of 30 points; the account: 6 and 20 resolved, gap of 25 points | `weekdayGap` | Advisor plan, Phase 4 | Whether this and ANA-01 name the same weekday |
 | SIG-09 | A time-of-day or timing-mode gap | time of day: 6 resolved on each side, gap of 30 points; exact against range: 6 resolved, gap of 25 points | `timeOfDayGap`, `timingModeGap` | Advisor plan, Phase 4 | Behaviors scheduled in only one part of the day |
