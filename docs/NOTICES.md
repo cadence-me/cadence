@@ -9,8 +9,8 @@ Show a notice with `<Notice id="…" />` (`components/feedback/Notice.tsx`) or i
 | Style | Notices |
 | --- | ---: |
 | outcome | 41 |
-| error | 105 |
-| note | 43 |
+| error | 108 |
+| note | 46 |
 | question | 5 |
 
 ## Alongside Behaviors
@@ -75,6 +75,12 @@ Show a notice with `<Notice id="…" />` (`components/feedback/Notice.tsx`) or i
 
 | Notice | Style | Words | Where | Shown in |
 | --- | --- | --- | --- | --- |
+| `adherence-view.empty` Says in the Cadence adherence view that no scheduled Occurrence in the range is Completed or Not Completed, so there is no rate. | note | Nothing is resolved in these dates yet. | web | INT-DAYVIEW-008, `packages/mcp-views/src/AdherenceView.tsx` |
+| `adherence-view.loading` Says, to a screen reader, that the Cadence adherence view in an AI client is waiting for its counts. Sighted people see placeholder rows. | note | Loading adherence… | web | INT-DAYVIEW-008, `packages/mcp-views/src/AdherenceView.tsx` |
+| `adherence-view.opportunities` Counts, in the Cadence adherence view, completed Occurrences the person added from opportunities. They are never part of adherence. | note | Added opportunities completed: {count} (counted apart). | web | INT-DAYVIEW-008, `packages/mcp-views/src/AdherenceView.tsx` |
+| `adherence-view.range-failed` Says the Cadence adherence view could not load the range the person chose. The range already shown stays. | error | Not loaded. That range did not load. Try again. | web | INT-DAYVIEW-008, `packages/mcp-views/src/adherence-model.ts` |
+| `adherence-view.range-limited` Says the Cadence adherence view could not load a range because the AI client read too often, and says how long to wait. | error | Not loaded. Too many requests for now. Try again in {seconds, plural, one {# second} other {# seconds}}. | web | INT-DAYVIEW-008, `packages/mcp-views/src/adherence-model.ts` |
+| `adherence-view.unavailable` Says the Cadence adherence view could not reach the AI client that opened it, or got no counts from Cadence. | error | This view could not load adherence. Ask for it again. | web | INT-DAYVIEW-008, `packages/mcp-views/src/AdherenceView.tsx` |
 | `behavior-preview.already-used` Says the proposal in the Cadence Behavior preview already created a Behavior, so it cannot create a second one with other details. | error | Not created. This preview already created a Behavior. Ask for a new preview to add another. | web | INT-DAYVIEW-006, `packages/mcp-views/src/behavior-preview-model.ts` |
 | `behavior-preview.created` Says the person's click created the Behavior shown in the Cadence Behavior preview. | outcome | Behavior created. | web | INT-DAYVIEW-006, `packages/mcp-views/src/BehaviorPreviewView.tsx` |
 | `behavior-preview.edit-failed` Says the Cadence Behavior preview could not reach Cadence to check the person's edit. Their entries stay and nothing was saved. | error | Not updated. The preview did not update. Try again. | web | INT-DAYVIEW-007, `packages/mcp-views/src/behavior-preview-model.ts` |

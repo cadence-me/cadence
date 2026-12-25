@@ -1,0 +1,52 @@
+{
+  "feature": "cadence-day-view",
+  "notices": {
+    "adherence-view.loading": {
+      "meaning": "Says, to a screen reader, that the Cadence adherence view in an AI client is waiting for its counts. Sighted people see placeholder rows.",
+      "text": "Loading adherence…",
+      "style": "note",
+      "platforms": ["web"],
+      "interactions": ["INT-DAYVIEW-008"]
+    },
+    "adherence-view.unavailable": {
+      "meaning": "Says the Cadence adherence view could not reach the AI client that opened it, or got no counts from Cadence.",
+      "text": "This view could not load adherence. Ask for it again.",
+      "style": "error",
+      "alert": "data_stale",
+      "platforms": ["web"],
+      "interactions": ["INT-DAYVIEW-008"]
+    },
+    "adherence-view.empty": {
+      "meaning": "Says in the Cadence adherence view that no scheduled Occurrence in the range is Completed or Not Completed, so there is no rate.",
+      "text": "Nothing is resolved in these dates yet.",
+      "style": "note",
+      "platforms": ["web"],
+      "interactions": ["INT-DAYVIEW-008"]
+    },
+    "adherence-view.opportunities": {
+      "meaning": "Counts, in the Cadence adherence view, completed Occurrences the person added from opportunities. They are never part of adherence.",
+      "text": "Added opportunities completed: {count} (counted apart).",
+      "style": "note",
+      "platforms": ["web"],
+      "interactions": ["INT-DAYVIEW-008"]
+    },
+    "adherence-view.range-failed": {
+      "meaning": "Says the Cadence adherence view could not load the range the person chose. The range already shown stays.",
+      "text": "That range did not load. Try again.",
+      "label": "Not loaded",
+      "style": "error",
+      "alert": "data_stale",
+      "platforms": ["web"],
+      "interactions": ["INT-DAYVIEW-008"]
+    },
+    "adherence-view.range-limited": {
+      "meaning": "Says the Cadence adherence view could not load a range because the AI client read too often, and says how long to wait.",
+      "text": "Too many requests for now. Try again in {seconds, plural, one {# second} other {# seconds}}.",
+      "label": "Not loaded",
+      "style": "error",
+      "alert": "data_stale",
+      "platforms": ["web"],
+      "interactions": ["INT-DAYVIEW-008"]
+    }
+  }
+}

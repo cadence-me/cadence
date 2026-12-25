@@ -5,6 +5,7 @@ import { readOperationHandlers, type ReadOperationName } from "@/lib/integration
 import type { IntegrationContext } from "@/lib/integrations/request-context";
 import type { AppSupabaseClient, BehaviorWithCategory } from "@/lib/db/behaviors.repo";
 import type { Occurrence } from "@/lib/types/database";
+import { getIntegrationAdherenceReview } from "@/lib/services/integration-adherence.service";
 import { getIntegrationDay } from "@/lib/services/integration-day.service";
 import { getIntegrationNeedsDecision } from "@/lib/services/integration-needs-decision.service";
 import { periodsOverlappingRange, type PeriodRecord } from "@cadence/core/resolvers/period.resolver";
@@ -130,6 +131,13 @@ describe("correctness audit", () => {
         overall: { completed: 0, not_completed: 1, adherence_rate: 0 },
         period_split: { inside: { completed: 0, not_completed: 1, adherence_rate: 0 } },
       },
+    });
+    // The view's review is the same summary (Ticket 436), ending on the account's own today:
+    // 07:30Z is still March 8 in New York. The parent has no row of its own.
+    const { overall, period_split } = (result as { value: { overall: object; period_split: object } }).value;
+    expect(await getIntegrationAdherenceReview(context, { days: 8 })).toMatchObject({
+      today_local_date: "2026-03-08", start_local_date: "2026-03-01", end_local_date: "2026-03-08", days: 8, overall, period_split,
+      behaviors: [{ behavior_id: childId, behavior_title: "Walk", not_completed: 1 }],
     });
   });
 });

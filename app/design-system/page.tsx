@@ -428,7 +428,7 @@ export default async function DesignSystemPage({
 
   // Tickets 377 and 434: the MCP Apps views, each shipped bundle in a sandboxed frame with a mock host.
   // &state= one of the states the page lists, &theme=light|dark&host=cadence|claude&layout=phone|desktop
-  if (selectedPreviewId === "mcp-day-view" || selectedPreviewId === "mcp-needs-decision-view" || selectedPreviewId === "mcp-behavior-preview-view") {
+  if (selectedPreviewId === "mcp-day-view" || selectedPreviewId === "mcp-needs-decision-view" || selectedPreviewId === "mcp-behavior-preview-view" || selectedPreviewId === "mcp-adherence-view") {
     const theme = firstSearchParam(params?.theme);
     const host = firstSearchParam(params?.host);
     const layout = firstSearchParam(params?.layout);
@@ -610,6 +610,7 @@ function BenchNav() {
       <BenchAnchor href="?preview=mcp-day-view">Cadence day view (MCP Apps)</BenchAnchor>
       <BenchAnchor href="?preview=mcp-needs-decision-view">Needs decision view (MCP Apps)</BenchAnchor>
       <BenchAnchor href="?preview=mcp-behavior-preview-view">Behavior preview (MCP Apps)</BenchAnchor>
+      <BenchAnchor href="?preview=mcp-adherence-view">Adherence (MCP Apps)</BenchAnchor>
       <BenchAnchor href="?preview=mcp-candidates">MCP Apps candidate mocks (388)</BenchAnchor>
       <BenchAnchor href="?preview=settings-regroup">Settings regroup proposal</BenchAnchor>
       <BenchAnchor href="?preview=ai-features">AI features question and Settings (advisor 4F)</BenchAnchor>

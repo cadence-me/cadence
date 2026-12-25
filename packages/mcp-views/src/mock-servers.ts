@@ -4,7 +4,7 @@
 import { formatClockTimeLabel } from "../../core/src/services/schedule";
 import { summarizeRecurrenceRule } from "../../core/src/services/behavior-values";
 import type { OccurrenceStatus } from "./contract";
-import { rollup, STATUS_LABEL, type FixtureBehaviorPreview, type FixtureDay, type FixtureNeedsDecision, type FixtureOccurrence, type FixtureParentGroup, type FixtureProposal } from "./fixtures";
+import { rollup, STATUS_LABEL, type FixtureAdherenceSet, type FixtureBehaviorPreview, type FixtureDay, type FixtureNeedsDecision, type FixtureOccurrence, type FixtureParentGroup, type FixtureProposal } from "./fixtures";
 
 export type ToolAnswer = { isError?: boolean; structuredContent?: Record<string, unknown>; content: { type: "text"; text: string }[]; _meta?: Record<string, unknown> };
 type Handler = (args: Record<string, unknown>) => ToolAnswer;
@@ -245,5 +245,27 @@ export function createPreviewServer(proposal: FixtureProposal): MockPreviewServe
     stored: () => structuredClone(stored),
     failReads: (code) => { failure = code; },
     loseNextReply: () => { loseReply = true; },
+  };
+}
+
+export type MockAdherenceServer = MockServer & Readonly<{
+  /** Later `show_adherence` calls fail with this error code, until it is null again. */
+  failReads(code: string | null): void;
+}>;
+
+/** `show_adherence` over fixed ranges. The view has no write. */
+export function createAdherenceServer(fixture: FixtureAdherenceSet): MockAdherenceServer {
+  let failure: string | null = null;
+  return {
+    open: () => answer(fixture.open),
+    reads: {
+      show_adherence(args) {
+        if (failure) return errorAnswer(failure, failure === "rate_limited" ? { retry_after_seconds: 1 } : {});
+        return answer(args.days === 30 ? fixture.month : args.days === 7 ? fixture.week : fixture.open);
+      },
+    },
+    writes: {},
+    changeElsewhere: () => undefined,
+    failReads: (code) => { failure = code; },
   };
 }

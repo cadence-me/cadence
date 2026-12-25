@@ -1,5 +1,5 @@
 /*
- * MCP Apps view styles (Tickets 377, 389, 434; D44). Every view loads this file.
+ * MCP Apps view styles (Tickets 377, 389, 434 to 436; D44). Every view loads this file.
  *
  * The outer shell stays host-aware: light/dark theme, outer background and safe-area insets
  * follow the host so the card sits naturally inside Claude, ChatGPT and VS Code. Inside the
@@ -470,6 +470,55 @@ textarea {
   height: 20px;
   margin: 0;
   accent-color: var(--selected);
+}
+
+/* Adherence: three figures, the Period split, and one proportion bar per Behavior. */
+.stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.stat {
+  display: flex;
+  flex-direction: column-reverse;
+  justify-content: flex-end;
+  padding: 8px 10px;
+  background: var(--surface);
+}
+
+.stat dt {
+  color: var(--muted-readable);
+  font-size: var(--font-text-xs-size, 12px);
+}
+
+.stat dd {
+  font-size: 18px;
+  font-variant-numeric: tabular-nums;
+}
+
+.split > div,
+.rate-line {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.split dd,
+.rate-line .time {
+  flex: none;
+}
+
+.bar {
+  height: 6px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+
+.bar > div {
+  height: 100%;
+  background: var(--selected);
 }
 
 /* Wider containers put a row's controls beside its text. Phone width is the base layout. */

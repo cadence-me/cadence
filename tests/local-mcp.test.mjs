@@ -193,7 +193,7 @@ describe('smoke plan', () => {
   });
 
   it('names --only words that are neither tools nor extras', () => {
-    expect(unknownOnlyNames(['search', 'apps', 'probes', 'show_day', 'show_needs_decision', 'preview_behavior', 'nope'], [...INTEGRATION_OPERATION_NAMES])).toEqual(['nope']);
+    expect(unknownOnlyNames(['search', 'apps', 'probes', 'show_day', 'show_needs_decision', 'preview_behavior', 'show_adherence', 'nope'], [...INTEGRATION_OPERATION_NAMES])).toEqual(['nope']);
   });
 
   it('adds days across month and year ends', () => {

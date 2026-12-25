@@ -37,7 +37,7 @@
   ],
   "transport": {
     "extension": "io.modelcontextprotocol/ui",
-    "tools": ["show_day", "show_needs_decision", "preview_behavior"],
-    "activityLabels": ["show_day", "show_needs_decision", "preview_behavior", "list_view_resources", "read_view_resource"]
+    "tools": ["show_day", "show_needs_decision", "preview_behavior", "show_adherence"],
+    "activityLabels": ["show_day", "show_needs_decision", "preview_behavior", "show_adherence", "list_view_resources", "read_view_resource"]
   }
 }

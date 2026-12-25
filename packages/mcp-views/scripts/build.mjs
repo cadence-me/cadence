@@ -15,6 +15,7 @@ const VIEWS = [
   { input: "day.html", module: "day-view-html.ts", exportName: "DAY_VIEW_HTML" },
   { input: "needs-decision.html", module: "needs-decision-view-html.ts", exportName: "NEEDS_DECISION_VIEW_HTML" },
   { input: "behavior-preview.html", module: "behavior-preview-view-html.ts", exportName: "BEHAVIOR_PREVIEW_VIEW_HTML" },
+  { input: "adherence.html", module: "adherence-view-html.ts", exportName: "ADHERENCE_VIEW_HTML" },
 ];
 
 const check = process.argv.includes("--check");
