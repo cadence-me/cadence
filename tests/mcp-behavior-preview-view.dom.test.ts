@@ -68,6 +68,24 @@ describe("Cadence Behavior preview: a new Behavior", () => {
     });
   });
 
+  it("keeps what the person types while an edit is being checked", async () => {
+    const { v } = await mount(FIXTURE_PROPOSALS.normal());
+    await type(v, "title", "Evening skincare");
+    const update = button(v, "update-preview")!;
+    const title = input(v, "title")!;
+    // Both events arrive before the host answers.
+    update.click();
+    title.value = "Night skincare";
+    title.dispatchEvent(new v.window.Event("input", { bubbles: true }));
+    await v.waitFor(() => heading(v) === "Evening skincare", "the first check");
+    await v.settle();
+    expect(input(v, "title")!.value).toBe("Night skincare");
+    expect(button(v, "save")).toBeNull();
+    await v.click(button(v, "update-preview"));
+    expect(heading(v)).toBe("Night skincare");
+    expect(button(v, "save")).not.toBeNull();
+  });
+
   it("edits weekdays and the opportunity setting, and undoes every edit", async () => {
     const { v } = await mount(FIXTURE_PROPOSALS.weekly());
     expect(day(v, "monday")!.getAttribute("aria-pressed")).toBe("true");

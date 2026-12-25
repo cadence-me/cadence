@@ -47,7 +47,8 @@ export function BehaviorPreviewView({ connect }: Readonly<{ connect: ConnectHost
 
   const updatePreview = async () => {
     const result = await view.run(previewEdit(draft));
-    if (result?.outcome === "saved") setTyped(null);
+    // Anything typed while Cadence was checking stays, and needs its own check.
+    if (result?.outcome === "saved") setTyped((current) => (current && sameDraft(current, draft) ? null : current));
   };
   const undo = async () => {
     setTyped(null);

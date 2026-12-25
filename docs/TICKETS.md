@@ -22282,7 +22282,7 @@ Decisions made while building:
 - If an update's reply is lost and the next read shows no remaining change, the view says "Changes saved."
 - The mock's "first Occurrence" line is left out: the schedule row already says when the Behavior runs.
 
-Bundle: 256,155 bytes raw, 69,297 bytes gzip (cap 1,048,576). Bench: `/design-system?preview=mcp-behavior-preview-view`. Tests: `tests/behavior-preview.resolver.test.ts`, `tests/mcp-apps-preview-behavior.test.ts`, `tests/mcp-behavior-preview-view.dom.test.ts`, `tests/mcp-apps-chat.test.ts`, `tests/mcp-apps-server.test.ts`, `tests/integration-write.test.ts`.
+Bundle: 256,171 bytes raw, 69,306 bytes gzip (cap 1,048,576). Bench: `/design-system?preview=mcp-behavior-preview-view`. Tests: `tests/behavior-preview.resolver.test.ts`, `tests/mcp-apps-preview-behavior.test.ts`, `tests/mcp-behavior-preview-view.dom.test.ts`, `tests/mcp-apps-chat.test.ts`, `tests/mcp-apps-server.test.ts`, `tests/integration-write.test.ts`.
 
 Owner decision: `docs/DECISIONS.md`, 2026-12-21, D44. Discovery: `docs/qa/2026-12-21-mcp-apps-view-discovery.md` (#2). Bench mock: `/design-system?preview=mcp-candidates&view=behavior-preview`.
 
