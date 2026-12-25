@@ -666,6 +666,9 @@ node scripts/acceptance/listing-capture.mjs list
 - Not done: no host capture exists. The frame selector for each client is unknown
   until Ticket 378 sees the view in that client. Host mode is tested against a
   stub page only.
+- Run again on December 24, 2026 with the five shots above: 1436px wide, 0 refused
+  requests. Chrome 159 first cut each view to half its frame; the script now prevents that
+  and stops with `view-cut` if it happens.
 - Run on November 26, 2026 against `next dev` on loopback: five bench captures,
   1436px wide, 0 refused requests. Tests: `npm run test:web-client`.
 

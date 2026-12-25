@@ -35,6 +35,12 @@ export const DEFAULT_OUT_DIR = join(REPO_ROOT, '.local', 'listing-captures');
 export const MIN_WIDTH_PX = 1000;
 /** The bench frame that holds the shipped view bundle (app/design-system/McpViewBench.tsx). */
 export const BENCH_FRAME = '[data-bench-card] iframe';
+/**
+ * Chrome 159 halves the layout of a sandboxed frame in its own process when the page
+ * emulates a 2x screen, and the capture is then cut. Bench mode keeps the frame in the
+ * page's process; captureBench() stops with `view-cut` if the frame is halved anyway.
+ */
+export const BENCH_CHROME_ARGS = Object.freeze(['--disable-features=IsolateSandboxedIframes']);
 export const BENCH_LABEL = 'Bench capture from design-system fixtures. Not a listing screenshot: no AI client rendered it.';
 export const HOST_LABEL = 'Host capture from an acceptance run on a test account. The owner reviews it before any listing use.';
 
@@ -270,6 +276,9 @@ export async function captureBench({ browser, baseUrl, outDir, shots = LISTING_S
         }
         const target = page.locator(BENCH_FRAME).first();
         await settle(target, { timeoutMs });
+        const box = await target.boundingBox();
+        const inner = await page.frameLocator(BENCH_FRAME).locator('html').evaluate(() => window.innerWidth);
+        if (!box || Math.abs(inner - box.width) > 2) throw new CaptureStop('view-cut', `${wanted.id}: ${inner}px of ${box?.width}px`);
         captures.push(await saveCapture({ target, shot: wanted, outDir: dir, source: 'bench', bench: { ...wanted.bench, host: 'claude', layout: 'desktop' }, now }));
       } finally {
         await page.close().catch(() => {});
@@ -359,7 +368,7 @@ export async function main(argv = process.argv.slice(2), out = (line) => process
   try {
     if (opts.command === 'bench') {
       const { launchChrome } = await import('./consent-page.mjs');
-      const browser = await launchChrome({ headless: true });
+      const browser = await launchChrome({ headless: true, args: [...BENCH_CHROME_ARGS] });
       try {
         const result = await captureBench({ browser, baseUrl: opts.baseUrl, outDir: opts.outDir, shots: opts.shots, scale: opts.scale });
         for (const record of result.captures) out(line(record));

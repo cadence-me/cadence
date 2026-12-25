@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { launchChrome } from '../../scripts/acceptance/consent-page.mjs';
 import {
-  BENCH_LABEL, CaptureStop, DEFAULT_OUT_DIR, HOST_LABEL, LISTING_SHOTS, MIN_WIDTH_PX, REPO_ROOT,
+  BENCH_CHROME_ARGS, BENCH_LABEL, CaptureStop, DEFAULT_OUT_DIR, HOST_LABEL, LISTING_SHOTS, MIN_WIDTH_PX, REPO_ROOT,
   assertOutDir, benchUrl, captureBench, captureHostView, gitIgnores, main, parseCli, pngSize, shotById,
 } from '../../scripts/acceptance/listing-capture.mjs';
 import { TRANSPORT_TOOLS } from '../../scripts/acceptance/protocol.mjs';
@@ -52,7 +52,7 @@ beforeAll(async () => {
   });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   base = `http://127.0.0.1:${server.address().port}`;
-  browser = await launchChrome({ headless: true });
+  browser = await launchChrome({ headless: true, args: [...BENCH_CHROME_ARGS] });
   root = mkdtempSync(join(tmpdir(), 'listing-380-'));
 }, 60_000);
 
@@ -182,6 +182,17 @@ describe('bench captures', () => {
     expect(readFileSync(join(out, 'bench-move.png')).equals(readFileSync(join(out, 'bench-today.png')))).toBe(false);
     expect([plain.captures.length, moved.captures.length]).toEqual([1, 1]);
   }, 120_000);
+
+  it('stops when the view is laid out narrower than its frame, so a cut image is never written', async () => {
+    const cut = { newContext: async (options) => {
+      const context = await browser.newContext(options);
+      await context.addInitScript(() => { if (window.top !== window) Object.defineProperty(window, 'innerWidth', { value: 359 }); });
+      return context;
+    } };
+    const out = join(root, 'cut');
+    await expect(captureBench({ browser: cut, baseUrl: base, outDir: out, shots: [shotById('today')] })).rejects.toMatchObject({ reason: 'view-cut' });
+    expect(() => readdirSync(out)).toThrow();
+  }, 60_000);
 
   it('writes nothing when the image would be narrower than 1000 px', async () => {
     const out = join(root, 'narrow');
