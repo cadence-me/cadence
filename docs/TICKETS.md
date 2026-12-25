@@ -17094,10 +17094,15 @@ lint, agents, interactions and resolvers checks; full `npm run test`.
 
 ## Ticket 289: Consolidated Daily Brief prompt candidate
 
-Status: candidate implemented November 9, 2026. Not promoted. The owner comparison is
-prepared (November 11, `docs/qa/daily-brief-prompt-consolidation.md`, "Prepared owner
-comparison") on reserved cases H1–H10 and S1; its paid runs wait for the owner's spend
-cap. The decision follows Ticket 184's rules.
+Status: candidate implemented November 9, 2026; owner comparison ran December 25, 2026
+(`docs/qa/daily-brief-prompt-consolidation.md`, "Owner comparison run — December 25, 2026")
+on reserved cases H1–H10 and S1 (P1–P3, 74 prompt-comparison calls; total 94 calls with E1,
+US$0.0430 spend under the US$2.00 cap). Not promoted; production stays pinned on
+`cadence-default` (`layered`, `low`). `consolidated` achieved 10/10 empty quiet days on P1
+and ~10% fewer input tokens, but failed 8/37 (21.6%) calls with
+`advisor_unavailable:validation_unknown_ref` (P1: 3/20, P2/S1: 4/7, P3: 1/10) and leaked
+`option_1` in P3 H4 suggestion text (vs 0/37 failures for `layered`). Recommendation to owner:
+do not promote as-is under Ticket 184's release-blocker rule; awaiting owner call.
 Dependencies: Ticket 184 (recipes 1.1 and 1.2), Ticket 219 (travel policy), Ticket 239
 (connector sources policy).
 
@@ -17140,9 +17145,14 @@ Verification: `tests/daily-brief-instructions.test.ts` and `tests/daily-brief-co
 
 ## Ticket 290: Model, reasoning effort and prompt variant as workbench candidates
 
-Status: implemented November 9, 2026 with provider-free verification. No live model run.
-The effort and model comparisons (E1, M1) are prepared with Ticket 289's on November 11 and
-wait for the owner's spend cap and model choice.
+Status: implemented November 9, 2026; effort comparison E1 (`advisor-analysis-3`, `layered`,
+`low` vs `medium` on H1–H10 x 2, 20 new calls) ran December 25, 2026 within the US$2.00 cap
+(`docs/qa/daily-brief-prompt-consolidation.md`, "Owner comparison run — December 25, 2026";
+no extra models named for M1). Both `low` and `medium` passed 20/20 with 0 validation or
+token-cap failures; `medium` improved quiet-day empty-text compliance (9/10 vs 4/10) at +33%
+cost ($0.00050 vs $0.00038/call) and 2.5x p95 latency (8,826 ms vs 3,571 ms), while dropping
+L6 overlap minutes on 3 trials. Recommendation to owner: keep `low` for production; awaiting
+owner decision. Production remains pinned.
 Dependencies: Tickets 288 and 289.
 
 Goal: let the development briefing workbench compare a different model, reasoning effort or
@@ -17189,10 +17199,13 @@ design-system checks; full `npm run test`.
 
 ## Ticket 291: Skill-rule scenarios for MCP client acceptance
 
-Status: implemented November 9, 2026. First local-stack run with a real client passed
-on November 11, 2026: all three scenarios with `claude-code` on test account A
-(`docs/qa/mcp-server.md`, "First local run"). The production run with the API clients
-remains and needs a spend cap for the QA keys.
+Status: complete (December 25, 2026). Implemented November 9, 2026; local-stack run with
+`claude-code` passed all three scenarios on November 11, 2026; production API-client run
+with `anthropic-api` (`claude-opus-5-5`) and `openai-api` (`gpt-6-luna`) on test account A
+passed all three scenarios on December 25, 2026 within the US$2.00 cap (~US$1.36 estimated
+spend; 0 unmatched calls; 0 active grants left; both confirmed-scenario test Behaviors
+archived with `scheduleMatchCount: 1`; `docs/qa/mcp-server.md`, "Production API-client run
+— December 25, 2026").
 Dependencies: Tickets 251 and 256; the published skills in `integrations/skills/`.
 
 Goal: check, with real headless clients, that a model following a published Cadence

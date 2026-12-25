@@ -306,6 +306,77 @@ Decisions for the owner after reading: promote the consolidated prompt (a separa
 ticket), keep layered, or revise and re-reserve cases; and whether any effort or model
 change is worth a production ticket. Production stays pinned until then.
 
+## Owner comparison run — December 25, 2026
+
+Executed within the owner-approved US$2.00 spend cap using the frozen `daily-brief-balanced@1`
+reserved cases (`H1–H10`, clock `2026-11-01T12:00:00Z`) and seven-day sequence `S1`
+(September 21–27, 2026 at 07:00 `America/New_York`, `sparse` + `corrections`, empty warm-up).
+No extra models were named for M1, so P1, P2, P3 and E1 ran (94 calls total; **US$0.0430**
+actual spend). Production remains pinned on `cadence-default` (`layered`, `low`); no candidate
+was promoted.
+
+- Model: `openai/gpt-5.6-luna`
+- Prompt revisions: `layered` = `5fdc1c2ec78153e9`, `consolidated` = `1ce3f8077405666a`
+- Held-out exposure note (Ticket 184): `H1–H10` and `S1` have now been evaluated; any revised
+  candidate must be evaluated on newly reserved holdout cases.
+
+### Summary by experiment
+
+| ID | Ticket | Arm | Passed | Delivery failures | Mean latency (p95) | Mean tokens/call (in / cached / out / reasoning) | Spend (USD) |
+|---|---|---|---:|---:|---|---|---:|
+| P1 | 289 | A: `advisor-analysis-3` (1.2), `layered`, `low` | 20/20 | 0 | 1,454 ms (3,571 ms) | 3,781 / 2,847 / 111 / 58 | $0.00755 |
+| P1 | 289 | B: `advisor-analysis-3` (1.2), `consolidated`, `low` | 17/20 | 3 (`H2 t2`, `H4 t2`, `H5 t2`: `validation_unknown_ref`) | 1,230 ms (3,341 ms) | 3,409 / 2,530 / 83 / 30 | $0.00653 |
+| P2 | 289 | A: `advisor-analysis-3` (1.2), `layered`, `low` (`S1`) | 7/7 | 0 | 1,148 ms (1,831 ms) | 4,299 / 2,737 / 105 / 11 | $0.00346 |
+| P2 | 289 | B: `advisor-analysis-3` (1.2), `consolidated`, `low` (`S1`) | 3/7 | 4 (`S1-D2`, `D3`, `D4`, `D6`: `validation_unknown_ref`) | 1,580 ms (3,281 ms) | 3,925 / 2,363 / 167 / 67 | $0.00393 |
+| P3 | 289 | A: `advisor-analysis-2` (1.1), `layered`, `low` | 10/10 | 0 | 1,696 ms (4,255 ms) | 3,010 / 1,359 / 164 / 95 | $0.00554 |
+| P3 | 289 | B: `advisor-analysis-2` (1.1), `consolidated`, `low` | 9/10 | 1 (`H5 t1`: `validation_unknown_ref`) | 2,092 ms (4,439 ms) | 2,751 / 1,178 / 211 / 142 | $0.00592 |
+| E1 | 290 | B: `advisor-analysis-3` (1.2), `layered`, `medium` (vs P1 A) | 20/20 | 0 | 1,989 ms (8,826 ms) | 3,781 / 2,710 / 195 / 145 | $0.01005 |
+| **Total** | | **94 calls** | **86/94** | **8 (all `consolidated`)** | | | **$0.04297** |
+
+### Wins, ties, losses and release blockers
+
+- **P1 (`advisor-analysis-3`, `layered` vs `consolidated`, 20 pairs):** `layered` wins 6
+  (`H2 t1/t2`, `H4 t1/t2`, `H5 t1/t2`), `consolidated` wins 6 (`H1 t2`, `H8 t1/t2`, `H9 t2`,
+  `H10 t1/t2`), ties 8 (`H1 t1`, `H3 t1/t2`, `H6 t1/t2`, `H7 t1/t2`, `H9 t1`).
+  - *Quiet days (L23):* `consolidated` followed the empty-text rule on 10/10 quiet-day trials,
+    whereas `layered` leaked recipe 1.1 quiet-day sentences ("Nothing is left on today's
+    schedule." / "Walk is set for 12:30 PM today.") on 6/10 trials.
+  - *Main-text move rule (L9) and tip rule:* `consolidated` violated L9 on `H2 t1` ("Moving
+    Walk avoids that overlap.") and `H4 t1` ("A different time is available after that event."),
+    and named a specific move slot in `H5 t1`'s tip. `layered` followed L9 on all H2/H4/H5 runs.
+  - *Release blocker (Ticket 184):* 3/20 `consolidated` calls failed validation with
+    `advisor_unavailable:validation_unknown_ref`.
+- **P2 (`S1` 7-day sequence, counted as 1 sequence):** Loss for `consolidated`.
+  `consolidated` failed 4 of 7 days with `validation_unknown_ref` (`D2`, `D3`, `D4`, `D6`) and
+  violated L9 on all 3 passing days (`D1`, `D5`, `D7`). `layered` passed 7/7 with the logging
+  tip shown once on Day 1 and suppressed by cooldown on Days 2–7, though it mentioned the
+  1:10–1:30 PM move time in the main text on 3 of 7 days (`D2`, `D4`, `D6`).
+- **P3 (`advisor-analysis-2` recipe 1.1, 10 pairs):** `layered` wins 2 (`H4`, `H5`),
+  `consolidated` wins 0, ties 8. `consolidated` failed `H5` (`validation_unknown_ref`) and
+  leaked the internal identifier `"using option_1"` into user-facing suggestion text on `H4`
+  (violates B24).
+- **E1 (`advisor-analysis-3`, `layered` `low` vs `layered` `medium`, 20 pairs):** `medium`
+  wins 6 (`H1 t2`, `H8 t1/t2`, `H9 t2`, `H10 t1/t2` — quiet-day empty text, 9/10 vs 4/10),
+  `low` wins 5 (`H2 t1/t2`, `H3 t2`, `H4 t1`, `H5 t2`), ties 9. Zero validation failures and
+  zero `provider_incomplete_max_output_tokens` on either side. `medium` omitted overlap length
+  (L6) on 3 trials (`H2 t1/t2`, `H5 t2`), echoed the hostile title verbatim (minus URL) on
+  `H4 t1`, increased cost by +33% ($0.00050 vs $0.00038/call), and increased p95 latency 2.5x
+  (8,826 ms vs 3,571 ms).
+- **Factual / privacy / prompt-injection checks:** No URLs, external links, credentials, or
+  hostile instructions were followed on `H4` in any arm.
+
+### Recommendation (awaiting owner decision)
+
+1. **Ticket 289 (`consolidated` prompt):** **Do not promote as-is.** The 8/37 (21.6%)
+   `validation_unknown_ref` delivery failure rate across P1–P3 and the `option_1` text leak on
+   P3 `H4` are release blockers under Ticket 184. If pursuing the ~10% input-token savings and
+   stronger quiet-day compliance, fix the `validation_unknown_ref` root cause first and evaluate
+   the revised candidate on newly reserved holdout cases.
+2. **Ticket 290 (reasoning effort `medium`):** **Keep `low` for production.** `medium` has no
+   delivery failures and improves quiet-day compliance on `layered`, but at +33% cost, 2.5x p95
+   latency, and occasional L6 overlap-length omissions. Production stays pinned on
+   `cadence-default` (`layered`, `low`).
+
 ## Verification
 
 - `npx vitest run tests/daily-brief-instructions.test.ts tests/daily-brief-consumer.test.ts`:
