@@ -403,6 +403,8 @@ contract"):
   (`command_reused`); nothing is written twice. Command IDs are never reused, so the
   entry point treats that refusal as already applied.
 - The web has no hosted ledger. A repeated command there is refused by its expectations.
+- Since Ticket 433 (December 23, 2026) a second concurrent call with the same
+  `commandId` and different details is refused at once with `command_reused`.
 
 Left for the iPhone host:
 
@@ -509,7 +511,7 @@ Measured December 13, 2026 on a one-year account (17,731 entities) with
 | Full round | 15.8 s | 45.0 s |
 | First link (a new device) | 22.3 s | 47.4 s |
 
-State on `43754d1b`:
+State on `bcc1a5ce`:
 
 - Parts A–E are complete. Part E (Ticket 410e) narrowed R0 to the definition set and
   brings a Behavior's history in per Behavior: the `year` one-day round is 645 ms with
@@ -551,6 +553,12 @@ Only if full rounds miss their budget on device. Risks:
   runtime stores the planned writes, the merged result and the idempotency key before the
   hosted call. After a crash or termination the next sync checks the hosted receipt and
   finishes the local side. The iPhone uses the same table and commands.
+- Full-sync finish is atomic since Ticket 430 (December 23, 2026): local writes and the
+  baseline commit in one SQLite transaction, and completion clears only the matching
+  journal key. The store crate exposes the command through the C ABI; a host opts in
+  through `finishAccountSync`, so the iPhone's account port must call it (`IOS-190d`).
+  Each full-sync attempt mints its own idempotency key and a definite hosted refusal
+  clears its journal entry (Ticket 428). Contract 15 and schema 35 are unchanged.
 - `history_branch` is a reviewable conflict since Ticket 405: divergent marks
   open the Occurrence review (B10), and the answer appends a
   `system_generated` correction; other entities still sync.
@@ -562,7 +570,10 @@ Only if full rounds miss their budget on device. Risks:
   is re-planned; a deleted account is a terminal `deleted` state that never
   retries. They live in `SyncCoordinator` and `sync-loop.ts` in
   `packages/local-runtime` (Ticket 408), outside React. The `deleted` text there says
-  "This Mac"; the iPhone needs its own.
+  "This Mac"; the iPhone needs its own. Ticket 431 (December 23, 2026) fences rounds and
+  review answers by session after `stop()`, drains waiting callers, and turns an empty
+  conflict review into a retryable failure; the iPhone calls `stop()` on sign-out as the
+  Mac does on Disconnect.
 - Sync runs only in the foreground, debounced, never inside a background entry.
   `BGAppRefreshTask` never syncs.
 - Version skew: a hosted synced-field change before the iOS update shows
@@ -677,7 +688,8 @@ iOS track tickets them at activation.
 | Delta sync, contract 15 | Live since December 19, 2026 (Ticket 410; hosted contract 15, floor 14) | Released in 0.1.21 (December 19, 2026) |
 | `history_branch` as a reviewable conflict | Done (Ticket 405) | Done (Ticket 405) |
 | Uniqueness rules in the merge | Done (Tickets 405, 412) | Done (Tickets 405, 412) |
-| Sync journal; `SyncCoordinator` into `packages/local-runtime` | — | Done (Tickets 408, 414) |
+| Sync journal; `SyncCoordinator` into `packages/local-runtime` | — | Done (Tickets 408, 414); lifecycle fencing (Ticket 431) |
+| Atomic full-sync finish; per-attempt full-sync key | — | Done in source (Tickets 428, 430; `finishAccountSync` over the C ABI) |
 | `commandId` replay in the command contract | Done in core; no hosted ledger (Ticket 408) | Done (Tickets 408, 414) |
 | Code-point or explicit-locale comparisons in core | Done (Ticket 401) | Done (Ticket 401) |
 | Temporal polyfill on native BigInt | Done (Ticket 401) | Done (Ticket 401) |
@@ -686,7 +698,7 @@ iOS track tickets them at activation.
 | Store crate, FFI, `auth.rs` operations | — | Done (Ticket 407); XCFramework left for iOS |
 | Terminal "account deleted" state | — | Done (Ticket 406) |
 | Deletion API with bearer auth, Apple revocation, server notifications, Sequenzy deletion | Done (Ticket 404; web types `DELETE` since Ticket 416; notification migration pushed December 19; native client secret and notification URL left) | Done (Ticket 404 API) |
-| Add Google as a sign-in method from Calendar settings | Done (Ticket 335) | Done in source (Ticket 417; next release after 0.1.21) |
+| Add Google as a sign-in method from Calendar settings | Done (Ticket 335) | Done in source (Ticket 417); source is at 0.1.22, release not recorded on `main` |
 | `apple-app-site-association` | Built, off until two variables are set (Ticket 409) | — |
 | APNs Live Activity sender | Contract built, no transport, route or storage (Ticket 409) | — |
 | Private Email Relay sender registration | Hosted | — |
