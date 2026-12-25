@@ -52,7 +52,7 @@ function occurrence(seed: Seed): FixtureOccurrence {
     scheduled_for: seed.at,
     effective_start_at: seed.movedTo ?? seed.at,
     move: seed.movedTo ? { planned_start_at: seed.at, start_at: seed.movedTo, end_at: seed.movedTo } : null,
-    schedule: { kind: "exact", preset: null, start_time: "07:30", end_time: null, label: seed.label },
+    schedule: { kind: "exact", preset: null, start_time: "07:30", end_time: null, label: seed.movedTo ? zonedLabel(seed.movedTo) : seed.label },
     status,
     status_label: STATUS_LABEL[status],
     needs_decision: date < TODAY && status === "unresolved",
@@ -98,6 +98,11 @@ export function rollup(parent: { n: number; title: string }, slotKey: string, la
 /** The instant of a local time on the fixture's today. New York is five hours behind UTC in November. */
 export function zonedInstant(time: string): string {
   return new Date(Date.parse(`${TODAY}T${time}:00Z`) + 5 * 3_600_000).toISOString();
+}
+
+/** An instant as a time in the fixtures' timezone, "4:30 PM". */
+export function zonedLabel(instant: string): string {
+  return new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit", timeZone: TIMEZONE }).format(new Date(instant));
 }
 
 /** The row an added opportunity makes. Only the mock server calls it. */

@@ -9,7 +9,7 @@ import {
   removeOpportunityWrite, undoMoveWrite,
 } from "./day-v2-model";
 import { DayHeading, EarlierCount, findOccurrence } from "./DayHeading";
-import { clockLabel } from "./format";
+import { clockLabel, plannedTimeLabel } from "./format";
 import { NoteEditor, NoteSaved } from "./NoteEditor";
 import { noteSaveRevision, rows, type NoteBase } from "./occurrences";
 import { LABELS, notice, noticeAlert } from "./strings";
@@ -45,7 +45,7 @@ export function DayV2View({ connect }: Readonly<{ connect: ConnectHost }>) {
         {times === null ? <p className="muted" role="status">{dayNotice("day-view-v2.finding-times")}</p> : (
           <>
             <p className="facts">
-              {times.length > 0 ? dayNotice("day-view-v2.move-today", { time: occurrence.schedule.label }) : dayNotice("day-view-v2.no-free-time")}
+              {times.length > 0 ? dayNotice("day-view-v2.move-today", { time: plannedTimeLabel(occurrence) }) : dayNotice("day-view-v2.no-free-time")}
             </p>
             {times.length > 0 || occurrence.move ? (
               <div className="actions">
@@ -74,7 +74,7 @@ export function DayV2View({ connect }: Readonly<{ connect: ConnectHost }>) {
     const movable = day !== null && canMove(day, occurrence, step);
     const open = movable && moving === occurrence.id;
     return {
-      facts: occurrence.move ? [dayNotice("day-view-v2.moved-from", { time: occurrence.schedule.label })] : [],
+      facts: occurrence.move ? [dayNotice("day-view-v2.moved-from", { time: plannedTimeLabel(occurrence) })] : [],
       controls: (
         <>
           {movable ? (

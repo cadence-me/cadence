@@ -6,7 +6,7 @@ import opportunityWords from "../../core/src/notices/catalog/opportunity.json";
 import { formatClockTimeLabel } from "../../core/src/services/schedule";
 import { summarizeRecurrenceRule } from "../../core/src/services/behavior-values";
 import type { OccurrenceStatus } from "./contract";
-import { addedOccurrence, rollup, STATUS_LABEL, zonedInstant, type FixtureAdherenceSet, type FixtureBehaviorPreview, type FixtureDay, type FixtureNeedsDecision, type FixtureOccurrence, type FixtureParentGroup, type FixtureProposal } from "./fixtures";
+import { addedOccurrence, rollup, STATUS_LABEL, zonedInstant, zonedLabel, type FixtureAdherenceSet, type FixtureBehaviorPreview, type FixtureDay, type FixtureNeedsDecision, type FixtureOccurrence, type FixtureParentGroup, type FixtureProposal } from "./fixtures";
 
 export type ToolAnswer = { isError?: boolean; structuredContent?: Record<string, unknown>; content: { type: "text"; text: string }[]; _meta?: Record<string, unknown> };
 type Handler = (args: Record<string, unknown>) => ToolAnswer;
@@ -156,6 +156,8 @@ export function createDayV2Server(fixture: FixtureDay, freeTimes: readonly strin
         const start = zonedInstant(String(args.start_time));
         target.move = { planned_start_at: target.scheduled_for, start_at: start, end_at: start };
         target.effective_start_at = start;
+        // As on the server, a moved item's label is its new time.
+        target.schedule = { ...target.schedule, label: formatClockTimeLabel(String(args.start_time)) };
         touch(target);
         return answer({ outcome: "moved", occurrence: target, move: {}, refusal: null });
       },
@@ -165,6 +167,7 @@ export function createDayV2Server(fixture: FixtureDay, freeTimes: readonly strin
         if (args.expected_revision !== target.revision) return refuse(moves.notices["move.refused.revision-changed"].text, { occurrence: target, move: null });
         target.move = null;
         target.effective_start_at = target.scheduled_for;
+        target.schedule = { ...target.schedule, label: zonedLabel(target.effective_start_at) };
         touch(target);
         return answer({ outcome: "undone", occurrence: target, move: {}, refusal: null });
       },
