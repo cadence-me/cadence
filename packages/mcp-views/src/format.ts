@@ -13,6 +13,17 @@ export function dayLabel(day: Readonly<{ local_date: string }>): string {
   return new Intl.DateTimeFormat(LOCALE, { weekday: "long", month: "long", day: "numeric", timeZone: "UTC" }).format(noonUtc);
 }
 
+/** "December 15 to 21", from the server's dates. A year shows only when a date is outside the current one. */
+export function rangeLabel(range: Readonly<{ start_local_date: string; end_local_date: string; today_local_date: string }>): string {
+  const [from, to, today] = [range.start_local_date, range.end_local_date, range.today_local_date];
+  const years = [from, to].some((date) => date.slice(0, 4) !== today.slice(0, 4));
+  const format = (date: string, options: Intl.DateTimeFormatOptions) =>
+    new Intl.DateTimeFormat(LOCALE, { ...options, timeZone: "UTC" }).format(new Date(`${date}T12:00:00Z`));
+  const full = (date: string) => format(date, { month: "long", day: "numeric", ...(years ? { year: "numeric" as const } : {}) });
+  if (from === to) return full(from);
+  return `${full(from)} to ${!years && from.slice(0, 7) === to.slice(0, 7) ? format(to, { day: "numeric" }) : full(to)}`;
+}
+
 /**
  * The time a row shows. A moved Occurrence shows where it sits today, formatted from the
  * server's instant in the server's timezone. Otherwise the server's own label is used.

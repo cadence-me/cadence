@@ -1185,6 +1185,16 @@ Behind `CADENCE_MCP_APPS`, off in production (D44).
 5. If the Behavior changed somewhere else, the view shows the current details and says so.
    Check them and click again.
 
+## Review adherence from an AI client (Ticket 436)
+
+Behind `CADENCE_MCP_APPS`, off in production (D44). Read access is enough.
+
+1. In a connected AI client that draws MCP Apps views, ask how the week or the month went.
+2. The client calls `show_adherence` and draws the figures, the Period split and one bar per
+   Behavior.
+3. Click 7 days or 30 days for another range, or ask for exact dates.
+4. Click Show all to see more than eight Behaviors.
+
 ## Calendar for Daily Brief (Tickets 187, 306 and 307)
 
 Daily Brief has no Google Calendar connection of its own since Ticket 307. Connect Google

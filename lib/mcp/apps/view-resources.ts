@@ -8,7 +8,8 @@
 import { createIntegrationError, type IntegrationError } from "@cadence/core/integration";
 import type { IntegrationContext } from "@/lib/integrations/request-context";
 import { admitTransportRead, recordTransportRead } from "@/lib/integrations/transport-read";
-import { BEHAVIOR_PREVIEW_VIEW_URI, DAY_VIEW_URI, NEEDS_DECISION_VIEW_URI, MCP_APP_MIME_TYPE, MCP_APP_RESOURCE_BYTE_CAP, MCP_APPS_READ_LABELS } from "./config";
+import { ADHERENCE_VIEW_URI, BEHAVIOR_PREVIEW_VIEW_URI, DAY_VIEW_URI, NEEDS_DECISION_VIEW_URI, MCP_APP_MIME_TYPE, MCP_APP_RESOURCE_BYTE_CAP, MCP_APPS_READ_LABELS } from "./config";
+import { ADHERENCE_VIEW_HTML } from "./adherence-view-html";
 import { BEHAVIOR_PREVIEW_VIEW_HTML } from "./behavior-preview-view-html";
 import { DAY_VIEW_HTML } from "./day-view-html";
 import { NEEDS_DECISION_VIEW_HTML } from "./needs-decision-view-html";
@@ -31,6 +32,8 @@ const VIEWS: readonly View[] = [
     description: "The Cadence Needs decision view: earlier Unresolved Occurrences by date, with Completed, Not Completed and Note." },
   { uri: BEHAVIOR_PREVIEW_VIEW_URI, name: "cadence-behavior-preview", title: "Cadence Behavior preview", html: BEHAVIOR_PREVIEW_VIEW_HTML,
     description: "The Cadence Behavior preview: a proposed new or changed Behavior, with Create Behavior or Save changes." },
+  { uri: ADHERENCE_VIEW_URI, name: "cadence-adherence", title: "Cadence adherence", html: ADHERENCE_VIEW_HTML,
+    description: "The Cadence adherence view: a read-only review of a range of days, overall, per Behavior and by Period." },
 ];
 
 export type ListAppResourcesResult = { ok: true; resources: AppResourceDescriptor[] } | { ok: false; error: IntegrationError };

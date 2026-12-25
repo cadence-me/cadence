@@ -1201,6 +1201,9 @@
     "components/trust/TrustEvidencePanel.tsx a",
     "components/trust/TrustEvidencePanel.tsx a",
 
+    "packages/mcp-views/src/AdherenceView.tsx button[onClick]",
+    "packages/mcp-views/src/AdherenceView.tsx button[onClick]",
+
     "packages/mcp-views/src/BehaviorPreviewView.tsx button[onClick]",
     "packages/mcp-views/src/BehaviorPreviewView.tsx button[onClick]",
     "packages/mcp-views/src/BehaviorPreviewView.tsx button[onClick]",

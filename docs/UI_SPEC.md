@@ -1651,6 +1651,30 @@ Behavior. A proposal already used with other details offers no save.
 
 Bench: `/design-system?preview=mcp-behavior-preview-view`.
 
+## Cadence adherence view in an AI client (Ticket 436)
+
+The "Cadence adherence" view is served at `ui://cadence/adherence/v1.html` for the tool
+`show_adherence` (MCP Apps, D44). It is behind `CADENCE_MCP_APPS`, off in production.
+Contract: `docs/MCP_CONTRACT.md`, "`show_adherence`". It writes nothing, so it works on a
+read-only grant and never asks to reconnect. Its offline rules are the Day view's, in the
+next section.
+
+What it shows, top to bottom:
+
+- "Adherence" and the dates, "November 19 to 25 · Read-only". Years show when a date is
+  outside the current year.
+- "7 days" and "30 days", both with today included. Neither is selected for dates the person
+  named. If a range does not load, the one on screen stays and the view says so.
+- Three figures: adherence as a whole percent, completed of resolved ("19 / 24"), and
+  "Unresolved (excl.)". Adherence is "—" when nothing is resolved, never 0%.
+- "Period split" when a Period overlaps the range: "Outside Periods" and "During" the one
+  Period's label, or "During Periods" for several.
+- One row per Behavior with its rate, its counts and a Monolith Blue proportion bar, most
+  resolved first. Eight show until "Show all".
+- "Added opportunities completed: 3 (counted apart)." when there are any.
+
+No streak appears anywhere. Bench: `/design-system?preview=mcp-adherence-view`.
+
 ## Cadence day view in an AI client (Ticket 377)
 
 Updated in Ticket 389 with note-saved confirmation, the "Edit note" cue on rows with a

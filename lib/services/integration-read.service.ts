@@ -363,7 +363,15 @@ export async function getIntegrationOccurrence(context: IntegrationContext, inpu
 }
 
 export async function getIntegrationAdherenceSummary(context: IntegrationContext, input: IntegrationOperationInput<"get_adherence_summary">): Promise<IntegrationOperationOutput<"get_adherence_summary">> {
+  return (await readIntegrationAdherence(context, () => input)).summary;
+}
+
+/** The adherence summary of a range that may depend on the account's today. `rangeFor` may refuse by throwing. */
+export async function readIntegrationAdherence(
+  context: IntegrationContext, rangeFor: (today: string) => IntegrationOperationInput<"get_adherence_summary">,
+): Promise<{ today: string; summary: IntegrationOperationOutput<"get_adherence_summary"> }> {
   const account = await readAccount(context, true);
+  const input = rangeFor(account.today);
   const stored = await readIntegrationOccurrences(context.supabase, context.userId, { startLocalDate: input.start_local_date, endLocalDate: input.end_local_date });
   const parents = new Map(account.behaviors.map((behavior) => [behavior.id, behavior.parent_behavior_id]));
   const rows = selectLeafOccurrences(stored.map((row) => ({
@@ -382,7 +390,7 @@ export async function getIntegrationAdherenceSummary(context: IntegrationContext
   const listed = embeddedPeriods(periodRows);
   const periodSplit = periodRows.length === 0 ? null
     : { periods: listed.periods, more_periods: listed.more, inside: counts(split.inside), outside: counts(split.outside) };
-  return {
+  return { today: account.today, summary: {
     start_local_date: input.start_local_date, end_local_date: input.end_local_date,
     timezone: account.timezone, adherence_definition: ADHERENCE_DEFINITION, overall: counts(rows),
     behaviors: account.behaviors.filter((row) => !input.behavior_ids || input.behavior_ids.includes(row.id)).map((behavior) => ({
@@ -390,7 +398,7 @@ export async function getIntegrationAdherenceSummary(context: IntegrationContext
       ...counts(rows.filter((row) => row.behaviorId === behavior.id)),
     })),
     period_split: periodSplit,
-  };
+  } };
 }
 
 const behaviorUrl = (id: string) => `https://app.cadence-me.com/behaviors?behavior=${id}`;

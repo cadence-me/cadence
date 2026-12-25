@@ -149,6 +149,14 @@
       "routes": [
         "ui://cadence/behavior-preview/v1.html"
       ]
+    },
+    {
+      "id": "mcp_adherence_view",
+      "label": "Cadence adherence view in an AI client",
+      "kind": "authenticated",
+      "routes": [
+        "ui://cadence/adherence/v1.html"
+      ]
     }
   ],
   "source_exclusions": [
@@ -210,7 +218,7 @@
     },
     {
       "path": "app/design-system/McpViewBench.tsx",
-      "reason": "Tickets 377, 434 and 435 development-only bench for the MCP Apps views: each shipped bundle in a sandboxed frame with a mock host and fixtures. Its links and buttons pick a fixture, theme and width. No account or provider access."
+      "reason": "Tickets 377 and 434 to 436 development-only bench for the MCP Apps views: each shipped bundle in a sandboxed frame with a mock host and fixtures. Its links and buttons pick a fixture, theme and width. No account or provider access."
     },
     {
       "path": "app/design-system/McpCandidatesBench.tsx",
@@ -22799,6 +22807,97 @@
           "applicability": "not_applicable",
           "status": "not_applicable",
           "reason": "Cadence for Mac renders no MCP view. A linked Mac receives the change through account sync."
+        },
+        "marketing": {
+          "applicability": "not_applicable",
+          "status": "not_applicable",
+          "reason": "Marketing does not operate tracking data. Screenshots and copy wait for the marketing overhaul (P-097)."
+        },
+        "mobile": {
+          "applicability": "deferred",
+          "status": "deferred",
+          "reason": "No Cadence mobile app exists. Host mobile apps draw the same view, built phone width first; Ticket 378 tests Claude mobile."
+        }
+      }
+    },
+    {
+      "id": "INT-DAYVIEW-008",
+      "name": "Review adherence from the Cadence adherence view",
+      "feature": "cadence-day-view",
+      "status": "implemented",
+      "surfaces": [
+        "mcp_adherence_view"
+      ],
+      "routes": [
+        "ui://cadence/adherence/v1.html"
+      ],
+      "journeys": [
+        "J28"
+      ],
+      "intent": "See how a week, a month or a named range went, overall, per Behavior and inside and outside Periods, without leaving the AI client.",
+      "triggers": [
+        {
+          "kind": "activate",
+          "control": "7 days"
+        },
+        {
+          "kind": "activate",
+          "control": "30 days"
+        },
+        {
+          "kind": "activate",
+          "control": "Show all / Show fewer"
+        }
+      ],
+      "availability": "An AI client that renders MCP Apps views has called show_adherence for a connected account. Behind CADENCE_MCP_APPS, off in production (D36). Read access is enough.",
+      "success_result": "7 days and 30 days call show_adherence and replace the figures. Show all lists every Behavior after the first eight and sends no request. Unresolved Occurrences are counted beside adherence, never in it. Nothing is saved.",
+      "failure_result": "The range shown stays. The view says \"Not loaded. That range did not load. Try again.\", or names the wait after a rate limit and holds the buttons until it ends.",
+      "effects": [
+        "network_request",
+        "ui_state"
+      ],
+      "risk": "low",
+      "confirmation": "none",
+      "implementation": [
+        "packages/mcp-views/src/AdherenceView.tsx",
+        "packages/mcp-views/src/adherence-model.ts",
+        "packages/mcp-views/src/bridge.ts",
+        "lib/mcp/apps/adherence-view-html.ts"
+      ],
+      "user_guidance": {
+        "audience": "user",
+        "references": [
+          "docs/user-guide/privacy-and-account.md#connect-and-disconnect-an-ai-client"
+        ]
+      },
+      "test_coverage": {
+        "level": "direct",
+        "references": [
+          "tests/mcp-adherence-view.dom.test.ts",
+          "tests/mcp-apps-show-adherence.test.ts"
+        ],
+        "notes": "The tests drive the shipped bundle in jsdom through a mock MCP Apps host. Acceptance on real hosts is Ticket 378."
+      },
+      "platforms": {
+        "web": {
+          "applicability": "applicable",
+          "status": "implemented",
+          "implementation": [
+            "packages/mcp-views/src/AdherenceView.tsx",
+            "packages/mcp-views/src/adherence-model.ts",
+            "packages/mcp-views/src/bridge.ts",
+            "lib/mcp/apps/adherence-view-html.ts"
+          ],
+          "evidence": [
+            "tests/mcp-adherence-view.dom.test.ts",
+            "tests/mcp-apps-show-adherence.test.ts"
+          ],
+          "reason": "Served by the hosted MCP server and drawn by the AI client. Host acceptance is Ticket 378."
+        },
+        "desktop": {
+          "applicability": "not_applicable",
+          "status": "not_applicable",
+          "reason": "Cadence for Mac renders no MCP view."
         },
         "marketing": {
           "applicability": "not_applicable",

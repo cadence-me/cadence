@@ -22315,7 +22315,22 @@ Messaging impact: none until Ticket 380 / Ticket 246.
 
 ## Ticket 436: MCP Apps view — Weekly and range adherence review
 
-Status: not started. Split from Ticket 388 on December 21, 2026 (D44).
+Status: complete in source, December 24, 2026. Host acceptance is Ticket 378. Split from Ticket 388 on December 21, 2026 (D44).
+
+Built:
+
+- `show_adherence` (`lib/mcp/apps/show-adherence.ts`, `lib/services/integration-adherence.service.ts`). It runs the same read as `get_adherence_summary`, so both give the same numbers. `packages/core/src/resolvers/adherence-review.resolver.ts` holds the range and the row order.
+- `packages/mcp-views/src/AdherenceView.tsx` and `adherence-model.ts`. The view calls one read tool and no write.
+
+Decisions made while building:
+
+- "7 days" and "30 days" include today, as Behavior analytics does.
+- Behaviors with no scheduled Occurrence in the range are left out. The rest are listed most resolved first, so the largest samples come first.
+- The second figure is labelled "Completed" ("19 / 24"), because the mock's "Resolved" did not say what 19 counted. The mock's "No streaks." sentence is left out: nothing on the view suggests one.
+- With one Period the split names it ("During Travel"). With several it says "During Periods".
+- After opening named dates, the two buttons do not lead back to them. The person asks again.
+
+Bundle: 253,638 bytes raw, 68,737 bytes gzip (cap 1,048,576). Bench: `/design-system?preview=mcp-adherence-view`. Tests: `tests/adherence-review.resolver.test.ts`, `tests/mcp-apps-show-adherence.test.ts`, `tests/mcp-adherence-view.dom.test.ts`, `tests/integration-read.test.ts`, `tests/mcp-apps-chat.test.ts`, `tests/mcp-apps-server.test.ts`.
 
 Owner decision: `docs/DECISIONS.md`, 2026-12-21, D44. Discovery: `docs/qa/2026-12-21-mcp-apps-view-discovery.md` (#3). Bench mock: `/design-system?preview=mcp-candidates&view=adherence`.
 

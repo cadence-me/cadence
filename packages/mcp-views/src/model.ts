@@ -30,8 +30,8 @@ export type ViewState<Data> = Readonly<{
 export type ViewSource<Data> = Readonly<{
   /** How the model's context line names the view, for example "Cadence day view". */
   name: string;
-  /** The scope the view's writes need. Defaults to `cadence.occurrences.write`. */
-  writeScope?: string;
+  /** The scope the view's writes need. Defaults to `cadence.occurrences.write`. Null for a view that writes nothing. */
+  writeScope?: string | null;
   /** The data in a tool result, or null when it holds none. */
   parse(value: unknown): Data | null;
   /** Reads again what the view shows. */
@@ -61,11 +61,12 @@ export function applyResult<Data>(source: ViewSource<Data>, state: ViewState<Dat
   const data = toolError(result) ? null : source.parse(result.structuredContent);
   if (!data) return null;
   const scopes = result._meta?.[GRANTED_SCOPES_META_KEY];
+  const writeScope = source.writeScope === undefined ? OCCURRENCES_WRITE_SCOPE : source.writeScope;
   return {
     ...state,
     phase: "ready",
     data,
-    canWrite: Array.isArray(scopes) ? scopes.includes(source.writeScope ?? OCCURRENCES_WRITE_SCOPE) : state.canWrite,
+    canWrite: writeScope !== null && Array.isArray(scopes) ? scopes.includes(writeScope) : state.canWrite,
   };
 }
 

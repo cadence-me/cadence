@@ -6,6 +6,7 @@
 export const DAY_VIEW_RESOURCE_URI = "ui://cadence/day/v1.html";
 export const NEEDS_DECISION_VIEW_RESOURCE_URI = "ui://cadence/needs-decision/v1.html";
 export const BEHAVIOR_PREVIEW_VIEW_RESOURCE_URI = "ui://cadence/behavior-preview/v1.html";
+export const ADHERENCE_VIEW_RESOURCE_URI = "ui://cadence/adherence/v1.html";
 export const GRANTED_SCOPES_META_KEY = "com.cadence-me/granted_scopes";
 export const OCCURRENCES_WRITE_SCOPE = "cadence.occurrences.write";
 
@@ -94,6 +95,27 @@ export type BehaviorPreview = Readonly<{
   write: Readonly<{ tool: "create_behavior" | "update_behavior"; arguments: Readonly<Record<string, unknown>> }>;
 }>;
 
+export type AdherenceCounts = Readonly<{
+  completed: number;
+  not_completed: number;
+  unresolved: number;
+  /** Null when nothing is resolved. */
+  adherence_rate: number | null;
+  opportunity_completed_count: number;
+}>;
+
+/** A range of days (`show_adherence`, lib/mcp/apps/show-adherence.ts). */
+export type Adherence = Readonly<{
+  today_local_date: string;
+  start_local_date: string;
+  end_local_date: string;
+  /** Set when the range is the last N days. */
+  days: number | null;
+  overall: AdherenceCounts;
+  behaviors: readonly (AdherenceCounts & Readonly<{ behavior_id: string; behavior_title: string }>)[];
+  period_split: Readonly<{ periods: readonly Readonly<{ label: string }>[]; more_periods: boolean; inside: AdherenceCounts; outside: AdherenceCounts }> | null;
+}>;
+
 /** A tool result as the host hands it to the view. */
 export type ToolResult = Readonly<{
   isError?: boolean;
@@ -105,7 +127,7 @@ export type ToolResult = Readonly<{
 export type ToolErrorBody = Readonly<{ code?: string; retry_after_seconds?: number | null }>;
 
 /** The server tools the views call. Nothing else. */
-export type ViewToolName = "show_day" | "show_needs_decision" | "preview_behavior" | "create_behavior" | "update_behavior" | "set_occurrence_status" | "set_parent_occurrence_status" | "update_occurrence_note";
+export type ViewToolName = "show_day" | "show_needs_decision" | "preview_behavior" | "show_adherence" | "create_behavior" | "update_behavior" | "set_occurrence_status" | "set_parent_occurrence_status" | "update_occurrence_note";
 
 /** What the view needs from its host. `@modelcontextprotocol/ext-apps` implements it in `bridge.ts`. */
 export interface Bridge {

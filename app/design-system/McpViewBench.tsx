@@ -2,16 +2,17 @@
 
 import { useEffect, useRef, useState } from "react";
 
+import { ADHERENCE_VIEW_HTML } from "@/lib/mcp/apps/adherence-view-html";
 import { BEHAVIOR_PREVIEW_VIEW_HTML } from "@/lib/mcp/apps/behavior-preview-view-html";
 import { DAY_VIEW_HTML } from "@/lib/mcp/apps/day-view-html";
 import { NEEDS_DECISION_VIEW_HTML } from "@/lib/mcp/apps/needs-decision-view-html";
-import { FIXTURE_DAYS, FIXTURE_NEEDS_DECISION, FIXTURE_PROPOSALS, type FixtureDayId, type FixtureNeedsDecisionId, type FixtureProposalId } from "@/packages/mcp-views/src/fixtures";
+import { FIXTURE_ADHERENCE, FIXTURE_DAYS, FIXTURE_NEEDS_DECISION, FIXTURE_PROPOSALS, type FixtureAdherenceId, type FixtureDayId, type FixtureNeedsDecisionId, type FixtureProposalId } from "@/packages/mcp-views/src/fixtures";
 import { createMockHost, READ_ONLY_SCOPES, type MockHost, type MockHostLogEntry, type MockHostOptions } from "@/packages/mcp-views/src/mock-host";
-import { createDayServer, createNeedsDecisionServer, createPreviewServer, type MockServer } from "@/packages/mcp-views/src/mock-servers";
+import { createAdherenceServer, createDayServer, createNeedsDecisionServer, createPreviewServer, type MockServer } from "@/packages/mcp-views/src/mock-servers";
 
 /**
- * Bench for the MCP Apps views (Tickets 377, 434 and 435, D36, D44).
- * /design-system?preview=mcp-day-view|mcp-needs-decision-view|mcp-behavior-preview-view&state=<state>&theme=light|dark&host=cadence|claude&layout=phone|desktop
+ * Bench for the MCP Apps views (Tickets 377 and 434 to 436, D36, D44).
+ * /design-system?preview=mcp-day-view|mcp-needs-decision-view|mcp-behavior-preview-view|mcp-adherence-view&state=<state>&theme=light|dark&host=cadence|claude&layout=phone|desktop
  *
  * The frame holds a shipped bundle (lib/mcp/apps/*-view-html.ts), sandboxed with scripts
  * only, exactly as an AI client would run it. A mock host on this page answers the MCP
@@ -25,6 +26,7 @@ type BenchView = Readonly<{ title: string; frameTitle: string; html: string; sta
 const day = (id: FixtureDayId) => () => createDayServer(FIXTURE_DAYS[id]());
 const needsDecision = (id: FixtureNeedsDecisionId) => () => createNeedsDecisionServer(FIXTURE_NEEDS_DECISION[id]());
 const proposal = (id: FixtureProposalId) => () => createPreviewServer(FIXTURE_PROPOSALS[id]());
+const adherence = (id: FixtureAdherenceId) => () => createAdherenceServer(FIXTURE_ADHERENCE[id]());
 
 const DAY_STATES = {
   normal: { label: "Normal day", about: "Rows, a day note, a moved item, four earlier items in Needs decision, and a saved note with Edit note. Saving a note shows Note saved.", server: day("normal") },
@@ -72,11 +74,24 @@ const BEHAVIOR_PREVIEW_STATES = {
   unavailable: { label: "Unavailable", about: "The host cancelled the call.", server: proposal("normal"), host: { result: "cancelled" } },
 } satisfies Record<string, Scenario>;
 
+const ADHERENCE_STATES = {
+  normal: { label: "Last 7 days", about: "Four Behaviors, a Period split and added opportunities. 30 days reads the longer range.", server: adherence("normal") },
+  custom: { label: "Named dates", about: "A range the person named, so neither range button is selected.", server: adherence("custom") },
+  many: { label: "Twelve Behaviors", about: "Eight rows show until Show all. Two Periods overlap the range.", server: adherence("many") },
+  empty: { label: "Nothing scheduled", about: "No scheduled Occurrence in the range.", server: adherence("empty") },
+  "unresolved-only": { label: "Nothing resolved", about: "Six Unresolved items and no rate, so adherence shows a dash.", server: adherence("unresolvedOnly") },
+  "read-only": { label: "Read-only grant", about: "The view needs read access only, so nothing changes.", server: adherence("normal"), host: { scopes: READ_ONLY_SCOPES } },
+  hostile: { label: "Long and hostile text", about: "Markup, script and very long words in titles and a Period label. All of it shows as text.", server: adherence("hostile") },
+  loading: { label: "Loading", about: "The host has not sent a result yet.", server: adherence("normal"), host: { result: "never" } },
+  unavailable: { label: "Unavailable", about: "The host cancelled the call.", server: adherence("normal"), host: { result: "cancelled" } },
+} satisfies Record<string, Scenario>;
+
 /** Each `?preview=` id and the view it shows. */
 const MCP_VIEWS = {
   "mcp-day-view": { title: "Cadence day view (MCP Apps, Tickets 377 & 389)", frameTitle: "Cadence day", html: DAY_VIEW_HTML, states: DAY_STATES },
   "mcp-needs-decision-view": { title: "Cadence Needs decision view (MCP Apps, Ticket 434)", frameTitle: "Cadence Needs decision", html: NEEDS_DECISION_VIEW_HTML, states: NEEDS_DECISION_STATES },
   "mcp-behavior-preview-view": { title: "Cadence Behavior preview (MCP Apps, Ticket 435)", frameTitle: "Cadence Behavior preview", html: BEHAVIOR_PREVIEW_VIEW_HTML, states: BEHAVIOR_PREVIEW_STATES },
+  "mcp-adherence-view": { title: "Cadence adherence view (MCP Apps, Ticket 436)", frameTitle: "Cadence adherence", html: ADHERENCE_VIEW_HTML, states: ADHERENCE_STATES },
 } satisfies Record<string, BenchView>;
 
 export type McpViewId = keyof typeof MCP_VIEWS;

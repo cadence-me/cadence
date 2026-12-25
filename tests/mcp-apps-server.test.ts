@@ -9,7 +9,7 @@ import { POST } from "@/app/mcp/route";
 import { recordIntegrationActivity } from "@/lib/db/integration.repo";
 import { executeMcpOperation } from "@/lib/integrations/operations/execute";
 import { createIntegrationContext } from "@/lib/integrations/request-context";
-import { BEHAVIOR_PREVIEW_VIEW_URI, DAY_VIEW_URI, GRANTED_SCOPES_META_KEY, MCP_APP_MIME_TYPE, MCP_APPS_EXTENSION, MCP_APPS_READ_LABELS, MCP_APPS_TOOL_NAMES, NEEDS_DECISION_VIEW_URI } from "@/lib/mcp/apps/config";
+import { ADHERENCE_VIEW_URI, BEHAVIOR_PREVIEW_VIEW_URI, DAY_VIEW_URI, GRANTED_SCOPES_META_KEY, MCP_APP_MIME_TYPE, MCP_APPS_EXTENSION, MCP_APPS_READ_LABELS, MCP_APPS_TOOL_NAMES, NEEDS_DECISION_VIEW_URI } from "@/lib/mcp/apps/config";
 import { DAY_VIEW_HTML } from "@/lib/mcp/apps/day-view-html";
 import { SHOW_DAY_OUTPUT_SCHEMA } from "@/lib/mcp/apps/show-day";
 import { mcpCapabilities, mcpListedTools, mcpTools } from "@/lib/mcp/server";
@@ -108,7 +108,7 @@ describe.each(PATHS)("MCP Apps with the flag on, %s path", (label, pin) => {
     expect(made.getServerCapabilities()?.prompts).toBeUndefined();
 
     const listed = await made.listResources();
-    expect(listed.resources.map((resource) => resource.uri)).toEqual([DAY_VIEW_URI, NEEDS_DECISION_VIEW_URI, BEHAVIOR_PREVIEW_VIEW_URI]);
+    expect(listed.resources.map((resource) => resource.uri)).toEqual([DAY_VIEW_URI, NEEDS_DECISION_VIEW_URI, BEHAVIOR_PREVIEW_VIEW_URI, ADHERENCE_VIEW_URI]);
     for (const resource of listed.resources) {
       expect(resource).toMatchObject({ mimeType: "text/html;profile=mcp-app", _meta: { ui: { prefersBorder: true, csp: { connectDomains: [], resourceDomains: [] } } } });
     }
@@ -129,7 +129,7 @@ describe.each(PATHS)("MCP Apps with the flag on, %s path", (label, pin) => {
     const { made, transport } = sdkClient(pin);
     await made.connect(transport);
     const tools = (await made.listTools()).tools;
-    expect(tools.map((tool) => tool.name)).toEqual([...listIntegrationToolDescriptors().map((tool) => tool.name), "show_day", "show_needs_decision", "preview_behavior"]);
+    expect(tools.map((tool) => tool.name)).toEqual([...listIntegrationToolDescriptors().map((tool) => tool.name), "show_day", "show_needs_decision", "preview_behavior", "show_adherence"]);
     expect(tools.at(-MCP_APPS_TOOL_NAMES.length)).toMatchObject({ name: "show_day", title: "Show day", _meta: { ui: { resourceUri: DAY_VIEW_URI } },
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false } });
     // Each view tool points at a resource the server serves.

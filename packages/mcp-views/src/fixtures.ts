@@ -1,6 +1,8 @@
 // Synthetic view tool results for the bench page and the tests. They follow each tool's
 // output shape, including fields the views ignore. Never shipped in a view bundle.
+import { ADHERENCE_DEFINITION } from "../../core/src/integration/domain";
 import type { PreviewBehaviorOutput } from "../../../lib/mcp/apps/preview-behavior";
+import type { ShowAdherenceOutput } from "../../../lib/mcp/apps/show-adherence";
 import type { ShowDayOutput } from "../../../lib/mcp/apps/show-day";
 import type { ShowNeedsDecisionOutput } from "../../../lib/mcp/apps/show-needs-decision";
 import type { OccurrenceStatus } from "./contract";
@@ -10,6 +12,7 @@ export type FixtureDay = ShowDayOutput;
 export type FixtureOccurrence = ShowDayOutput["occurrences"][number];
 export type FixtureParentGroup = ShowDayOutput["parent_groups"][number];
 export type FixtureNeedsDecision = ShowNeedsDecisionOutput;
+export type FixtureAdherence = ShowAdherenceOutput;
 export type FixtureBehaviorPreview = PreviewBehaviorOutput;
 
 const TIMEZONE = "America/New_York";
@@ -271,3 +274,47 @@ export const FIXTURE_PROPOSALS = {
 } satisfies Record<string, () => FixtureProposal>;
 
 export type FixtureProposalId = keyof typeof FIXTURE_PROPOSALS;
+
+type CountSeed = readonly [completed: number, notCompleted: number, unresolved?: number, opportunities?: number];
+const counts = ([completed, not_completed, unresolved = 0, opportunity_completed_count = 0]: CountSeed) => ({
+  completed, not_completed, unresolved, needs_decision: unresolved, opportunity_completed_count,
+  adherence_rate: completed + not_completed === 0 ? null : completed / (completed + not_completed),
+});
+const TRAVEL = { id: uuid(951), label: "Travel", start_local_date: "2026-11-21", end_local_date: "2026-11-23", ongoing: false };
+
+type AdherenceSeed = { start: string; end?: string; days: number | null; overall: CountSeed; behaviors: readonly (readonly [string, ...CountSeed])[]; split?: { inside: CountSeed; outside: CountSeed; periods?: FixturePeriod[]; more?: boolean } };
+type FixturePeriod = NonNullable<FixtureAdherence["period_split"]>["periods"][number];
+
+function adherence(seed: AdherenceSeed): FixtureAdherence {
+  return {
+    timezone: TIMEZONE, today_local_date: TODAY, start_local_date: seed.start, end_local_date: seed.end ?? TODAY, days: seed.days,
+    adherence_definition: ADHERENCE_DEFINITION, overall: counts(seed.overall),
+    behaviors: seed.behaviors.map(([behavior_title, ...rest], index) => ({ behavior_id: uuid(900 + index), behavior_title, ...counts(rest) })),
+    period_split: seed.split ? { periods: seed.split.periods ?? [TRAVEL], more_periods: seed.split.more ?? false, inside: counts(seed.split.inside), outside: counts(seed.split.outside) } : null,
+  };
+}
+
+const week = () => adherence({ start: "2026-11-19", days: 7, overall: [19, 5, 2, 3], split: { inside: [7, 3], outside: [12, 2, 2] },
+  behaviors: [["Vitamins", 7, 0], ["Morning walk", 5, 2], ["Read", 4, 2, 1], ["Gym", 3, 1, 1]] });
+const month = () => adherence({ start: "2026-10-27", days: 30, overall: [74, 16, 4, 11], split: { inside: [7, 3], outside: [67, 13, 4] },
+  behaviors: [["Vitamins", 28, 2], ["Morning walk", 22, 7, 1], ["Read", 15, 5, 2], ["Gym", 9, 2, 1]] });
+
+/** What opens the view, and what the 7-day and 30-day buttons read. */
+export type FixtureAdherenceSet = Readonly<{ open: FixtureAdherence; week: FixtureAdherence; month: FixtureAdherence }>;
+
+export const FIXTURE_ADHERENCE = {
+  normal: () => ({ open: week(), week: week(), month: month() }),
+  /** Dates the person named, in another year. */
+  custom: () => ({ open: adherence({ start: "2025-12-01", end: "2026-01-31", days: null, overall: [40, 10], behaviors: [["Read", 40, 10]] }), week: week(), month: month() }),
+  empty: () => ({ open: adherence({ start: "2026-11-19", days: 7, overall: [0, 0], behaviors: [] }), week: week(), month: month() }),
+  /** Items exist, but none is Completed or Not Completed. */
+  unresolvedOnly: () => ({ open: adherence({ start: "2026-11-19", days: 7, overall: [0, 0, 6], behaviors: [["Read", 0, 0, 6]] }), week: week(), month: month() }),
+  /** Twelve Behaviors: eight show at first. Two Periods overlap. */
+  many: () => ({ open: adherence({ start: "2026-11-19", days: 7, overall: [60, 24, 3],
+    split: { inside: [10, 5], outside: [50, 19, 3], periods: [{ ...TRAVEL, id: uuid(950), label: "Sick", start_local_date: "2026-11-19", end_local_date: "2026-11-20" }, TRAVEL] },
+    behaviors: Array.from({ length: 12 }, (_, index) => [`Behavior ${index + 1}`, 5, 2] as const) }), week: week(), month: month() }),
+  hostile: () => ({ open: adherence({ start: "2026-11-19", days: 7, overall: [5, 2], split: { inside: [2, 1], outside: [3, 1], periods: [{ ...TRAVEL, label: "<img src=x onerror=alert(1)>" }] },
+    behaviors: [["<b>Bold</b> <script>alert(1)</script> title", 3, 1], [`A long title ${LONG_WORD}`, 2, 1]] }), week: week(), month: month() }),
+} satisfies Record<string, () => FixtureAdherenceSet>;
+
+export type FixtureAdherenceId = keyof typeof FIXTURE_ADHERENCE;
