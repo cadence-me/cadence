@@ -612,8 +612,8 @@ prompt or tool here differs from the script.
 
 Notes for the owner:
 
-- No prompt was tried in a real client. Ticket 378 learns whether each one makes
-  the client call the tool in its row. Change the wording here and in the script together.
+- On December 25, 2026 each prompt made Claude web and ChatGPT web call the tool in its row
+  and draw the view. Change the wording here and in the script together.
 - The `move` prompt may make the model call `move_occurrence_for_day` itself. If it does,
   use the `today` prompt and click Move.
 - In a test run, send each prompt with the `[Cadence QA]` marker in front, as
@@ -641,7 +641,7 @@ node scripts/acceptance/listing-capture.mjs bench
 node scripts/acceptance/listing-capture.mjs bench --base-url http://127.0.0.1:3000 --shot move
 
 # After Ticket 378 has a host run: the view frame in the open QA Chrome tab
-node scripts/acceptance/listing-capture.mjs host --client claude-web --shot today --selector '<the view frame>'
+node scripts/acceptance/listing-capture.mjs host --client claude-web --shot today --selector 'iframe[title="<connector name> embed"]'
 
 node scripts/acceptance/listing-capture.mjs list
 ```
@@ -663,9 +663,9 @@ node scripts/acceptance/listing-capture.mjs list
 - The command line knows Claude web and ChatGPT web. The harnesses that Ticket 378
   adds for Claude Desktop, Claude mobile, VS Code and Gemini call
   `captureHostView()` with their own page.
-- Not done: no host capture exists. The frame selector for each client is unknown
-  until Ticket 378 sees the view in that client. Host mode is tested against a
-  stub page only.
+- Run on December 25, 2026 in Claude web: five host captures, 1468px wide
+  (`2026-12-25-mcp-apps-host-run.md`). The owner has not looked at them yet. While it takes
+  the image, host mode makes the page taller and hides what the client draws over the frame.
 - Run again on December 24, 2026 with the five shots above: 1436px wide, 0 refused
   requests. Chrome 159 first cut each view to half its frame; the script now prevents that
   and stops with `view-cut` if it happens.
@@ -698,13 +698,14 @@ How each claim is tested:
 | The served file is the tested file | `tests/mcp-day-view-build.test.ts` rebuilds the view and compares bytes |
 | A sandboxed frame with scripts only made 0 requests | Hand checks in `docs/qa/2026-11-25-mcp-day-view.md` (bench and `basic-host`); the bench capture run above refused 0 requests |
 
-Not tested: the policy as a real host enforces it. OpenAI's review compares the
-declared policy with what the view does; Ticket 378 is the first run in ChatGPT.
+The views ran in Claude web and ChatGPT web under each host's own policy on December 25,
+2026. OpenAI's review compares the declared policy with what the view does.
 
 ### Reviewer test cases for the views
 
-Ten cases, written in the form of "ChatGPT test cases" above. **None has run in a
-real client.** Ticket 378 runs them; record results there before any submission.
+Ten cases, written in the form of "ChatGPT test cases" above. The same actions passed in
+Claude web and ChatGPT web on December 25, 2026, with other item names and on a local stack
+(`2026-12-25-mcp-apps-host-run.md`). The cases as written, on the reviewer account, have not run.
 A view opens when the client calls its tool. A client that shows no view still
 gets the same data as text, and P1 above then applies to the day. V6 to V10 were added
 December 24, 2026 (Tickets 434 to 437).

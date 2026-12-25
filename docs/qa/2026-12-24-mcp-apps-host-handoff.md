@@ -1,6 +1,7 @@
 # MCP Apps: owner's checklist for host acceptance and screenshots — December 24, 2026
 
-Tickets 378 and 380, for the views of Tickets 389 and 434 to 437. Nothing here has run.
+Tickets 378 and 380, for the views of Tickets 389 and 434 to 437. The first pass ran on
+December 25, 2026 (`2026-12-25-mcp-apps-host-run.md`); the Preview pass has not.
 It turns nothing on in production and submits nothing.
 
 ## 1. Choose the server
@@ -95,7 +96,7 @@ never note text or chat titles. Record host, client version and connection metho
 
 1. Open each prompt's view in Claude web, in the Cadence QA Chrome profile. Click Move on
    Strength for the `move` shot. Use the dark theme for `adherence`.
-2. Find the CSS selector of the view's `iframe`. It is not known yet.
+2. In Claude web the selector is `iframe[title="<connector name> embed"]`.
 3. For each of `today`, `move`, `needs-decision`, `behavior-preview` and `adherence`:
 
    ```sh

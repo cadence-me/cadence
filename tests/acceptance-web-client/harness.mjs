@@ -54,6 +54,8 @@ function resetState(overrides = {}) {
     duplicateOptions: false, redirectOnOpen: false, archiveAlsoOther: false, historyInMain: false, noHeaderControl: false, stayAfterArchive: false, otherLinkInMain: false,
     // The live ChatGPT layout seen in Ticket 256 (account menu, plugin mention, turn state, "Chat actions").
     layout2026: false,
+    // The ChatGPT header menu seen in Ticket 378: named after the chat, "Archive A" inside.
+    titleMenu: false,
     ...overrides,
   };
 }
@@ -201,7 +203,7 @@ function renderChat() {
   const currentChat = () => (location.pathname.startsWith(chatPrefix) ? location.pathname.slice(chatPrefix.length) : null);
   const optionsName = flavor === 'chatgpt' ? (S.layout2026 ? 'Chat actions' : 'Open conversation options') : (S.layout2026 ? 'More options for Cadence QA test chat' : 'Open chat options');
   const itemName = flavor === 'chatgpt' ? 'Archive' : 'Delete';
-  const optionsButton = (chatId, leave) => el('button', { 'aria-label': optionsName, onclick: () => {
+  const optionsButton = (chatId, leave) => el('button', { ...(S.titleMenu && leave ? { 'aria-haspopup': 'menu' } : { 'aria-label': optionsName }), onclick: () => {
     const menu = el('div', { role: 'menu' }, el('div', { role: 'menuitem', onclick: () => {
       menu.remove();
       const confirm = el('div', { role: 'alertdialog' }, el('button', { onclick: async () => {
@@ -211,9 +213,9 @@ function renderChat() {
         else location.reload();
       } }, itemName));
       document.body.append(confirm);
-    } }, itemName));
+    } }, itemName, S.titleMenu ? el('kbd', {}, ' A') : ''));
     document.body.append(menu);
-  } }, '...');
+  } }, S.titleMenu && leave ? 'Cadence day status' : '...');
   const main = el('main');
   // History rows in <nav> (default) or, in the reviewer's layout, as plain divs inside <main>.
   const historyList = S.historyInMain ? el('div', { class: 'history' }) : el('nav', { 'aria-label': 'Chat history' });
