@@ -758,7 +758,12 @@ export const SMOKE_EXTRAS = Object.freeze(["apps", "probes"]);
 /** The MCP Apps view tools, which the route lists after the registry while CADENCE_MCP_APPS is on. */
 const VIEW_TOOLS = Object.freeze([...acceptanceRegistry.transport.tools]);
 /** What the smoke run sends each view tool. */
-const viewToolInput = (tool, state) => (tool === "show_day" && state.today ? { date: state.today } : {});
+const viewToolInput = (tool, state) => {
+  if (tool === "show_day" && state.today) return { date: state.today };
+  // A preview saves nothing, so this Behavior never exists.
+  if (tool === "preview_behavior") return { create: { title: "Local smoke preview", schedules: [{ recurrence: { frequency: "daily", interval: 1 }, time_entries: [{ kind: "exact", start_time: "08:00" }] }] } };
+  return {};
+};
 
 /** `{ missing, unknown }`: registry tools without a recipe, and recipes for tools the registry lacks. Pure. */
 export function smokeCoverage(registryNames, plan = SMOKE_PLAN) {

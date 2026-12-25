@@ -1621,6 +1621,36 @@ After a write the view reads every loaded day again.
 
 Bench: `/design-system?preview=mcp-needs-decision-view`.
 
+## Cadence Behavior preview in an AI client (Ticket 435)
+
+The "Cadence Behavior preview" is served at `ui://cadence/behavior-preview/v1.html` for the
+tool `preview_behavior` (MCP Apps, D44). It is behind `CADENCE_MCP_APPS`, off in
+production. Contract: `docs/MCP_CONTRACT.md`, "`preview_behavior`". Its offline rules are
+the Day view's, in the next section.
+
+What it shows, top to bottom:
+
+- "Proposed Behavior" or "Proposed changes", and the Behavior's title.
+- "Reconnect to allow changes" when the grant has no `cadence.behaviors.write`. The details
+  stay readable and every control leaves.
+- One row per detail that would be saved: schedule, opportunity, length, reminders, end,
+  category, parent and description. A changed row also shows "Was:" and the earlier value.
+- The steps of a routine, numbered, each with "Follows parent" or its own schedule.
+- Inline edits: title always; time for one schedule with one exact time; weekdays for one
+  weekly schedule; the opportunity setting for a scheduled Behavior outside a routine.
+  Anything else needs the full form in Cadence or another request to the AI client.
+- One primary button. "Create Behavior" or "Save changes" saves exactly the details shown.
+  After an edit it is "Update preview" instead, until Cadence has checked the edit. "Undo
+  edits" returns to the first proposal.
+
+After a save the view says "Behavior created." or "Changes saved." and has no control left.
+An update that matches what Cadence holds says so and offers no save. A conflict checks the
+proposal against the current Behavior, says "Not changed." and waits for a new click. If a
+create's reply is lost, the same button sends the same request and creates no second
+Behavior. A proposal already used with other details offers no save.
+
+Bench: `/design-system?preview=mcp-behavior-preview-view`.
+
 ## Cadence day view in an AI client (Ticket 377)
 
 Updated in Ticket 389 with note-saved confirmation, the "Edit note" cue on rows with a

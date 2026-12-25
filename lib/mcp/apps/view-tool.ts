@@ -8,7 +8,7 @@
 import type { Tool } from "@modelcontextprotocol/server";
 import {
   boolean, createIntegrationError, invalidInputError, nullable, object, occurrenceShape, optional, string, validateAgainstSchema,
-  INTEGRATION_LIMITS, INTEGRATION_SCOPE_LIST, type IntegrationError, type JsonSchemaObject, type SchemaNode,
+  INTEGRATION_LIMITS, INTEGRATION_SCOPE_LIST, type IntegrationError, type IntegrationErrorCode, type JsonSchemaObject, type SchemaNode,
 } from "@cadence/core/integration";
 import { IntegrationReadError } from "@/lib/services/integration-read.service";
 import type { IntegrationContext } from "@/lib/integrations/request-context";
@@ -49,6 +49,8 @@ type ViewToolSpec<Input, Output> = Readonly<{
   output: SchemaNode<Output>;
   /** Returns the result. It is checked against `output`, so a field outside the projection never leaves. */
   read(context: IntegrationContext, input: Input): Promise<unknown>;
+  /** The service's own codes the tool returns as they are. Any other failure is `internal_error`. */
+  errors?: readonly IntegrationErrorCode[];
   tooLarge: string;
 }>;
 
@@ -59,8 +61,9 @@ export const responseBytes = (value: unknown) => Buffer.byteLength(JSON.stringif
 export function defineViewTool<Input, Output>(spec: ViewToolSpec<Input, Output>): ViewTool<Output> {
   const inputSchema: JsonSchemaObject = spec.input.schema;
   const outputSchema: JsonSchemaObject = spec.output.schema;
+  const declared: ReadonlySet<IntegrationErrorCode> = new Set(spec.errors ?? ["service_unavailable", "invalid_input"]);
 
-  /** Reads and validates. Every failure becomes one of the tool's five error codes. */
+  /** Reads and validates. Every failure becomes one of the tool's own error codes. */
   async function read(context: IntegrationContext, rawInput: unknown): Promise<{ value: Output } | { error: IntegrationError }> {
     const input = validateAgainstSchema<Input>(inputSchema, rawInput ?? {});
     if (!input.ok) return { error: invalidInputError(input.issues) };
@@ -68,9 +71,7 @@ export function defineViewTool<Input, Output>(spec: ViewToolSpec<Input, Output>)
     try {
       result = await spec.read(context, input.value);
     } catch (error) {
-      // The service's own codes pass through only when the tool declares them.
-      const code = error instanceof IntegrationReadError ? error.error.code : null;
-      return { error: code === "service_unavailable" || code === "invalid_input" ? (error as IntegrationReadError).error : readFailed() };
+      return { error: error instanceof IntegrationReadError && declared.has(error.error.code) ? error.error : readFailed() };
     }
     const checked = validateAgainstSchema<Output>(outputSchema, result);
     if (!checked.ok) {

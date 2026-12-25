@@ -1201,6 +1201,14 @@
     "components/trust/TrustEvidencePanel.tsx a",
     "components/trust/TrustEvidencePanel.tsx a",
 
+    "packages/mcp-views/src/BehaviorPreviewView.tsx button[onClick]",
+    "packages/mcp-views/src/BehaviorPreviewView.tsx button[onClick]",
+    "packages/mcp-views/src/BehaviorPreviewView.tsx button[onClick]",
+    "packages/mcp-views/src/BehaviorPreviewView.tsx button[onClick]",
+    "packages/mcp-views/src/BehaviorPreviewView.tsx input",
+    "packages/mcp-views/src/BehaviorPreviewView.tsx input",
+    "packages/mcp-views/src/BehaviorPreviewView.tsx input[onChange]",
+
     "packages/mcp-views/src/NeedsDecisionView.tsx button[onClick]",
 
     "packages/mcp-views/src/use-occurrence-rows.tsx button[onClick]",

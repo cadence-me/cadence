@@ -123,13 +123,7 @@ async function performWrite<N extends WriteOperationName>(
     });
   } else if (name === "create_behavior") {
     const value = input as IntegrationOperationInput<"create_behavior">;
-    let fallback: BehaviorOutput["schedules"] = [];
-    if (value.parent_behavior_id) {
-      const behaviors = await listUserBehaviors(context.supabase, userId);
-      checkLink(behaviors, "", value.parent_behavior_id);
-      fallback = serializeIntegrationBehavior(behaviors.find((row) => row.id === value.parent_behavior_id)!, null).schedules;
-    }
-    const values = integrationBehaviorInput(value, undefined, fallback);
+    const values = createBehaviorValues(value, value.parent_behavior_id ? await listUserBehaviors(context.supabase, userId) : []);
     await checkCategory(context, values.categoryId);
     await createBehaviorForUser(supabase, userId, values, recordedAt);
   } else if (name === "end_behavior" || name === "pause_behavior" || name === "resume_behavior") {
@@ -151,9 +145,7 @@ async function performWrite<N extends WriteOperationName>(
       if (update.parent_behavior_id !== undefined && update.parent_behavior_id !== (current.parent_behavior_id ?? null)) {
         checkLink(await listUserBehaviors(context.supabase, userId), current.id, update.parent_behavior_id);
       }
-      const values = integrationBehaviorInput(update, {
-        ...serializeIntegrationBehavior(current, null), routine_schedule: current.routine_schedule,
-      });
+      const values = updateBehaviorValues(update, current);
       await checkCategory(context, values.categoryId);
       await updateBehaviorForUser(supabase, userId, {
         behaviorId: current.id, values, expectedUpdatedAt: current.updated_at,
@@ -165,6 +157,35 @@ async function performWrite<N extends WriteOperationName>(
       }, recordedAt);
     }
   }
+}
+
+/** The values one `create_behavior` call without `sub_behaviors` saves. `preview_behavior` builds them the same way. */
+export function createBehaviorValues(input: IntegrationOperationInput<"create_behavior">, behaviors: readonly BehaviorWithCategory[]) {
+  let fallback: BehaviorOutput["schedules"] = [];
+  if (input.parent_behavior_id) {
+    checkLink(behaviors, "", input.parent_behavior_id);
+    fallback = serializeIntegrationBehavior(behaviors.find((row) => row.id === input.parent_behavior_id)!, null).schedules;
+  }
+  return integrationBehaviorInput(input, undefined, fallback);
+}
+
+/** The values one `update_behavior` call saves over the stored Behavior. */
+export function updateBehaviorValues(input: IntegrationOperationInput<"update_behavior">, current: BehaviorWithCategory) {
+  return integrationBehaviorInput(input, { ...serializeIntegrationBehavior(current, null), routine_schedule: current.routine_schedule });
+}
+
+/** The parent and sub-behaviors one `create_behavior` call with `sub_behaviors` saves. */
+export function createBehaviorGroupValues({ sub_behaviors: items = [], ...input }: IntegrationOperationInput<"create_behavior">) {
+  return {
+    parent: integrationBehaviorInput(input),
+    subBehaviors: items.map((item, index) => ({
+      ...integrationBehaviorInput({
+        title: item.title, description: item.description, category_id: input.category_id, schedules: item.schedules,
+      }, undefined, input.schedules ?? []),
+      inheritParentSchedule: item.inherit_parent_schedule ?? true,
+      subBehaviorSortOrder: item.sub_behavior_sort_order ?? index,
+    })),
+  };
 }
 
 function runAction(name: RunOperationName, input: IntegrationOperationInput<RunOperationName>): BehaviorRunAction {
@@ -255,22 +276,14 @@ async function serializeBehaviors(context: IntegrationContext, ids: readonly str
 async function createBehaviorGroup(
   context: IntegrationContext, input: IntegrationOperationInput<"create_behavior">, committed: () => void,
 ): Promise<DirectWriteResult> {
-  const { sub_behaviors: items = [], ...parentInput } = input;
-  const parent = integrationBehaviorInput(parentInput);
+  const { parent, subBehaviors } = createBehaviorGroupValues(input);
   await checkCategory(context, parent.categoryId);
-  const refs = [input.external_ref, ...items.map((item) => item.external_ref)];
+  const refs = [input.external_ref, ...(input.sub_behaviors ?? []).map((item) => item.external_ref)];
   for (const ref of refs) {
     if (ref && await findExternalReference(context.supabase, { entityType: "behavior", externalId: ref })) {
       fail("invalid_input", "This external reference already belongs to another Behavior.");
     }
   }
-  const subBehaviors = items.map((item, index) => ({
-    ...integrationBehaviorInput({
-      title: item.title, description: item.description, category_id: input.category_id, schedules: item.schedules,
-    }, undefined, input.schedules ?? []),
-    inheritParentSchedule: item.inherit_parent_schedule ?? true,
-    subBehaviorSortOrder: item.sub_behavior_sort_order ?? index,
-  }));
   const created = await createBehaviorGroupForUser(context.supabase, context.userId, { parent, subBehaviors },
     context.now.toISOString());
   committed();
@@ -513,7 +526,8 @@ const PERIOD_INPUT_MESSAGES = new Set([
   "The last day must be on or after the first day.", "The period note is invalid.",
 ]);
 
-function mapError(error: unknown): IntegrationError {
+/** The contract error a failed Behavior, Occurrence or Period write returns. */
+export function mapError(error: unknown): IntegrationError {
   if (error instanceof WriteError) return error.contractError;
   if (error instanceof BehaviorRunStateError) return createIntegrationError("invalid_state", error.message);
   if (error instanceof SubBehaviorLinkError) return createIntegrationError("invalid_state", error.message);

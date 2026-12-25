@@ -1204,8 +1204,8 @@ off, `tools/list`, every output and every error are byte-identical to 1.8.0
 
 ## MCP Apps trial: view tools, transport tools outside this contract
 
-The view tools are `show_day` and `show_needs_decision`. Both follow the rules under
-`show_day` unless their own section says otherwise.
+The view tools are `show_day`, `show_needs_decision` and `preview_behavior`. Each follows
+the rules under `show_day` unless its own section says otherwise.
 
 ### `show_day`
 
@@ -1282,6 +1282,31 @@ Chat rule (`lib/mcp/apps/view-tool.ts`).
   earliest days when it would pass the 100,000-byte response limit, and
   `next_before_local_date` then names the last day kept. One day above the limit is
   `internal_error`.
+
+### `preview_behavior` (Ticket 435, D44)
+
+A proposed new or changed Behavior, checked and in plain words, for
+`ui://cadence/behavior-preview/v1.html`. It is a read: it saves nothing. Code:
+`lib/mcp/apps/preview-behavior.ts`, `lib/services/integration-behavior-preview.service.ts`
+and `packages/core/src/resolvers/behavior-preview.resolver.ts`.
+
+- **Input.** Exactly one of `create` and `update`. `create` takes `create_behavior`'s
+  fields and `update` takes `update_behavior`'s, without `expected_revision` and
+  `idempotency_key`. Fields the view does not show are refused as `invalid_input`: place and
+  location, a step's description, positions, a changed parent, external ids, `end_date` and
+  `alongside`.
+- **Rules.** The preview runs the write's own create and update code against a copy of the
+  account held in memory. An input the write would refuse gets the same error here, with
+  `invalid_input`, `not_found` or `invalid_state` and the same field errors.
+- **Output.** `mode`, `proposal_id`, `title`; `details`, each with `field`, `value`,
+  `previous` and `changed`; `steps`, the sub-behaviors with their schedule; `edit`, the
+  values the view may edit in place, null where the full form is needed; and `write`, the
+  exact `tool` and `arguments` that save what is shown. An update's `arguments` carry the
+  `expected_revision` it was compared with.
+- **Saving.** The view adds the `idempotency_key`. For a create it is derived from
+  `proposal_id`, so one proposal creates at most one Behavior in the replay window.
+- **Description.** The Behavior's own description is returned, because saving would store
+  it. The stored place never is.
 
 The view resources that go with them are transport features, described in
 `docs/MCP_INTEGRATION.md`, section 17.

@@ -1869,6 +1869,16 @@
       "id": "INT-DAYVIEW-005",
       "classification": "not_load_bearing",
       "reason": "One paged read sent from an AI client's frame through MCP, outside the web app's routes and under the per-grant read limit. Host acceptance is Ticket 378."
+    },
+    {
+      "id": "INT-DAYVIEW-006",
+      "classification": "not_load_bearing",
+      "reason": "Sent from an AI client's frame through MCP tools, outside the web app's routes; the existing MCP write tools carry the load. Host acceptance is Ticket 378."
+    },
+    {
+      "id": "INT-DAYVIEW-007",
+      "classification": "not_load_bearing",
+      "reason": "One preview read per edit, sent from an AI client's frame through MCP, outside the web app's routes and under the per-grant read limit. Host acceptance is Ticket 378."
     }
   ]
 }

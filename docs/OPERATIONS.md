@@ -2331,8 +2331,8 @@ Ticket 376. Default: off. Server-only. It has no effect unless `CADENCE_MCP_ENAB
 also `true`. Leave it unset in Production until the marketing site overhaul (Ticket
 246), Ticket 379 and the host acceptance in Ticket 378.
 
-- **On.** `tools/list` ends with the view tools `show_day` and `show_needs_decision`, the
-  server declares
+- **On.** `tools/list` ends with the view tools `show_day`, `show_needs_decision` and
+  `preview_behavior`, the server declares
   `resources` and the `io.modelcontextprotocol/ui` extension, and `resources/list` and
   `resources/read` serve one HTML view per tool (`docs/MCP_INTEGRATION.md`, section 17).
 - **Off.** No tool, no resources capability and no resource method. `tools/list` is

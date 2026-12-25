@@ -30,12 +30,16 @@ export type ViewState<Data> = Readonly<{
 export type ViewSource<Data> = Readonly<{
   /** How the model's context line names the view, for example "Cadence day view". */
   name: string;
+  /** The scope the view's writes need. Defaults to `cadence.occurrences.write`. */
+  writeScope?: string;
   /** The data in a tool result, or null when it holds none. */
   parse(value: unknown): Data | null;
   /** Reads again what the view shows. */
   reread(bridge: Bridge, data: Data | null): Promise<ToolResult>;
   /** Shown when a write was saved and the re-read failed. */
   reloadFailed: ViewNotice;
+  /** The view after a saved write, when it shows the write's own result and needs no re-read. */
+  afterSave?(data: Data, result: ToolResult): Data;
 }>;
 
 export function initialState<Data>(): ViewState<Data> {
@@ -61,7 +65,7 @@ export function applyResult<Data>(source: ViewSource<Data>, state: ViewState<Dat
     ...state,
     phase: "ready",
     data,
-    canWrite: Array.isArray(scopes) ? scopes.includes(OCCURRENCES_WRITE_SCOPE) : state.canWrite,
+    canWrite: Array.isArray(scopes) ? scopes.includes(source.writeScope ?? OCCURRENCES_WRITE_SCOPE) : state.canWrite,
   };
 }
 
@@ -80,10 +84,12 @@ export type Write = Readonly<{
   contextLine: string;
   /** Set when the write saves a note: the item that holds it, and whether it was cleared. */
   note?: Readonly<{ id: string; cleared: boolean }>;
+  /** A key the server named for this write. Without it the writer makes one per action. */
+  key?: string;
 }>;
 
 export type Outcome = "saved" | "conflict" | "rate_limited" | "reconnect" | "not_saved";
-export type ActionResult<Data> = Readonly<{ state: ViewState<Data>; outcome: Outcome; retryAfterSeconds?: number }>;
+export type ActionResult<Data> = Readonly<{ state: ViewState<Data>; outcome: Outcome; retryAfterSeconds?: number; /** The server's code for a refusal that no retry can change. */ code?: string }>;
 
 /** Errors after which the same call can never succeed, so its idempotency key is dropped. */
 const FINAL_ERRORS = new Set(["conflict", "not_found", "invalid_state", "invalid_input", "idempotency_key_reused"]);
@@ -143,7 +149,7 @@ export function createWriter<Data>(source: ViewSource<Data>, newKey: () => strin
 
   return async function performWrite(bridge, state, write) {
     const signature = JSON.stringify([write.tool, write.args]);
-    const key = pendingKeys.get(signature) ?? newKey();
+    const key = write.key ?? pendingKeys.get(signature) ?? newKey();
     pendingKeys.set(signature, key);
     const cleared = clearedState(state);
 
@@ -167,13 +173,14 @@ export function createWriter<Data>(source: ViewSource<Data>, newKey: () => strin
     pendingKeys.delete(signature);
     if (error) {
       const reread = (await readAgain(bridge, cleared)) ?? cleared;
-      if (error.code !== "conflict") return { state: { ...reread, notice: noticeAlert("day-view.not-saved") }, outcome: "not_saved" };
+      if (error.code !== "conflict") return { state: { ...reread, notice: noticeAlert("day-view.not-saved") }, outcome: "not_saved", code: error.code };
       // Never send the write again without a new click. A refused note save keeps the
       // person's draft open beside the note that is saved now.
       return { state: { ...reread, notice: noticeAlert("day-view.conflict"), noteConflictFor: write.note?.id ?? null }, outcome: "conflict" };
     }
 
     await bridge.updateModelContext(write.contextLine).catch(() => undefined);
+    if (source.afterSave && cleared.data) return { state: { ...cleared, data: source.afterSave(cleared.data, result) }, outcome: "saved" };
     const reread = await readAgain(bridge, cleared);
     if (!reread) return { state: { ...cleared, notice: source.reloadFailed }, outcome: "saved" };
     return { state: { ...reread, savedNote: write.note ?? null }, outcome: "saved" };

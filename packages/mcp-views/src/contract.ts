@@ -5,8 +5,11 @@
 
 export const DAY_VIEW_RESOURCE_URI = "ui://cadence/day/v1.html";
 export const NEEDS_DECISION_VIEW_RESOURCE_URI = "ui://cadence/needs-decision/v1.html";
+export const BEHAVIOR_PREVIEW_VIEW_RESOURCE_URI = "ui://cadence/behavior-preview/v1.html";
 export const GRANTED_SCOPES_META_KEY = "com.cadence-me/granted_scopes";
 export const OCCURRENCES_WRITE_SCOPE = "cadence.occurrences.write";
+
+export const BEHAVIORS_WRITE_SCOPE = "cadence.behaviors.write";
 
 export type OccurrenceStatus = "unresolved" | "completed" | "not_completed";
 export type ResolvedStatus = Exclude<OccurrenceStatus, "unresolved">;
@@ -66,6 +69,31 @@ export type NeedsDecision = Readonly<{
   days: readonly NeedsDecisionDay[];
 }>;
 
+export type Weekday = "monday" | "tuesday" | "wednesday" | "thursday" | "friday" | "saturday" | "sunday";
+export type PreviewField = "title" | "schedule" | "opportunity" | "length" | "reminders" | "ends" | "category" | "parent" | "description";
+
+/** A schedule as the write takes it. The view changes the time and weekdays and returns the rest as it came. */
+export type PreviewSchedule = Readonly<{ recurrence: Readonly<Record<string, unknown>>; time_entries: readonly Readonly<Record<string, unknown>>[] }>;
+
+/** A proposed Behavior (`preview_behavior`, lib/mcp/apps/preview-behavior.ts). */
+export type BehaviorPreview = Readonly<{
+  mode: "create" | "update";
+  proposal_id: string;
+  title: string;
+  details: readonly Readonly<{ field: PreviewField; value: string | null; previous: string | null; changed: boolean }>[];
+  steps: readonly Readonly<{ title: string; follows_parent: boolean; schedule: string | null }>[];
+  /** Null marks a part the view cannot edit. */
+  edit: Readonly<{
+    title: string;
+    start_time: string | null;
+    days_of_week: readonly Weekday[] | null;
+    is_opportunity: boolean | null;
+    schedules: readonly PreviewSchedule[] | null;
+  }>;
+  /** The call that saves the proposal, sent as it came. */
+  write: Readonly<{ tool: "create_behavior" | "update_behavior"; arguments: Readonly<Record<string, unknown>> }>;
+}>;
+
 /** A tool result as the host hands it to the view. */
 export type ToolResult = Readonly<{
   isError?: boolean;
@@ -77,7 +105,7 @@ export type ToolResult = Readonly<{
 export type ToolErrorBody = Readonly<{ code?: string; retry_after_seconds?: number | null }>;
 
 /** The server tools the views call. Nothing else. */
-export type ViewToolName = "show_day" | "show_needs_decision" | "set_occurrence_status" | "set_parent_occurrence_status" | "update_occurrence_note";
+export type ViewToolName = "show_day" | "show_needs_decision" | "preview_behavior" | "create_behavior" | "update_behavior" | "set_occurrence_status" | "set_parent_occurrence_status" | "update_occurrence_note";
 
 /** What the view needs from its host. `@modelcontextprotocol/ext-apps` implements it in `bridge.ts`. */
 export interface Bridge {

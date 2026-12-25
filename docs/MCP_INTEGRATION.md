@@ -642,8 +642,8 @@ The owner moved MCP Apps into scope on November 25, 2026 (`docs/DECISIONS.md`, D
 The plan is `docs/plans/2026-11-25-mcp-apps-expansion.md`. Ticket 375 froze the
 `show_day` schema and the view contract in `docs/qa/2026-11-26-mcp-apps-spike.md`.
 **Implemented behind `CADENCE_MCP_APPS`, off in production:** the server half (Ticket
-376), the Day view (Ticket 377) and the Needs decision view (Ticket 434, D44). Host
-acceptance (Ticket 378) and everything public are not done.
+376), the Day view (Ticket 377), and the Needs decision view and Behavior preview (Tickets
+434 and 435, D44). Host acceptance (Ticket 378) and everything public are not done.
 
 - **Standard.** MCP Apps (extension `io.modelcontextprotocol/ui`). A tool links to a
   view with `_meta.ui.resourceUri`. The host reads the HTML with `resources/read` and
@@ -653,7 +653,11 @@ acceptance (Ticket 378) and everything public are not done.
   Completed and Note, and Needs decision as one count line.
 - **Needs decision view.** "Cadence Needs decision" lists earlier Unresolved Occurrences
   by date, with the same row controls (Ticket 434).
-- **Writes.** Each of these views calls the existing tools `set_occurrence_status`,
+- **Behavior preview.** "Cadence Behavior preview" shows a Behavior the AI client proposes
+  or changes. The person can edit the title, time, weekdays and opportunity setting, then
+  save with `create_behavior` or `update_behavior` under `cadence.behaviors.write`
+  (Ticket 435).
+- **Writes.** The Day and Needs decision views call the existing tools `set_occurrence_status`,
   `set_parent_occurrence_status` and `update_occurrence_note` through the host, under the
   user's existing grant, with the displayed precondition and an idempotency key. A click
   is the user's confirmation. No new scope.
@@ -677,8 +681,8 @@ Code: `lib/mcp/apps/`, wired in `lib/mcp/server.ts`. `view-tool.ts` holds what e
 tool shares, `view-tools.ts` lists the tools, `view-resources.ts` lists the views, and
 each `*-view-html.ts` is one generated view. Admission and the activity row are
 `lib/integrations/transport-read.ts`. The
-projections are `integration-day.service.ts` and `integration-needs-decision.service.ts` in
-`lib/services/`.
+projections are `integration-day.service.ts`, `integration-needs-decision.service.ts` and
+`integration-behavior-preview.service.ts` in `lib/services/`.
 
 **Flag.** `CADENCE_MCP_APPS`, server-only, read on every request. Only the exact value
 `true` enables the trial. Any other value, or none, is off.
@@ -686,7 +690,7 @@ projections are `integration-day.service.ts` and `integration-needs-decision.ser
 | | Flag off (production) | Flag on |
 |---|---|---|
 | Capabilities | `tools: {}` | `tools: {}`, `resources: {}`, `extensions: { "io.modelcontextprotocol/ui": {} }` |
-| `tools/list` | The registry, byte-identical to before the trial | The registry, then `show_day` and `show_needs_decision` |
+| `tools/list` | The registry, byte-identical to before the trial | The registry, then the view tools: `show_day`, `show_needs_decision`, `preview_behavior` |
 | `tools/call` on a view tool | Tool error `invalid_input`, "Unknown Cadence tool name." | Its result |
 | `resources/list`, `resources/read` | JSON-RPC `-32601` | Served |
 | `resources/templates/list`, `resources/subscribe`, prompts | JSON-RPC `-32601` | JSON-RPC `-32601` |
@@ -696,7 +700,8 @@ projections are `integration-day.service.ts` and `integration-needs-decision.ser
   flag on: a legacy request carries no client capabilities on `tools/list`, and the text
   result serves a host without views.
 - **`resources/list`.** One descriptor per view and no HTML: `uri`
-  (`ui://cadence/day/v1.html`, `ui://cadence/needs-decision/v1.html`), `name`, `title`,
+  (`ui://cadence/day/v1.html`, `ui://cadence/needs-decision/v1.html`,
+  `ui://cadence/behavior-preview/v1.html`), `name`, `title`,
   `mimeType` `text/html;profile=mcp-app`, and `_meta.ui`.
 - **`resources/read`.** An exact listed URI only. One `contents` entry with the HTML as
   `text`, the same `mimeType`, and

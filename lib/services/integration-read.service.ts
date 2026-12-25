@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { Temporal } from "@js-temporal/polyfill";
 import {
   ADHERENCE_DEFINITION, integrationContractVersion, isIntegrationScope, INTEGRATION_LIMITS as L,
-  createIntegrationError, type IntegrationError, type IntegrationErrorCode,
+  createIntegrationError, type IntegrationError, type IntegrationErrorCode, type IntegrationErrorOptions,
   type IntegrationOperationInput, type IntegrationOperationOutput,
   type OccurrenceDetailOutput,
 } from "@cadence/core/integration";
@@ -41,9 +41,9 @@ import { listPeriodsForUser } from "./period.service";
 
 export class IntegrationReadError extends Error {
   readonly error: IntegrationError;
-  constructor(code: IntegrationErrorCode, message: string) {
+  constructor(code: IntegrationErrorCode, message: string, options?: IntegrationErrorOptions) {
     super(message);
-    this.error = createIntegrationError(code, message);
+    this.error = createIntegrationError(code, message, options);
   }
 }
 
