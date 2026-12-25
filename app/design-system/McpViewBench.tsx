@@ -5,14 +5,15 @@ import { useEffect, useRef, useState } from "react";
 import { ADHERENCE_VIEW_HTML } from "@/lib/mcp/apps/adherence-view-html";
 import { BEHAVIOR_PREVIEW_VIEW_HTML } from "@/lib/mcp/apps/behavior-preview-view-html";
 import { DAY_VIEW_HTML } from "@/lib/mcp/apps/day-view-html";
+import { DAY_VIEW_V2_HTML } from "@/lib/mcp/apps/day-v2-view-html";
 import { NEEDS_DECISION_VIEW_HTML } from "@/lib/mcp/apps/needs-decision-view-html";
 import { FIXTURE_ADHERENCE, FIXTURE_DAYS, FIXTURE_NEEDS_DECISION, FIXTURE_PROPOSALS, type FixtureAdherenceId, type FixtureDayId, type FixtureNeedsDecisionId, type FixtureProposalId } from "@/packages/mcp-views/src/fixtures";
 import { createMockHost, READ_ONLY_SCOPES, type MockHost, type MockHostLogEntry, type MockHostOptions } from "@/packages/mcp-views/src/mock-host";
-import { createAdherenceServer, createDayServer, createNeedsDecisionServer, createPreviewServer, type MockServer } from "@/packages/mcp-views/src/mock-servers";
+import { createAdherenceServer, createDayServer, createDayV2Server, createNeedsDecisionServer, createPreviewServer, type MockServer } from "@/packages/mcp-views/src/mock-servers";
 
 /**
- * Bench for the MCP Apps views (Tickets 377 and 434 to 436, D36, D44).
- * /design-system?preview=mcp-day-view|mcp-needs-decision-view|mcp-behavior-preview-view|mcp-adherence-view&state=<state>&theme=light|dark&host=cadence|claude&layout=phone|desktop
+ * Bench for the MCP Apps views (Tickets 377 and 434 to 437, D36, D44).
+ * /design-system?preview=mcp-day-view|mcp-day-v1-view|mcp-needs-decision-view|mcp-behavior-preview-view|mcp-adherence-view&state=<state>&theme=light|dark&host=cadence|claude&layout=phone|desktop
  *
  * The frame holds a shipped bundle (lib/mcp/apps/*-view-html.ts), sandboxed with scripts
  * only, exactly as an AI client would run it. A mock host on this page answers the MCP
@@ -23,12 +24,13 @@ type Host = Partial<Omit<MockHostOptions, "post" | "server">>;
 type Scenario = Readonly<{ label: string; about: string; server: () => MockServer; host?: Host }>;
 type BenchView = Readonly<{ title: string; frameTitle: string; html: string; states: Readonly<Record<string, Scenario>> }>;
 
-const day = (id: FixtureDayId) => () => createDayServer(FIXTURE_DAYS[id]());
+const dayV1 = (id: FixtureDayId) => () => createDayServer(FIXTURE_DAYS[id]());
+const dayV2 = (id: FixtureDayId, freeTimes?: readonly string[]) => () => createDayV2Server(FIXTURE_DAYS[id](), freeTimes);
 const needsDecision = (id: FixtureNeedsDecisionId) => () => createNeedsDecisionServer(FIXTURE_NEEDS_DECISION[id]());
 const proposal = (id: FixtureProposalId) => () => createPreviewServer(FIXTURE_PROPOSALS[id]());
 const adherence = (id: FixtureAdherenceId) => () => createAdherenceServer(FIXTURE_ADHERENCE[id]());
 
-const DAY_STATES = {
+const dayStates = (day: (id: FixtureDayId) => () => MockServer) => ({
   normal: { label: "Normal day", about: "Rows, a day note, a moved item, four earlier items in Needs decision, and a saved note with Edit note. Saving a note shows Note saved.", server: day("normal") },
   empty: { label: "Empty day", about: "No Occurrences and nothing in Needs decision.", server: day("empty") },
   "read-only": { label: "Read-only grant", about: "The grant lacks the write scope, so the reconnect line replaces the controls.", server: day("parent"), host: { scopes: READ_ONLY_SCOPES } },
@@ -44,6 +46,16 @@ const DAY_STATES = {
   "many-earlier": { label: "More than 100 earlier", about: "The server reports 100 and says more exist.", server: day("manyEarlier") },
   loading: { label: "Loading", about: "The host has not sent a result yet.", server: day("normal"), host: { result: "never" } },
   unavailable: { label: "Unavailable", about: "The host cancelled the call.", server: day("normal"), host: { result: "cancelled" } },
+}) satisfies Record<string, Scenario>;
+const DAY_STATES = dayStates(dayV1);
+
+/** v2 draws v1's rows, so it shows every v1 state, plus its own. */
+const DAY_V2_STATES = {
+  ...dayStates((id) => dayV2(id)),
+  controls: { label: "Day note, Move, opportunities", about: "Edit the day note, open Move on Stretch or Strength for free times, undo the move, remove Water the plants, or add an opportunity from the footer.", server: dayV2("controls") },
+  "no-free-time": { label: "No free time", about: "Move finds nothing free today. A moved item can still go back.", server: dayV2("controls", []) },
+  "controls-read-only": { label: "Controls, read-only grant", about: "The day note shows without its button, and Move and the footer are gone.", server: dayV2("controls"), host: { scopes: READ_ONLY_SCOPES } },
+  "controls-conflict": { label: "Controls, conflict", about: "The first write finds the item, the day note or the opportunity changed somewhere else.", server: dayV2("controls"), host: { writes: "conflict-once" } },
 } satisfies Record<string, Scenario>;
 
 const NEEDS_DECISION_STATES = {
@@ -88,7 +100,8 @@ const ADHERENCE_STATES = {
 
 /** Each `?preview=` id and the view it shows. */
 const MCP_VIEWS = {
-  "mcp-day-view": { title: "Cadence day view (MCP Apps, Tickets 377 & 389)", frameTitle: "Cadence day", html: DAY_VIEW_HTML, states: DAY_STATES },
+  "mcp-day-view": { title: "Cadence day view v2 (MCP Apps, Ticket 437)", frameTitle: "Cadence day", html: DAY_VIEW_V2_HTML, states: DAY_V2_STATES },
+  "mcp-day-v1-view": { title: "Cadence day view v1 (MCP Apps, Tickets 377 & 389)", frameTitle: "Cadence day", html: DAY_VIEW_HTML, states: DAY_STATES },
   "mcp-needs-decision-view": { title: "Cadence Needs decision view (MCP Apps, Ticket 434)", frameTitle: "Cadence Needs decision", html: NEEDS_DECISION_VIEW_HTML, states: NEEDS_DECISION_STATES },
   "mcp-behavior-preview-view": { title: "Cadence Behavior preview (MCP Apps, Ticket 435)", frameTitle: "Cadence Behavior preview", html: BEHAVIOR_PREVIEW_VIEW_HTML, states: BEHAVIOR_PREVIEW_STATES },
   "mcp-adherence-view": { title: "Cadence adherence view (MCP Apps, Ticket 436)", frameTitle: "Cadence adherence", html: ADHERENCE_VIEW_HTML, states: ADHERENCE_STATES },

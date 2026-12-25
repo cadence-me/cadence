@@ -4,10 +4,11 @@ import { Script } from "node:vm";
 
 import { JSDOM } from "jsdom";
 
+import { DAY_VIEW_V2_HTML } from "@/lib/mcp/apps/day-v2-view-html";
 import { DAY_VIEW_HTML } from "@/lib/mcp/apps/day-view-html";
 import type { FixtureDay } from "@/packages/mcp-views/src/fixtures";
 import { createMockHost, type MockHost, type MockHostOptions } from "@/packages/mcp-views/src/mock-host";
-import { createDayServer, type MockDayServer } from "@/packages/mcp-views/src/mock-servers";
+import { createDayServer, createDayV2Server, type MockDayServer, type MockDayV2Server } from "@/packages/mcp-views/src/mock-servers";
 
 export type MountedView = Readonly<{
   window: JSDOM["window"];
@@ -53,6 +54,14 @@ export async function mountDayView({ day, ...options }: Omit<MountOptions, "serv
   const server = createDayServer(day);
   const view = await mountView(DAY_VIEW_HTML, { ...options, server });
   return { ...view, host: { ...view.host, day: server.day, changeNoteElsewhere: server.changeNoteElsewhere } };
+}
+
+export type MountedDayV2View = Omit<MountedView, "host"> & Readonly<{ host: MockHost & MockDayV2Server }>;
+
+export async function mountDayV2View({ day, freeTimes, ...options }: Omit<MountOptions, "server"> & { day: FixtureDay; freeTimes?: readonly string[] }): Promise<MountedDayV2View> {
+  const server = createDayV2Server(day, freeTimes);
+  const view = await mountView(DAY_VIEW_V2_HTML, { ...options, server });
+  return { ...view, host: { ...server, ...view.host } };
 }
 
 export async function mountView(html: string, options: MountOptions): Promise<MountedView> {

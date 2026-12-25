@@ -426,9 +426,9 @@ export default async function DesignSystemPage({
 
   if (selectedPreviewId === "horse-avatar") return <HorseAvatarTrialBench />;
 
-  // Tickets 377 and 434: the MCP Apps views, each shipped bundle in a sandboxed frame with a mock host.
+  // Tickets 377 and 434 to 437: the MCP Apps views, each shipped bundle in a sandboxed frame with a mock host.
   // &state= one of the states the page lists, &theme=light|dark&host=cadence|claude&layout=phone|desktop
-  if (selectedPreviewId === "mcp-day-view" || selectedPreviewId === "mcp-needs-decision-view" || selectedPreviewId === "mcp-behavior-preview-view" || selectedPreviewId === "mcp-adherence-view") {
+  if (selectedPreviewId === "mcp-day-view" || selectedPreviewId === "mcp-day-v1-view" || selectedPreviewId === "mcp-needs-decision-view" || selectedPreviewId === "mcp-behavior-preview-view" || selectedPreviewId === "mcp-adherence-view") {
     const theme = firstSearchParam(params?.theme);
     const host = firstSearchParam(params?.host);
     const layout = firstSearchParam(params?.layout);
@@ -608,6 +608,7 @@ function BenchNav() {
       <BenchAnchor href="#bench-traces">Trace cards</BenchAnchor>
       <BenchAnchor href="?preview=departure-states">Travel timing states</BenchAnchor>
       <BenchAnchor href="?preview=mcp-day-view">Cadence day view (MCP Apps)</BenchAnchor>
+      <BenchAnchor href="?preview=mcp-day-v1-view">Cadence day view v1 (MCP Apps)</BenchAnchor>
       <BenchAnchor href="?preview=mcp-needs-decision-view">Needs decision view (MCP Apps)</BenchAnchor>
       <BenchAnchor href="?preview=mcp-behavior-preview-view">Behavior preview (MCP Apps)</BenchAnchor>
       <BenchAnchor href="?preview=mcp-adherence-view">Adherence (MCP Apps)</BenchAnchor>

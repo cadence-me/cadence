@@ -901,7 +901,7 @@ timezone dates, app-named Disconnect buttons, and a closed native Recent activit
 disclosure. Loading failures, empty grants, pending actions, and action results
 have separate text. Controls preserve 44px targets and semantic live feedback.
 
-## Cadence views in AI clients (MCP Apps, Tickets 377, 389 & 434–436, D44)
+## Cadence views in AI clients (MCP Apps, Tickets 377, 389 & 434–437, D44)
 
 `packages/mcp-views/src/day.css`, `use-occurrence-rows.tsx` and one component per view. The outer frame stays host-aware
 (light/dark theme, outer ground, safe-area insets) so the widget sits naturally inside
@@ -936,6 +936,10 @@ Claude, ChatGPT and VS Code, while the interior uses Cadence's own visual gramma
 - **Adherence:** three Cold Surface figures (18px value, 12px grey label), the Period split
   in a Cold Surface block, and one 6px square Monolith Blue bar per Behavior on a hairline
   track. The bar repeats the words above it, so it is hidden from screen readers.
+- **Day view v2:** the day note's label and its underlined button share a line. Move and the
+  opportunity list open Cold Surface blocks. Free times are outlined 44px buttons with
+  tabular numerals; "Undo move", "Remove" and "Done now" are secondary actions. The four
+  row controls fit one line at 375px.
 - **Alert and outcome:** one line in `--alert-signal`, label first ("Not changed."), no box
   or icon, `role="alert"`. After a note save closes the editor, one italic `--muted-readable`
   `12px` status line ("Note saved." or "Note removed.", `role="status"`) appears on that

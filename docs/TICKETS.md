@@ -22362,7 +22362,25 @@ Messaging impact: none until Ticket 380 / Ticket 246.
 
 ## Ticket 437: MCP Apps view — Day view v2 controls (day-note edit, Move/Undo, opportunities)
 
-Status: not started. Split from Ticket 388 on December 21, 2026 (D44).
+Status: complete in source, December 24, 2026. Host acceptance is Ticket 378. Split from Ticket 388 on December 21, 2026 (D44).
+
+Built:
+
+- `show_day` opens `ui://cadence/day/v2.html`. v1 stays listed, served and tested for a host that holds the older descriptor.
+- The frozen schema only grew: optional input `move_options_for`, and outputs `day_note_revision`, `move_options` and `opportunities`. A test compares everything else with the frozen note.
+- `packages/mcp-views/src/DayV2View.tsx` and `day-v2-model.ts`. `NoteEditor.tsx` and `DayHeading.tsx` hold what v1 and v2 share.
+
+Decisions made while building:
+
+- Free times come from `suggestOccurrenceMoveTimes`, the Timeline's own "Move for today" search. It offers one start per free gap, so an open afternoon can give fewer than three. They load when Move opens, not for every row.
+- A connected app holds no Calendar events, so none is checked. The view says so.
+- Move is not offered on routine steps. A step moves with its routine in Cadence.
+- `update_day_note` cannot say "only if there is no note". The view reads the day again just before a first note and stops when one exists. A note written in the moment between that read and the write would still be replaced.
+- An opportunity is added at a time the person picks, or as Done now. The time-of-day ranges and a suggested time are left to Cadence and to the chat. Adding does not check for a free slot, as on every MCP add.
+- The list holds 50 opportunities, the contract's default page size, and says when there are more.
+- `add_opportunity_occurrence` takes no `expected_revision`, because it changes no existing record. Every other new write sends one, except the first note above.
+
+Bundles: v2 265,050 bytes raw, 71,515 bytes gzip. After the shared changes: v1 256,588, needs decision 260,072, Behavior preview 257,649, adherence 254,485 (cap 1,048,576). Bench: `/design-system?preview=mcp-day-view&state=controls`. Tests: `tests/mcp-day-v2-view.dom.test.ts`, `tests/mcp-apps-show-day.test.ts`, `tests/integration-day.service.test.ts`, `tests/integration-read.test.ts`, `tests/mcp-apps-server.test.ts`.
 
 Owner decision: `docs/DECISIONS.md`, 2026-12-21, D44. Discovery: `docs/qa/2026-12-21-mcp-apps-view-discovery.md` (#4). Bench mock: `/design-system?preview=mcp-candidates&view=day-v2`.
 

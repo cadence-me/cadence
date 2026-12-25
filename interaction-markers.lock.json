@@ -1212,15 +1212,26 @@
     "packages/mcp-views/src/BehaviorPreviewView.tsx input",
     "packages/mcp-views/src/BehaviorPreviewView.tsx input[onChange]",
 
+    "packages/mcp-views/src/DayV2View.tsx button[onClick]",
+    "packages/mcp-views/src/DayV2View.tsx button[onClick]",
+    "packages/mcp-views/src/DayV2View.tsx button[onClick]",
+    "packages/mcp-views/src/DayV2View.tsx button[onClick]",
+    "packages/mcp-views/src/DayV2View.tsx button[onClick]",
+    "packages/mcp-views/src/DayV2View.tsx button[onClick]",
+    "packages/mcp-views/src/DayV2View.tsx button[onClick]",
+    "packages/mcp-views/src/DayV2View.tsx button[onClick]",
+    "packages/mcp-views/src/DayV2View.tsx input",
+
     "packages/mcp-views/src/NeedsDecisionView.tsx button[onClick]",
+
+    "packages/mcp-views/src/NoteEditor.tsx button[onClick]",
+    "packages/mcp-views/src/NoteEditor.tsx button[onClick]",
+    "packages/mcp-views/src/NoteEditor.tsx textarea",
 
     "packages/mcp-views/src/use-occurrence-rows.tsx button[onClick]",
     "packages/mcp-views/src/use-occurrence-rows.tsx button[onClick]",
     "packages/mcp-views/src/use-occurrence-rows.tsx button[onClick]",
     "packages/mcp-views/src/use-occurrence-rows.tsx button[onClick]",
-    "packages/mcp-views/src/use-occurrence-rows.tsx button[onClick]",
-    "packages/mcp-views/src/use-occurrence-rows.tsx button[onClick]",
-    "packages/mcp-views/src/use-occurrence-rows.tsx textarea",
 
     "public/push-service-worker.js self.addEventListener[notificationclick]"
   ]

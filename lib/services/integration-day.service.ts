@@ -1,6 +1,8 @@
+import { Temporal } from "@js-temporal/polyfill";
 import { INTEGRATION_LIMITS as L, type IntegrationOperationOutput } from "@cadence/core/integration";
 import type { IntegrationContext } from "@/lib/integrations/request-context";
 import { readIntegrationDayTimeline, IntegrationReadError } from "./integration-read.service";
+import { suggestOccurrenceMoveTimes } from "./occurrence-move.service";
 import { readTimelineSourceEvidence } from "./timeline-source-evidence.service";
 
 type TimelineOutput = IntegrationOperationOutput<"get_timeline">;
@@ -37,10 +39,25 @@ export type IntegrationDay = {
   /** A count, never a list. `truncated` means more exist than the count states. */
   needs_decision: { count: number; truncated: boolean };
   freshness: TimelineOutput["freshness"];
+  day_note_revision: string | null;
+  move_options: { occurrence_id: string; start_times: string[] } | null;
+  opportunities: { behaviors: { behavior_id: string; title: string }[]; truncated: boolean };
 };
 
+/**
+ * Free start times today for one Occurrence of the day, by the rule the Timeline's own
+ * "Move for today" uses. An MCP client passes no Calendar events, so none is checked or named.
+ */
+async function moveOptions(context: IntegrationContext, occurrence: TimelineOccurrence | undefined, id: string) {
+  if (!occurrence) return { occurrence_id: id, start_times: [] };
+  const starts = await suggestOccurrenceMoveTimes(
+    { supabase: context.supabase, userId: context.userId, now: Temporal.Instant.from(context.now.toISOString()) }, { occurrenceId: id });
+  return { occurrence_id: id, start_times: starts.map((start) =>
+    start.toZonedDateTimeISO(occurrence.timezone).toPlainTime().toString({ smallestUnit: "minute" })) };
+}
+
 /** The day view shares the Timeline read and exposes only the outstanding Needs decision count. */
-export async function getIntegrationDay(context: IntegrationContext, input: { date?: string }): Promise<IntegrationDay> {
+export async function getIntegrationDay(context: IntegrationContext, input: { date?: string; move_options_for?: string }): Promise<IntegrationDay> {
   const timeline = await readIntegrationDayTimeline(context, input.date);
   const day = timeline.days[0];
   if (!day) throw new IntegrationReadError("service_unavailable", "Tracking data changed during this read. Retry the request.");
@@ -54,5 +71,12 @@ export async function getIntegrationDay(context: IntegrationContext, input: { da
       truncated: timeline.unresolvedCount > L.maxNeedsDecisionItems,
     },
     freshness: timeline.freshness,
+    day_note_revision: timeline.dayNoteRevision,
+    move_options: input.move_options_for
+      ? await moveOptions(context, day.occurrences.find((row) => row.id === input.move_options_for), input.move_options_for) : null,
+    opportunities: {
+      behaviors: timeline.opportunities.slice(0, L.defaultPageSize).map((row) => ({ behavior_id: row.id, title: row.title })),
+      truncated: timeline.opportunities.length > L.defaultPageSize,
+    },
   };
 }

@@ -24,6 +24,11 @@ export function rangeLabel(range: Readonly<{ start_local_date: string; end_local
   return `${full(from)} to ${!years && from.slice(0, 7) === to.slice(0, 7) ? format(to, { day: "numeric" }) : full(to)}`;
 }
 
+/** "5:15 PM" from the server's local time "17:15". */
+export function clockLabel(time: string): string {
+  return new Intl.DateTimeFormat(LOCALE, { hour: "numeric", minute: "2-digit", timeZone: "UTC" }).format(new Date(`2000-01-01T${time}:00Z`));
+}
+
 /**
  * The time a row shows. A moved Occurrence shows where it sits today, formatted from the
  * server's instant in the server's timezone. Otherwise the server's own label is used.

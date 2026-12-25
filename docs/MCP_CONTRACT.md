@@ -1217,19 +1217,29 @@ adds it to `tools/list`, after the registry tools, only while the server flag
 `tools/list` is byte-identical to the contract (`tests/mcp-apps-server.test.ts` pins the
 1.8.0 digest on both protocol paths). The frozen schema and view contract are in
 `docs/qa/2026-11-26-mcp-apps-spike.md`; `tests/mcp-apps-show-day.test.ts` compares the
-served schemas with that note.
+served schemas, less the fields Ticket 437 added, with that note.
 
 - **Where it lives.** `lib/mcp/apps/show-day.ts` holds the descriptor and schemas. The
   day comes from `getIntegrationDay` in `lib/services/integration-day.service.ts`, a
   one-day adapter over the `get_timeline` read. `get_timeline` is unchanged.
 - **Descriptor.** Name `show_day`, title "Show day", scope `cadence.read`, annotations
   `readOnlyHint: true`, `destructiveHint: false`, `idempotentHint: true`,
-  `openWorldHint: false`, and `_meta.ui.resourceUri: "ui://cadence/day/v1.html"`. It is
+  `openWorldHint: false`, and `_meta.ui.resourceUri: "ui://cadence/day/v2.html"` (v1 before
+  Ticket 437; v1 stays served for a host that holds the older descriptor). It is
   always listed with the flag on, whatever the client declares.
 - **Input.** Optional `date` (YYYY-MM-DD). It defaults to today in the account timezone.
+  Optional `move_options_for`, an Occurrence of that day (Ticket 437).
 - **Output.** `local_date`, `is_today`, `timezone`, `today_local_date`, `day_note`
   (always present, null when none), `occurrences`, `parent_groups` (always present),
   `needs_decision` and `freshness`. `content[0].text` is the same object as JSON.
+- **Added for the v2 view (Ticket 437).** `day_note_revision`, for `update_day_note`; null
+  when the date never had a note, and kept after a note is cleared. `move_options`, null
+  unless `move_options_for` was sent: up to three free `start_times` for
+  `move_occurrence_for_day`, by the rule the Timeline's "Move for today" uses
+  (`suggestOccurrenceMoveTimes`). It checks Cadence items only, never Calendar events or
+  travel, and it is empty when the item cannot be moved. `opportunities`: the running
+  opportunity Behaviors by title, `behavior_id` and `title` only, at most 50, with
+  `truncated`; empty for any day but today.
 - **Occurrences.** Each is the contract Occurrence plus `connector_completion`:
   `{ source, source_label }` when the Occurrence is Completed and its latest status event
   came from a connected service, otherwise null. The rule is the web Timeline's

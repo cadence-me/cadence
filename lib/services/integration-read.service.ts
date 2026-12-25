@@ -37,6 +37,7 @@ import {
   activePeriods, periodCoveredDates, periodsByDate, splitByPeriods, type PeriodRecord,
 } from "@cadence/core/resolvers/period.resolver";
 import { getPeriod } from "@/lib/db/periods.repo";
+import { listOpportunityPoolBehaviors } from "@cadence/core/services/opportunity-pool";
 import { listPeriodsForUser } from "./period.service";
 
 export class IntegrationReadError extends Error {
@@ -249,13 +250,19 @@ async function readTimelineSections(context: IntegrationContext, input: Integrat
       };
     }), freshness: account.freshness,
   };
-  return { page, needsDays, lookback, serialized };
+  return { account, dayNoteRows, page, needsDays, lookback, serialized };
 }
 
 export async function readIntegrationDayTimeline(context: IntegrationContext, date?: string) {
-  const { page, needsDays } = await readTimelineSections(context, { start_local_date: date, days: 1 });
+  const { account, dayNoteRows, page, needsDays } = await readTimelineSections(context, { start_local_date: date, days: 1 });
   const unresolvedCount = needsDays.reduce((sum, day) => sum + day.unresolvedOccurrenceCount, 0);
-  return { ...page, unresolvedCount };
+  const note = dayNoteRows.find((row) => row.local_date === page.days[0]?.local_date);
+  return {
+    ...page, unresolvedCount,
+    // A cleared note keeps its row, so it keeps a revision.
+    dayNoteRevision: note ? integrationInstant(note.updated_at) : null,
+    opportunities: page.days[0]?.is_today ? listOpportunityPoolBehaviors(account.behaviors, account.now) : [],
+  };
 }
 
 /** The Needs decision days of the Timeline read, oldest first, for the MCP `show_needs_decision` tool (Ticket 434). */

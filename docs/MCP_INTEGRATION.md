@@ -642,15 +642,16 @@ The owner moved MCP Apps into scope on November 25, 2026 (`docs/DECISIONS.md`, D
 The plan is `docs/plans/2026-11-25-mcp-apps-expansion.md`. Ticket 375 froze the
 `show_day` schema and the view contract in `docs/qa/2026-11-26-mcp-apps-spike.md`.
 **Implemented behind `CADENCE_MCP_APPS`, off in production:** the server half (Ticket
-376), the Day view (Ticket 377), and the Needs decision view, Behavior preview and
-adherence view (Tickets 434 to 436, D44). Host acceptance (Ticket 378) and everything public are not done.
+376), the Day view (Tickets 377 and 437), and the Needs decision view, Behavior preview
+and adherence view (Tickets 434 to 436, D44). Host acceptance (Ticket 378) and everything public are not done.
 
 - **Standard.** MCP Apps (extension `io.modelcontextprotocol/ui`). A tool links to a
   view with `_meta.ui.resourceUri`. The host reads the HTML with `resources/read` and
   runs it in a sandboxed iframe. A host without MCP Apps ignores the link and uses the
   text result.
 - **First view.** "Cadence day" shows today only: each Occurrence with Completed, Not
-  Completed and Note, and Needs decision as one count line.
+  Completed and Note, and Needs decision as one count line. Its v2 (Ticket 437) adds the
+  day note, Move for today with Undo, and adding or removing an opportunity.
 - **Needs decision view.** "Cadence Needs decision" lists earlier Unresolved Occurrences
   by date, with the same row controls (Ticket 434).
 - **Behavior preview.** "Cadence Behavior preview" shows a Behavior the AI client proposes
@@ -661,7 +662,9 @@ adherence view (Tickets 434 to 436, D44). Host acceptance (Ticket 378) and every
   per Behavior, and inside and outside Periods. It is read-only (Ticket 436).
 - **Writes.** The Day and Needs decision views call the existing tools `set_occurrence_status`,
   `set_parent_occurrence_status` and `update_occurrence_note` through the host, under the
-  user's existing grant, with the displayed precondition and an idempotency key. A click
+  user's existing grant, with the displayed precondition and an idempotency key. The Day
+  view v2 also calls `update_day_note`, `move_occurrence_for_day`, `revert_occurrence_move`,
+  `add_opportunity_occurrence` and `remove_opportunity_occurrence`. A click
   is the user's confirmation. No new scope.
 - **Rules.** A view makes no network request, loads no external asset and receives no
   credential. User text renders as text. The data exclusions in section 1 apply.
@@ -702,7 +705,7 @@ projections are `integration-day.service.ts`, `integration-needs-decision.servic
   flag on: a legacy request carries no client capabilities on `tools/list`, and the text
   result serves a host without views.
 - **`resources/list`.** One descriptor per view and no HTML: `uri`
-  (`ui://cadence/day/v1.html`, `ui://cadence/needs-decision/v1.html`,
+  (`ui://cadence/day/v1.html`, `ui://cadence/day/v2.html`, `ui://cadence/needs-decision/v1.html`,
   `ui://cadence/behavior-preview/v1.html`, `ui://cadence/adherence/v1.html`), `name`, `title`,
   `mimeType` `text/html;profile=mcp-app`, and `_meta.ui`.
 - **`resources/read`.** An exact listed URI only. One `contents` entry with the HTML as

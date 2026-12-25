@@ -4,10 +4,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { INTEGRATION_FORBIDDEN_OUTPUT_FIELD_FRAGMENTS, INTEGRATION_OPERATION_NAMES, validateAgainstSchema, type JsonSchemaObject } from "@cadence/core/integration";
 import { recordIntegrationActivity } from "@/lib/db/integration.repo";
 import type { IntegrationContext } from "@/lib/integrations/request-context";
-import { ADHERENCE_VIEW_URI, BEHAVIOR_PREVIEW_VIEW_URI, DAY_VIEW_URI, GRANTED_SCOPES_META_KEY, MCP_APP_MIME_TYPE, MCP_APP_RESOURCE_BYTE_CAP, MCP_APPS_READ_LABELS, NEEDS_DECISION_VIEW_URI, SHOW_DAY_TOOL_NAME, mcpAppsEnabled } from "@/lib/mcp/apps/config";
+import { ADHERENCE_VIEW_URI, BEHAVIOR_PREVIEW_VIEW_URI, DAY_VIEW_URI, DAY_VIEW_V2_URI, GRANTED_SCOPES_META_KEY, MCP_APP_MIME_TYPE, MCP_APP_RESOURCE_BYTE_CAP, MCP_APPS_READ_LABELS, NEEDS_DECISION_VIEW_URI, SHOW_DAY_TOOL_NAME, mcpAppsEnabled } from "@/lib/mcp/apps/config";
 import { ADHERENCE_VIEW_HTML } from "@/lib/mcp/apps/adherence-view-html";
 import { BEHAVIOR_PREVIEW_VIEW_HTML } from "@/lib/mcp/apps/behavior-preview-view-html";
 import { DAY_VIEW_HTML } from "@/lib/mcp/apps/day-view-html";
+import { DAY_VIEW_V2_HTML } from "@/lib/mcp/apps/day-v2-view-html";
 import { NEEDS_DECISION_VIEW_HTML } from "@/lib/mcp/apps/needs-decision-view-html";
 import { SHOW_DAY_INPUT_SCHEMA, SHOW_DAY_OUTPUT_SCHEMA, showDayTool } from "@/lib/mcp/apps/show-day";
 import { listAppResources, readAppResource, viewHtml } from "@/lib/mcp/apps/view-resources";
@@ -23,6 +24,7 @@ import { gzipSync } from "node:zlib";
 import * as viewContract from "@/packages/mcp-views/src/contract";
 import { FIXTURE_DAYS } from "@/packages/mcp-views/src/fixtures";
 import catalog from "@/packages/core/src/notices/catalog/day-view.json";
+import dayV2Catalog from "@/packages/core/src/notices/catalog/day-view-v2.json";
 import adherenceCatalog from "@/packages/core/src/notices/catalog/adherence-view.json";
 import behaviorPreviewCatalog from "@/packages/core/src/notices/catalog/behavior-preview-view.json";
 import needsDecisionCatalog from "@/packages/core/src/notices/catalog/needs-decision-view.json";
@@ -58,7 +60,8 @@ describe("mcp-apps-show-day", () => {
     local_date: "2026-11-25", is_today: true, timezone: "America/New_York", today_local_date: "2026-11-25", day_note: "Rest day",
     occurrences: [occurrence(1, occurrenceExtra), occurrence(2, { status: "unresolved", status_label: "Unresolved", completed_at: null, status_marked_at: null, note: null, connector_completion: null })],
     parent_groups: [], needs_decision: { count: 4, truncated: false },
-    freshness: { as_of: "2026-11-25T15:00:00Z", occurrences_generated_through: "2026-12-25" }, ...extra,
+    freshness: { as_of: "2026-11-25T15:00:00Z", occurrences_generated_through: "2026-12-25" },
+    day_note_revision: "r1", move_options: null, opportunities: { behaviors: [], truncated: false }, ...extra,
   });
   const activity = () => vi.mocked(recordIntegrationActivity).mock.calls.map((call) => call[1]);
 
@@ -85,20 +88,30 @@ describe("mcp-apps-show-day", () => {
   afterEach(() => { vi.clearAllMocks(); vi.unstubAllEnvs(); });
 
   describe("the frozen show_day contract (Ticket 375 note)", () => {
-    it("serves the frozen input and output schemas", () => {
-      expect(SHOW_DAY_INPUT_SCHEMA).toEqual(frozenJson("### Input schema"));
-      expect(SHOW_DAY_OUTPUT_SCHEMA).toEqual(frozenJson("Full output JSON Schema, as the spike served it"));
+    /** The schema without the fields Ticket 437 added. Everything else must stay as frozen, for the v1 view and any client that reads it. */
+    const lessV2 = (schema: JsonSchemaObject, added: readonly string[]) => {
+      const { properties, required, ...rest } = schema as { properties: Record<string, unknown>; required?: string[] };
+      for (const name of added) expect(properties, name).toHaveProperty(name);
+      return { ...rest, properties: Object.fromEntries(Object.entries(properties).filter(([name]) => !added.includes(name))),
+        ...(required ? { required: required.filter((name) => !added.includes(name)) } : {}) };
+    };
+
+    it("serves the frozen input and output schemas, plus the named v2 additions", () => {
+      expect(lessV2(SHOW_DAY_INPUT_SCHEMA, ["move_options_for"])).toEqual(frozenJson("### Input schema"));
+      // The one new argument is optional, so every v1 call stays valid.
+      expect((SHOW_DAY_INPUT_SCHEMA as { required?: string[] }).required ?? []).not.toContain("move_options_for");
+      expect(lessV2(SHOW_DAY_OUTPUT_SCHEMA, ["day_note_revision", "move_options", "opportunities"])).toEqual(frozenJson("Full output JSON Schema, as the spike served it"));
     });
 
-    it("serves the frozen tool descriptor", () => {
+    it("serves the frozen tool descriptor, which now opens v2", () => {
       const tool = showDayTool.descriptor() as unknown as Record<string, unknown>;
       expect(tool).toMatchObject({ name: "show_day", title: "Show day",
         annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
         securitySchemes: [{ type: "oauth2", scopes: ["cadence.read"] }],
-        _meta: { securitySchemes: [{ type: "oauth2", scopes: ["cadence.read"] }], ui: { resourceUri: "ui://cadence/day/v1.html" } },
+        _meta: { securitySchemes: [{ type: "oauth2", scopes: ["cadence.read"] }], ui: { resourceUri: "ui://cadence/day/v2.html" } },
         inputSchema: { type: "object" }, outputSchema: { type: "object" } });
       // Visibility is omitted, so the model and the view may both call it.
-      expect((tool._meta as { ui: Record<string, unknown> }).ui).toEqual({ resourceUri: DAY_VIEW_URI });
+      expect((tool._meta as { ui: Record<string, unknown> }).ui).toEqual({ resourceUri: DAY_VIEW_V2_URI });
       expect(SHOW_DAY_TOOL_NAME).toBe("show_day");
       expect(GRANTED_SCOPES_META_KEY).toBe("com.cadence-me/granted_scopes");
     });
@@ -261,6 +274,7 @@ describe("mcp-apps-show-day", () => {
         _meta: { ui: { prefersBorder: true, csp: { connectDomains: [], resourceDomains: [] } } } };
       expect(listed).toEqual({ ok: true, resources: [
         { uri: "ui://cadence/day/v1.html", name: "cadence-day", title: "Cadence day", ...shared },
+        { uri: "ui://cadence/day/v2.html", name: "cadence-day-v2", title: "Cadence day", ...shared },
         { uri: "ui://cadence/needs-decision/v1.html", name: "cadence-needs-decision", title: "Cadence Needs decision", ...shared },
         { uri: "ui://cadence/behavior-preview/v1.html", name: "cadence-behavior-preview", title: "Cadence Behavior preview", ...shared },
         { uri: "ui://cadence/adherence/v1.html", name: "cadence-adherence", title: "Cadence adherence", ...shared },
@@ -270,14 +284,14 @@ describe("mcp-apps-show-day", () => {
       expect(activity()).toEqual([{ operation: "list_view_resources", targetIds: [], outcome: "success", errorCode: null }]);
     });
 
-    it.each([[DAY_VIEW_URI, DAY_VIEW_HTML], [NEEDS_DECISION_VIEW_URI, NEEDS_DECISION_VIEW_HTML], [BEHAVIOR_PREVIEW_VIEW_URI, BEHAVIOR_PREVIEW_VIEW_HTML], [ADHERENCE_VIEW_URI, ADHERENCE_VIEW_HTML]])("reads the HTML for the exact URI %s with an explicit empty CSP", async (uri, html) => {
+    it.each([[DAY_VIEW_URI, DAY_VIEW_HTML], [DAY_VIEW_V2_URI, DAY_VIEW_V2_HTML], [NEEDS_DECISION_VIEW_URI, NEEDS_DECISION_VIEW_HTML], [BEHAVIOR_PREVIEW_VIEW_URI, BEHAVIOR_PREVIEW_VIEW_HTML], [ADHERENCE_VIEW_URI, ADHERENCE_VIEW_HTML]])("reads the HTML for the exact URI %s with an explicit empty CSP", async (uri, html) => {
       expect(await readAppResource(context(), uri)).toEqual({ ok: true, contents: [{ uri, mimeType: MCP_APP_MIME_TYPE,
         text: html, _meta: { ui: { prefersBorder: true, csp: { connectDomains: [], resourceDomains: [] } } } }] });
       expect(consumeMcpRateLimit).toHaveBeenCalledExactlyOnceWith("grant-a", "read");
       expect(activity()).toEqual([{ operation: "read_view_resource", targetIds: [], outcome: "success", errorCode: null }]);
     });
 
-    it.each(["ui://cadence/day/v2.html", "ui://cadence/day/v1.html?x=1", "ui://cadence/day/v1.html/", "UI://CADENCE/DAY/V1.HTML", "ui://cadence/", "file:///etc/passwd", "", null, 7, { uri: DAY_VIEW_URI }])(
+    it.each(["ui://cadence/day/v9.html", "ui://cadence/day/v1.html?x=1", "ui://cadence/day/v1.html/", "UI://CADENCE/DAY/V1.HTML", "ui://cadence/", "file:///etc/passwd", "", null, 7, { uri: DAY_VIEW_URI }])(
       "refuses the URI %j, and still counts the read", async (uri) => {
         const result = await readAppResource(context(), uri);
         expect(result).toMatchObject({ ok: false, error: { code: "not_found" } });
@@ -318,7 +332,7 @@ describe("mcp-apps-show-day", () => {
       expect(viewHtml(DAY_VIEW_HTML)).toEqual({ ok: true, html: DAY_VIEW_HTML });
     });
 
-    it.each([["Cadence day", DAY_VIEW_HTML], ["Cadence Needs decision", NEEDS_DECISION_VIEW_HTML], ["Cadence Behavior preview", BEHAVIOR_PREVIEW_VIEW_HTML], ["Cadence adherence", ADHERENCE_VIEW_HTML]])("ships %s as one self-contained file under the byte cap", (title, html) => {
+    it.each([["Cadence day", DAY_VIEW_HTML], ["Cadence day", DAY_VIEW_V2_HTML], ["Cadence Needs decision", NEEDS_DECISION_VIEW_HTML], ["Cadence Behavior preview", BEHAVIOR_PREVIEW_VIEW_HTML], ["Cadence adherence", ADHERENCE_VIEW_HTML]])("ships %s as one self-contained file under the byte cap", (title, html) => {
       // What each view does and requests is tested on the bundle itself in tests/mcp-*-view.dom.test.ts.
       expect(html.startsWith("<!doctype html>")).toBe(true);
       expect(html.includes(`<title>${title}</title>`)).toBe(true);
@@ -381,12 +395,13 @@ describe("Cadence day view build", () => {
   it("rebuilds to the committed bytes", () => {
     const output = execFileSync(process.execPath, ["packages/mcp-views/scripts/build.mjs", "--check"], { cwd: root, encoding: "utf8", timeout: 120_000 });
     expect(output).toContain("lib/mcp/apps/day-view-html.ts matches the build");
+    expect(output).toContain("lib/mcp/apps/day-v2-view-html.ts matches the build");
     expect(output).toContain("lib/mcp/apps/needs-decision-view-html.ts matches the build");
     expect(output).toContain("lib/mcp/apps/behavior-preview-view-html.ts matches the build");
     expect(output).toContain("lib/mcp/apps/adherence-view-html.ts matches the build");
   }, 130_000);
 
-  it.each([["day", DAY_VIEW_HTML], ["needs decision", NEEDS_DECISION_VIEW_HTML], ["behavior preview", BEHAVIOR_PREVIEW_VIEW_HTML], ["adherence", ADHERENCE_VIEW_HTML]])("keeps the %s view within the size the spike measured for Preact with ext-apps", (_view, html) => {
+  it.each([["day", DAY_VIEW_HTML], ["day v2", DAY_VIEW_V2_HTML], ["needs decision", NEEDS_DECISION_VIEW_HTML], ["behavior preview", BEHAVIOR_PREVIEW_VIEW_HTML], ["adherence", ADHERENCE_VIEW_HTML]])("keeps the %s view within the size the spike measured for Preact with ext-apps", (_view, html) => {
     // Ticket 375 measured 261 KB raw and 70 KB gzip. A jump past these limits means a
     // dependency entered the bundle; one view read costs this many bytes per grant.
     expect(Buffer.byteLength(html)).toBeLessThan(300_000);
@@ -396,6 +411,7 @@ describe("Cadence day view build", () => {
 
   it("uses the server's resource URIs and scopes key, and fixtures the server's schema accepts", () => {
     expect(viewContract.DAY_VIEW_RESOURCE_URI).toBe(DAY_VIEW_URI);
+    expect(viewContract.DAY_VIEW_V2_RESOURCE_URI).toBe(DAY_VIEW_V2_URI);
     expect(viewContract.NEEDS_DECISION_VIEW_RESOURCE_URI).toBe(NEEDS_DECISION_VIEW_URI);
     expect(viewContract.BEHAVIOR_PREVIEW_VIEW_RESOURCE_URI).toBe(BEHAVIOR_PREVIEW_VIEW_URI);
     expect(viewContract.ADHERENCE_VIEW_RESOURCE_URI).toBe(ADHERENCE_VIEW_URI);
@@ -408,7 +424,7 @@ describe("Cadence day view build", () => {
 
   it("carries its words from the notices library and from nowhere else", () => {
     // The needs decision view draws the day view's rows, so it carries both catalogs.
-    const carried = [[DAY_VIEW_HTML, catalog.notices], [NEEDS_DECISION_VIEW_HTML, { ...catalog.notices, ...needsDecisionCatalog.notices }],
+    const carried = [[DAY_VIEW_HTML, catalog.notices], [DAY_VIEW_V2_HTML, { ...catalog.notices, ...dayV2Catalog.notices }], [NEEDS_DECISION_VIEW_HTML, { ...catalog.notices, ...needsDecisionCatalog.notices }],
       [BEHAVIOR_PREVIEW_VIEW_HTML, behaviorPreviewCatalog.notices], [ADHERENCE_VIEW_HTML, adherenceCatalog.notices]] as const;
     for (const [html, notices] of carried) {
       for (const [id, entry] of Object.entries(notices)) {

@@ -1,9 +1,10 @@
 /**
- * The part of each view tool's contract the views read. `show_day` is frozen in
- * docs/qa/2026-11-26-mcp-apps-spike.md. A view ignores every field not named here.
+ * The part of each view tool's contract the views read. The v1 part of `show_day` is frozen
+ * in docs/qa/2026-11-26-mcp-apps-spike.md; `DayV2` names what Ticket 437 added to it. A view ignores every field not named here.
  */
 
 export const DAY_VIEW_RESOURCE_URI = "ui://cadence/day/v1.html";
+export const DAY_VIEW_V2_RESOURCE_URI = "ui://cadence/day/v2.html";
 export const NEEDS_DECISION_VIEW_RESOURCE_URI = "ui://cadence/needs-decision/v1.html";
 export const BEHAVIOR_PREVIEW_VIEW_RESOURCE_URI = "ui://cadence/behavior-preview/v1.html";
 export const ADHERENCE_VIEW_RESOURCE_URI = "ui://cadence/adherence/v1.html";
@@ -21,7 +22,7 @@ export type DayOccurrence = Readonly<{
   timezone: string;
   effective_start_at: string;
   move: Readonly<{ planned_start_at: string; start_at: string; end_at: string }> | null;
-  schedule: Readonly<{ label: string }>;
+  schedule: Readonly<{ kind: "exact" | "range"; label: string }>;
   status: OccurrenceStatus;
   status_label: string;
   origin: "scheduled" | "opportunity";
@@ -52,6 +53,16 @@ export type Day = Readonly<{
   parent_groups: readonly DayParentGroup[];
   needs_decision: Readonly<{ count: number; truncated: boolean }>;
 }>;
+
+/** What the Day view v2 reads beside the v1 day. */
+export type DayV2 = Day & Readonly<{
+  /** Null when the date never had a note. */
+  day_note_revision: string | null;
+  /** Set only when the read asked for one Occurrence's free times. */
+  move_options: Readonly<{ occurrence_id: string; start_times: readonly string[] }> | null;
+  opportunities: Readonly<{ behaviors: readonly Opportunity[]; truncated: boolean }>;
+}>;
+export type Opportunity = Readonly<{ behavior_id: string; title: string }>;
 
 /** One day of earlier items (`show_needs_decision`, lib/mcp/apps/show-needs-decision.ts). */
 export type NeedsDecisionDay = Readonly<{
@@ -127,7 +138,8 @@ export type ToolResult = Readonly<{
 export type ToolErrorBody = Readonly<{ code?: string; retry_after_seconds?: number | null }>;
 
 /** The server tools the views call. Nothing else. */
-export type ViewToolName = "show_day" | "show_needs_decision" | "preview_behavior" | "show_adherence" | "create_behavior" | "update_behavior" | "set_occurrence_status" | "set_parent_occurrence_status" | "update_occurrence_note";
+export type ViewToolName = "show_day" | "show_needs_decision" | "preview_behavior" | "show_adherence" | "create_behavior" | "update_behavior" | "set_occurrence_status" | "set_parent_occurrence_status" | "update_occurrence_note"
+  | "update_day_note" | "move_occurrence_for_day" | "revert_occurrence_move" | "add_opportunity_occurrence" | "remove_opportunity_occurrence";
 
 /** What the view needs from its host. `@modelcontextprotocol/ext-apps` implements it in `bridge.ts`. */
 export interface Bridge {

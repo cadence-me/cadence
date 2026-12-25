@@ -76,7 +76,7 @@ export function noteWrite(occurrence: DayOccurrence, note: string, expectedRevis
 }
 
 /** What the person saw when the note editor opened: the saved note and its revision. */
-export type NoteBase = Readonly<{ id: string; note: string | null; revision: string }>;
+export type NoteBase<Revision = string> = Readonly<{ id: string; note: string | null; revision: Revision }>;
 
 export const noteBaseOf = (occurrence: DayOccurrence): NoteBase => ({ id: occurrence.id, note: occurrence.note, revision: occurrence.revision });
 
@@ -86,6 +86,6 @@ export const noteBaseOf = (occurrence: DayOccurrence): NoteBase => ({ id: occurr
  * opened, because then the draft overwrites nothing the person has not seen. Otherwise
  * the save carries the old revision, so the server refuses it as a conflict.
  */
-export function noteSaveRevision(base: NoteBase, now: NoteBase): string {
+export function noteSaveRevision<Revision>(base: NoteBase<Revision>, now: NoteBase<Revision>): Revision {
   return now.note === base.note ? now.revision : base.revision;
 }

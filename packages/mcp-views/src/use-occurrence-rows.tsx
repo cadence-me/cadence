@@ -3,37 +3,30 @@
 // Day and Needs decision views share them. One note editor is open at a time.
 // Every piece of the person's text is a JSX text child, so it can never become markup.
 import type { VNode } from "preact";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useState } from "preact/hooks";
 
 import type { DayOccurrence, DayParentGroup, ResolvedStatus } from "./contract";
 import { timeLabel } from "./format";
 import { groupKey, noteBaseOf, noteSaveRevision, noteWrite, slotWrite, statusAfterClick, statusWrite, type NoteBase, type Row } from "./occurrences";
+import { NoteEditor, NoteSaved } from "./NoteEditor";
 import { LABELS, notice, STATUS_LABELS } from "./strings";
 import type { View } from "./use-view";
+
+/** What a view adds to a row: facts under the title, controls after Note, and a panel below them. */
+export type RowExtras = Readonly<{ facts?: readonly string[]; controls?: VNode | null; panel?: VNode | null }>;
 
 /** Returns the function that draws a list of rows. `find` looks an Occurrence up in the view's data. */
 export function useOccurrenceRows<Data>(
   view: View<Data>, find: (data: Data, id: string) => DayOccurrence | undefined,
+  /** `step` is true for a row inside a parent slot. */
+  extrasFor?: (occurrence: DayOccurrence, step: boolean) => RowExtras,
 ): (rows: readonly Row[]) => VNode {
   const { state, busy, disabled, readOnly } = view;
   const viewName = view.source.name;
   const [noteBase, setNoteBase] = useState<NoteBase | null>(null);
   const [draft, setDraft] = useState("");
   const [openGroups, setOpenGroups] = useState<ReadonlySet<string>>(new Set());
-  const editorRef = useRef<HTMLTextAreaElement | null>(null);
   const noteFor = noteBase?.id ?? null;
-
-  useEffect(() => {
-    if (noteFor) editorRef.current?.focus();
-  }, [noteFor]);
-
-  // The editor grows with its text, so a long note never scrolls inside the view.
-  useEffect(() => {
-    const field = editorRef.current;
-    if (!noteFor || !field) return;
-    field.style.height = "auto";
-    field.style.height = `${field.scrollHeight}px`;
-  }, [noteFor, draft]);
 
   const openNote = (occurrence: DayOccurrence) => {
     setDraft(occurrence.note ?? "");
@@ -61,28 +54,13 @@ export function useOccurrenceRows<Data>(
   );
 
   const noteEditor = (occurrence: DayOccurrence) => (
-    <div className="editor" data-note-editor>
-      {state.noteConflictFor === occurrence.id ? (
-        <div data-note-current>
-          <p className="muted">{notice("day-view.note-current")}</p>
-          <p className="note user-text">{occurrence.note ?? ""}</p>
-        </div>
-      ) : null}
-      {/* Read-only while a save is in flight, so nothing typed after Save note is lost. */}
-      <textarea ref={editorRef} rows={3} value={draft} readOnly={busy} aria-label={`${LABELS.note}, ${occurrence.behavior_title}`}
-        onInput={(event) => setDraft(event.currentTarget.value)} />
-      <div className="actions">
-        <button type="button" className="action" disabled={disabled} data-action="save-note" onClick={() => void saveNote(occurrence)}>
-          {LABELS.saveNote}
-        </button>
-        <button type="button" className="action action-secondary" disabled={busy} data-action="cancel-note" onClick={() => setNoteBase(null)}>
-          {LABELS.cancel}
-        </button>
-      </div>
-    </div>
+    <NoteEditor key={occurrence.id} subject={`${LABELS.note}, ${occurrence.behavior_title}`} draft={draft}
+      savedNow={state.noteConflictFor === occurrence.id ? occurrence.note ?? "" : undefined} busy={busy} disabled={disabled}
+      onDraft={setDraft} onSave={() => void saveNote(occurrence)} onCancel={() => setNoteBase(null)} />
   );
 
-  const occurrenceRow = (occurrence: DayOccurrence) => {
+  const occurrenceRow = (occurrence: DayOccurrence, step: boolean) => {
+    const extras = extrasFor?.(occurrence, step);
     const editing = noteFor === occurrence.id && !readOnly;
     const noteLabel = occurrence.note ? LABELS.editNote : LABELS.note;
     const noteSaved = state.savedNote?.id === occurrence.id ? state.savedNote : null;
@@ -92,6 +70,7 @@ export function useOccurrenceRows<Data>(
     if (occurrence.connector_completion) facts.push(notice("day-view.from-source", { source: occurrence.connector_completion.source_label }));
     if (occurrence.origin === "opportunity") facts.push(notice("day-view.added", { source: occurrence.added_by ?? "other" }));
     if (occurrence.alongside === true) facts.push(notice("day-view.alongside"));
+    if (extras?.facts) facts.push(...extras.facts);
     return (
       <li className="row" key={occurrence.id} data-occurrence={occurrence.id} data-status={occurrence.status}>
         <div className="row-main">
@@ -108,16 +87,16 @@ export function useOccurrenceRows<Data>(
                 aria-label={`${noteLabel}, ${occurrence.behavior_title}`} onClick={() => (editing ? setNoteBase(null) : openNote(occurrence))}>
                 {noteLabel}
               </button>
+              {extras?.controls}
             </div>
           )}
         </div>
         {occurrence.note && !editing ? <p className="note user-text" data-note>{occurrence.note}</p> : null}
         {noteSaved && !editing ? (
-          <p className="note-saved" role="status" data-notice="day-view.note-saved" data-note-saved>
-            {notice("day-view.note-saved", { cleared: noteSaved.cleared ? "yes" : "no" })}
-          </p>
+          <NoteSaved cleared={noteSaved.cleared} />
         ) : null}
         {editing ? noteEditor(occurrence) : null}
+        {readOnly ? null : extras?.panel}
       </li>
     );
   };
@@ -161,13 +140,13 @@ export function useOccurrenceRows<Data>(
             </div>
           )}
         </div>
-        {expanded ? <ul className="rows steps">{children.map(occurrenceRow)}</ul> : null}
+        {expanded ? <ul className="rows steps">{children.map((child) => occurrenceRow(child, true))}</ul> : null}
       </li>
     );
   };
 
   const renderRows = (rows: readonly Row[]) => (
-    <ul className="rows">{rows.map((row) => (row.kind === "group" ? groupRow(row.group, row.children) : occurrenceRow(row.occurrence)))}</ul>
+    <ul className="rows">{rows.map((row) => (row.kind === "group" ? groupRow(row.group, row.children) : occurrenceRow(row.occurrence, false)))}</ul>
   );
   return renderRows;
 }

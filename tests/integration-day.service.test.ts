@@ -1,10 +1,12 @@
 // Ticket 376: the one-day adapter behind the MCP `show_day` transport tool. The Timeline
 // read is mocked; the connector label runs through the real reader and the real resolver.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { Temporal } from "@js-temporal/polyfill";
 import type { IntegrationContext } from "@/lib/integrations/request-context";
 import { listOccurrenceStatusEventsByOccurrenceIds } from "@/lib/db/occurrenceStatusEvents.repo";
 import { listSourceMatchesForOccurrences } from "@/lib/db/sourceMatches.repo";
 import { getIntegrationDay } from "@/lib/services/integration-day.service";
+import { suggestOccurrenceMoveTimes } from "@/lib/services/occurrence-move.service";
 import { readIntegrationDayTimeline, IntegrationReadError } from "@/lib/services/integration-read.service";
 
 vi.mock("@/lib/services/integration-read.service", () => {
@@ -14,6 +16,7 @@ vi.mock("@/lib/services/integration-read.service", () => {
   }
   return { readIntegrationDayTimeline: vi.fn(), IntegrationReadError };
 });
+vi.mock("@/lib/services/occurrence-move.service", () => ({ suggestOccurrenceMoveTimes: vi.fn() }));
 vi.mock("@/lib/db/sourceMatches.repo", () => ({ listSourceMatchesForOccurrences: vi.fn() }));
 vi.mock("@/lib/db/occurrenceStatusEvents.repo", () => ({ listOccurrenceStatusEventsByOccurrenceIds: vi.fn() }));
 
@@ -30,7 +33,7 @@ const occurrence = (n: number, status: "unresolved" | "completed" | "not_complet
 });
 const timeline = (overrides: Record<string, unknown> = {}) => ({
   timezone: "America/New_York", today_local_date: "2026-11-25",
-  unresolvedCount: 4,
+  unresolvedCount: 4, dayNoteRevision: "2026-11-25T12:00:00Z", opportunities: [],
   days: [{ local_date: "2026-11-25", is_today: true, day_note: "Rest day", occurrences: [occurrence(1, "completed"), occurrence(2, "completed"), occurrence(3, "unresolved")], parent_groups: [] }],
   freshness: { as_of: "2026-11-25T15:00:00Z", occurrences_generated_through: "2026-12-25" },
   ...overrides,
@@ -63,7 +66,7 @@ describe("getIntegrationDay (Ticket 376)", () => {
     expect(day).toMatchObject({ local_date: "2026-11-25", is_today: true, timezone: "America/New_York", today_local_date: "2026-11-25",
       day_note: "Rest day", parent_groups: [], needs_decision: { count: 4, truncated: false },
       freshness: { as_of: "2026-11-25T15:00:00Z", occurrences_generated_through: "2026-12-25" } });
-    expect(Object.keys(day).sort()).toEqual(["day_note", "freshness", "is_today", "local_date", "needs_decision", "occurrences", "parent_groups", "timezone", "today_local_date"]);
+    expect(Object.keys(day).sort()).toEqual(["day_note", "day_note_revision", "freshness", "is_today", "local_date", "move_options", "needs_decision", "occurrences", "opportunities", "parent_groups", "timezone", "today_local_date"]);
     expect(Object.keys(day.needs_decision).sort()).toEqual(["count", "truncated"]);
     // The Needs decision Occurrence itself never travels.
     expect(JSON.stringify(day)).not.toContain(id(7));
@@ -96,6 +99,31 @@ describe("getIntegrationDay (Ticket 376)", () => {
     expect(day.occurrences.every((row) => row.connector_completion === null)).toBe(true);
     // Workout times stay out of the projection.
     expect(JSON.stringify(day)).not.toContain("12:40");
+  });
+
+  it("gives the note's revision, and finds no free times unless they are asked for", async () => {
+    expect(await getIntegrationDay(context, {})).toMatchObject({ day_note_revision: "2026-11-25T12:00:00Z", move_options: null });
+    expect(suggestOccurrenceMoveTimes).not.toHaveBeenCalled();
+  });
+
+  it("returns the shared rule's free times as local times, and passes it no calendar", async () => {
+    vi.mocked(suggestOccurrenceMoveTimes).mockResolvedValue([Temporal.Instant.from("2026-11-25T17:30:00Z"), Temporal.Instant.from("2026-11-26T00:00:00Z")]);
+    expect((await getIntegrationDay(context, { move_options_for: id(3) })).move_options).toEqual({ occurrence_id: id(3), start_times: ["12:30", "19:00"] });
+    expect(suggestOccurrenceMoveTimes).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ userId: "user-a" }), { occurrenceId: id(3) });
+  });
+
+  it("finds no times for an Occurrence that is not on the day", async () => {
+    expect((await getIntegrationDay(context, { move_options_for: id(8) })).move_options).toEqual({ occurrence_id: id(8), start_times: [] });
+    expect(suggestOccurrenceMoveTimes).not.toHaveBeenCalled();
+  });
+
+  it("lists at most 50 opportunities by id and title, and says when more exist", async () => {
+    const behavior = (n: number) => ({ id: `b${n}`, title: `Opportunity ${n}`, description: "SECRET", location_text: "Home" });
+    vi.mocked(readIntegrationDayTimeline).mockResolvedValue(timeline({ opportunities: Array.from({ length: 51 }, (_, n) => behavior(n)) }) as never);
+    const { opportunities } = await getIntegrationDay(context, {});
+    expect(opportunities.truncated).toBe(true);
+    expect(opportunities.behaviors).toHaveLength(50);
+    expect(opportunities.behaviors[0]).toEqual({ behavior_id: "b0", title: "Opportunity 0" });
   });
 
   it("reads no evidence and labels nothing while connector completion is off", async () => {
