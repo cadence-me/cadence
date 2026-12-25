@@ -4,7 +4,7 @@
 > implementation. No iOS code, real ticket or ticket number exists. `docs/PRODUCT_SPEC.md`
 > lists the native mobile app under "Out of scope" until the owner activates the track.
 >
-> **Synced through:** `43754d1b` (`origin/main`, December 22, 2026).
+> **Synced through:** `bcc1a5ce` (`origin/main`, December 24, 2026).
 >
 > **Not a source of truth.** Product behavior is owned by `docs/UI_SPEC.md`,
 > `docs/USER_FLOWS.md`, `docs/ROUTE_MAP.md`, `interaction-registry.json` and
@@ -27,7 +27,7 @@
    and data (Section 9).
 3. **Explicit sizing** across three iPhone width tiers and Dynamic Type through AX5
    (Section 4).
-4. **Every web feature shipped or decided through `43754d1b`** is mapped (Sections 5–10).
+4. **Every web feature shipped or decided through `bcc1a5ce`** is mapped (Sections 5–10).
    Features behind a production-off flag on web port behind the same server flag; iPhone
    never turns on a feature that web has off. `CADENCE_ALONGSIDE` is on in Production
    since November 28, 2026.
@@ -395,6 +395,10 @@ no copy makes it read as a pause. Reference: `components/periods/PeriodControl.t
     it**, **Undo**. Re-check runs on every open (`/api/advisor/brief/recheck`); a taken
     slot arrives re-planned with its reason. Refusals name the cause. **Don't suggest
     moving this** after No or Undo on four different days. Moves change today only.
+    A routine moves as one hosted transaction: a refusal leaves every step at its time,
+    and a lost reply returns the original moves. Undo restores only the steps still
+    Unresolved; a step marked in between keeps its time (`docs/DATETIME_STRATEGY.md`,
+    "Routine moves", PR #564). The app shows the server's result and adds no rule.
   - **Coach:** daily tips, past tips drilldown, and schedule proposals ("Try for two
     weeks") that the person confirms. Since `2ed46141` a time proposal can also come
     from completion times (coach signal `completion_time_shift`, evidence source
@@ -557,7 +561,7 @@ iPhone parity; desktop storage and updater controls; the Mac's local-mode contro
 | Daily Brief on ChatGPT plan (D27) | Mac-only by decision. |
 | `/design-system` bench, development login | Not shipped. |
 | Desktop updater, local-only mode | App Store updates; sign-in required. |
-| "Cadence day" MCP Apps view (D36, `INT-DAYVIEW-001`–`004`) | Claude and ChatGPT mobile apps render it from Cadence's MCP server (Claude on iPhone did on November 28, 2026, Ticket 378); the Cadence iPhone app has no counterpart. D38 adds more views before directory submission (Ticket 388); each is host-rendered the same way. The registry lists these intents as mobile `deferred`; settle that wording at activation (`IOS-188`). |
+| Cadence MCP Apps views (D36, D44; `INT-DAYVIEW-001`–`012`) | AI client mobile apps render them from Cadence's MCP server (Claude on iPhone did on November 28, 2026, Ticket 378; D44 adds ChatGPT Mobile and Gemini Mobile to Ticket 378's matrix); the Cadence iPhone app has no counterpart. D44 (December 21, 2026) approved four views before directory submission, all built behind `CADENCE_MCP_APPS`: Needs decision (Ticket 434), Behavior preview with create and edit (Ticket 435), adherence (Ticket 436) and Day view v2 with day-note editing, Move and Undo, and opportunity add and remove (Ticket 437). Each is host-rendered the same way, at 375 px. The registry lists these 12 intents as mobile `deferred` on four `mcp_*` surfaces; settle that wording at activation (`IOS-188`). |
 
 ---
 

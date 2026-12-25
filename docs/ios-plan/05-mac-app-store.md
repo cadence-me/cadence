@@ -26,8 +26,10 @@ Decided November 25, 2026. Cadence for Mac keeps both channels.
 Both channels ship from one codebase and one version number. The Mac App Store
 build is a build variant, not a fork.
 
-Changing the marketing **Download for Mac** button to a Mac App Store badge is
-public copy. It runs through the messaging track (`docs/MESSAGING_CHANGES.md`)
+Changing the marketing **Download for Mac** link to a Mac App Store badge is
+public copy. Since Ticket 424 (P-112, December 22, 2026) the homepage's one primary action
+is Start your record, and Download for Mac is a secondary link that states its requirement
+(macOS 14 or later, Apple silicon). The badge takes that link's place. It runs through the messaging track (`docs/MESSAGING_CHANGES.md`)
 at activation, not inside a development step.
 
 ## 2. Current Mac facts the variant starts from
@@ -37,7 +39,7 @@ Read from the repository on November 25, 2026. Recheck at activation.
 | Fact | Value | Source |
 |---|---|---|
 | Bundle identifier | `app.cadence.desktop` | `apps/desktop/src-tauri/tauri.conf.json` |
-| Version in source | `0.1.21`, published December 19, 2026 (schema 35, contract 15), right after the owner pushed hosted contract 15 with writer floor 14. Source after it adds the Calendar "Add Google" sign-in (Ticket 417), the centred agent top bar (Ticket 419) and data portability in Settings (Ticket 418, D43) | `tauri.conf.json`; `STATUS.md`; `docs/TICKETS.md` |
+| Version in source | `0.1.22` (PR #579, December 24, 2026; publication not recorded on `main`). Last recorded release: `0.1.21`, December 19, 2026 (schema 35, contract 15), right after the owner pushed hosted contract 15 with writer floor 14. Source since 0.1.21 adds the Calendar "Add Google" sign-in (Ticket 417), the centred agent top bar (Ticket 419), data portability in Settings (Ticket 418, D43), atomic full-sync finish (Ticket 430) and sync, calendar and updater hardening (Tickets 428, 431–433); schema and contract unchanged | `tauri.conf.json`; `STATUS.md`; `docs/TICKETS.md` |
 | Minimum macOS | 14.0 declared and compiled; macOS 14 runtime untested (owner-deferred) | `tauri.conf.json`; `docs/DESKTOP_RELEASE.md` |
 | Architecture | Apple silicon only (`aarch64`) | `docs/DESKTOP_RELEASE.md` |
 | Team ID | `HK26VT477G` | `apps/desktop/src-tauri/Entitlements.plist` |
