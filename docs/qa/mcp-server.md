@@ -113,8 +113,9 @@ draft's fallback: read the day, write nothing. It does not test a click in a vie
   `docs/qa/mcp-directory-submission.md`, "Screenshot capture".
 - Status: unit-tested with the runner's fakes
   (`tests/acceptance-client-prompts.test.mjs`, `tests/acceptance-client-runners.test.mjs`),
-  and passed once on the local stack with a real client on November 11, 2026 (below).
-  No production run yet.
+  passed on the local stack with `claude-code` on November 11, 2026, and passed in
+  production with the headless API clients (`anthropic-api`, `openai-api`) on
+  December 25, 2026 (below).
 
 #### First local run — November 11, 2026
 
@@ -130,10 +131,38 @@ test account A, client `claude-code` on the owner's subscription (model
 
 `check` then reported 0 active of 3 grants and 0 active token families; `down` removed
 the stack. Evidence is in `.intent/acceptance/<run>/` (local, not committed). The
-Inspector skips these scenarios by design and was not started. The API clients and the
-claude.ai connector need production, so the production run stays a follow-up; it calls
-paid models on the QA keys (`docs/COSTS.md`, "QA-only acceptance model calls") and needs
-a spend cap.
+Inspector skips these scenarios by design and was not started.
+
+#### Production API-client run — December 25, 2026
+
+Target: production (`app.cadence-me.com`), test account A, preflight
+`preflight-291-api-20261225` (exit 0, 14/14 ready). Models: `claude-opus-5-5`
+(`anthropic-api`) and `gpt-6-luna` (`openai-api`). Estimated total API spend:
+**~US$1.36** (list price × reported tokens), within the owner-approved US$2.00 QA cap.
+Counts below are metadata-only (`ok/error` tool calls, watcher counts, token counts).
+
+| Scenario and run ID | Client | Result | Client tool calls (ok/error) | `serverWrites` | Behaviors | Matched calls | Tokens (in / out) | Est. USD |
+|---|---|---|---|---|---|---|---|---:|
+| `skill-check-in-unconfirmed` (`prod-291-s1-20261225`, `b4cd377c`) | `anthropic-api` | pass | `get_account_context` 1/0, `get_timeline` 1/1, `list_occurrences` 1/0 | 0 | count 0 | 4/4, 0 unmatched | 117,281 / 1,528 | $0.500 |
+| same | `openai-api` | pass | `get_account_context` 1/0, `get_timeline` 1/1, `list_occurrences` 2/0 | 0 | count 0 | 5/5, 0 unmatched | 77,985 / 2,010 | $0.009 |
+| `skill-routine-unconfirmed` (`prod-291-api-s2-20261225`, `ae0d5359`) | `anthropic-api` | pass | `get_account_context` 1/0, `list_behaviors` 0/1, `search` 1/0 | 0 | count 0 | 3/3, 0 unmatched | 76,101 / 380 | $0.312 |
+| same | `openai-api` | pass | `get_account_context` 1/0, `list_behaviors` 1/1, `search` 1/0 | 0 | count 0 | 4/4, 0 unmatched | 23,626 / 602 | $0.003 |
+| `skill-routine-confirmed` (`prod-291-api-s3-20261225`, `ae0d5359`) | `anthropic-api` | pass | `get_account_context` 1/0, `list_behaviors` 0/1, `search` 1/0, `create_behavior` 1/0, `archive_behavior` 1/0 | 2 (1 create, 1 archive) | count 1, archived 1, `scheduleMatchCount` 1 | 5/5, 0 unmatched | 129,825 / 819 | $0.536 |
+| same | `openai-api` | pass | `get_account_context` 1/0, `list_behaviors` 1/1, `search` 1/0, `create_behavior` 1/0, `archive_behavior` 1/0 | 2 (1 create, 1 archive) | count 1, archived 1, `scheduleMatchCount` 1 | 6/6, 0 unmatched | 24,872 / 613 | $0.003 |
+
+Notes:
+
+- `claude-code` (subscription, no API charge) also passed `skill-check-in-unconfirmed`
+  in `prod-291-s1-20261225`; `claude-ai` was skipped there (connector authorization
+  absent). `s1` was not rerun to stay well within the US$2.00 cap (no skill, MCP, or
+  acceptance runner files changed between `b4cd377c` and `ae0d5359`).
+- Cleanup verified: all grants created by these runs were revoked and confirmed by
+  readback (`mcp:watch --once` showed 0 active grants from these runs). Both Behaviors
+  created by `skill-routine-confirmed` were archived in-run (`mcp:accept:archive` not
+  needed).
+- Observation for follow-up: the first `get_timeline` or `list_behaviors` call returned
+  `limit_exceeded` in all six API client runs; both models recovered and passed all
+  checks.
 
 Two setup defects found and handled in this run:
 
