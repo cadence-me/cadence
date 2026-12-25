@@ -4,6 +4,11 @@ import { useEffect, useRef } from "preact/hooks";
 
 import { LABELS, notice } from "./strings";
 
+function fitHeight(element: HTMLTextAreaElement) {
+  element.style.height = "auto";
+  element.style.height = `${element.scrollHeight}px`;
+}
+
 export function NoteEditor({ subject, draft, saveLabel = LABELS.saveNote, savedNow, busy, disabled, onDraft, onSave, onCancel }: Readonly<{
   /** What the note is about, for a screen reader. */
   subject: string;
@@ -20,11 +25,7 @@ export function NoteEditor({ subject, draft, saveLabel = LABELS.saveNote, savedN
   const field = useRef<HTMLTextAreaElement | null>(null);
   useEffect(() => field.current?.focus(), []);
   // The editor grows with its text, so a long note never scrolls inside the view.
-  useEffect(() => {
-    if (!field.current) return;
-    field.current.style.height = "auto";
-    field.current.style.height = `${field.current.scrollHeight}px`;
-  }, [draft]);
+  useEffect(() => { if (field.current) fitHeight(field.current); }, [draft]);
   return (
     <div className="editor" data-note-editor>
       {savedNow === undefined ? null : (

@@ -22380,7 +22380,7 @@ Decisions made while building:
 - The list holds 50 opportunities, the contract's default page size, and says when there are more.
 - `add_opportunity_occurrence` takes no `expected_revision`, because it changes no existing record. Every other new write sends one, except the first note above.
 
-Bundles: v2 265,050 bytes raw, 71,515 bytes gzip. After the shared changes: v1 256,588, needs decision 260,072, Behavior preview 257,649, adherence 254,485 (cap 1,048,576). Bench: `/design-system?preview=mcp-day-view&state=controls`. Tests: `tests/mcp-day-v2-view.dom.test.ts`, `tests/mcp-apps-show-day.test.ts`, `tests/integration-day.service.test.ts`, `tests/integration-read.test.ts`, `tests/mcp-apps-server.test.ts`.
+Bundles: v2 265,048 bytes raw, 71,518 bytes gzip. After the shared changes: v1 256,586, needs decision 260,070, Behavior preview 257,649, adherence 254,485 (cap 1,048,576). Bench: `/design-system?preview=mcp-day-view&state=controls`. Tests: `tests/mcp-day-v2-view.dom.test.ts`, `tests/mcp-apps-show-day.test.ts`, `tests/integration-day.service.test.ts`, `tests/integration-read.test.ts`, `tests/mcp-apps-server.test.ts`.
 
 Owner decision: `docs/DECISIONS.md`, 2026-12-21, D44. Discovery: `docs/qa/2026-12-21-mcp-apps-view-discovery.md` (#4). Bench mock: `/design-system?preview=mcp-candidates&view=day-v2`.
 

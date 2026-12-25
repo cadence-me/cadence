@@ -105,9 +105,9 @@ export type MockDayServer = MockServer & Readonly<{ day(): FixtureDay; changeNot
 /** `show_day` over one fixture day. The v2 view reads more of the same day and has more writes. */
 export function createDayServer(fixture: FixtureDay): MockDayServer {
   const day = structuredClone(fixture);
-  const { find, touch, ...store } = occurrenceStore([day]);
+  const { writes, changeNoteElsewhere, changeElsewhere } = occurrenceStore([day]);
   const showDay = () => answer(day);
-  return { ...store, open: showDay, reads: { show_day: showDay }, day: () => structuredClone(day) };
+  return { writes, changeNoteElsewhere, changeElsewhere, open: showDay, reads: { show_day: showDay }, day: () => structuredClone(day) };
 }
 
 export type MockDayV2Server = MockDayServer & Readonly<{
