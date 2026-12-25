@@ -14,10 +14,10 @@ export const GRANTS = Object.freeze({
 });
 
 /** Launch the installed Chrome headless through playwright-core. */
-export async function launchChrome({ headless = true } = {}) {
+export async function launchChrome({ headless = true, args = [] } = {}) {
   const { chromium } = await import('playwright-core');
   try {
-    return await chromium.launch({ channel: 'chrome', headless });
+    return await chromium.launch({ channel: 'chrome', headless, args });
   } catch {
     throw new AcceptanceError('chrome-launch-failed');
   }

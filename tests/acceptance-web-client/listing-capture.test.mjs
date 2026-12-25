@@ -1,4 +1,4 @@
-// Ticket 380: listing screenshots of the "Cadence day" view. Headless Chrome
+// Ticket 380: listing screenshots of the MCP Apps views. Headless Chrome
 // against a stub bench page and a stub chat page on loopback; no Next server,
 // no AI client and no provider is contacted.
 import { createServer } from 'node:http';
@@ -8,22 +8,20 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { launchChrome } from '../../scripts/acceptance/consent-page.mjs';
 import {
-  BENCH_LABEL, CaptureStop, DEFAULT_OUT_DIR, HOST_LABEL, LISTING_SHOTS, MIN_WIDTH_PX, REPO_ROOT,
+  BENCH_CHROME_ARGS, BENCH_LABEL, CaptureStop, DEFAULT_OUT_DIR, HOST_LABEL, LISTING_SHOTS, MIN_WIDTH_PX, REPO_ROOT,
   assertOutDir, benchUrl, captureBench, captureHostView, gitIgnores, main, parseCli, pngSize, shotById,
 } from '../../scripts/acceptance/listing-capture.mjs';
+import { TRANSPORT_TOOLS } from '../../scripts/acceptance/protocol.mjs';
 
-// The stub view has the selectors the real view uses (packages/mcp-views/src/DayView.tsx).
-// Like the real view, it shows its heading only once its click handlers are attached.
+// The stub view has the selectors the real views use (packages/mcp-views/src/ViewFrame.tsx
+// and DayV2View.tsx). Like a real view, it shows its heading only once its click handlers
+// are attached.
 const VIEW = `<!doctype html><html><body style="margin:0;font:16px sans-serif">
 <main class="day">
-<button data-action="completed" aria-label="Completed, Morning walk" aria-pressed="false">Completed</button>
-<button data-action="note" aria-label="Note, Stretch">Note</button>
-<button data-action="steps" aria-expanded="false">Skin routine</button>
+<button data-action="move" aria-label="Move, Strength" aria-expanded="false">Move</button>
 <div id="more"></div></main>
 <script>
-document.querySelector('[data-action="completed"]').addEventListener('click', (e) => e.currentTarget.setAttribute('aria-pressed', 'true'));
-document.querySelector('[data-action="note"]').addEventListener('click', () => { document.getElementById('more').innerHTML = '<div data-note-editor><textarea rows="3"></textarea></div>'; });
-document.querySelector('[data-action="steps"]').addEventListener('click', () => { document.getElementById('more').innerHTML = '<ul class="steps"><li>Cleanser</li></ul>'; });
+document.querySelector('[data-action="move"]').addEventListener('click', () => { document.getElementById('more').innerHTML = '<div data-move-panel><button data-move-to="12:30">12:30 PM</button></div>'; });
 document.querySelector('main').insertAdjacentHTML('afterbegin', '<h1>Today</h1>');
 </script></body></html>`;
 const attr = (text) => text.replaceAll('&', '&amp;').replaceAll('"', '&quot;');
@@ -54,7 +52,7 @@ beforeAll(async () => {
   });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   base = `http://127.0.0.1:${server.address().port}`;
-  browser = await launchChrome({ headless: true });
+  browser = await launchChrome({ headless: true, args: [...BENCH_CHROME_ARGS] });
   root = mkdtempSync(join(tmpdir(), 'listing-380-'));
 }, 60_000);
 
@@ -79,12 +77,14 @@ describe('the listing set', () => {
       expect(s.prompt).not.toMatch(/\[Cadence QA\]|[\r\n]/);
       expect(shotById(s.id)).toBe(s);
     }
+    // Every view has a shot, and no shot names a tool the server does not list.
+    expect([...new Set(LISTING_SHOTS.map((s) => s.tool))].sort()).toEqual([...TRANSPORT_TOOLS].sort());
     expect(shotById('nope')).toBeNull();
   });
 
   it('matches the prompts in the unpublished submission draft, word for word', () => {
     const packet = readFileSync(new URL('../../docs/qa/mcp-directory-submission.md', import.meta.url), 'utf8');
-    for (const s of LISTING_SHOTS) expect(packet, s.id).toContain(`| \`${s.id}\` | ${s.prompt} |`);
+    for (const s of LISTING_SHOTS) expect(packet, s.id).toContain(`| \`${s.id}\` | ${s.prompt} | \`${s.tool}\` |`);
   });
 });
 
@@ -100,11 +100,11 @@ describe('checks', () => {
   });
 
   it('accepts only a loopback bench URL and builds the bench query', () => {
-    expect(benchUrl('http://127.0.0.1:3000', { state: 'parent', theme: 'dark' }))
-      .toBe('http://127.0.0.1:3000/design-system?preview=mcp-day-view&state=parent&theme=dark&host=claude&layout=desktop');
-    expect(benchUrl('http://localhost:3000/', { state: 'normal', theme: 'light' })).toContain('http://localhost:3000/design-system?');
+    expect(benchUrl('http://127.0.0.1:3000', { preview: 'mcp-adherence-view', state: 'normal', theme: 'dark' }))
+      .toBe('http://127.0.0.1:3000/design-system?preview=mcp-adherence-view&state=normal&theme=dark&host=claude&layout=desktop');
+    expect(benchUrl('http://localhost:3000/', { preview: 'mcp-day-view', state: 'normal', theme: 'light' })).toContain('http://localhost:3000/design-system?');
     for (const bad of ['https://app.cadence-me.com', 'https://claude.ai', 'file:///tmp/x', 'not a url']) {
-      expect(() => benchUrl(bad, { state: 'normal', theme: 'light' })).toThrow('bench-url-not-local');
+      expect(() => benchUrl(bad, { preview: 'mcp-day-view', state: 'normal', theme: 'light' })).toThrow('bench-url-not-local');
     }
   });
 
@@ -124,7 +124,7 @@ describe('checks', () => {
     const bench = parseCli(['bench']);
     expect(bench).toMatchObject({ command: 'bench', baseUrl: 'http://127.0.0.1:3000', outDir: join(DEFAULT_OUT_DIR, 'bench'), scale: 2 });
     expect(bench.shots.map((s) => s.id)).toEqual(LISTING_SHOTS.map((s) => s.id));
-    expect(parseCli(['bench', '--shot', 'note', '--scale', '3']).shots.map((s) => s.id)).toEqual(['note']);
+    expect(parseCli(['bench', '--shot', 'move', '--scale', '3']).shots.map((s) => s.id)).toEqual(['move']);
     expect(parseCli(['host', '--client', 'claude-web', '--shot', 'today', '--selector', 'iframe']))
       .toMatchObject({ command: 'host', client: 'claude-web', selector: 'iframe', scale: null, outDir: join(DEFAULT_OUT_DIR, 'host', 'claude-web') });
     const reason = (argv) => { try { parseCli(argv); return null; } catch (error) { return error instanceof CaptureStop ? error.reason : String(error); } };
@@ -161,15 +161,15 @@ describe('bench captures', () => {
       expect(size.width).toBe(1440);
       expect(size.width).toBeGreaterThanOrEqual(MIN_WIDTH_PX);
       expect(JSON.parse(readFileSync(join(out, `bench-${s.id}.json`), 'utf8'))).toEqual({
-        id: s.id, file: `bench-${s.id}.png`, prompt: s.prompt, source: 'bench', listing_candidate: false, label: BENCH_LABEL, host: null,
-        bench: { state: s.bench.state, theme: s.bench.theme, host: 'claude', layout: 'desktop' },
+        id: s.id, file: `bench-${s.id}.png`, prompt: s.prompt, tool: s.tool, source: 'bench', listing_candidate: false, label: BENCH_LABEL, host: null,
+        bench: { preview: s.bench.preview, state: s.bench.state, theme: s.bench.theme, host: 'claude', layout: 'desktop' },
         format: 'png', width: size.width, height: size.height, captured_at: '2026-11-26T12:00:00.000Z',
       });
       for (const ext of ['png', 'json']) expect(mode(join(out, `bench-${s.id}.${ext}`))).toBe(0o600);
     }
     expect(BENCH_LABEL).toMatch(/Not a listing screenshot/);
     // Each shot asked the bench for its own fixture state and theme.
-    expect(requests.filter((r) => r.startsWith('/design-system'))).toEqual(LISTING_SHOTS.map((s) => `/design-system?preview=mcp-day-view&state=${s.bench.state}&theme=${s.bench.theme}&host=claude&layout=desktop`));
+    expect(requests.filter((r) => r.startsWith('/design-system'))).toEqual(LISTING_SHOTS.map((s) => `/design-system?preview=${s.bench.preview}&state=${s.bench.state}&theme=${s.bench.theme}&host=claude&layout=desktop`));
     // The stub page asks for an image on another host; the capture context refuses it.
     expect(result.blockedRequests).toBe(LISTING_SHOTS.length);
   }, 120_000);
@@ -177,11 +177,22 @@ describe('bench captures', () => {
   it('runs the steps inside the view before the capture', async () => {
     const out = join(root, 'steps');
     const plain = await captureBench({ browser, baseUrl: base, outDir: out, shots: [shotById('today')], now: NOW });
-    const noted = await captureBench({ browser, baseUrl: base, outDir: out, shots: [shotById('note')], now: NOW });
-    // The clicked view differs from the untouched one: the note editor is on screen.
-    expect(readFileSync(join(out, 'bench-note.png')).equals(readFileSync(join(out, 'bench-today.png')))).toBe(false);
-    expect([plain.captures.length, noted.captures.length]).toEqual([1, 1]);
+    const moved = await captureBench({ browser, baseUrl: base, outDir: out, shots: [shotById('move')], now: NOW });
+    // The clicked view differs from the untouched one: the free times are on screen.
+    expect(readFileSync(join(out, 'bench-move.png')).equals(readFileSync(join(out, 'bench-today.png')))).toBe(false);
+    expect([plain.captures.length, moved.captures.length]).toEqual([1, 1]);
   }, 120_000);
+
+  it('stops when the view is laid out narrower than its frame, so a cut image is never written', async () => {
+    const cut = { newContext: async (options) => {
+      const context = await browser.newContext(options);
+      await context.addInitScript(() => { if (window.top !== window) Object.defineProperty(window, 'innerWidth', { value: 359 }); });
+      return context;
+    } };
+    const out = join(root, 'cut');
+    await expect(captureBench({ browser: cut, baseUrl: base, outDir: out, shots: [shotById('today')] })).rejects.toMatchObject({ reason: 'view-cut' });
+    expect(() => readdirSync(out)).toThrow();
+  }, 60_000);
 
   it('writes nothing when the image would be narrower than 1000 px', async () => {
     const out = join(root, 'narrow');
@@ -211,7 +222,7 @@ describe('host captures (the hook for Ticket 378 runs)', () => {
       await expect(captureHostView({ page, shot: shotById('today'), selector: '#view', outDir: out, host: 'claude-web' })).rejects.toMatchObject({ reason: 'too-narrow' });
       const record = await captureHostView({ page, shot: shotById('today'), selector: '#view', outDir: out, host: 'claude-web', scale: 2, now: NOW });
       expect(record).toEqual({
-        id: 'today', file: 'host-today.png', prompt: 'Show my Cadence day.', source: 'host', listing_candidate: true, label: HOST_LABEL, host: 'claude-web', bench: null,
+        id: 'today', file: 'host-today.png', prompt: 'Show my Cadence day.', tool: 'show_day', source: 'host', listing_candidate: true, label: HOST_LABEL, host: 'claude-web', bench: null,
         format: 'png', width: 1200, height: 480, captured_at: '2026-11-26T12:00:00.000Z',
       });
       expect(pngSize(readFileSync(join(out, 'host-today.png')))).toEqual({ width: 1200, height: 480 });
