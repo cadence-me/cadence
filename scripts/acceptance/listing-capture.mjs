@@ -214,6 +214,76 @@ async function zoomedShot(target, zoom) {
   }
 }
 
+/**
+ * Makes the page tall enough to show the whole frame at once: a chat scrolls its messages
+ * in a box of its own, and what that box cuts off is missing from an image. Returns a
+ * function that gives the page its own size back.
+ */
+async function fitPage(target) {
+  const page = target.page();
+  const { width, height } = await page.evaluate(() => ({ width: window.innerWidth, height: window.innerHeight }));
+  const box = await target.boundingBox();
+  const session = await page.context().newCDPSession(page);
+  // Chrome answers before the page has its new size. The next capture reads that size.
+  const sized = (px) => page.waitForFunction((h) => window.innerHeight === h, px, { timeout: 10_000 });
+  const undo = async () => {
+    await session.send('Emulation.clearDeviceMetricsOverride').catch(() => {});
+    await sized(height).catch(() => {});
+    await session.detach().catch(() => {});
+  };
+  // The extra room holds the host's header and reply box above and below the messages.
+  const wanted = Math.min(Math.ceil(box?.height ?? 0) + 700, 6_000);
+  if (wanted > height) {
+    await session.send('Emulation.setDeviceMetricsOverride', { width, height: wanted, deviceScaleFactor: 0, mobile: false });
+    await sized(wanted).catch(async () => { await undo(); throw new CaptureStop('view-not-ready', 'the page did not resize'); });
+  }
+  await target.evaluate((frame) => frame.scrollIntoView({ block: 'center' }));
+  await settle(target, { timeoutMs: 10_000 });
+  return undo;
+}
+
+/** True when some of the frame's own area is outside what the page shows. */
+const isClipped = (target) => target.evaluate((frame) => {
+  const box = frame.getBoundingClientRect();
+  const x = box.left + box.width / 2;
+  return [box.top + 2, box.top + box.height / 2, box.bottom - 2].some((y) => !document.elementsFromPoint(x, y).includes(frame));
+});
+
+/**
+ * Hides whatever the host draws over the view's frame (a reply box, a usage notice, a
+ * scroll button), so only the view is in the image. Returns a function that shows it again.
+ */
+async function uncover(target) {
+  const HIDDEN = 'data-cadence-capture-hidden';
+  const covered = await target.evaluate(async (frame, mark) => {
+    const nextFrame = () => new Promise((r) => requestAnimationFrame(r));
+    for (let pass = 0; pass < 40; pass += 1) {
+      const box = frame.getBoundingClientRect();
+      const over = new Set();
+      for (let y = Math.max(box.top, 0) + 2; y < Math.min(box.bottom, innerHeight); y += 8) {
+        for (let x = box.left + 2; x < box.right; x += 24) {
+          for (const el of document.elementsFromPoint(x, y)) {
+            if (el === frame || el.contains(frame)) break;
+            over.add(el);
+          }
+        }
+      }
+      if (over.size === 0) return false;
+      for (const el of over) {
+        if (!el.hasAttribute(mark)) el.setAttribute(mark, el.style.visibility);
+        el.style.visibility = 'hidden';
+      }
+      await nextFrame();
+    }
+    return true;
+  }, HIDDEN);
+  const restore = () => target.evaluate((_, mark) => {
+    for (const el of document.querySelectorAll(`[${mark}]`)) { el.style.visibility = el.getAttribute(mark); el.removeAttribute(mark); }
+  }, HIDDEN).catch(() => {});
+  if (covered) { await restore(); throw new CaptureStop('view-covered'); }
+  return restore;
+}
+
 /** Waits until the element's box stops changing: the view resizes its frame after each render. */
 async function settle(locator, { timeoutMs }) {
   const deadline = Date.now() + timeoutMs;
@@ -294,7 +364,8 @@ export async function captureBench({ browser, baseUrl, outDir, shots = LISTING_S
  * Host mode, and the hook for Ticket 378's harnesses. `page` shows a
  * conversation in which the host has rendered the view; `selector` names the
  * view's frame. The capture is that frame alone, so no prompt, sidebar or chat
- * title is in the image. The page is not navigated, typed into or clicked.
+ * title is in the image. The page is not navigated, typed into or clicked; the
+ * page is made taller, and what covers the frame is hidden, for the image only.
  * `scale` multiplies the page's own pixel density for the image, for a frame
  * that is narrower than the listing minimum otherwise.
  */
@@ -305,7 +376,16 @@ export async function captureHostView({ page, shot: wanted, selector, outDir, ho
   if (!(await target.isVisible().catch(() => false))) throw new CaptureStop('view-not-found', wanted.id);
   // A host runs the view in an iframe. Anything else could be the conversation itself.
   if ((await target.evaluate((el) => el.tagName).catch(() => null)) !== 'IFRAME') throw new CaptureStop('view-not-a-frame', wanted.id);
-  return saveCapture({ target, shot: wanted, outDir: dir, source: 'host', host, zoom: scale, now });
+  const undoFit = await fitPage(target);
+  let restore = async () => {};
+  try {
+    restore = await uncover(target);
+    if (await isClipped(target)) throw new CaptureStop('view-clipped', wanted.id);
+    return await saveCapture({ target, shot: wanted, outDir: dir, source: 'host', host, zoom: scale, now });
+  } finally {
+    await restore();
+    await undoFit();
+  }
 }
 
 // ---- CLI ------------------------------------------------------------------------
@@ -343,12 +423,12 @@ async function runHost(opts) {
   const { context, detach } = await web.attachProfile({ profileDir: opts.profile ?? web.DEFAULT_PROFILE_DIR, port: opts.port ?? web.DEFAULT_DEBUG_PORT });
   try {
     const pages = context.pages().filter((p) => { try { return new URL(p.url()).origin === site.origin; } catch { return false; } });
-    for (const page of pages) {
-      if (await page.locator(opts.selector).last().isVisible().catch(() => false)) {
-        return await captureHostView({ page, shot: opts.shot, selector: opts.selector, outDir: opts.outDir, host: opts.client, scale: opts.scale });
-      }
-    }
-    throw new CaptureStop('view-not-found', opts.shot.id);
+    const showing = [];
+    for (const page of pages) if (await page.locator(opts.selector).last().isVisible().catch(() => false)) showing.push(page);
+    if (showing.length === 0) throw new CaptureStop('view-not-found', opts.shot.id);
+    // Two tabs with a view: the image could be of the wrong one.
+    if (showing.length > 1) throw new CaptureStop('view-ambiguous', `${showing.length} tabs show a view; leave one open`);
+    return await captureHostView({ page: showing[0], shot: opts.shot, selector: opts.selector, outDir: opts.outDir, host: opts.client, scale: opts.scale });
   } finally {
     await detach();
   }

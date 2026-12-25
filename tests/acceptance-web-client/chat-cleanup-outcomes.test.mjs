@@ -39,6 +39,15 @@ describe('test chat cleanup', () => {
     }, 120_000);
   }
 
+  it('chatgpt: archives through the header menu that is named after the chat', async () => {
+    resetState({ titleMenu: true });
+    const out = await scenario('chatgpt', 'read-write');
+    expect(out.result, out.lines.join('\n')).toMatchObject({ ok: true });
+    expect(state.chats).toHaveLength(2);
+    expect(state.chats.every((c) => c.archived)).toBe(true);
+    untouched();
+  }, 120_000);
+
   it('claude-web: keeps test chats by default and deletes them only with deleteClaudeChats', async () => {
     const kept = await scenario('claude-web', 'read-write');
     expect(kept.result, kept.lines.join('\n')).toMatchObject({ ok: true });

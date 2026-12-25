@@ -120,7 +120,10 @@ const chatgpt = Object.freeze({
   chatPathFor: (id) => `/c/${id}`,
   // Archive this chat from its header menu. Not yet seen on the real site (Ticket 256).
   archiveMenu: exact('Open conversation options', 'Conversation options', 'Chat actions'),
-  archiveItem: exact('Archive'),
+  // Seen December 25, 2026 (Ticket 378): the header control is now named after the
+  // chat, and the item's name ends with its shortcut key ("Archive A").
+  archiveMenuInHeader: 'main header button[aria-haspopup="menu"]:not([aria-label])',
+  archiveItem: /^\s*Archive(?:\s+A)?\s*$/i,
   archiveConfirm: exact('Archive', 'Confirm'),
   // Archiving can be undone, so runs archive ChatGPT test chats by default.
   chatCleanup: 'archive',
@@ -304,7 +307,8 @@ export async function listedChatIds(page, site) {
  * that the area is not only the run's conversation.
  */
 async function conversationOptions(page, site) {
-  const all = page.getByRole('button', { name: site.archiveMenu });
+  const named = page.getByRole('button', { name: site.archiveMenu });
+  const all = site.archiveMenuInHeader ? named.or(page.locator(site.archiveMenuInHeader)) : named;
   const found = [];
   const count = await all.count().catch(() => 0);
   for (let i = 0; i < count; i += 1) {

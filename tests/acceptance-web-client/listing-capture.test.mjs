@@ -32,8 +32,9 @@ const benchPage = () => `<!doctype html><html><body style="margin:0;background:#
 </body></html>`;
 const chatPage = () => `<!doctype html><html><body style="margin:0;display:flex">
 <nav style="width:300px">Private chat title</nav>
-<main><p id="prompt">The prompt the person typed</p>
-<iframe id="view" title="Cadence day" sandbox="allow-scripts" srcdoc="${attr(VIEW)}" style="display:block;width:600px;height:240px;border:0"></iframe></main>
+<main style="height:35vh;overflow-y:auto"><p id="prompt">The prompt the person typed</p>
+<iframe id="view" title="Cadence day" sandbox="allow-scripts" srcdoc="${attr(VIEW)}" style="display:block;width:600px;height:240px;border:0"></iframe>
+<div id="reply" style="position:fixed;left:300px;width:640px;top:150px;height:200px;background:rgb(255,0,0);visibility:visible"><p>You've used 35% of your limit</p></div></main>
 </body></html>`;
 
 let browser;
@@ -230,6 +231,25 @@ describe('host captures (the hook for Ticket 378 runs)', () => {
       // The page was not navigated, and the density override is gone afterwards.
       expect(page.url()).toBe(url);
       expect(await page.evaluate(() => window.devicePixelRatio)).toBe(1);
+      // The host's reply box covers the frame. It is not in the image, and it is back afterwards.
+      const red = await page.evaluate(async (data) => {
+        const image = new Image();
+        image.src = `data:image/png;base64,${data}`;
+        await image.decode();
+        const canvas = Object.assign(document.createElement('canvas'), { width: image.width, height: image.height });
+        const context = canvas.getContext('2d');
+        context.drawImage(image, 0, 0);
+        const { data: px } = context.getImageData(0, 0, image.width, image.height);
+        for (let i = 0; i < px.length; i += 4) if (px[i] > 240 && px[i + 1] < 15 && px[i + 2] < 15) return true;
+        return false;
+      }, readFileSync(join(out, 'host-today.png')).toString('base64'));
+      expect(red).toBe(false);
+      expect(await page.evaluate(() => [window.innerWidth, window.innerHeight])).toEqual([1280, 800]);
+      // A chat area that stays shorter than the view would cut the image, so nothing is written.
+      await page.locator('main').evaluate((el) => { el.style.height = '180px'; });
+      await expect(captureHostView({ page, shot: shotById('move'), selector: '#view', outDir: out, host: 'claude-web', scale: 2 })).rejects.toMatchObject({ reason: 'view-clipped' });
+      await page.locator('main').evaluate((el) => { el.style.height = '35vh'; });
+      expect(await page.locator('#reply').evaluate((el) => [getComputedStyle(el).visibility, el.hasAttribute('data-cadence-capture-hidden')])).toEqual(['visible', false]);
       // The conversation, the sidebar and anything that is not a frame are refused.
       for (const selector of ['main', 'nav', '#prompt']) {
         await expect(captureHostView({ page, shot: shotById('today'), selector, outDir: out, host: 'claude-web', scale: 2 })).rejects.toMatchObject({ reason: 'view-not-a-frame' });
