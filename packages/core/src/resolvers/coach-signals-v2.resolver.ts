@@ -5,6 +5,11 @@ import {
   summarizeCompletionTimes,
   type CompletionTimeItem,
 } from "../services/behavior-change-proposal";
+import {
+  TRACKED_DURATION_RECENT_SAMPLES,
+  TRACKED_DURATION_WINS_MIN_SAMPLES,
+  recentMedianSeconds,
+} from "./time-tracking.resolver";
 import type { Weekday } from "../types/recurrence";
 import type {
   CoachSignal,
@@ -61,7 +66,13 @@ export const COACH_SIGNAL_V2_THRESHOLDS = Object.freeze({
   crowdedHour: { minItemsPerDay: 3, minResolved: 6, minOtherResolved: 10, minGap: 0.15 },
   repeatedMoveWeekday: { matchingDays: 5, lookbackDays: 35 },
   reminderResponse: { quickMinutes: 30, behavior: { minMarked: 6 }, account: { minMarked: 10 } },
-  sessionLength: { minSessions: 4, shorterBelow: 0.8, longerAbove: 1.2, maxSessionMinutes: 12 * 60 },
+  sessionLength: {
+    minSessions: TRACKED_DURATION_WINS_MIN_SAMPLES,
+    recentSamples: TRACKED_DURATION_RECENT_SAMPLES,
+    shorterBelow: 0.8,
+    longerAbove: 1.2,
+    maxSessionMinutes: 12 * 60,
+  },
   movedVsUnmoved: { behavior: { minEach: 5 }, account: { minEach: 8 }, minGap: 0.15 },
   opportunityReady: { minCompleted: 3, windowMinutes: 60 },
   /** One step done much less than the other steps of its routine, on the days it was scheduled. */
@@ -692,41 +703,54 @@ function reminderResponse(ctx: Ctx): CoachSignal[] {
 }
 
 // ---------------------------------------------------------------------------
-// Time spent against planned length: timed sessions against the length the person set.
+// Time spent against planned length (Ticket 387, D45): timed sessions on Completed
+// Occurrences before today against the intended duration the person set, using the same
+// 10 most recent completions and floor of 3 as the Timeline (LEN-01 to LEN-04).
 // Only a length the person set counts as planned: never a model estimate or a default (D8).
 
 function sessionLength(ctx: Ctx): CoachSignal[] {
   const T = V.sessionLength;
   if (!ctx.input.sessions?.length) return [];
-  const inPeriod = new Map(ctx.recent.filter((row) => row.id).map((row) => [row.id!, row]));
-  const minutesByOccurrence = new Map<string, { behaviorId: string; minutes: number }>();
+  const completedBeforeToday = new Map(
+    ctx.input.occurrences
+      .filter((row) => row.id && ctx.active.has(row.behaviorId) && row.status === "completed" && row.localDate < ctx.input.today)
+      .map((row) => [row.id!, row]),
+  );
+  const secondsByOccurrence = new Map<string, { occurrenceId: string; behaviorId: string; localDate: string; seconds: number }>();
   for (const session of ctx.input.sessions) {
-    if (!inPeriod.has(session.occurrenceId)) continue;
-    const minutes = Temporal.Instant.from(session.stoppedAt).since(Temporal.Instant.from(session.startedAt)).total({ unit: "minutes" });
-    if (!(minutes > 0) || minutes > T.maxSessionMinutes) continue;
-    const entry = minutesByOccurrence.get(session.occurrenceId) ?? { behaviorId: session.behaviorId, minutes: 0 };
-    entry.minutes += minutes;
-    minutesByOccurrence.set(session.occurrenceId, entry);
+    const occurrence = completedBeforeToday.get(session.occurrenceId);
+    if (!occurrence || occurrence.behaviorId !== session.behaviorId) continue;
+    const seconds = Temporal.Instant.from(session.stoppedAt).since(Temporal.Instant.from(session.startedAt)).total({ unit: "seconds" });
+    if (!(seconds > 0) || seconds > T.maxSessionMinutes * 60) continue;
+    const entry = secondsByOccurrence.get(session.occurrenceId)
+      ?? { occurrenceId: session.occurrenceId, behaviorId: session.behaviorId, localDate: occurrence.localDate, seconds: 0 };
+    entry.seconds += seconds;
+    secondsByOccurrence.set(session.occurrenceId, entry);
   }
   const signals: CoachSignal[] = [];
-  for (const [behaviorId, list] of groupBy([...minutesByOccurrence.values()], (item) => item.behaviorId)) {
+  for (const [behaviorId, list] of groupBy([...secondsByOccurrence.values()], (item) => item.behaviorId)) {
     const planned = ctx.active.get(behaviorId)?.lengthMinutes;
     if (!planned || planned <= 0 || list.length < T.minSessions) continue;
-    const ratios = list.map((item) => item.minutes / planned);
+    const recent = [...list]
+      .sort((left, right) => compareCodePoints(right.localDate, left.localDate) || compareCodePoints(right.occurrenceId, left.occurrenceId))
+      .slice(0, T.recentSamples);
+    const recentMedian = recentMedianSeconds(recent.map((item) => item.seconds));
+    if (!recentMedian) continue;
+    const plannedSeconds = planned * 60;
+    const ratios = recent.map((item) => item.seconds / plannedSeconds);
     const shorter = ratios.filter((ratio) => ratio < T.shorterBelow).length;
     const longer = ratios.filter((ratio) => ratio > T.longerAbove).length;
-    const medianRatio = median(ratios);
+    const medianRatio = recentMedian.seconds / plannedSeconds;
     signals.push({
       kind: "session_length",
       behaviorId,
       facts: {
-        window_days: V.windowDays,
-        sessions: list.length,
+        sessions: recent.length,
         planned_minutes: planned,
-        median_minutes: Math.round(median(list.map((item) => item.minutes))),
+        median_minutes: Math.round(recentMedian.seconds / 60),
         shorter,
         longer,
-        on_target: list.length - shorter - longer,
+        on_target: recent.length - shorter - longer,
         pattern: medianRatio < T.shorterBelow ? "shorter" : medianRatio > T.longerAbove ? "longer" : "on_target",
       },
     });

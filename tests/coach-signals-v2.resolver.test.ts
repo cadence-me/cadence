@@ -297,20 +297,75 @@ describe("reminder_response", () => {
 });
 
 describe("session_length", () => {
+  const makeSessions = (behaviorId: string, rows: readonly { id?: string; localDate: string }[], minutes: readonly number[]) =>
+    rows.map((r, index) => ({
+      occurrenceId: r.id!, behaviorId, startedAt: `${r.localDate}T13:00:00Z`,
+      stoppedAt: Temporal.Instant.from(`${r.localDate}T13:00:00Z`).add({ minutes: minutes[index]! }).toString(),
+    }));
+
   it("compares timed sessions with the length the person set", () => {
     const set = behavior("b-a", { hasLength: true, lengthMinutes: 30 });
     // Sessions: 15, 20, 30, 18, 45 minutes -> ratios .5, .67, 1, .6, 1.5: 3 shorter, 1 longer, 1 on target. Median 20.
     const rows = run(set.id, -5, [c, c, c, c, c]);
-    const minutes = [15, 20, 30, 18, 45];
-    const sessions = rows.map((r, index) => ({
-      occurrenceId: r.id!, behaviorId: set.id, startedAt: `${r.localDate}T13:00:00Z`,
-      stoppedAt: Temporal.Instant.from(`${r.localDate}T13:00:00Z`).add({ minutes: minutes[index]! }).toString(),
-    }));
+    const sessions = makeSessions(set.id, rows, [15, 20, 30, 18, 45]);
     expect(only("session_length", input({ behaviors: [set], occurrences: rows, sessions }))).toEqual([{
       kind: "session_length",
       behaviorId: set.id,
-      facts: { window_days: 28, sessions: 5, planned_minutes: 30, median_minutes: 20, shorter: 3, longer: 1, on_target: 1, pattern: "shorter" },
+      facts: { sessions: 5, planned_minutes: 30, median_minutes: 20, shorter: 3, longer: 1, on_target: 1, pattern: "shorter" },
     }]);
+  });
+
+  it("stays silent at 2 tracked completions and fires at 3 (LEN-02)", () => {
+    const set = behavior("b-a", { hasLength: true, lengthMinutes: 30 });
+    const twoRows = run(set.id, -2, [c, c]);
+    expect(only("session_length", input({ behaviors: [set], occurrences: twoRows, sessions: makeSessions(set.id, twoRows, [45, 45]) }))).toEqual([]);
+
+    // Non-completed Occurrences with time sessions never count as tracked completions (LEN-01).
+    const twoPlusMissed = run(set.id, -3, [n, c, c]);
+    expect(only("session_length", input({ behaviors: [set], occurrences: twoPlusMissed, sessions: makeSessions(set.id, twoPlusMissed, [45, 45, 45]) }))).toEqual([]);
+
+    const threeRows = run(set.id, -3, [c, c, c]);
+    expect(only("session_length", input({ behaviors: [set], occurrences: threeRows, sessions: makeSessions(set.id, threeRows, [40, 45, 50]) }))).toEqual([{
+      kind: "session_length",
+      behaviorId: set.id,
+      facts: { sessions: 3, planned_minutes: 30, median_minutes: 45, shorter: 0, longer: 3, on_target: 0, pattern: "longer" },
+    }]);
+  });
+
+  it("uses the 10 most recent tracked completions even beyond 28 days (LEN-03, LEN-04)", () => {
+    const set = behavior("b-a", { hasLength: true, lengthMinutes: 30 });
+    // 2 older completions (40+ days ago) at 90 minutes, then 10 recent completions (spanning 35 days) at 45 minutes.
+    const olderDates = [-45, -42];
+    const recentDates = [-35, -31, -27, -23, -19, -15, -11, -7, -4, -1];
+    const allDates = [...olderDates, ...recentDates];
+    const rows = allDates.map((offset, index) => ({
+      id: `occ-${index}`,
+      behaviorId: set.id,
+      localDate: Temporal.PlainDate.from(TODAY).add({ days: offset }).toString(),
+      status: c,
+    }));
+    const minutes = [90, 90, 40, 42, 44, 45, 45, 45, 46, 48, 50, 52];
+    const sessions = makeSessions(set.id, rows, minutes);
+    expect(only("session_length", input({ behaviors: [set], occurrences: rows, sessions }))).toEqual([{
+      kind: "session_length",
+      behaviorId: set.id,
+      facts: { sessions: 10, planned_minutes: 30, median_minutes: 45, shorter: 0, longer: 10, on_target: 0, pattern: "longer" },
+    }]);
+  });
+
+  it("applies the 0.8 and 1.2 ratio boundaries (TIP-03)", () => {
+    const set = behavior("b-a", { hasLength: true, lengthMinutes: 30 });
+    const rows = run(set.id, -3, [c, c, c]);
+    // Exact 0.8 (24 min) and exact 1.2 (36 min) are on_target.
+    expect(only("session_length", input({ behaviors: [set], occurrences: rows, sessions: makeSessions(set.id, rows, [24, 24, 24]) }))[0]?.facts)
+      .toMatchObject({ shorter: 0, longer: 0, on_target: 3, pattern: "on_target", median_minutes: 24 });
+    expect(only("session_length", input({ behaviors: [set], occurrences: rows, sessions: makeSessions(set.id, rows, [36, 36, 36]) }))[0]?.facts)
+      .toMatchObject({ shorter: 0, longer: 0, on_target: 3, pattern: "on_target", median_minutes: 36 });
+    // Strictly below 0.8 (23 min) is shorter; strictly above 1.2 (37 min) is longer.
+    expect(only("session_length", input({ behaviors: [set], occurrences: rows, sessions: makeSessions(set.id, rows, [23, 23, 23]) }))[0]?.facts)
+      .toMatchObject({ shorter: 3, longer: 0, on_target: 0, pattern: "shorter", median_minutes: 23 });
+    expect(only("session_length", input({ behaviors: [set], occurrences: rows, sessions: makeSessions(set.id, rows, [37, 37, 37]) }))[0]?.facts)
+      .toMatchObject({ shorter: 0, longer: 3, on_target: 0, pattern: "longer", median_minutes: 37 });
   });
 
   it("stays silent for a Behavior with no length the person set", () => {
