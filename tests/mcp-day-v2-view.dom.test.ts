@@ -99,6 +99,8 @@ describe("Cadence day view v2: Move for today", () => {
       expected_revision: "r1-5", idempotency_key: expect.stringMatching(KEY) });
     expect(time(v, "Strength")).toBe("5:15 PM");
     expect(text(v.row("Strength").querySelector("[data-facts]"))).toBe("Moved from 6:00 PM");
+    // The server's label is now the new time; the schedule's own time comes from the move.
+    expect(text(v.main().querySelector("[data-move-panel] .facts"))).toContain("schedule stays 6:00 PM");
     // The panel stays open with new times, and now offers Undo.
     expect(choices(v)).toEqual(["12:30 PM", "7:00 PM"]);
     await v.click(button(v.row("Strength"), "undo-move"));

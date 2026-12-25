@@ -34,10 +34,17 @@ export function clockLabel(time: string): string {
  * server's instant in the server's timezone. Otherwise the server's own label is used.
  */
 export function timeLabel(occurrence: DayOccurrence): string {
-  if (!occurrence.move) return occurrence.schedule.label;
+  return occurrence.move ? instantLabel(occurrence, occurrence.effective_start_at) : occurrence.schedule.label;
+}
+
+/** The time the schedule holds. A moved Occurrence's own label is its new time, so the planned instant is used. */
+export function plannedTimeLabel(occurrence: DayOccurrence): string {
+  return occurrence.move ? instantLabel(occurrence, occurrence.move.planned_start_at) : occurrence.schedule.label;
+}
+
+function instantLabel(occurrence: DayOccurrence, instant: string): string {
   try {
-    return new Intl.DateTimeFormat(LOCALE, { hour: "numeric", minute: "2-digit", timeZone: occurrence.timezone })
-      .format(new Date(occurrence.effective_start_at));
+    return new Intl.DateTimeFormat(LOCALE, { hour: "numeric", minute: "2-digit", timeZone: occurrence.timezone }).format(new Date(instant));
   } catch {
     return occurrence.schedule.label;
   }
