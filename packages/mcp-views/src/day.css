@@ -93,7 +93,10 @@ body {
 h1,
 h2,
 p,
-ul {
+ul,
+ol,
+dl,
+dd {
   margin: 0;
   padding: 0;
 }
@@ -222,6 +225,7 @@ h1 {
 }
 
 button,
+input,
 textarea {
   font: inherit;
   color: inherit;
@@ -236,6 +240,12 @@ textarea {
   border-radius: var(--radius);
   cursor: pointer;
   white-space: nowrap;
+}
+
+.action-primary:not(:disabled) {
+  background: var(--selected);
+  border-color: var(--selected);
+  color: var(--selected-foreground);
 }
 
 /* The selected status uses Cadence's Monolith Blue or Rust Signal and is also said in words on the row. */
@@ -348,6 +358,118 @@ textarea {
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
+}
+
+/* A Behavior preview: what would be saved, then the parts the person can edit in place. */
+.summary {
+  display: grid;
+  gap: 8px;
+  padding: 8px 12px;
+  background: var(--surface);
+}
+
+.details {
+  display: grid;
+  gap: 4px;
+}
+
+.detail {
+  display: grid;
+  grid-template-columns: 88px minmax(0, 1fr);
+  gap: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.detail dt,
+.field,
+.days legend {
+  color: var(--muted-readable);
+}
+
+.was {
+  display: block;
+}
+
+.step-list {
+  list-style: none;
+  border-top: 1px solid var(--line);
+}
+
+.step-list li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 12px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.step-list li:last-child {
+  border-bottom: 0;
+}
+
+.fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+}
+
+.field {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  font-size: var(--font-text-xs-size, 12px);
+}
+
+.field input {
+  width: 100%;
+  min-height: 44px;
+  padding: 0 8px;
+  background: transparent;
+  color: var(--foreground);
+  border: 1px solid var(--control-line);
+  border-radius: var(--radius);
+  font-size: max(16px, var(--font-text-md-size, 16px));
+  font-variant-numeric: tabular-nums;
+}
+
+.days,
+.check {
+  grid-column: 1 / -1;
+}
+
+.days {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(44px, 1fr));
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.days legend {
+  padding: 0 0 4px;
+  font-size: var(--font-text-xs-size, 12px);
+}
+
+.day-toggle {
+  padding: 0;
+  font-size: var(--font-text-xs-size, 12px);
+}
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+}
+
+.check input {
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  accent-color: var(--selected);
 }
 
 /* Wider containers put a row's controls beside its text. Phone width is the base layout. */

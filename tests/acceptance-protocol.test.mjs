@@ -255,7 +255,7 @@ describe('Ticket 249 protocol acceptance suite', () => {
   it('expects the transport tools only when the server reports MCP Apps (Ticket 376)', async () => {
     // tests/mcp-apps-server.test.ts keeps TRANSPORT_TOOLS and the extension name equal to lib/mcp.
     expect(expectedTools(false)).toEqual([...REGISTRY_TOOLS]);
-    expect(expectedTools(true)).toEqual([...REGISTRY_TOOLS, 'show_day', 'show_needs_decision']);
+    expect(expectedTools(true)).toEqual([...REGISTRY_TOOLS, 'show_day', 'show_needs_decision', 'preview_behavior']);
     const inventory = (result) => result.checks.find((c) => c.check === 'tools-list-equals-registry');
     const withApps = [...REGISTRY_TOOLS, ...TRANSPORT_TOOLS];
     // Flag on: the registry plus the view tools passes, and the registry alone fails.

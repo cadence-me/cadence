@@ -1,5 +1,6 @@
 // Synthetic view tool results for the bench page and the tests. They follow each tool's
 // output shape, including fields the views ignore. Never shipped in a view bundle.
+import type { PreviewBehaviorOutput } from "../../../lib/mcp/apps/preview-behavior";
 import type { ShowDayOutput } from "../../../lib/mcp/apps/show-day";
 import type { ShowNeedsDecisionOutput } from "../../../lib/mcp/apps/show-needs-decision";
 import type { OccurrenceStatus } from "./contract";
@@ -9,6 +10,7 @@ export type FixtureDay = ShowDayOutput;
 export type FixtureOccurrence = ShowDayOutput["occurrences"][number];
 export type FixtureParentGroup = ShowDayOutput["parent_groups"][number];
 export type FixtureNeedsDecision = ShowNeedsDecisionOutput;
+export type FixtureBehaviorPreview = PreviewBehaviorOutput;
 
 const TIMEZONE = "America/New_York";
 const TODAY = "2026-11-25";
@@ -235,3 +237,37 @@ export const FIXTURE_NEEDS_DECISION = {
 } satisfies Record<string, () => FixtureNeedsDecision>;
 
 export type FixtureNeedsDecisionId = keyof typeof FIXTURE_NEEDS_DECISION;
+
+type CreateArguments = Extract<FixtureBehaviorPreview["write"], { tool: "create_behavior" }>["arguments"];
+type UpdateArguments = Omit<Extract<FixtureBehaviorPreview["write"], { tool: "update_behavior" }>["arguments"], "expected_revision">;
+/** What the AI client proposed, and what the mock server holds for an update. */
+export type FixtureProposal =
+  | Readonly<{ create: CreateArguments }>
+  | Readonly<{ update: UpdateArguments; stored: CreateArguments }>;
+
+const dailyAt = (start_time: string) => [{ recurrence: { frequency: "daily" as const, interval: 1 }, time_entries: [{ kind: "exact" as const, start_time }] }];
+const GYM: CreateArguments = {
+  title: "Gym", default_duration_minutes: 60,
+  schedules: [{ recurrence: { frequency: "weekly", interval: 1, days_of_week: ["monday", "wednesday", "friday"] }, time_entries: [{ kind: "exact", start_time: "18:00" }] }],
+};
+
+export const FIXTURE_PROPOSALS = {
+  /** A routine with three steps that follow it. */
+  normal: () => ({ create: {
+    title: "Morning skincare", default_duration_minutes: 15, schedules: dailyAt("07:30"),
+    sub_behaviors: [{ title: "Cleanser" }, { title: "Vitamin C serum" }, { title: "Sunscreen" }],
+  } }),
+  weekly: () => ({ create: GYM }),
+  /** Two times a day: nothing in the schedule can be edited in place. */
+  twoTimes: () => ({ create: {
+    title: "Vitamins", description: "With food.", end_on: "2026-12-31",
+    schedules: [{ recurrence: { frequency: "daily", interval: 1 }, time_entries: [{ kind: "exact", start_time: "08:00" }, { kind: "range", preset: "evening" }] }],
+  } }),
+  update: () => ({ update: { behavior_id: uuid(801), default_duration_minutes: 45 }, stored: GYM }),
+  unchanged: () => ({ update: { behavior_id: uuid(801), title: "Gym" }, stored: GYM }),
+  hostile: () => ({ create: {
+    title: `<b>Bold</b> <script>alert(1)</script> ${LONG_WORD.slice(0, 100)}`, description: HOSTILE_NOTE, schedules: dailyAt("07:30"), sub_behaviors: [{ title: "<img src=x>" }],
+  } }),
+} satisfies Record<string, () => FixtureProposal>;
+
+export type FixtureProposalId = keyof typeof FIXTURE_PROPOSALS;

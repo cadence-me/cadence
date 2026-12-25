@@ -901,7 +901,7 @@ timezone dates, app-named Disconnect buttons, and a closed native Recent activit
 disclosure. Loading failures, empty grants, pending actions, and action results
 have separate text. Controls preserve 44px targets and semantic live feedback.
 
-## Cadence views in AI clients (MCP Apps, Tickets 377, 389 & 434, D44)
+## Cadence views in AI clients (MCP Apps, Tickets 377, 389, 434 & 435, D44)
 
 `packages/mcp-views/src/day.css`, `use-occurrence-rows.tsx` and one component per view. The outer frame stays host-aware
 (light/dark theme, outer ground, safe-area insets) so the widget sits naturally inside
@@ -929,6 +929,10 @@ Claude, ChatGPT and VS Code, while the interior uses Cadence's own visual gramma
   underlined-text style with a 44px tap target and no box border.
 - **Date groups (Needs decision):** the date is a 12px uppercase grey heading over its own
   ruled list, 16px below the group before it. "Load earlier days" is a secondary action.
+- **Behavior preview:** one Cold Surface block holds a two-column list, grey label then
+  value, and the numbered steps under it, divided by `--line`. A changed row adds its
+  earlier value in grey. Inputs and weekday toggles are square, 44px high; a chosen weekday
+  is Monolith Blue. One primary button per state, filled Monolith Blue.
 - **Alert and outcome:** one line in `--alert-signal`, label first ("Not changed."), no box
   or icon, `role="alert"`. After a note save closes the editor, one italic `--muted-readable`
   `12px` status line ("Note saved." or "Note removed.", `role="status"`) appears on that
@@ -939,8 +943,8 @@ Claude, ChatGPT and VS Code, while the interior uses Cadence's own visual gramma
   `packages/core/src/notices/catalog/`. A bundle carries its own catalog files and the
   catalog's formatter.
 
-Bench: `/design-system?preview=mcp-day-view` and `?preview=mcp-needs-decision-view` (the
-shipped bundles in a sandboxed frame)
+Bench: `/design-system?preview=mcp-day-view`, `?preview=mcp-needs-decision-view` and
+`?preview=mcp-behavior-preview-view` (the shipped bundles in a sandboxed frame)
 and `/design-system?preview=mcp-candidates` (Ticket 388 fixture mocks for the four approved
 pre-submission views).
 

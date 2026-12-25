@@ -1,0 +1,68 @@
+{
+  "feature": "cadence-day-view",
+  "notices": {
+    "behavior-preview.loading": {
+      "meaning": "Says, to a screen reader, that the Cadence Behavior preview in an AI client is waiting for its proposal. Sighted people see placeholder rows.",
+      "text": "Loading the preview…",
+      "style": "note",
+      "platforms": ["web"],
+      "interactions": ["INT-DAYVIEW-006"]
+    },
+    "behavior-preview.unavailable": {
+      "meaning": "Says the Cadence Behavior preview could not reach the AI client that opened it, or Cadence refused the proposal.",
+      "text": "This view could not load the preview. Ask for it again.",
+      "style": "error",
+      "alert": "data_stale",
+      "platforms": ["web"],
+      "interactions": ["INT-DAYVIEW-006"]
+    },
+    "behavior-preview.created": {
+      "meaning": "Says the person's click created the Behavior shown in the Cadence Behavior preview.",
+      "text": "Behavior created.",
+      "style": "outcome",
+      "platforms": ["web"],
+      "interactions": ["INT-DAYVIEW-006"]
+    },
+    "behavior-preview.updated": {
+      "meaning": "Says the person's click saved the changes shown in the Cadence Behavior preview.",
+      "text": "Changes saved.",
+      "style": "outcome",
+      "platforms": ["web"],
+      "interactions": ["INT-DAYVIEW-006"]
+    },
+    "behavior-preview.no-changes": {
+      "meaning": "Says in the Cadence Behavior preview that the Behavior already matches the proposed edit, so there is nothing to save.",
+      "text": "Cadence already has these details. There is nothing to save.",
+      "style": "note",
+      "platforms": ["web"],
+      "interactions": ["INT-DAYVIEW-006"]
+    },
+    "behavior-preview.already-used": {
+      "meaning": "Says the proposal in the Cadence Behavior preview already created a Behavior, so it cannot create a second one with other details.",
+      "text": "This preview already created a Behavior. Ask for a new preview to add another.",
+      "style": "error",
+      "alert": "write_refused",
+      "label": "Not created",
+      "platforms": ["web"],
+      "interactions": ["INT-DAYVIEW-006"]
+    },
+    "behavior-preview.edit-refused": {
+      "meaning": "Says Cadence refused the title, time, days or opportunity setting the person entered in the Cadence Behavior preview. Their entries stay.",
+      "text": "Cadence can't use that. Check the title, time and days.",
+      "style": "error",
+      "alert": "write_refused",
+      "label": "Not updated",
+      "platforms": ["web"],
+      "interactions": ["INT-DAYVIEW-007"]
+    },
+    "behavior-preview.edit-failed": {
+      "meaning": "Says the Cadence Behavior preview could not reach Cadence to check the person's edit. Their entries stay and nothing was saved.",
+      "text": "The preview did not update. Try again.",
+      "style": "error",
+      "alert": "data_stale",
+      "label": "Not updated",
+      "platforms": ["web"],
+      "interactions": ["INT-DAYVIEW-007"]
+    }
+  }
+}

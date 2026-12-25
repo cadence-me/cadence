@@ -1171,6 +1171,20 @@ Behind `CADENCE_MCP_APPS`, off in production (D44).
    count drops. Click the same status again to return it to Unresolved.
 4. Click Load earlier days to reach older items.
 
+## Create or change a Behavior from an AI client (Ticket 435)
+
+Behind `CADENCE_MCP_APPS`, off in production (D44).
+
+1. In a connected AI client that draws MCP Apps views, ask for a new Behavior or a change to
+   one, and ask to see it first.
+2. The client calls `preview_behavior`. Cadence checks the proposal and the client draws it.
+   Nothing is saved yet.
+3. To correct the title, time, weekdays or opportunity setting, edit it and click Update
+   preview.
+4. Click Create Behavior or Save changes. The view confirms the save.
+5. If the Behavior changed somewhere else, the view shows the current details and says so.
+   Check them and click again.
+
 ## Calendar for Daily Brief (Tickets 187, 306 and 307)
 
 Daily Brief has no Google Calendar connection of its own since Ticket 307. Connect Google

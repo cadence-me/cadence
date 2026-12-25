@@ -52,7 +52,7 @@ export type MockHost = Readonly<{
   setTheme(theme: "light" | "dark", styleVariables?: Readonly<Record<string, string>>): void;
 }>;
 
-export const FULL_SCOPES = ["cadence.read", "cadence.occurrences.write"] as const;
+export const FULL_SCOPES = ["cadence.read", "cadence.occurrences.write", "cadence.behaviors.write"] as const;
 export const READ_ONLY_SCOPES = ["cadence.read"] as const;
 
 type Rpc = { jsonrpc?: string; id?: string | number; method?: string; params?: Record<string, unknown> };

@@ -1,8 +1,10 @@
 // Stand-in Cadence servers for the bench page and the tests, one per view. Each holds
 // fixture days and applies writes to them with the real preconditions. Never shipped in a
 // view bundle.
+import { formatClockTimeLabel } from "../../core/src/services/schedule";
+import { summarizeRecurrenceRule } from "../../core/src/services/behavior-values";
 import type { OccurrenceStatus } from "./contract";
-import { rollup, STATUS_LABEL, type FixtureDay, type FixtureNeedsDecision, type FixtureOccurrence, type FixtureParentGroup } from "./fixtures";
+import { rollup, STATUS_LABEL, type FixtureBehaviorPreview, type FixtureDay, type FixtureNeedsDecision, type FixtureOccurrence, type FixtureParentGroup, type FixtureProposal } from "./fixtures";
 
 export type ToolAnswer = { isError?: boolean; structuredContent?: Record<string, unknown>; content: { type: "text"; text: string }[]; _meta?: Record<string, unknown> };
 type Handler = (args: Record<string, unknown>) => ToolAnswer;
@@ -133,5 +135,115 @@ export function createNeedsDecisionServer(fixture: FixtureNeedsDecision, openDay
   return {
     ...store, open: () => page({ max_days: openDays }), reads: { show_needs_decision: page },
     days: () => structuredClone(all.days), failReads: (code) => { failure = code; },
+  };
+}
+
+type CreateArguments = Extract<FixtureBehaviorPreview["write"], { tool: "create_behavior" }>["arguments"];
+type Schedules = NonNullable<CreateArguments["schedules"]>;
+const PRESET_LABELS = { morning: "Morning", afternoon: "Afternoon", evening: "Evening", night: "Night" } as const;
+
+function scheduleText(schedules: Schedules = []): string | null {
+  return schedules.map(({ recurrence: rule, time_entries }) => {
+    const days = summarizeRecurrenceRule(rule.frequency === "weekly" ? { frequency: "weekly", interval: rule.interval, daysOfWeek: rule.days_of_week }
+      : rule.frequency === "monthly" ? { frequency: "monthly", interval: rule.interval, dayOfMonth: rule.day_of_month }
+        : rule.frequency === "interval_days" ? { frequency: "interval_days", intervalDays: rule.interval_days } : rule);
+    return `${days}, ${time_entries.map((entry) => ("preset" in entry ? PRESET_LABELS[entry.preset] : formatClockTimeLabel(entry.start_time))).join(", ")}`;
+  }).join("; ") || null;
+}
+
+export type MockPreviewServer = MockServer & Readonly<{
+  /** The titles of the Behaviors created. */
+  created(): string[];
+  stored(): CreateArguments | null;
+  /** Later `preview_behavior` calls fail with this error code, until it is null again. */
+  failReads(code: string | null): void;
+  /** The next write is saved, but its reply says nothing useful, as when a connection drops. */
+  loseNextReply(): void;
+}>;
+
+/** `preview_behavior` and the two writes over one proposal. The real rules run in tests/mcp-apps-preview-behavior.test.ts. */
+export function createPreviewServer(proposal: FixtureProposal): MockPreviewServer {
+  const receipts = new Map<string, { input: string; title: string }>();
+  let stored: CreateArguments | null = "stored" in proposal ? structuredClone(proposal.stored) : null;
+  let revision = 1;
+  let previews = 0;
+  let failure: string | null = null;
+  let loseReply = false;
+
+  const details = (after: CreateArguments, before: CreateArguments | null) => {
+    const values = (row: CreateArguments) => ({
+      title: row.title, schedule: scheduleText(row.schedules), opportunity: row.is_opportunity ? "Can be added to today when there is room" : null,
+      length: row.default_duration_minutes ? `${row.default_duration_minutes} min` : null, reminders: "Browser notifications, at scheduled start",
+      ends: row.end_on ?? null, description: row.description ?? null,
+    });
+    const now = values(after);
+    const earlier = before && values(before);
+    return (Object.keys(now) as (keyof typeof now)[]).flatMap((field) => {
+      const previous = earlier?.[field] ?? null;
+      const changed = earlier !== null && now[field] !== previous;
+      return changed || (now[field] !== null && field !== "title") ? [{ field, value: now[field], previous, changed }] : [];
+    });
+  };
+
+  const preview: Handler = (args) => {
+    if (failure) return errorAnswer(failure);
+    const input = args as { create?: CreateArguments; update?: Partial<CreateArguments> & { behavior_id: string } };
+    const { behavior_id, ...patch } = input.update ?? { behavior_id: "" };
+    const after = (input.create ?? { ...stored!, ...patch }) as CreateArguments;
+    const only = after.schedules?.length === 1 ? after.schedules[0]! : null;
+    const rule = only?.recurrence;
+    if (!after.title.trim() || (rule?.frequency === "weekly" && rule.days_of_week.length === 0)) return errorAnswer("invalid_input");
+    const entry = only?.time_entries.length === 1 ? only.time_entries[0]! : null;
+    const time = entry?.kind === "exact" ? entry.start_time : null;
+    const days = rule?.frequency === "weekly" ? [...rule.days_of_week] : null;
+    previews += 1;
+    return answer({
+      mode: input.create ? "create" : "update",
+      proposal_id: `00000000-0000-4000-9000-${String(previews).padStart(12, "0")}`,
+      title: after.title.trim(),
+      details: details(after, input.create ? null : stored),
+      steps: (after.sub_behaviors ?? []).map((step) => ({ title: step.title, follows_parent: !step.schedules, schedule: scheduleText(step.schedules ?? after.schedules) })),
+      edit: {
+        title: after.title.trim(), start_time: time, days_of_week: days,
+        is_opportunity: after.sub_behaviors || !after.schedules?.length ? null : after.is_opportunity === true,
+        schedules: time !== null || days ? after.schedules! : null,
+      },
+      write: input.create ? { tool: "create_behavior", arguments: input.create }
+        : { tool: "update_behavior", arguments: { ...patch, behavior_id, expected_revision: `r${revision}` } },
+    } satisfies FixtureBehaviorPreview);
+  };
+  const reply = (body: object): ToolAnswer => {
+    if (!loseReply) return answer(body);
+    loseReply = false;
+    return { isError: true, content: [{ type: "text", text: "Connection lost" }] };
+  };
+
+  return {
+    open: () => preview("create" in proposal ? { create: proposal.create } : { update: proposal.update }),
+    reads: { preview_behavior: preview },
+    writes: {
+      create_behavior({ idempotency_key, ...args }) {
+        const key = String(idempotency_key);
+        const receipt = receipts.get(key);
+        if (receipt && receipt.input !== JSON.stringify(args)) return errorAnswer("idempotency_key_reused");
+        if (!receipt) receipts.set(key, { input: JSON.stringify(args), title: String(args.title) });
+        return reply({ behavior: { title: args.title } });
+      },
+      update_behavior(args) {
+        if (args.expected_revision !== `r${revision}`) return errorAnswer("conflict");
+        const patch = Object.fromEntries(Object.entries(args).filter(([key]) => !["behavior_id", "expected_revision", "idempotency_key"].includes(key)));
+        stored = { ...stored!, ...patch };
+        revision += 1;
+        return reply({ behavior: { title: stored.title }, changed: true });
+      },
+    },
+    changeElsewhere() {
+      if (stored) stored = { ...stored, title: "Gym, renamed elsewhere" };
+      revision += 1;
+    },
+    created: () => [...receipts.values()].map((receipt) => receipt.title),
+    stored: () => structuredClone(stored),
+    failReads: (code) => { failure = code; },
+    loseNextReply: () => { loseReply = true; },
   };
 }

@@ -8,9 +8,9 @@ Show a notice with `<Notice id="…" />` (`components/feedback/Notice.tsx`) or i
 
 | Style | Notices |
 | --- | ---: |
-| outcome | 39 |
-| error | 101 |
-| note | 41 |
+| outcome | 41 |
+| error | 105 |
+| note | 43 |
 | question | 5 |
 
 ## Alongside Behaviors
@@ -75,13 +75,21 @@ Show a notice with `<Notice id="…" />` (`components/feedback/Notice.tsx`) or i
 
 | Notice | Style | Words | Where | Shown in |
 | --- | --- | --- | --- | --- |
+| `behavior-preview.already-used` Says the proposal in the Cadence Behavior preview already created a Behavior, so it cannot create a second one with other details. | error | Not created. This preview already created a Behavior. Ask for a new preview to add another. | web | INT-DAYVIEW-006, `packages/mcp-views/src/behavior-preview-model.ts` |
+| `behavior-preview.created` Says the person's click created the Behavior shown in the Cadence Behavior preview. | outcome | Behavior created. | web | INT-DAYVIEW-006, `packages/mcp-views/src/BehaviorPreviewView.tsx` |
+| `behavior-preview.edit-failed` Says the Cadence Behavior preview could not reach Cadence to check the person's edit. Their entries stay and nothing was saved. | error | Not updated. The preview did not update. Try again. | web | INT-DAYVIEW-007, `packages/mcp-views/src/behavior-preview-model.ts` |
+| `behavior-preview.edit-refused` Says Cadence refused the title, time, days or opportunity setting the person entered in the Cadence Behavior preview. Their entries stay. | error | Not updated. Cadence can't use that. Check the title, time and days. | web | INT-DAYVIEW-007, `packages/mcp-views/src/behavior-preview-model.ts` |
+| `behavior-preview.loading` Says, to a screen reader, that the Cadence Behavior preview in an AI client is waiting for its proposal. Sighted people see placeholder rows. | note | Loading the preview… | web | INT-DAYVIEW-006, `packages/mcp-views/src/BehaviorPreviewView.tsx` |
+| `behavior-preview.no-changes` Says in the Cadence Behavior preview that the Behavior already matches the proposed edit, so there is nothing to save. | note | Cadence already has these details. There is nothing to save. | web | INT-DAYVIEW-006, `packages/mcp-views/src/BehaviorPreviewView.tsx` |
+| `behavior-preview.unavailable` Says the Cadence Behavior preview could not reach the AI client that opened it, or Cadence refused the proposal. | error | This view could not load the preview. Ask for it again. | web | INT-DAYVIEW-006, `packages/mcp-views/src/behavior-preview-model.ts`, `packages/mcp-views/src/BehaviorPreviewView.tsx` |
+| `behavior-preview.updated` Says the person's click saved the changes shown in the Cadence Behavior preview. | outcome | Changes saved. | web | INT-DAYVIEW-006, `packages/mcp-views/src/BehaviorPreviewView.tsx` |
 | `day-view.conflict` Refuses a change from the Cadence day view because the item changed somewhere else first. The view has reloaded the day. | error | Not changed. This changed somewhere else. Check it and try again. | web | INT-DAYVIEW-001, INT-DAYVIEW-002, INT-DAYVIEW-003, `packages/mcp-views/src/model.ts` |
 | `day-view.empty` Says in the Cadence day view that the day has no Occurrences. | note | Nothing is scheduled for this day. | web | INT-DAYVIEW-001, `packages/mcp-views/src/DayView.tsx` |
 | `day-view.loading` Says, to a screen reader, that the Cadence day view in an AI client is waiting for the day. Sighted people see placeholder rows. | note | Loading the day… | web | INT-DAYVIEW-001, `packages/mcp-views/src/DayView.tsx` |
 | `day-view.not-saved` Says a change from the Cadence day view did not reach Cadence, or the AI client declined to send it. | error | Not changed. Cadence could not save that. Try again. | web | INT-DAYVIEW-001, INT-DAYVIEW-002, INT-DAYVIEW-003, `packages/mcp-views/src/model.ts` |
 | `day-view.note-current` Introduces the saved note above the open note editor in the Cadence day view after a refused note save, so the person can compare before saving again. | note | The saved note now reads: | web | INT-DAYVIEW-003, `packages/mcp-views/src/use-occurrence-rows.tsx` |
 | `day-view.note-saved` Confirms on a row in the Cadence day view that a note was saved or cleared after the note editor closes. | outcome | {cleared, select, yes {Note removed.} other {Note saved.}} | web | INT-DAYVIEW-003, `packages/mcp-views/src/use-occurrence-rows.tsx` |
-| `day-view.rate-limited` Refuses a change from the Cadence day view because the AI client made too many changes, and says how long to wait. | error | Not changed. Too many changes for now. Try again in {seconds, plural, one {# second} other {# seconds}}. | web | INT-DAYVIEW-001, INT-DAYVIEW-002, INT-DAYVIEW-003, `packages/mcp-views/src/model.ts` |
+| `day-view.rate-limited` Refuses a change from the Cadence day view because the AI client made too many changes, and says how long to wait. | error | Not changed. Too many changes for now. Try again in {seconds, plural, one {# second} other {# seconds}}. | web | INT-DAYVIEW-001, INT-DAYVIEW-002, INT-DAYVIEW-003, `packages/mcp-views/src/behavior-preview-model.ts`, `packages/mcp-views/src/model.ts` |
 | `day-view.reconnect` Stands in place of the Completed, Not Completed and Note controls in the Cadence day view when the AI client's access does not include changes. | note | Reconnect to allow changes | web | INT-DAYVIEW-004, `packages/mcp-views/src/ViewFrame.tsx` |
 | `day-view.reload-failed` Says a change from the Cadence day view was saved but the view could not read the day again, so its rows may be old. | error | Out of date. Saved. The day did not reload, so this view may be out of date. | web | INT-DAYVIEW-001, INT-DAYVIEW-002, INT-DAYVIEW-003, `packages/mcp-views/src/DayView.tsx` |
 | `day-view.unavailable` Says the Cadence day view could not reach the AI client that opened it, or got no day from Cadence. | error | This view could not load the day. Ask for the day again. | web | INT-DAYVIEW-001, `packages/mcp-views/src/DayView.tsx` |

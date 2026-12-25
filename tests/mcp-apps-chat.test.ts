@@ -1,11 +1,12 @@
-// Tickets 376 and 434: a view tool is a transport tool outside the contract registry, so
+// Tickets 376, 434 and 435: a view tool is a transport tool outside the contract registry, so
 // Cadence Chat, which builds its tools from the registry, neither lists nor executes it, with
 // `CADENCE_MCP_APPS` on or off.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const mocks = vi.hoisted(() => ({ day: vi.fn(), needsDecision: vi.fn(), rateLimit: vi.fn(), activity: vi.fn() }));
+const mocks = vi.hoisted(() => ({ day: vi.fn(), needsDecision: vi.fn(), behaviorPreview: vi.fn(), rateLimit: vi.fn(), activity: vi.fn() }));
 vi.mock("@/lib/services/integration-day.service", () => ({ getIntegrationDay: mocks.day }));
 vi.mock("@/lib/services/integration-needs-decision.service", () => ({ getIntegrationNeedsDecision: mocks.needsDecision }));
+vi.mock("@/lib/services/integration-behavior-preview.service", () => ({ getIntegrationBehaviorPreview: mocks.behaviorPreview }));
 vi.mock("@/lib/services/oauth/server", () => ({ consumeMcpRateLimit: mocks.rateLimit, consumeAgentRateLimit: mocks.rateLimit }));
 vi.mock("@/lib/db/integration.repo", async (original) => ({
   ...(await original<typeof import("@/lib/db/integration.repo")>()), recordIntegrationActivity: mocks.activity,
@@ -57,6 +58,7 @@ describe.each([["on", "true"], ["off", ""]])("Cadence Chat with CADENCE_MCP_APPS
     expect(JSON.stringify(outcome)).not.toContain("2026-11-25");
     expect(mocks.day).not.toHaveBeenCalled();
     expect(mocks.needsDecision).not.toHaveBeenCalled();
+    expect(mocks.behaviorPreview).not.toHaveBeenCalled();
     // No activity row is written under Chat's grant.
     expect(mocks.activity.mock.calls.every((call) => call[1].outcome !== "success")).toBe(true);
   });

@@ -22266,7 +22266,23 @@ Messaging impact: none until Ticket 380 / Ticket 246.
 
 ## Ticket 435: MCP Apps view — Behavior preview and create/edit confirm
 
-Status: not started. Split from Ticket 388 on December 21, 2026 (D44).
+Status: complete in source, December 24, 2026. Host acceptance is Ticket 378. Split from Ticket 388 on December 21, 2026 (D44).
+
+Built:
+
+- `preview_behavior` (`lib/mcp/apps/preview-behavior.ts`, `lib/services/integration-behavior-preview.service.ts`). It runs the core create and update functions against an in-memory store (`packages/core/src/services/behavior-preview.ts`), so the preview and the save apply the same rules and the preview writes nothing. `packages/core/src/resolvers/behavior-preview.resolver.ts` holds the wording rows and which parts may be edited in place.
+- `packages/mcp-views/src/BehaviorPreviewView.tsx` and `behavior-preview-model.ts`.
+- `lib/services/integration-write.service.ts` now exports the value mapping that the create and update tools use, so the preview shares it. Its behavior did not change.
+
+Decisions made while building:
+
+- The view shows everything it would save. Input fields it does not show (place, a step's description, positions, a changed parent, external ids) are refused, not dropped.
+- After an inline edit the button is "Update preview" until Cadence has checked the edit. Saving is offered only for checked details.
+- One proposal creates at most one Behavior within the 24-hour replay window, also when a host draws the same result again. The create key comes from the proposal's id. After 24 hours an old, unsaved card could create a second one.
+- If an update's reply is lost and the next read shows no remaining change, the view says "Changes saved."
+- The mock's "first Occurrence" line is left out: the schedule row already says when the Behavior runs.
+
+Bundle: 256,155 bytes raw, 69,297 bytes gzip (cap 1,048,576). Bench: `/design-system?preview=mcp-behavior-preview-view`. Tests: `tests/behavior-preview.resolver.test.ts`, `tests/mcp-apps-preview-behavior.test.ts`, `tests/mcp-behavior-preview-view.dom.test.ts`, `tests/mcp-apps-chat.test.ts`, `tests/mcp-apps-server.test.ts`, `tests/integration-write.test.ts`.
 
 Owner decision: `docs/DECISIONS.md`, 2026-12-21, D44. Discovery: `docs/qa/2026-12-21-mcp-apps-view-discovery.md` (#2). Bench mock: `/design-system?preview=mcp-candidates&view=behavior-preview`.
 
