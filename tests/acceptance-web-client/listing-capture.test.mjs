@@ -212,6 +212,19 @@ describe('bench captures', () => {
 });
 
 describe('host captures (the hook for Ticket 378 runs)', () => {
+  it('gives the page its own size back when the frame never settles', async () => {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    try {
+      const page = await context.newPage();
+      await page.goto(`${base}/chat`);
+      await page.evaluate(() => { const view = document.querySelector('#view'); let n = 0; setInterval(() => { n += 1; view.style.height = `${400 + (n % 50) * 3}px`; }, 40); });
+      await expect(captureHostView({ page, shot: shotById('today'), selector: '#view', outDir: join(root, 'unsettled'), host: 'claude-web' })).rejects.toMatchObject({ reason: 'view-not-ready' });
+      expect(await page.evaluate(() => window.innerHeight)).toBe(800);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
   it('captures only the view frame of an open page, and can raise the pixel density to reach 1000 px', async () => {
     const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
     try {

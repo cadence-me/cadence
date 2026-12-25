@@ -233,12 +233,17 @@ async function fitPage(target) {
   };
   // The extra room holds the host's header and reply box above and below the messages.
   const wanted = Math.min(Math.ceil(box?.height ?? 0) + 700, 6_000);
-  if (wanted > height) {
-    await session.send('Emulation.setDeviceMetricsOverride', { width, height: wanted, deviceScaleFactor: 0, mobile: false });
-    await sized(wanted).catch(async () => { await undo(); throw new CaptureStop('view-not-ready', 'the page did not resize'); });
+  try {
+    if (wanted > height) {
+      await session.send('Emulation.setDeviceMetricsOverride', { width, height: wanted, deviceScaleFactor: 0, mobile: false });
+      await sized(wanted).catch(() => { throw new CaptureStop('view-not-ready', 'the page did not resize'); });
+    }
+    await target.evaluate((frame) => frame.scrollIntoView({ block: 'center' }));
+    await settle(target, { timeoutMs: 10_000 });
+  } catch (error) {
+    await undo();
+    throw error;
   }
-  await target.evaluate((frame) => frame.scrollIntoView({ block: 'center' }));
-  await settle(target, { timeoutMs: 10_000 });
   return undo;
 }
 
