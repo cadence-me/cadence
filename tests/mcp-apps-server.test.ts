@@ -9,7 +9,7 @@ import { POST } from "@/app/mcp/route";
 import { recordIntegrationActivity } from "@/lib/db/integration.repo";
 import { executeMcpOperation } from "@/lib/integrations/operations/execute";
 import { createIntegrationContext } from "@/lib/integrations/request-context";
-import { ADHERENCE_VIEW_URI, BEHAVIOR_PREVIEW_VIEW_URI, DAY_VIEW_URI, GRANTED_SCOPES_META_KEY, MCP_APP_MIME_TYPE, MCP_APPS_EXTENSION, MCP_APPS_READ_LABELS, MCP_APPS_TOOL_NAMES, NEEDS_DECISION_VIEW_URI } from "@/lib/mcp/apps/config";
+import { ADHERENCE_VIEW_URI, BEHAVIOR_PREVIEW_VIEW_URI, DAY_VIEW_URI, DAY_VIEW_V2_URI, GRANTED_SCOPES_META_KEY, MCP_APP_MIME_TYPE, MCP_APPS_EXTENSION, MCP_APPS_READ_LABELS, MCP_APPS_TOOL_NAMES, NEEDS_DECISION_VIEW_URI } from "@/lib/mcp/apps/config";
 import { DAY_VIEW_HTML } from "@/lib/mcp/apps/day-view-html";
 import { SHOW_DAY_OUTPUT_SCHEMA } from "@/lib/mcp/apps/show-day";
 import { mcpCapabilities, mcpListedTools, mcpTools } from "@/lib/mcp/server";
@@ -45,7 +45,8 @@ const occurrence = (n: number, status: string, connector: boolean) => ({
 });
 const day = { local_date: "2026-11-25", is_today: true, timezone: "America/New_York", today_local_date: "2026-11-25", day_note: "Rest day",
   occurrences: [occurrence(1, "completed", true), occurrence(2, "unresolved", false)], parent_groups: [],
-  needs_decision: { count: 4, truncated: false }, freshness: { as_of: "2026-11-25T15:00:00Z", occurrences_generated_through: "2026-12-25" } };
+  needs_decision: { count: 4, truncated: false }, freshness: { as_of: "2026-11-25T15:00:00Z", occurrences_generated_through: "2026-12-25" },
+  day_note_revision: "2026-11-25T12:00:00Z", move_options: null, opportunities: { behaviors: [], truncated: false } };
 
 const PATHS = [["2026-07-28", "2026-07-28"], ["legacy", "legacy"]] as const;
 
@@ -108,7 +109,7 @@ describe.each(PATHS)("MCP Apps with the flag on, %s path", (label, pin) => {
     expect(made.getServerCapabilities()?.prompts).toBeUndefined();
 
     const listed = await made.listResources();
-    expect(listed.resources.map((resource) => resource.uri)).toEqual([DAY_VIEW_URI, NEEDS_DECISION_VIEW_URI, BEHAVIOR_PREVIEW_VIEW_URI, ADHERENCE_VIEW_URI]);
+    expect(listed.resources.map((resource) => resource.uri)).toEqual([DAY_VIEW_URI, DAY_VIEW_V2_URI, NEEDS_DECISION_VIEW_URI, BEHAVIOR_PREVIEW_VIEW_URI, ADHERENCE_VIEW_URI]);
     for (const resource of listed.resources) {
       expect(resource).toMatchObject({ mimeType: "text/html;profile=mcp-app", _meta: { ui: { prefersBorder: true, csp: { connectDomains: [], resourceDomains: [] } } } });
     }
@@ -117,7 +118,7 @@ describe.each(PATHS)("MCP Apps with the flag on, %s path", (label, pin) => {
     const read = await made.readResource({ uri: DAY_VIEW_URI });
     expect(read.contents).toEqual([{ uri: DAY_VIEW_URI, mimeType: MCP_APP_MIME_TYPE, text: DAY_VIEW_HTML,
       _meta: { ui: { prefersBorder: true, csp: { connectDomains: [], resourceDomains: [] } } } }]);
-    await expect(made.readResource({ uri: "ui://cadence/day/v2.html" })).rejects.toThrow();
+    await expect(made.readResource({ uri: "ui://cadence/day/v9.html" })).rejects.toThrow();
     await made.close();
     // Every request of the run used the path under test.
     expect(new Set(posts.map((post) => post.protocol ?? "none")).has(pin === "legacy" ? "2025-11-25" : pin)).toBe(true);
@@ -130,7 +131,7 @@ describe.each(PATHS)("MCP Apps with the flag on, %s path", (label, pin) => {
     await made.connect(transport);
     const tools = (await made.listTools()).tools;
     expect(tools.map((tool) => tool.name)).toEqual([...listIntegrationToolDescriptors().map((tool) => tool.name), "show_day", "show_needs_decision", "preview_behavior", "show_adherence"]);
-    expect(tools.at(-MCP_APPS_TOOL_NAMES.length)).toMatchObject({ name: "show_day", title: "Show day", _meta: { ui: { resourceUri: DAY_VIEW_URI } },
+    expect(tools.at(-MCP_APPS_TOOL_NAMES.length)).toMatchObject({ name: "show_day", title: "Show day", _meta: { ui: { resourceUri: DAY_VIEW_V2_URI } },
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false } });
     // Each view tool points at a resource the server serves.
     const served = (await made.listResources()).resources.map((resource) => resource.uri);
@@ -213,7 +214,7 @@ describe.each(PATHS)("MCP Apps with the flag on, %s path", (label, pin) => {
   });
 
   it("answers an unknown resource URI with the protocol's not-found error and no HTML", async () => {
-    const response = await raw(pin, "resources/read", { uri: "ui://cadence/day/v2.html" });
+    const response = await raw(pin, "resources/read", { uri: "ui://cadence/day/v9.html" });
     const text = await response.clone().text();
     expect(text).not.toContain("<html");
     const body = await message(response);

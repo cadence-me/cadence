@@ -1884,6 +1884,26 @@
       "id": "INT-DAYVIEW-008",
       "classification": "not_load_bearing",
       "reason": "One adherence read per range, sent from an AI client's frame through MCP, outside the web app's routes and under the per-grant read limit. Host acceptance is Ticket 378."
+    },
+    {
+      "id": "INT-DAYVIEW-009",
+      "classification": "not_load_bearing",
+      "reason": "One day-note write per save, sent from an AI client's frame through MCP, outside the web app's routes and under the per-grant limits. Host acceptance is Ticket 378."
+    },
+    {
+      "id": "INT-DAYVIEW-010",
+      "classification": "not_load_bearing",
+      "reason": "One day read when Move opens, then one write per click, sent from an AI client's frame through MCP, outside the web app's routes and under the per-grant limits. Host acceptance is Ticket 378."
+    },
+    {
+      "id": "INT-DAYVIEW-011",
+      "classification": "not_load_bearing",
+      "reason": "One write per added opportunity, sent from an AI client's frame through MCP, outside the web app's routes and under the per-grant limits. Host acceptance is Ticket 378."
+    },
+    {
+      "id": "INT-DAYVIEW-012",
+      "classification": "not_load_bearing",
+      "reason": "One write per removal, sent from an AI client's frame through MCP, outside the web app's routes and under the per-grant limits. Host acceptance is Ticket 378."
     }
   ]
 }

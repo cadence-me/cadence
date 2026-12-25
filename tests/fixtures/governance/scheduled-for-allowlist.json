@@ -101,7 +101,8 @@
     "packages/core/src/types/export.ts": 2,
     "packages/core/src/types/note-shortcut.ts": 2,
     "packages/core/src/types/timeline.ts": 5,
-    "packages/mcp-views/src/fixtures.ts": 1
+    "packages/mcp-views/src/fixtures.ts": 1,
+    "packages/mcp-views/src/mock-servers.ts": 2
   },
   "reasons": {
     "crates/cadence-local-store/src/sub_behavior.rs": "SQLite uses the planned time for a parent slot only when the latest move reverted or the Occurrence has never moved.",

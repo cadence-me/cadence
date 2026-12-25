@@ -263,6 +263,13 @@ Ticket 378's first VS Code and Gemini Developer Mode connections decide it.
 
 ## Frozen `show_day` contract
 
+> Ticket 437 (December 24, 2026) added to this contract and changed nothing in it: the
+> optional input `move_options_for`, and the output fields `day_note_revision`,
+> `move_options` and `opportunities`. The tool now opens `ui://cadence/day/v2.html`; v1
+> stays served. The schemas below stay as frozen, and `tests/mcp-apps-show-day.test.ts`
+> compares them with the served ones less those four names. Current rules:
+> `docs/MCP_CONTRACT.md`, "`show_day`".
+
 Tickets 376 and 377 build to this. A change needs a new note and a new resource URI if
 it breaks the view.
 

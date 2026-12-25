@@ -1,5 +1,5 @@
 /*
- * MCP Apps view styles (Tickets 377, 389, 434 to 436; D44). Every view loads this file.
+ * MCP Apps view styles (Tickets 377, 389, 434 to 437; D44). Every view loads this file.
  *
  * The outer shell stays host-aware: light/dark theme, outer background and safe-area insets
  * follow the host so the card sits naturally inside Claude, ChatGPT and VS Code. Inside the
@@ -519,6 +519,47 @@ textarea {
 .bar > div {
   height: 100%;
   background: var(--selected);
+}
+
+/* Day view v2: the day note's heading and its button share a line; the footer lists opportunities. */
+.day-note-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 8px;
+}
+
+.day-note-head .action:only-child {
+  padding-left: 0;
+}
+
+/* Four controls fit one line at 375px. */
+.actions:has([data-action="move"]) {
+  column-gap: 4px;
+}
+
+.time-choice {
+  font-variant-numeric: tabular-nums;
+}
+
+[data-opportunities] > .action {
+  padding-left: 0;
+}
+
+.opportunity-list {
+  list-style: none;
+  display: grid;
+  gap: 12px;
+}
+
+.opportunity-list li {
+  display: grid;
+  gap: 4px;
+}
+
+.opportunity-list .field input {
+  width: 130px;
 }
 
 /* Wider containers put a row's controls beside its text. Phone width is the base layout. */

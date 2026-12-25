@@ -1140,9 +1140,9 @@ old consent form. Expired, consumed, or invalid requests require a new client
 connection. A failed Disconnect remains visible with a reload/retry instruction.
 No hosted actions or live Google-provider acceptance follow from local tests.
 
-## Mark the day from an AI client (Ticket 377)
+## Mark the day from an AI client (Tickets 377 and 437)
 
-Behind `CADENCE_MCP_APPS`, off in production (D36).
+Behind `CADENCE_MCP_APPS`, off in production (D36, D44).
 
 1. In a connected AI client that draws MCP Apps views, ask to see today in Cadence.
 2. The client calls `show_day` and draws the Cadence day view in the conversation.
@@ -1155,6 +1155,11 @@ Behind `CADENCE_MCP_APPS`, off in production (D36).
    and click again.
 7. If the view says "Reconnect to allow changes", reconnect Cadence in the AI client with
    the permission to change Occurrences, then ask for the day again.
+8. Click Edit day note or Add day note, write, and click Save day note.
+9. Click Move on an Unresolved item to see up to three free times today, and click one.
+   Only today changes. Click Undo move to put the item back.
+10. Click "+ Add opportunity to today", then choose a time and click Add, or click Done now.
+    Click Remove on an added item to take it off the day.
 
 Earlier Unresolved items appear only as a count. Ask the AI client to show them, or open
 Needs decision in Cadence.

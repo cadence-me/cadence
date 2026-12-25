@@ -13,6 +13,13 @@ import type { TimelineOccurrenceView, TimelineOpportunityPoolItem, TimelineView 
 import { storedBehaviorWhere } from "./behavior-where";
 import { compareCodePoints, compareDisplayText } from "../text-order";
 
+/** The Behaviors that can be added to today now, by title. The Timeline and the MCP Day view share it. */
+export function listOpportunityPoolBehaviors<Behavior extends BehaviorGraphRecord>(behaviors: readonly Behavior[], now: Temporal.Instant): Behavior[] {
+  return behaviors.filter((behavior) => isBehaviorInOpportunityPool({
+    ...runFieldsFromStored(behavior), isOpportunity: behavior.is_opportunity === true,
+  }, now)).sort((left, right) => compareDisplayText(left.title, right.title) || compareCodePoints(left.id, right.id));
+}
+
 /**
  * Behaviors of Opportunity: today's pool for the Timeline's Opportunity Basket. Each
  * Behavior gets a default start from today's open items under the shared free-slot rule.
@@ -25,9 +32,7 @@ export function resolveOpportunityPool(input: Readonly<{
   now: Temporal.Instant;
   timezone: string;
 }>): TimelineOpportunityPoolItem[] {
-  const pool = input.behaviors.filter((behavior) => isBehaviorInOpportunityPool({
-    ...runFieldsFromStored(behavior), isOpportunity: behavior.is_opportunity === true,
-  }, input.now));
+  const pool = listOpportunityPoolBehaviors(input.behaviors, input.now);
   if (pool.length === 0) return [];
 
   const today = input.timeline.todayLocalDate;
@@ -50,7 +55,7 @@ export function resolveOpportunityPool(input: Readonly<{
       suggestedStart: { startsAt: slot.startsAt.toString(), localTime: slot.localTime, source: slot.source },
       lengthMinutes,
     };
-  }).sort((left, right) => compareDisplayText(left.title, right.title) || compareCodePoints(left.behaviorId, right.behaviorId));
+  });
 }
 
 /**

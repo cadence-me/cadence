@@ -1675,23 +1675,26 @@ What it shows, top to bottom:
 
 No streak appears anywhere. Bench: `/design-system?preview=mcp-adherence-view`.
 
-## Cadence day view in an AI client (Ticket 377)
+## Cadence day view in an AI client (Tickets 377 and 437)
 
 Updated in Ticket 389 with note-saved confirmation, the "Edit note" cue on rows with a
 saved note, and a 15-second tool-call timeout / read-only fallback for stalled or uncoded
 scope errors.
 
+This section describes what v1 and v2 share; "Day view v2" below lists what v2 adds.
+`show_day` opens v2. v1 stays served for a host that still holds the older descriptor.
+
 The "Cadence day" view is one HTML file that Cadence's MCP server serves at
-`ui://cadence/day/v1.html` and an AI client draws in a sandboxed frame (MCP Apps, D36).
+`ui://cadence/day/v2.html` (v1: `ui://cadence/day/v1.html`) and an AI client draws in a sandboxed frame (MCP Apps, D36).
 Source: `packages/mcp-views`. The server reads the built file from the generated module
-`lib/mcp/apps/day-view-html.ts`. It is behind `CADENCE_MCP_APPS`, off in production.
+`lib/mcp/apps/day-v2-view-html.ts` (v1: `day-view-html.ts`). It is behind `CADENCE_MCP_APPS`, off in production.
 Contract: `docs/qa/2026-11-26-mcp-apps-spike.md`, "Frozen `show_day` contract".
 
 What it shows, top to bottom:
 
 - "Today" with the date under it, or the date alone for another day. The date comes from
   the server's `local_date`.
-- The day note, read-only, under the label "Day note". Absent when there is none.
+- The day note under the label "Day note". Absent when there is none. v1 only shows it.
 - Needs decision as one line of text: "4 earlier items need a decision", "1 earlier item
   needs a decision", or "More than 100 earlier items need a decision" when the server says
   more exist. No line at zero. It never expands and has no control.
@@ -1745,15 +1748,36 @@ Rules the view keeps:
   and never the note's text.
 - Titles, notes and the day note are drawn as text. The view makes no network request,
   loads no file and stores nothing in the browser.
-- No Periods, tracked time, move controls, Calendar or travel data, and no day-note
-  editing (Ticket 382).
+- No Periods, tracked time (Ticket 382), Calendar or travel data.
 
 Layout: phone width first. Controls sit under the row's text. From 36rem of container
 width they sit beside it. Every control is at least 44px high and wide. Colors, type and
 radius follow the AI client's style variables and its light or dark theme, with Cadence's
 tokens as fallbacks (`DESIGN.md`, "Cadence day view").
 
-Bench: `/design-system?preview=mcp-day-view&state=normal|empty|read-only|conflict|rate-limit|rejected|stalled-read-only|connector|parent|opportunity|alongside|hostile|many-earlier|loading|unavailable&theme=light|dark&host=cadence|claude&layout=phone|desktop`.
+### Day view v2 (Ticket 437, D44)
+
+- **Day note.** "Edit day note", or "Add day note" when there is none, opens the note
+  editor in place, with Save day note and Cancel. It keeps every note rule above. A date
+  that never had a note has no revision to send, so the view reads the day again first and
+  treats a note that now exists as a conflict.
+- **Move.** An underlined "Move" follows Note on today's Unresolved items that have one
+  time. It is absent on a routine and its steps, a time range and a resolved item. It opens
+  a block under the row: "Move for today only (schedule stays 6:00 PM). Free in Cadence;
+  calendar events are not checked.", up to three free times as buttons, and "Undo move"
+  when the item was moved. The free times come from the server when the block opens and
+  again after each change. "No free time left today." when there are none. A moved row says
+  "Moved from 6:00 PM". One block is open at a time.
+- **Opportunities.** "+ Add opportunity to today" under the rows opens a list of the
+  running opportunities, each with a time field, Add and Done now. It is absent without
+  one, on another day and on a read-only grant. After an add the list closes and focus
+  returns to its button. An added item that is Unresolved and has no note has Remove.
+- **Refusals.** When a rule stops a move, an add or a removal, the view reads the day again
+  and shows "Not changed." with Cadence's reason. Nothing is sent again without a new click.
+
+Bench: `/design-system?preview=mcp-day-view` has every state below plus
+`controls|no-free-time|controls-read-only|controls-conflict`. v1 alone:
+`/design-system?preview=mcp-day-v1-view&state=normal|empty|read-only|conflict|rate-limit|rejected|stalled-read-only|connector|parent|opportunity|alongside|hostile|many-earlier|loading|unavailable&theme=light|dark&host=cadence|claude&layout=phone|desktop`.
 
 ## Daily Brief source choice (Ticket 306)
 

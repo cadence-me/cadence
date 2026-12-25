@@ -1,10 +1,12 @@
 // Stand-in Cadence servers for the bench page and the tests, one per view. Each holds
 // fixture days and applies writes to them with the real preconditions. Never shipped in a
 // view bundle.
+import moves from "../../core/src/notices/catalog/move-for-today.json";
+import opportunityWords from "../../core/src/notices/catalog/opportunity.json";
 import { formatClockTimeLabel } from "../../core/src/services/schedule";
 import { summarizeRecurrenceRule } from "../../core/src/services/behavior-values";
 import type { OccurrenceStatus } from "./contract";
-import { rollup, STATUS_LABEL, type FixtureAdherenceSet, type FixtureBehaviorPreview, type FixtureDay, type FixtureNeedsDecision, type FixtureOccurrence, type FixtureParentGroup, type FixtureProposal } from "./fixtures";
+import { addedOccurrence, rollup, STATUS_LABEL, zonedInstant, zonedLabel, type FixtureAdherenceSet, type FixtureBehaviorPreview, type FixtureDay, type FixtureNeedsDecision, type FixtureOccurrence, type FixtureParentGroup, type FixtureProposal } from "./fixtures";
 
 export type ToolAnswer = { isError?: boolean; structuredContent?: Record<string, unknown>; content: { type: "text"; text: string }[]; _meta?: Record<string, unknown> };
 type Handler = (args: Record<string, unknown>) => ToolAnswer;
@@ -83,7 +85,7 @@ function occurrenceStore(days: readonly StoredDay[]) {
   };
 
   return {
-    writes,
+    writes, find, touch,
     /** Changes one Occurrence's note as another device would, without telling the view. */
     changeNoteElsewhere(id: string, note: string) {
       const target = find(id);
@@ -100,12 +102,104 @@ function occurrenceStore(days: readonly StoredDay[]) {
 
 export type MockDayServer = MockServer & Readonly<{ day(): FixtureDay; changeNoteElsewhere(occurrenceId: string, note: string): void }>;
 
-/** `show_day` over one fixture day. */
+/** `show_day` over one fixture day. The v2 view reads more of the same day and has more writes. */
 export function createDayServer(fixture: FixtureDay): MockDayServer {
   const day = structuredClone(fixture);
-  const store = occurrenceStore([day]);
+  const { writes, changeNoteElsewhere, changeElsewhere } = occurrenceStore([day]);
   const showDay = () => answer(day);
-  return { ...store, open: showDay, reads: { show_day: showDay }, day: () => structuredClone(day) };
+  return { writes, changeNoteElsewhere, changeElsewhere, open: showDay, reads: { show_day: showDay }, day: () => structuredClone(day) };
+}
+
+export type MockDayV2Server = MockDayServer & Readonly<{
+  changeDayNoteElsewhere(note: string): void;
+  /** Someone else takes this time: a move to it is refused. */
+  takeTime(time: string): void;
+  /** Later `show_day` calls fail with this error code, until it is null again. */
+  failReads(code: string | null): void;
+}>;
+
+/** `show_day` with the free times, and the day note, move and opportunity writes. */
+export function createDayV2Server(fixture: FixtureDay, freeTimes: readonly string[] = ["12:30", "17:15", "19:00"]): MockDayV2Server {
+  const day = structuredClone(fixture);
+  const { find, touch, ...store } = occurrenceStore([day]);
+  const taken = new Set<string>();
+  let failure: string | null = null;
+  let revision = 1;
+  let added = 0;
+  const refuse = (message: string, extra: object) => answer({ outcome: "refused", refusal: { reason: "refused", message, alternatives: [] }, ...extra });
+  const saveDayNote = (note: string) => {
+    day.day_note = note.trim() === "" ? null : note;
+    day.day_note_revision = `r${(revision += 1)}-day`;
+  };
+  const showDay: Handler = (args) => {
+    if (failure) return errorAnswer(failure, failure === "rate_limited" ? { retry_after_seconds: 1 } : {});
+    const id = args.move_options_for as string | undefined;
+    const target = find(id);
+    const current = target && new Date(target.effective_start_at).toISOString();
+    const free = target?.status === "unresolved" ? freeTimes.filter((time) => !taken.has(time) && new Date(zonedInstant(time)).toISOString() !== current) : [];
+    return answer({ ...day, move_options: id ? { occurrence_id: id, start_times: free } : null });
+  };
+  return {
+    ...store, open: () => showDay({}), reads: { show_day: showDay },
+    writes: {
+      ...store.writes,
+      update_day_note(args) {
+        if (args.expected_revision !== undefined && args.expected_revision !== day.day_note_revision) return errorAnswer("conflict");
+        saveDayNote(String(args.note));
+        return answer({ local_date: args.local_date, changed: true });
+      },
+      move_occurrence_for_day(args) {
+        const target = find(args.occurrence_id);
+        if (!target) return errorAnswer("not_found");
+        if (args.expected_revision !== target.revision) return refuse(moves.notices["move.refused.revision-changed"].text, { occurrence: target, move: null });
+        if (taken.has(String(args.start_time))) return refuse(moves.notices["move.refused.slot-taken"].text, { occurrence: target, move: null });
+        const start = zonedInstant(String(args.start_time));
+        target.move = { planned_start_at: target.scheduled_for, start_at: start, end_at: start };
+        target.effective_start_at = start;
+        // As on the server, a moved item's label is its new time.
+        target.schedule = { ...target.schedule, label: formatClockTimeLabel(String(args.start_time)) };
+        touch(target);
+        return answer({ outcome: "moved", occurrence: target, move: {}, refusal: null });
+      },
+      revert_occurrence_move(args) {
+        const target = find(args.occurrence_id);
+        if (!target) return errorAnswer("not_found");
+        if (args.expected_revision !== target.revision) return refuse(moves.notices["move.refused.revision-changed"].text, { occurrence: target, move: null });
+        target.move = null;
+        target.effective_start_at = target.scheduled_for;
+        target.schedule = { ...target.schedule, label: zonedLabel(target.effective_start_at) };
+        touch(target);
+        return answer({ outcome: "undone", occurrence: target, move: {}, refusal: null });
+      },
+      add_opportunity_occurrence(args) {
+        const behavior = day.opportunities.behaviors.find((entry) => entry.behavior_id === args.behavior_id);
+        if (!behavior) return errorAnswer("not_found");
+        const time = args.mark_completed ? "09:00" : String(args.start_time);
+        const row = addedOccurrence((added += 1), behavior, zonedInstant(time), formatClockTimeLabel(time), args.mark_completed === true);
+        day.occurrences.push(row);
+        return answer({ outcome: args.mark_completed ? "logged" : "added", occurrence: row, refusal: null });
+      },
+      remove_opportunity_occurrence(args) {
+        const target = find(args.occurrence_id);
+        if (!target) return errorAnswer("not_found");
+        if (args.expected_revision !== target.revision) {
+          return refuse(opportunityWords.notices["opportunity.remove-refused.changed"].text.replace("{title}", target.behavior_title), { occurrence: target });
+        }
+        day.occurrences.splice(day.occurrences.indexOf(target), 1);
+        return answer({ outcome: "removed", occurrence: target, refusal: null });
+      },
+    },
+    changeElsewhere(name, args) {
+      if (name === "update_day_note") saveDayNote("Changed on another device.");
+      else if (name === "add_opportunity_occurrence") day.opportunities.behaviors = day.opportunities.behaviors.filter((entry) => entry.behavior_id !== args.behavior_id);
+      else if (name in store.writes) store.changeElsewhere(name, args);
+      else { const target = find(args.occurrence_id); if (target) touch(target); }
+    },
+    day: () => structuredClone(day),
+    changeDayNoteElsewhere: saveDayNote,
+    takeTime: (time) => { taken.add(time); },
+    failReads: (code) => { failure = code; },
+  };
 }
 
 export type MockNeedsDecisionServer = MockServer & Readonly<{

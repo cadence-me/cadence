@@ -24,15 +24,27 @@ export function rangeLabel(range: Readonly<{ start_local_date: string; end_local
   return `${full(from)} to ${!years && from.slice(0, 7) === to.slice(0, 7) ? format(to, { day: "numeric" }) : full(to)}`;
 }
 
+/** "5:15 PM" from the server's local time "17:15". */
+export function clockLabel(time: string): string {
+  return new Intl.DateTimeFormat(LOCALE, { hour: "numeric", minute: "2-digit", timeZone: "UTC" }).format(new Date(`2000-01-01T${time}:00Z`));
+}
+
 /**
  * The time a row shows. A moved Occurrence shows where it sits today, formatted from the
  * server's instant in the server's timezone. Otherwise the server's own label is used.
  */
 export function timeLabel(occurrence: DayOccurrence): string {
-  if (!occurrence.move) return occurrence.schedule.label;
+  return occurrence.move ? instantLabel(occurrence, occurrence.effective_start_at) : occurrence.schedule.label;
+}
+
+/** The time the schedule holds. A moved Occurrence's own label is its new time, so the planned instant is used. */
+export function plannedTimeLabel(occurrence: DayOccurrence): string {
+  return occurrence.move ? instantLabel(occurrence, occurrence.move.planned_start_at) : occurrence.schedule.label;
+}
+
+function instantLabel(occurrence: DayOccurrence, instant: string): string {
   try {
-    return new Intl.DateTimeFormat(LOCALE, { hour: "numeric", minute: "2-digit", timeZone: occurrence.timezone })
-      .format(new Date(occurrence.effective_start_at));
+    return new Intl.DateTimeFormat(LOCALE, { hour: "numeric", minute: "2-digit", timeZone: occurrence.timezone }).format(new Date(instant));
   } catch {
     return occurrence.schedule.label;
   }

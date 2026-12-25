@@ -38,6 +38,8 @@ export type ViewSource<Data> = Readonly<{
   reread(bridge: Bridge, data: Data | null): Promise<ToolResult>;
   /** Shown when a write was saved and the re-read failed. */
   reloadFailed: ViewNotice;
+  /** The notice for a write a rule refused, with the server's words. A view without such a write omits it. */
+  refused?(message: string): ViewNotice;
   /** The view after a saved write, when it shows the write's own result and needs no re-read. */
   afterSave?(data: Data, result: ToolResult): Data;
 }>;
@@ -85,6 +87,11 @@ export type Write = Readonly<{
   contextLine: string;
   /** Set when the write saves a note: the item that holds it, and whether it was cleared. */
   note?: Readonly<{ id: string; cleared: boolean }>;
+  /**
+   * Set when the write has no precondition to send. The writer reads the data again first,
+   * and refuses the write as a conflict when this returns false.
+   */
+  stillApplies?(data: unknown): boolean;
   /** A key the server named for this write. Without it the writer makes one per action. */
   key?: string;
 }>;
@@ -149,10 +156,18 @@ export function createWriter<Data>(source: ViewSource<Data>, newKey: () => strin
   };
 
   return async function performWrite(bridge, state, write) {
+    let cleared = clearedState(state);
+    const conflicted = (now: ViewState<Data>): ActionResult<Data> =>
+      ({ state: { ...now, notice: noticeAlert("day-view.conflict"), noteConflictFor: write.note?.id ?? null }, outcome: "conflict" });
+    if (write.stillApplies) {
+      const fresh = await readAgain(bridge, cleared);
+      if (!fresh) return { state: { ...cleared, notice: noticeAlert("day-view.not-saved") }, outcome: "not_saved" };
+      if (!write.stillApplies(fresh.data)) return conflicted(fresh);
+      cleared = fresh;
+    }
     const signature = JSON.stringify([write.tool, write.args]);
     const key = write.key ?? pendingKeys.get(signature) ?? newKey();
     pendingKeys.set(signature, key);
-    const cleared = clearedState(state);
 
     let result: ToolResult;
     try {
@@ -177,7 +192,14 @@ export function createWriter<Data>(source: ViewSource<Data>, newKey: () => strin
       if (error.code !== "conflict") return { state: { ...reread, notice: noticeAlert("day-view.not-saved") }, outcome: "not_saved", code: error.code };
       // Never send the write again without a new click. A refused note save keeps the
       // person's draft open beside the note that is saved now.
-      return { state: { ...reread, notice: noticeAlert("day-view.conflict"), noteConflictFor: write.note?.id ?? null }, outcome: "conflict" };
+      return conflicted(reread);
+    }
+    // A move or an opportunity a rule stops comes back as a normal result that says why. Nothing changed.
+    const refusal = result.structuredContent?.outcome === "refused" ? result.structuredContent.refusal as { message?: unknown } | null : null;
+    if (refusal && source.refused) {
+      const reread = (await readAgain(bridge, cleared)) ?? cleared;
+      const notice = typeof refusal.message === "string" ? source.refused(refusal.message) : noticeAlert("day-view.not-saved");
+      return { state: { ...reread, notice }, outcome: "not_saved" };
     }
 
     await bridge.updateModelContext(write.contextLine).catch(() => undefined);

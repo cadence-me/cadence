@@ -52,7 +52,7 @@ function occurrence(seed: Seed): FixtureOccurrence {
     scheduled_for: seed.at,
     effective_start_at: seed.movedTo ?? seed.at,
     move: seed.movedTo ? { planned_start_at: seed.at, start_at: seed.movedTo, end_at: seed.movedTo } : null,
-    schedule: { kind: "exact", preset: null, start_time: "07:30", end_time: null, label: seed.label },
+    schedule: { kind: "exact", preset: null, start_time: "07:30", end_time: null, label: seed.movedTo ? zonedLabel(seed.movedTo) : seed.label },
     status,
     status_label: STATUS_LABEL[status],
     needs_decision: date < TODAY && status === "unresolved",
@@ -95,6 +95,22 @@ export function rollup(parent: { n: number; title: string }, slotKey: string, la
   };
 }
 
+/** The instant of a local time on the fixture's today. New York is five hours behind UTC in November. */
+export function zonedInstant(time: string): string {
+  return new Date(Date.parse(`${TODAY}T${time}:00Z`) + 5 * 3_600_000).toISOString();
+}
+
+/** An instant as a time in the fixtures' timezone, "4:30 PM". */
+export function zonedLabel(instant: string): string {
+  return new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit", timeZone: TIMEZONE }).format(new Date(instant));
+}
+
+/** The row an added opportunity makes. Only the mock server calls it. */
+export function addedOccurrence(n: number, behavior: { behavior_id: string; title: string }, at: string, label: string, completed: boolean): FixtureOccurrence {
+  return { ...occurrence({ n: 900 + n, title: behavior.title, at, label, origin: "opportunity", addedBy: "mcp", status: completed ? "completed" : "unresolved" }),
+    behavior_id: behavior.behavior_id };
+}
+
 function day(parts: Partial<FixtureDay> & { occurrences: FixtureOccurrence[] }): FixtureDay {
   return {
     local_date: TODAY,
@@ -105,6 +121,9 @@ function day(parts: Partial<FixtureDay> & { occurrences: FixtureOccurrence[] }):
     parent_groups: [],
     needs_decision: { count: 0, truncated: false },
     freshness: { as_of: "2026-11-25T14:00:00Z", occurrences_generated_through: "2026-12-25" },
+    day_note_revision: parts.day_note ? "r1-day" : null,
+    move_options: null,
+    opportunities: { behaviors: [], truncated: false },
     ...parts,
   };
 }
@@ -129,6 +148,26 @@ export const FIXTURE_DAYS = {
       occurrence(READ),
     ],
   }),
+  /** Everything Ticket 437 added: a day note, a moved item, a routine, an added item and three opportunities. */
+  controls: () => {
+    const steps = [
+      occurrence({ n: 20, title: "Cleanser", at: "2026-11-25T12:00:00Z", label: "7:00 AM", status: "completed", parent: SKIN }),
+      occurrence({ n: 21, title: "Moisturizer", at: "2026-11-25T12:00:00Z", label: "7:00 AM", parent: SKIN }),
+    ];
+    return day({
+      day_note: "Flight home lands at 6. Keep the evening light.",
+      occurrences: [
+        ...steps, occurrence(VITAMINS),
+        occurrence({ n: 4, title: "Stretch", at: "2026-11-25T17:00:00Z", label: "12:00 PM", movedTo: "2026-11-25T20:30:00Z" }),
+        occurrence({ n: 31, title: "Water the plants", at: "2026-11-25T21:00:00Z", label: "4:00 PM", origin: "opportunity", addedBy: "user" }),
+        occurrence({ n: 5, title: "Strength", at: "2026-11-25T23:00:00Z", label: "6:00 PM" }),
+      ],
+      parent_groups: [rollup(SKIN, "2026-11-25T12:00:00Z", "7:00 AM", steps)],
+      opportunities: { behaviors: [
+        { behavior_id: uuid(800), title: "Call Mom" }, { behavior_id: uuid(801), title: "Mobility walk" }, { behavior_id: uuid(802), title: "Tidy the desk" },
+      ], truncated: false },
+    });
+  },
   empty: () => day({ occurrences: [] }),
   /** One earlier item: the singular count line. */
   oneEarlier: () => day({ needs_decision: { count: 1, truncated: false }, occurrences: [occurrence(WALK)] }),
@@ -171,6 +210,7 @@ export const FIXTURE_DAYS = {
   /** Markup, script and very long text in every field the person writes. */
   hostile: () => day({
     day_note: `${HOSTILE_NOTE}\n${LONG_WORD}`,
+    opportunities: { behaviors: [{ behavior_id: uuid(803), title: `<img src=x onerror=alert(1)> ${LONG_WORD}` }], truncated: true },
     occurrences: [
       occurrence({ n: 50, title: "<b>Bold</b> <script>alert(1)</script> title", at: "2026-11-25T12:30:00Z", label: "7:30 AM", note: HOSTILE_NOTE }),
       occurrence({ n: 51, title: `A very long Behavior title that keeps going so the row has to wrap on a phone ${LONG_WORD}`, at: "2026-11-25T13:00:00Z", label: "8:00 AM", note: `${LONG_WORD}\n\nSecond paragraph.\n- a line\n- another line` }),

@@ -1,5 +1,6 @@
 import { Temporal } from "@js-temporal/polyfill";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { readIntegrationDayTimeline } from "@/lib/services/integration-read.service";
 import { INTEGRATION_FORBIDDEN_OUTPUT_FIELD_FRAGMENTS, validateOperationOutput } from "@cadence/core/integration";
 import { readOperationHandlers, type ReadOperationName } from "@/lib/integrations/operations/read";
 import type { IntegrationContext } from "@/lib/integrations/request-context";
@@ -173,6 +174,19 @@ describe("integration read handlers", () => {
     ["2026-11-01T06:30:00Z", "2026-11-01", "01:30"],
   ])("uses account midnight and DST for %s", async (instant, today, time) => {
     expect(await readOperationHandlers.get_account_context({ ...context, now: new Date(instant) }, {})).toMatchObject({ ok: true, value: { today_local_date: today, local_time: time } });
+  });
+
+  it("reads the day note's revision and, for today only, the running opportunities by title (Ticket 437)", async () => {
+    const opportunity = (n: number, title: string, extra: object = {}) => behavior({ id: id(n), title, is_opportunity: true, ...extra } as Partial<BehaviorWithCategory>);
+    behaviors = [behavior(), opportunity(12, "Walk"), opportunity(13, "Call Mom"), opportunity(14, "Archived", { active: false }), opportunity(15, "Ended", { end_on: "2026-03-01" })];
+    const today = await readIntegrationDayTimeline(context);
+    expect(today.opportunities.map((row) => row.title)).toEqual(["Call Mom", "Walk"]);
+    expect(today.dayNoteRevision).toMatch(/^2026-/);
+    const earlier = await readIntegrationDayTimeline(context, "2026-03-07");
+    expect(earlier.opportunities).toEqual([]);
+    // A cleared note keeps its revision; a date with no row has none.
+    expect(earlier).toMatchObject({ dayNoteRevision: expect.any(String), days: [{ day_note: null }] });
+    expect((await readIntegrationDayTimeline(context, "2026-03-06")).dayNoteRevision).toBeNull();
   });
 
   it("derives Needs decision and retains today's decisions like the web Timeline", async () => {

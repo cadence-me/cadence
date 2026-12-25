@@ -1,5 +1,5 @@
 /**
- * MCP Apps trial (Ticket 376, D36; Tickets 434 to 436, D44): the flag and the fixed names. The
+ * MCP Apps trial (Ticket 376, D36; Tickets 434 to 437, D44): the flag and the fixed names. The
  * view tools and the view resources live in the transport layer, outside the contract registry.
  */
 
@@ -7,6 +7,8 @@ export const MCP_APPS_EXTENSION = "io.modelcontextprotocol/ui";
 export const MCP_APP_MIME_TYPE = "text/html;profile=mcp-app";
 /** A breaking view change gets a new URI (`docs/qa/2026-11-26-mcp-apps-spike.md`). */
 export const DAY_VIEW_URI = "ui://cadence/day/v1.html";
+/** The Day view `show_day` opens. v1 stays served for a host that still holds the older descriptor. */
+export const DAY_VIEW_V2_URI = "ui://cadence/day/v2.html";
 export const SHOW_DAY_TOOL_NAME = "show_day";
 export const NEEDS_DECISION_VIEW_URI = "ui://cadence/needs-decision/v1.html";
 export const SHOW_NEEDS_DECISION_TOOL_NAME = "show_needs_decision";
