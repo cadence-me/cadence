@@ -11,7 +11,7 @@ import { listOccurrenceStatusEventsByOccurrenceIds } from "@/lib/db/occurrenceSt
 import { listSourceMatchesForOccurrences } from "@/lib/db/sourceMatches.repo";
 import { connectorCompletionEnabled } from "@/lib/services/connector-completion.service";
 import { attachTimelineAlongside } from "@cadence/core/services/timeline-alongside";
-import { alongsideQuestionBehaviorIds, alongsideRowViews, readAlongsideBehaviorFacts } from "@/lib/services/alongside-view.service";
+import { alongsideOverlapWheres, alongsideQuestionBehaviorIds, alongsideRowViews, readAlongsideBehaviorFacts } from "@/lib/services/alongside-view.service";
 import { readPlanningPlaceCatalog } from "@/lib/services/planning-places.service";
 import type { PlanningPlaceCatalog } from "@cadence/core/resolvers/alongside.resolver";
 
@@ -274,7 +274,7 @@ async function getTimelineViewForUser(input: {
     readTimelineAlongside(supabase, userId, occurrenceRows, now, timezone),
   ]);
   return attachTimelineAlongside(attachTimelineSourceCountable(attachTimelineSourceEvidence(withNotes, evidence), countable), alongside.rows, alongside.questions,
-    alongside.places);
+    alongside.places, alongside.wheres);
 }
 
 /**
@@ -290,8 +290,8 @@ async function readTimelineAlongside(
   occurrences: readonly Occurrence[],
   now: Temporal.Instant,
   timezone: string,
-): Promise<Readonly<{ rows: ReturnType<typeof alongsideRowViews>; questions: ReadonlySet<string>; places: PlanningPlaceCatalog | null }>> {
-  const none = { rows: {}, questions: new Set<string>(), places: null };
+): Promise<Readonly<{ rows: ReturnType<typeof alongsideRowViews>; questions: ReadonlySet<string>; places: PlanningPlaceCatalog | null; wheres: ReturnType<typeof alongsideOverlapWheres> }>> {
+  const none = { rows: {}, questions: new Set<string>(), places: null, wheres: {} };
   if (occurrences.length === 0) return none;
   try {
     const [facts, places] = await Promise.all([readAlongsideBehaviorFacts(supabase, userId, {
@@ -299,7 +299,7 @@ async function readTimelineAlongside(
       localDate: now.toZonedDateTimeISO(timezone).toPlainDate().toString(),
     }), readPlanningPlaceCatalog(supabase, userId)]);
     // Ticket 360: the rows whose alongside question is open may ask after a Completed mark.
-    return { rows: alongsideRowViews(facts), questions: alongsideQuestionBehaviorIds(facts), places };
+    return { rows: alongsideRowViews(facts), questions: alongsideQuestionBehaviorIds(facts), places, wheres: alongsideOverlapWheres(facts) };
   } catch {
     return none;
   }

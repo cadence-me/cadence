@@ -23,7 +23,7 @@ import { departureStops, firstLocatedStopAhead } from "@cadence/core/services/de
 import type { DepartureModel, DepartureStop } from "@cadence/core/types/departure";
 import { DEPARTURE_REFRESH_LABEL, departureMarkerRailLines } from "@cadence/core/services/departure-phrases";
 import { nextTripCrowdsBehavior, resolveDayProgressLayout, resolveNextTripMarkInput } from "@cadence/core/resolvers/day-progress.resolver";
-import { resolveTimelineOccurrenceContext } from "@cadence/core/resolvers/timeline-context.resolver";
+import { resolveTimelineOccurrenceContext, type TimelineOverlapItem } from "@cadence/core/resolvers/timeline-context.resolver";
 import type { CalendarEventPlace } from "@cadence/core/resolvers/alongside.resolver";
 import type {
   BehaviorDurationEstimate,
@@ -356,6 +356,12 @@ export function DayProgressTimeline({
   const travelLabels = useMemo(() => new Map(departure.trips.length ? [...travelEvents.map((event) => [event.id, event.title || "Untitled event"] as const),
     ...timeline.daySections.flatMap((section) => section.occurrences.map((occurrence) => [occurrence.id, occurrence.title] as const))] : []),
   [departure.trips.length, travelEvents, timeline.daySections]);
+  // Ticket 365 (D2): the day's items for the same-place rule, only while some row is alongside.
+  const overlapItems = useMemo<ReadonlyMap<string, TimelineOverlapItem> | undefined>(() => {
+    const occurrences = timeline.daySections.flatMap((section) => section.occurrences);
+    return occurrences.some((occurrence) => occurrence.alongside)
+      ? new Map(occurrences.map((occurrence) => [occurrence.id, { alongside: occurrence.alongside, where: occurrence.overlapWhere }])) : undefined;
+  }, [timeline.daySections]);
   const travelAccountKey = travelStatus?.view?.accountId ?? travelAccountId;
   // Ticket 273: one action for each missing estimate. Corrections apply to this trip only, as INT-TRAVEL-003 does.
   const travelCorrection = context?.onTravelCorrection ?? (liveTravel.view ? (correction: TravelCorrection) => {
@@ -609,7 +615,7 @@ export function DayProgressTimeline({
         navigationPreference={context?.navigationPreference}
         timezone={timeline.timezone}
         onOpenExternal={onOpenExternal}
-        contexts={resolveContexts(section, events, fresh, now, context?.durationEstimates ?? timeline.durationEstimates, travel, travelLabels, timeline.timezone, departure, eventPlaces)}
+        contexts={resolveContexts(section, events, fresh, now, context?.durationEstimates ?? timeline.durationEstimates, travel, travelLabels, timeline.timezone, departure, eventPlaces, overlapItems)}
         nextTrip={nextTrip}
         shortcutsByBehavior={shortcutsByBehavior}
         dayNoteAction={dayNoteAction}
@@ -1065,6 +1071,7 @@ function resolveContexts(
   timezone?: string,
   departure?: DepartureModel,
   eventPlaces?: ReadonlyMap<string, CalendarEventPlace>,
+  items?: ReadonlyMap<string, TimelineOverlapItem>,
 ): ReadonlyMap<string, TimelineOccurrenceContext> {
   const instant = Temporal.Instant.from(now);
   return new Map(section.occurrences.map((occurrence) => [occurrence.id, resolveTimelineOccurrenceContext({
@@ -1082,6 +1089,8 @@ function resolveContexts(
     alongside: occurrence.alongside ?? null,
     // Ticket 384: only alongside rows read event places; an event without one is unknown.
     ...(occurrence.alongside && eventPlaces?.size ? { eventPlaces } : {}),
+    where: occurrence.overlapWhere,
+    items,
     // A timing mutation can arrive between minute ticks. Its timestamp is the
     // earliest instant at which the returned running state can be assessed.
     now: occurrence.timeTracking.runningStartedAt && Temporal.Instant.compare(Temporal.Instant.from(occurrence.timeTracking.runningStartedAt), instant) > 0

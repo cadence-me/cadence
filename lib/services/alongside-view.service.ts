@@ -22,6 +22,7 @@ import { DEFAULT_TIMEZONE } from "@/lib/types/recurrence";
 
 export {
   alongsideFormViews,
+  alongsideOverlapWheres,
   alongsideQuestionBehaviorIds,
   alongsideRowViews,
   alongsideWhereGuesses,

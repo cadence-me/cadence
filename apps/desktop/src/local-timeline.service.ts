@@ -10,7 +10,7 @@ import { attachTimelinePeriods } from "@cadence/core/resolvers/period.resolver";
 import { attachTimelineSourceEvidence, resolveTimelineSourceEvidence } from "@cadence/core/services/timeline-source-evidence";
 import { attachTimelineAlongside } from "@cadence/core/services/timeline-alongside";
 import {
-  alongsideFormViews, alongsideQuestionBehaviorIds, alongsideRowViews, buildAlongsideBehaviorFacts,
+  alongsideFormViews, alongsideOverlapWheres, alongsideQuestionBehaviorIds, alongsideRowViews, buildAlongsideBehaviorFacts,
 } from "@cadence/core/services/alongside-facts";
 import { EFFECTIVE_WHERE_EVIDENCE_PERIOD_DAYS, type EffectiveWhereLabel } from "@cadence/core/resolvers/effective-where.resolver";
 import { planningPlaceCatalog, type AlongsideFormView } from "@cadence/core/resolvers/alongside.resolver";
@@ -78,7 +78,7 @@ export async function loadLocalTimeline(futureDays = 7, now = Temporal.Now.insta
   const places = planningPlaceCatalog({ homeText: await readLocalHomeText(profileId),
     placeTexts: behaviors.filter((behavior) => behavior.where_kind === "place").map((behavior) => behavior.location_text ?? null) });
   return { profile, behaviors, categories, alongsideViews,
-    timeline: attachTimelineAlongside(timeline, alongsideRowViews(facts), alongsideQuestionBehaviorIds(facts), places) };
+    timeline: attachTimelineAlongside(timeline, alongsideRowViews(facts), alongsideQuestionBehaviorIds(facts), places, alongsideOverlapWheres(facts)) };
 }
 
 /** The local Home text, or null when it cannot be read (every event's place is then unknown unless saved). */

@@ -3,7 +3,7 @@ import type { BehaviorWhereKind } from "./behavior";
 import type { BehaviorDurationEstimate } from "./day-progress";
 import type { NoticeId } from "../notices";
 import type { ParentSlotRollup } from "./sub-behavior";
-import type { AlongsideRowView, PlanningPlaceCatalog } from "../resolvers/alongside.resolver";
+import type { AlongsideRowView, OverlapPlace, PlanningPlaceCatalog } from "../resolvers/alongside.resolver";
 import type { PeriodView } from "./period";
 
 export type TimelineStatus = "unresolved" | "completed" | "not_completed";
@@ -143,6 +143,11 @@ export type TimelineOccurrenceView = {
    * built without it (the Mac until Ticket 363) render as before.
    */
   alongside?: AlongsideRowView;
+  /**
+   * Ticket 365 (D2): the Behavior's effective Where on a row that is not alongside, set only
+   * when another row in the view is. The same-place rule reads it for overlap cues.
+   */
+  overlapWhere?: OverlapPlace;
   /**
    * Ticket 360 (D33): set only while `CADENCE_ALONGSIDE` is on and the Behavior's
    * alongside question is open (`alongsideQuestionOpen`). After a Completed mark the row

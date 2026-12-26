@@ -5,6 +5,7 @@ import {
   resolveAlongside,
   type AlongsideFormView,
   type AlongsideRowView,
+  type OverlapPlace,
 } from "../resolvers/alongside.resolver";
 import {
   isWhereGuess,
@@ -24,6 +25,8 @@ export type AlongsideBehaviorFacts = Readonly<{
   form: AlongsideFormView;
   /** Null unless the effective value is alongside. */
   row: AlongsideRowView | null;
+  /** The effective Where the same-place rule reads (kind and place key only). */
+  where: OverlapPlace;
   /** The current Where guess while Where is Not set; null otherwise. */
   whereGuess: WhereGuess | null;
   /** Ticket 360: `alongsideQuestionOpen`, so every surface asks under the same rule. */
@@ -59,6 +62,7 @@ export function buildAlongsideBehaviorFacts(input: Readonly<{
     return [behavior.id, {
       form: alongsideFormView({ setting, guess: alongsideGuess }),
       row: alongsideRowView(resolveAlongside({ setting, guess: alongsideGuess }), where),
+      where: { kind: where.kind, ...(where.placeKey ? { placeKey: where.placeKey } : {}) },
       whereGuess: candidate,
       questionOpen: alongsideQuestionOpen({ alongside: setting }, alongsideGuess),
     }] as const;
@@ -73,6 +77,11 @@ export function alongsideFormViews(facts: ReadonlyMap<string, AlongsideBehaviorF
 /** The Timeline row facts for alongside Behaviors only. Empty while the setting is off. */
 export function alongsideRowViews(facts: ReadonlyMap<string, AlongsideBehaviorFacts> | null): Readonly<Record<string, AlongsideRowView>> {
   return facts ? Object.fromEntries([...facts].flatMap(([id, value]) => value.row ? [[id, value.row] as const] : [])) : {};
+}
+
+/** Ticket 365 (D2): each Behavior's effective Where, for the overlap cues. Empty while the setting is off. */
+export function alongsideOverlapWheres(facts: ReadonlyMap<string, AlongsideBehaviorFacts> | null): Readonly<Record<string, OverlapPlace>> {
+  return facts ? Object.fromEntries([...facts].map(([id, value]) => [id, value.where])) : {};
 }
 
 /** Ticket 360: Behaviors whose alongside question is open. Empty while the setting is off. */
