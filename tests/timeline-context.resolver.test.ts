@@ -392,6 +392,12 @@ describe("resolveTimelineOccurrenceContext with an alongside item", () => {
       expect(context({ alongside: null }).overlapAssessment).toBe("possible");
     });
 
+    it("reads both alongside items' places from their row views", () => {
+      const cue = (where: typeof home | typeof gym) => context({ alongside: { where }, items: new Map([["reading", { alongside: { where: home } }]]) }).overlappingEventIds;
+      expect(cue(home)).toEqual([]);
+      expect(cue(gym)).toEqual(["reading"]);
+    });
+
     it("applies a Calendar commitment's coarse place", () => {
       const cue = (eventPlace: typeof home | typeof gym) => context({ ...base, alongside: { where: home }, eventPlaces: new Map([["meeting", eventPlace]]) }, [commitment("meeting")]).overlappingEventIds;
       expect(cue(home)).toEqual([]);
