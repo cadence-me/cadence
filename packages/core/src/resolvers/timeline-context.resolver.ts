@@ -358,9 +358,10 @@ export function resolveTimelineOccurrenceContext(input: Readonly<{
   }
   // Ticket 268: a trip after a late arrival occupies its whole unreliable span, as in the Daily Brief.
   // Ticket 365 (D2): a commitment is another item or event, not travel, so the same-place rule decides it.
+  const ownWhere = input.alongside ? input.alongside.where : input.where;
   const allowedCommitment = (ref: string) => {
     const item = input.items?.get(ref);
-    if (item?.alongside && alongsideMayOverlap(item.alongside, { kind: "item", where: input.where })) return true;
+    if (item?.alongside && alongsideMayOverlap(item.alongside, { kind: "item", where: ownWhere })) return true;
     if (!input.alongside) return false;
     return alongsideMayOverlap(input.alongside, eventIds.has(ref)
       ? { kind: "calendar", where: input.eventPlaces?.get(ref) }
