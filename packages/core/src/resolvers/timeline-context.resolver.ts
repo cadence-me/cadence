@@ -245,6 +245,9 @@ export function resolveBehaviorDurationSources(input: Readonly<{
   };
 }
 
+/** One Cadence item's side of the same-place rule: `alongside` is set only for an alongside item. */
+export type TimelineOverlapItem = Readonly<{ alongside?: Readonly<{ where?: OverlapPlace }> | null; where?: OverlapPlace }>;
+
 export function resolveTimelineOccurrenceContext(input: Readonly<{
   occurrenceId: string;
   occurrenceStatus?: "unresolved" | "completed" | "not_completed";
@@ -274,6 +277,13 @@ export function resolveTimelineOccurrenceContext(input: Readonly<{
    * alongside item's overlap with it is allowed and shows no cue.
    */
   eventPlaces?: ReadonlyMap<string, CalendarEventPlace> | null;
+  /** Ticket 365 (D2): this item's effective Where, for the same-place rule when only the other item is alongside. */
+  where?: OverlapPlace;
+  /**
+   * Ticket 365 (D2): the day's Cadence items by Occurrence id. Travel evidence lists them as
+   * commitments, so the same-place rule must see both sides. Real travel always counts.
+   */
+  items?: ReadonlyMap<string, TimelineOverlapItem> | null;
   now: Temporal.Instant;
 }>): TimelineOccurrenceContext {
   const scheduledFor = parseInstant(input.scheduledFor, "Occurrence scheduled_for");
@@ -347,7 +357,19 @@ export function resolveTimelineOccurrenceContext(input: Readonly<{
     if (overlaps) overlappingEventIds.push(event.id);
   }
   // Ticket 268: a trip after a late arrival occupies its whole unreliable span, as in the Daily Brief.
-  const travelSegments = input.travel ? [...input.travel.segments, ...(input.travel.legs ? travelUnreliableSegments({ legs: input.travel.legs }) : [])] : [];
+  // Ticket 365 (D2): a commitment is another item or event, not travel, so the same-place rule decides it.
+  const allowedCommitment = (ref: string) => {
+    const item = input.items?.get(ref);
+    if (item?.alongside && alongsideMayOverlap(item.alongside, { kind: "item", where: input.where })) return true;
+    if (!input.alongside) return false;
+    return alongsideMayOverlap(input.alongside, eventIds.has(ref)
+      ? { kind: "calendar", where: input.eventPlaces?.get(ref) }
+      : { kind: "item", where: item?.alongside ? item.alongside.where : item?.where });
+  };
+  const travelSegments = input.travel ? [
+    ...input.travel.segments.filter((segment) => segment.kind !== "commitment" || !segment.sourceRefs.every(allowedCommitment)),
+    ...(input.travel.legs ? travelUnreliableSegments({ legs: input.travel.legs }) : []),
+  ] : [];
   const travelCollision = input.travel && (input.occurrenceStatus === undefined || input.occurrenceStatus === "unresolved") ? resolveTravelCollisions(travelSegments, [{
     ref: input.occurrenceId, kind: "behavior", startAt: scheduledFor.toString(), endAt: estimatedEnd?.toString() ?? null,
   }])[0] : null;

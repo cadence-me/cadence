@@ -173,4 +173,14 @@ describe("attachTimelineAlongside", () => {
     expect(helmet).toMatchObject({ alongside: { source: "guess" }, alongsideQuestion: true });
     expect(gym).not.toHaveProperty("alongsideQuestion");
   });
+
+  // Ticket 365 (D2): the other item's Where rides along for the overlap cue's same-place rule.
+  it("puts the effective Where on other rows only while some row is alongside", () => {
+    const wheres = { helmet: { kind: "home" as const }, gym: { kind: "elsewhere" as const } };
+    const rows = (attached: unknown) => (attached as { daySections: Array<{ occurrences: Array<Record<string, unknown>> }> }).daySections[0]!.occurrences;
+    const [helmet, gym] = rows(attachTimelineAlongside(view, { helmet: { source: "person" } }, new Set(), null, wheres));
+    expect(helmet).not.toHaveProperty("overlapWhere");
+    expect(gym).toMatchObject({ overlapWhere: { kind: "elsewhere" } });
+    expect(attachTimelineAlongside(view, {}, new Set(), null, wheres)).toBe(view);
+  });
 });

@@ -681,6 +681,9 @@ the value is Cadence's guess. Its Possible overlap line and Calendar highlight s
 overlaps `alongsideMayOverlap` allows: a Calendar event at the same place, or whose place
 is unknown (Ticket 384). They show for an event at another known place: an item at Home
 during an event whose location is a saved place, or the reverse. Travel still shows.
+The same rule decides an overlap with another Cadence item that travel evidence lists,
+on both rows, when either item is alongside (Ticket 365, defect D2). Two items that are
+not alongside still cue each other there.
 There is no parallel-lane layout. Bench: `composite.occurrence-row`.
 
 Alongside question on a row (Ticket 360, D33; behind `CADENCE_ALONGSIDE`): right after a

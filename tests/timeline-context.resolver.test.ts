@@ -362,4 +362,46 @@ describe("resolveTimelineOccurrenceContext with an alongside item", () => {
     expect(context.overlapAssessment).toBe("possible");
     expect(context.travelOverlapLegIds).toEqual(["leg-1"]);
   });
+
+  // Ticket 365, defect D2: travel evidence lists the day's own items as commitments.
+  describe("with travel evidence that holds the day's items", () => {
+    const home = { kind: "home" as const };
+    const gym = { kind: "place" as const, placeKey: "g".repeat(43) };
+    const commitment = (ref: string) => ({ id: `commitment:${ref}`, kind: "commitment" as const, startAt: "2026-09-16T16:05:00Z", endAt: "2026-09-16T16:20:00Z", sourceRefs: [ref], legId: null });
+    const route = { id: "route:leg-1", kind: "route" as const, startAt: "2026-09-16T16:05:00Z", endAt: "2026-09-16T16:20:00Z", sourceRefs: ["dentist"], legId: "leg-1" };
+    type Input = Parameters<typeof resolveTimelineOccurrenceContext>[0];
+    const context = (input: Partial<Input>, segments: readonly unknown[] = [commitment("reading")]) => resolveTimelineOccurrenceContext({
+      ...base, events: [], travel: { segments, completeTrip: true } as unknown as NonNullable<Input["travel"]>, ...input });
+
+    it("drops an item overlap the same-place rule allows, on the alongside row", () => {
+      const allowed = context({ alongside: { where: home }, items: new Map([["reading", { where: home }]]) });
+      expect(allowed.overlappingEventIds).toEqual([]);
+      expect(allowed.overlapAssessment).toBe("none");
+      expect(context({ alongside: { where: home }, items: new Map([["reading", {}]]) }).overlappingEventIds).toEqual([]);
+    });
+
+    it("drops the same overlap on the other item's row", () => {
+      const input = { alongside: null, where: home, items: new Map([["reading", { alongside: { where: home } }]]) };
+      expect(context(input).overlappingEventIds).toEqual([]);
+    });
+
+    it("keeps the cue for items at different places and for two items that are not alongside", () => {
+      expect(context({ alongside: { where: home }, items: new Map([["reading", { where: gym }]]) }).overlappingEventIds).toEqual(["reading"]);
+      expect(context({ alongside: null, where: gym, items: new Map([["reading", { alongside: { where: home } }]]) }).overlappingEventIds).toEqual(["reading"]);
+      expect(context({ alongside: null, where: home, items: new Map([["reading", { where: home }]]) }).overlappingEventIds).toEqual(["reading"]);
+      expect(context({ alongside: null }).overlapAssessment).toBe("possible");
+    });
+
+    it("applies a Calendar commitment's coarse place", () => {
+      const cue = (eventPlace: typeof home | typeof gym) => context({ ...base, alongside: { where: home }, eventPlaces: new Map([["meeting", eventPlace]]) }, [commitment("meeting")]).overlappingEventIds;
+      expect(cue(home)).toEqual([]);
+      expect(cue(gym)).toEqual(["meeting"]);
+    });
+
+    it("still cues the trip when an allowed item overlaps too", () => {
+      const both = context({ alongside: { where: home }, items: new Map([["reading", { where: home }]]) }, [commitment("reading"), route]);
+      expect(both.overlappingEventIds).toEqual(["dentist"]);
+      expect(both.travelOverlapLegIds).toEqual(["leg-1"]);
+    });
+  });
 });
