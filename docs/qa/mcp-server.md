@@ -58,6 +58,19 @@ when the task needs them.
   claude-ai, anthropic-api and openai-api skipped with named reasons; `check` 0 of 8
   grants active. A fresh agent given only the skill repeated Tier 0 and Tier 1.
 
+### Alongside scenario — Ticket 365
+
+The Tier 1 scenario `alongside` runs the alongside field through a real client: create a
+Behavior with the setting unanswered, set `alongside` to true with `update_behavior`, read
+it with `get_behavior`, then archive it. It passes only when the database holds
+`alongside = true` for that Behavior (`alongsideAsConfirmed`), with exactly one
+`create_behavior` and one `update_behavior`. It needs a server with `CADENCE_ALONGSIDE` on.
+
+Tier 0 now reads every `list_behaviors` page. When Needs decision holds more than 100
+items, `get_timeline` refuses with `limit_exceeded` as the contract says; the suite then
+reads with `include_needs_decision: false` and records `needs-decision-over-limit`.
+Runs of December 25, 2026: `docs/qa/2026-12-25-alongside-release-acceptance.md`.
+
 ### Skill-rule scenarios — Ticket 291
 
 The Tier 1 scenarios `read-write`, `read-only` and `step-up` tell the model that

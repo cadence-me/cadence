@@ -208,8 +208,7 @@ columns stack; labels remain adjacent to their fields.
 
 ## Set whether a Behavior can be done alongside other things
 
-**Prerequisites:** A create or **Details and Settings** form is open on a server
-where alongside Behaviors are enabled.
+**Prerequisites:** A create or **Details and Settings** form is open.
 
 1. Open **Can be done alongside other things** and choose **Yes**, **No**, or
    **Not answered**.
@@ -229,7 +228,8 @@ during another Behavior at the same place (or at **Anywhere**), while still
 refusing overlaps with items at another known place or during travel. **No**
 keeps the Behavior in its own time slot. Saving an answer records a
 configuration-history revision, syncs across linked devices, and appears in
-exports when enabled. Model guesses are never exported.
+exports. Model guesses are never exported. You can also tell **Chat** to save
+the answer; it asks for your **Yes** first.
 
 **Recovery or undo:** Open **Details and Settings**, change **Can be done
 alongside other things** to **No** or **Not answered**, and choose **Save
