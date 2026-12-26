@@ -32,7 +32,7 @@ afterEach(() => { while (roots.length) rmSync(roots.pop(), { recursive: true, fo
 const fixtureOutput = (name) => parseFixture(readFileSync(resolve(import.meta.dirname, '..', FIXTURE_DIRECTORY, `${name}.json`), 'utf8'), registry.contractVersion).valid_outputs[0].value;
 
 /** In-memory Cadence: grants, token families, two accounts' data, per-grant rate limits. */
-function createFakeCadence({ readOnlyCanWrite = false, leakIntoNotFound = false, contractVersion = registry.contractVersion, reportsApps, listedTools = REGISTRY_TOOLS } = {}) {
+function createFakeCadence({ readOnlyCanWrite = false, leakIntoNotFound = false, contractVersion = registry.contractVersion, pagedBehaviors = false, needsDecisionOverLimit = false, reportsApps, listedTools = REGISTRY_TOOLS } = {}) {
   const grants = [];
   const access = new Map();
   const refresh = new Map();
@@ -98,10 +98,17 @@ function createFakeCadence({ readOnlyCanWrite = false, leakIntoNotFound = false,
     const slot = grant.slot;
     switch (name) {
       case 'get_account_context': return okResult({ account_ref: sha(`${slot}${grant.clientId}`).slice(0, 24), today_local_date: TODAY, granted_scopes: grant.scopes, contract_version: contractVersion });
-      case 'list_behaviors': return okResult({ behaviors: data.behaviors.filter((b) => b.slot === slot).map(view), next_cursor: null });
+      case 'list_behaviors': {
+        const rows = data.behaviors.filter((b) => b.slot === slot).map(view);
+        if (!pagedBehaviors) return okResult({ behaviors: rows, next_cursor: null });
+        // The created Behavior is only on the last page, as on a test account with more than one page.
+        return args.cursor ? okResult({ behaviors: rows, next_cursor: null }) : okResult({ behaviors: [], next_cursor: 'page-2' });
+      }
       case 'get_behavior': { const b = own(data.behaviors, slot, args.behavior_id); return b ? okResult({ behavior: view(b) }) : notFound(); }
       case 'list_categories': return okResult({ categories: [], next_cursor: null });
-      case 'get_timeline': return okResult({ days: [{ local_date: TODAY, occurrences: data.occurrences.filter((o) => o.slot === slot).map(occView) }] });
+      case 'get_timeline':
+        if (needsDecisionOverLimit && args.include_needs_decision !== false) return { isError: true, errorCode: 'limit_exceeded', structured: { error: { code: 'limit_exceeded' } } };
+        return okResult({ days: [{ local_date: TODAY, occurrences: data.occurrences.filter((o) => o.slot === slot).map(occView) }] });
       case 'list_occurrences': return okResult({ occurrences: data.occurrences.filter((o) => o.slot === slot && (!args.behavior_ids || args.behavior_ids.includes(o.behavior_id))).map(occView) });
       case 'get_occurrence': { const o = own(data.occurrences, slot, args.occurrence_id); return o ? okResult({ occurrence: occView(o) }) : notFound(); }
       case 'list_day_notes': return okResult({ timezone: 'America/New_York', day_notes: [] });
@@ -250,6 +257,16 @@ describe('Ticket 249 protocol acceptance suite', () => {
     const published = registry.contractVersion === ALONGSIDE_CONTRACT_VERSION
       ? await runFake({ fake: createFakeCadence({ contractVersion: '0.0.0' }) }) : await defaultRun();
     expect(published.checks.some((c) => c.check === `alongside-absent-before-${ALONGSIDE_CONTRACT_VERSION}` && c.ok)).toBe(true);
+  });
+
+  it('reads every list_behaviors page and follows the Needs decision limit (Ticket 365)', async () => {
+    const { ok, checks } = await runFake({ fake: createFakeCadence({ pagedBehaviors: true, needsDecisionOverLimit: true }) });
+    expect(failed(checks)).toEqual([]);
+    expect(ok).toBe(true);
+    for (const name of ['create-retry-single-behavior', 'list-has-behavior', 'list_behaviors-page-2', 'timeline-has-occurrence']) {
+      expect(checks.some((c) => c.check === name && c.ok)).toBe(true);
+    }
+    expect(checks.find((c) => c.check === 'get_timeline')?.detail).toBe('needs-decision-over-limit');
   });
 
   it('expects the transport tools only when the server reports MCP Apps (Ticket 376)', async () => {

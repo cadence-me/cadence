@@ -17987,7 +17987,7 @@
           "evidence": [
             "tests/alongside-question.dom.test.tsx"
           ],
-          "reason": "Behind CADENCE_ALONGSIDE, off in production until Ticket 365's acceptance passes."
+          "reason": "Behind CADENCE_ALONGSIDE, on in Production since November 28, 2026."
         },
         "desktop": {
           "applicability": "applicable",
@@ -18510,7 +18510,7 @@
             "tests/alongside-question.dom.test.tsx",
             "tests/daily-brief.service.test.ts"
           ],
-          "reason": "Behind CADENCE_ALONGSIDE, off in production until Ticket 365's acceptance passes."
+          "reason": "Behind CADENCE_ALONGSIDE, on in Production since November 28, 2026."
         },
         "desktop": {
           "applicability": "applicable",
@@ -20074,7 +20074,7 @@
             "tests/alongside.resolver.test.ts",
             "tests/alongside-view.service.test.ts"
           ],
-          "reason": "Behind CADENCE_ALONGSIDE, off in production until Ticket 365's acceptance passes."
+          "reason": "Behind CADENCE_ALONGSIDE, on in Production since November 28, 2026."
         },
         "desktop": {
           "applicability": "applicable",
@@ -20167,7 +20167,7 @@
             "tests/alongside.resolver.test.ts",
             "tests/alongside-view.service.test.ts"
           ],
-          "reason": "Behind CADENCE_ALONGSIDE, off in production until Ticket 365's acceptance passes."
+          "reason": "Behind CADENCE_ALONGSIDE, on in Production since November 28, 2026."
         },
         "desktop": {
           "applicability": "applicable",

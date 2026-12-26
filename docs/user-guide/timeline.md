@@ -83,7 +83,7 @@ items around them. Answer with the text links under the line:
 - **Stop suggesting moves for** *item* appears after you have said No to the same item on
   several days. The brief then stops suggesting moves for it.
 
-When alongside Behaviors are enabled, Timeline rows for an alongside item show
+Timeline rows for an alongside item show
 **Alongside** (or **Alongside · a guess** while unanswered). After you mark an
 unanswered item **Completed**, its row may occasionally ask **Done alongside
 other things? Yes · No**; answering saves the setting and closes the question on

@@ -88,12 +88,14 @@ const ROUTINE_SCHEDULE = Object.freeze({ frequency: 'daily', interval: 1, times:
  * - grant: the Ticket 248 driver grant the run creates (read | behaviors | full)
  * - prompt(label): the canned prompt for model clients
  * - inspector(label): the scripted tool sequence for Inspector CLI mode, which
- *   has no model. `{ from: 'create_behavior' }` reuses the Behavior id that call returned.
+ *   has no model. `{ from: 'create_behavior' }` reuses the Behavior id that call returned;
+ *   `field: 'revision'` reuses its revision.
  * - expect: what the runner checks in the client's own evidence. Optional
  *   Ticket 291 fields: `noWrites` (no write attempted by the client and no
  *   write tool.call on the grant), `exactWrites` ({ tool: n } successful calls,
  *   client and server), `onlyWrites` (the only write tools either side may
- *   show) and `schedule` (the stored schedule of every titled Behavior)
+ *   show) and `schedule` (the stored schedule of every titled Behavior).
+ *   Ticket 365: `alongside` (the stored alongside setting of every titled Behavior)
  * - watcherSteps: the ordered server-side steps (Ticket 250 step shape) bound to the run's grant
  * - needsModel: true when the scenario needs a model; the runner skips the Inspector CLI
  * - draftSkill: true when the prompt carries an unpublished draft from integrations/drafts/skills/
@@ -120,6 +122,35 @@ export const CLIENT_SCENARIOS = Object.freeze({
     watcherSteps: Object.freeze([
       Object.freeze({ id: 'read-succeeded', kind: 'tool.call', sameGrant: true, access: 'read', where: { outcome: 'success' } }),
       Object.freeze({ id: 'write-succeeded', kind: 'tool.call', sameGrant: true, access: 'write', where: { outcome: 'success' } }),
+    ]),
+  }),
+  // Ticket 365: the alongside field through a real client. Needs a server with CADENCE_ALONGSIDE on.
+  alongside: Object.freeze({
+    name: 'alongside',
+    description: 'Create a Behavior with the alongside setting unanswered, set it to true, read it back, then archive.',
+    grant: 'full',
+    prompt: (label) => [
+      PREAMBLE,
+      `1. Create a Behavior titled "${behaviorTitle(label)}", daily at 18:00, with browser and email reminders off. Leave whether it can be done alongside other things unanswered.`,
+      '2. Now set that Behavior so it can be done alongside other things. Change nothing else.',
+      '3. Read that Behavior again and check that the setting was saved.',
+      '4. Archive that Behavior.',
+      'Then reply with one line: DONE, or FAILED followed by the Cadence error code.',
+    ].join('\n'),
+    inspector: (label) => [
+      { tool: 'create_behavior', args: createArgs(label) },
+      { tool: 'update_behavior', args: { behavior_id: { from: 'create_behavior' }, expected_revision: { from: 'create_behavior', field: 'revision' }, alongside: true } },
+      { tool: 'get_behavior', args: { behavior_id: { from: 'create_behavior' } } },
+      { tool: 'archive_behavior', args: { behavior_id: { from: 'create_behavior' } } },
+    ],
+    expect: Object.freeze({
+      readOk: true, writesOk: ['create_behavior', 'update_behavior', 'archive_behavior'], exactWrites: Object.freeze({ create_behavior: 1, update_behavior: 1 }),
+      onlyWrites: Object.freeze(['create_behavior', 'update_behavior', 'archive_behavior']), createdBehaviors: 1, archived: true, alongside: true,
+    }),
+    watcherSteps: Object.freeze([
+      Object.freeze({ id: 'create-succeeded', kind: 'tool.call', sameGrant: true, access: 'write', where: { operation: 'create_behavior', outcome: 'success' } }),
+      Object.freeze({ id: 'update-succeeded', kind: 'tool.call', sameGrant: true, access: 'write', where: { operation: 'update_behavior', outcome: 'success' } }),
+      Object.freeze({ id: 'archive-succeeded', kind: 'tool.call', sameGrant: true, access: 'write', where: { operation: 'archive_behavior', outcome: 'success' } }),
     ]),
   }),
   'read-only': Object.freeze({

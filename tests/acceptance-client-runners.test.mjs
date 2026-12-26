@@ -522,6 +522,57 @@ describe('CLI', () => {
 // Ticket 291: skill scenarios
 // ---------------------------------------------------------------------------
 
+describe('alongside scenario (Ticket 365)', () => {
+  const scenario = CLIENT_SCENARIOS.alongside;
+  const ev = (operation) => ({ kind: 'tool.call', operation, outcome: 'success' });
+  const calls = [ok('create_behavior', id(7)), ok('update_behavior', id(7)), ok('get_behavior', id(7)), ok('archive_behavior', id(7))];
+  const verdict = (toolCalls, behaviors) => evaluate({
+    expect: scenario.expect, evidence: { toolCount: 16, toolCalls, foreignToolCallCount: 0 }, watcher: { satisfied: true, steps: [] },
+    calls: compareCalls(toolCalls, toolCalls.map((c) => ev(c.tool))), behaviors, serverWrites: serverWriteSummary(toolCalls.map((c) => ev(c.tool))),
+  });
+  const stored = { count: 1, archivedCount: 1, behaviorIds: [id(7)], alongsideMatchCount: 1 };
+
+  it('passes only when the database holds the setting', () => {
+    expect(verdict(calls, stored)).toMatchObject({ outcome: 'pass', checks: { alongsideAsConfirmed: true, writeCountsExact: true } });
+    expect(verdict(calls, { ...stored, alongsideMatchCount: 0 }).failedChecks).toEqual(['alongsideAsConfirmed']);
+    // Setting it at creation is not the edit the scenario asks for.
+    expect(verdict(calls.filter((c) => c.tool !== 'update_behavior'), stored).failedChecks).toEqual(['writesSucceeded', 'writeCountsExact']);
+  });
+
+  it('other scenarios do not check the setting', () => {
+    expect(evaluate({ expect: CLIENT_SCENARIOS['read-write'].expect, evidence: { toolCount: 16, toolCalls: [], foreignToolCallCount: 0 }, watcher: null, calls: null,
+      behaviors: { count: 1, archivedCount: 1, behaviorIds: [] } }).checks.alongsideAsConfirmed).toBeNull();
+  });
+
+  it('Inspector: the created id and revision feed the update', async () => {
+    const calls = [];
+    const run = async (file, args) => {
+      calls.push(args);
+      const body = { behavior: { id: id(7), revision: 'rev-1' } };
+      return { code: 0, stdout: args.includes('tools/list') ? json('inspector-outputs.json').toolsList : JSON.stringify({ result: { structuredContent: body, content: [{ type: 'text', text: 'ok' }] } }), stderr: '', stderrBytes: 0 };
+    };
+    const adapters = createAdapters({ issuer: 'https://127.0.0.1:4450', env: {}, claudeAuth: 'auto', openaiModel: 'x', run, inspectorCli: () => '/fake/inspector.js' });
+    const e = await adapters.inspector({ token: new Secret(SECRET), scenario, label: 'abc123-insp-1' });
+    expect(e.toolCalls.map((c) => [c.tool, c.ok])).toEqual([['create_behavior', true], ['update_behavior', true], ['get_behavior', true], ['archive_behavior', true]]);
+    const update = calls.find((args) => args.includes('update_behavior'));
+    expect(JSON.parse(update[update.indexOf('--tool-args-json') + 1])).toEqual({ behavior_id: id(7), expected_revision: 'rev-1', alongside: true });
+  });
+
+  it('the state readers add the setting only when asked', async () => {
+    const paths = [];
+    const read = restBehaviorState({ slotOf: () => 'A', rest: async (slot, method, path) => { paths.push(path); return { status: 200, json: [{ id: id(7), archived_at: 'x', created_at: 'y', alongside: true }] }; } });
+    expect(await read({ userId: id(9), title: 'Review practice abc123-cc-1', withAlongside: true })).toEqual([{ id: id(7), archived: true, created_at: 'y', alongside: true }]);
+    expect(await read({ userId: id(9), title: 'Review practice abc123-cc-1' })).toEqual([{ id: id(7), archived: true, created_at: 'y' }]);
+    expect(paths.map((path) => path.includes(',alongside'))).toEqual([true, false]);
+    const sqls = [];
+    const local = localBehaviorState({ dbUrl: 'postgresql://postgres:postgres@127.0.0.1:56532/postgres',
+      execFileImpl: (file, args, opts, callback) => ({ stdin: { end: (sql) => { sqls.push(sql); callback(null, '[]\n'); } } }) });
+    await local({ userId: id(9), title: 'Review practice abc123-cc-1', withAlongside: true });
+    await local({ userId: id(9), title: 'Review practice abc123-cc-1' });
+    expect(sqls.map((sql) => sql.includes("'alongside', alongside"))).toEqual([true, false]);
+  });
+});
+
 describe('skill scenarios (Ticket 291)', () => {
   const SKILL = (name) => CLIENT_SCENARIOS[name];
   const SKIP_REASON = 'not applicable: the Inspector CLI has no model to follow a published skill';

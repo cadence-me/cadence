@@ -374,7 +374,8 @@ export function parseInspectorResult(stdout, { method, stderr = '' }) {
   if (method === 'tools/list') return { parsed: true, toolCount: Array.isArray(body.tools) ? body.tools.length : null, error: Boolean(body.error) };
   if (body.error && !body.content && !body.structuredContent) return envelopeError(body.error);
   const outcome = toolOutcome({ isError: body.isError, structured: body.structuredContent ?? null, content: body.content });
-  return { parsed: true, ...outcome };
+  const revision = body.structuredContent?.behavior?.revision;
+  return { parsed: true, ...outcome, ...(typeof revision === 'string' ? { behaviorRevision: revision } : {}) };
 }
 
 // ---------------------------------------------------------------------------

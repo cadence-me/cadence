@@ -251,7 +251,8 @@ node $S down --name $N
   and its full event timeline stays in the run's `events.jsonl`.
 - **Tier 1 pass:** `tier1 <id>: PASS`. claude-code and inspector must pass;
   claude-ai, anthropic-api and openai-api skip with a named reason (they need a
-  public server or keys). Run `--scenario step-up` too when a change touches scopes.
+  public server or keys). Run `--scenario step-up` too when a change touches scopes, and `--scenario alongside`
+  (Ticket 365) when a change touches the alongside field.
   Run the skill scenarios (Ticket 291: `skill-check-in-unconfirmed`,
   `skill-routine-unconfirmed`, `skill-routine-confirmed`; `docs/qa/mcp-server.md`,
   "Skill-rule scenarios") when a published skill in `integrations/skills/` changes.

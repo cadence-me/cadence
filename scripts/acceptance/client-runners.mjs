@@ -3,7 +3,7 @@
 //   npm run mcp:accept:clients -- --client <name>[,<name>]|all --account A|B --scenario <name> --target local|production [options]
 //
 // Clients: claude-code, claude-ai, anthropic-api, openai-api, inspector (see clients.mjs).
-// Scenarios: read-write, read-only, step-up, and the Ticket 291 skill scenarios
+// Scenarios: read-write, read-only, step-up, alongside (Ticket 365), and the Ticket 291 skill scenarios
 // skill-check-in-unconfirmed, skill-routine-unconfirmed, skill-routine-confirmed
 // and Ticket 380's skill-check-in-view-unconfirmed, which carries an unpublished
 // skill draft (see client-prompts.mjs). The Inspector CLI has no model and skips the skill scenarios.
@@ -211,6 +211,8 @@ export function evaluate({ expect, evidence, watcher, calls, behaviors, serverWr
       ? writeAttempts.every((c) => expect.onlyWrites.includes(c.tool)) && (!serverWrites || serverWrites.tools.every((tool) => expect.onlyWrites.includes(tool)))
       : null,
     scheduleAsConfirmed: expect.schedule && behaviors ? behaviors.count > 0 && behaviors.scheduleMatchCount === behaviors.count : null,
+    // Ticket 365: the setting the database holds, not the one the client reported.
+    alongsideAsConfirmed: typeof expect.alongside === 'boolean' && behaviors ? behaviors.count > 0 && behaviors.alongsideMatchCount === behaviors.count : null,
   };
   const failed = Object.entries(checks).filter(([, v]) => v === false).map(([k]) => k);
   return { outcome: failed.length ? 'fail' : 'pass', checks, failedChecks: failed };
@@ -255,6 +257,9 @@ from public.behaviors where user_id = :'uid'::uuid and title = :'title';
 rollback;
 `;
 
+// Ticket 365: the same rows plus the stored alongside setting.
+const BEHAVIOR_ALONGSIDE_SQL = BEHAVIOR_SQL.replace("'created_at', created_at)", "'created_at', created_at, 'alongside', alongside)");
+
 // Ticket 291: the same rows plus each Behavior's schedules and their time entries.
 const BEHAVIOR_SCHEDULE_SQL = `
 begin transaction read only;
@@ -272,14 +277,14 @@ rollback;
 /** Local final state: Behaviors with the scenario's exact title, read in a read-only transaction. */
 export function localBehaviorState({ dbUrl, execFileImpl = execFile }) {
   const url = assertLocalDbUrl(dbUrl);
-  return ({ userId, title, withSchedules = false }) => new Promise((resolve, reject) => {
+  return ({ userId, title, withSchedules = false, withAlongside = false }) => new Promise((resolve, reject) => {
     const child = execFileImpl('psql', ['-X', '-qAt', '-v', 'ON_ERROR_STOP=1', '-v', `uid=${userId}`, '-v', `title=${title}`, url], {
       encoding: 'utf8', timeout: 10_000, env: { ...process.env, PGOPTIONS: '-c default_transaction_read_only=on', PGCONNECT_TIMEOUT: '5' },
     }, (error, stdout) => {
       if (error) return reject(new RunnerStop('db-unreadable'));
       try { resolve(JSON.parse(String(stdout).split('\n').find((l) => l.trim().startsWith('[')))); } catch { reject(new RunnerStop('db-unreadable')); }
     });
-    child.stdin?.end(withSchedules ? BEHAVIOR_SCHEDULE_SQL : BEHAVIOR_SQL);
+    child.stdin?.end(withSchedules ? BEHAVIOR_SCHEDULE_SQL : withAlongside ? BEHAVIOR_ALONGSIDE_SQL : BEHAVIOR_SQL);
   });
 }
 
@@ -287,11 +292,11 @@ const BEHAVIOR_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]
 
 /** Production final state through the account's own session (RLS), the same read path as the watcher. */
 export function restBehaviorState({ rest, slotOf }) {
-  return async ({ userId, title, withSchedules = false }) => {
+  return async ({ userId, title, withSchedules = false, withAlongside = false }) => {
     const slot = slotOf(userId);
-    const r = await rest(slot, 'GET', `/rest/v1/behaviors?user_id=eq.${userId}&title=eq.${encodeURIComponent(title)}&select=id,archived_at,created_at&order=created_at`);
+    const r = await rest(slot, 'GET', `/rest/v1/behaviors?user_id=eq.${userId}&title=eq.${encodeURIComponent(title)}&select=id,archived_at,created_at${withAlongside ? ',alongside' : ''}&order=created_at`);
     if (!r || r.status !== 200 || !Array.isArray(r.json)) throw new RunnerStop('behaviors-unreadable');
-    const rows = r.json.map((b) => ({ id: b.id, archived: b.archived_at !== null, created_at: b.created_at }));
+    const rows = r.json.map((b) => ({ id: b.id, archived: b.archived_at !== null, created_at: b.created_at, ...(withAlongside ? { alongside: b.alongside } : {}) }));
     if (!withSchedules || !rows.length) return rows;
     // Ticket 291: two plain table reads instead of an embedded select, because
     // both tables have more than one foreign key to behaviors.
@@ -313,10 +318,11 @@ export function restBehaviorState({ rest, slotOf }) {
 }
 
 /** Counts and IDs only. With an expected schedule it also counts the Behaviors whose stored schedule matches. */
-const summarizeBehaviors = (rows, schedule = null) => ({
+const summarizeBehaviors = (rows, schedule = null, alongside = null) => ({
   count: rows.length, archivedCount: rows.filter((r) => r.archived).length,
   behaviorIds: rows.map((r) => String(r.id).toLowerCase()).filter((id) => /^[0-9a-f-]{36}$/.test(id)),
   ...(schedule ? { scheduleMatchCount: rows.filter((r) => scheduleMatches(r.schedules, schedule)).length } : {}),
+  ...(alongside !== null ? { alongsideMatchCount: rows.filter((r) => r.alongside === alongside).length } : {}),
 });
 
 // ---------------------------------------------------------------------------
@@ -386,7 +392,8 @@ export async function runOneClient(client, { h, run, runId, slot, scenario, atte
     const calls = compareCalls(evidence.toolCalls ?? [], serverEvents);
     const serverWrites = serverWriteSummary(serverEvents);
     const schedule = scenario.expect.schedule ?? null;
-    const behaviors = summarizeBehaviors(await h.behaviors({ userId, title, ...(schedule ? { withSchedules: true } : {}) }), schedule);
+    const alongside = scenario.expect.alongside ?? null;
+    const behaviors = summarizeBehaviors(await h.behaviors({ userId, title, ...(schedule ? { withSchedules: true } : {}), ...(alongside !== null ? { withAlongside: true } : {}) }), schedule, alongside);
     for (const [index, behaviorId] of behaviors.behaviorIds.entries()) {
       checkpoint('creation', { label: `${label}-b${index + 1}`, slot, behaviorId, grantId });
     }
@@ -442,11 +449,11 @@ export function createAdapters({ issuer, env, caFile, claudeAuth, openaiModel, c
       const toolCalls = [];
       const created = new Map();
       for (const step of scenario.inspector(label)) {
-        const args = Object.fromEntries(Object.entries(step.args).map(([k, v]) => [k, v && typeof v === 'object' && v.from ? created.get(v.from) ?? null : v]));
+        const args = Object.fromEntries(Object.entries(step.args).map(([k, v]) => [k, v && typeof v === 'object' && v.from ? created.get(v.from)?.[v.field ?? 'id'] ?? null : v]));
         if (Object.values(args).some((v) => v === null)) { toolCalls.push({ tool: step.tool, ok: false, errorCode: 'missing-input' }); continue; }
         const r = await call('tools/call', step.tool, args);
         if (!r.parsed) { toolCalls.push({ tool: step.tool, ok: false, errorCode: `unparsed-exit-${r.exitCode}` }); continue; }
-        if (r.behaviorId) created.set(step.tool, r.behaviorId);
+        if (r.behaviorId) created.set(step.tool, { id: r.behaviorId, revision: r.behaviorRevision ?? null });
         toolCalls.push({ tool: step.tool, ok: r.ok, errorCode: r.errorCode, ...(r.behaviorId ? { behaviorId: r.behaviorId } : {}) });
       }
       return { toolCount: listed.toolCount ?? null, toolCalls, foreignToolCallCount: 0, listExitCode: listed.exitCode, listErrorCode: listed.errorCode ?? null };

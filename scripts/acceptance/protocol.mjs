@@ -233,6 +233,38 @@ export async function runProtocolSuite({
     return result.ok ? result.structured : null;
   };
 
+  /**
+   * Ticket 365: every Behavior across `list_behaviors` pages. The test accounts hold more
+   * Behaviors than one page, so a check on page 1 alone fails without a server fault.
+   */
+  const listAllBehaviors = async (session, check, args, id) => {
+    const rows = [];
+    let cursor = null;
+    for (let pageNumber = 1; pageNumber <= 40; pageNumber += 1) {
+      const list = await expectOk(session, check, 'list_behaviors', { ...args, ...(cursor ? { cursor } : {}) }, pageNumber === 1 ? id : `${id}-page-${pageNumber}`);
+      if (!list) return null;
+      rows.push(...(list.behaviors ?? []));
+      cursor = list.next_cursor ?? null;
+      if (!cursor) return rows;
+    }
+    check(`${id}-pages-end`, false);
+    return null;
+  };
+
+  /**
+   * Ticket 365: today's Timeline. The contract refuses it with `limit_exceeded` while Needs
+   * decision holds more than 100 items, and says to leave that section out. A test account's
+   * backlog can pass that limit, so follow the instruction and record that it applied.
+   */
+  const readToday = async (session, check) => {
+    const args = { start_local_date: today, days: 1 };
+    const first = await session.call('get_timeline', args);
+    const overLimit = !first.ok && first.errorCode === 'limit_exceeded';
+    const result = overLimit ? await session.call('get_timeline', { ...args, include_needs_decision: false }) : first;
+    check('get_timeline', result.ok && result.structured !== null, result.ok ? (overLimit ? 'needs-decision-over-limit' : null) : result.errorCode);
+    return result.ok ? result.structured : null;
+  };
+
   // preflight: discovery, an unauthenticated request, and one DCR client for the run.
   const pre = await scenario('preflight', async ({ check }) => {
     const meta = await protocol.metadata();
@@ -268,8 +300,8 @@ export async function runProtocolSuite({
     }
     const retry = await session.call('create_behavior', createInput);
     check('create-retry-idempotent', retry.ok && retry.structured?.behavior?.id === created.id && sha(JSON.stringify(retry.structured)) === sha(JSON.stringify(first.structured)));
-    const listed = await expectOk(session, check, 'list_behaviors', { state: 'all' }, 'list-after-create');
-    check('create-retry-single-behavior', (listed?.behaviors ?? []).filter((b) => b.title === behaviorTitle).length === 1);
+    const listed = await listAllBehaviors(session, check, { state: 'all' }, 'list-after-create');
+    check('create-retry-single-behavior', (listed ?? []).filter((b) => b.title === behaviorTitle).length === 1);
     const updated = await expectOk(session, check, 'update_behavior', {
       behavior_id: created.id, expected_revision: created.revision, title: `${behaviorTitle} updated`, idempotency_key: key('update'),
     });
@@ -317,11 +349,11 @@ export async function runProtocolSuite({
     check('tools-list-equals-registry', JSON.stringify(names) === JSON.stringify(expectedTools(apps)), `count=${names.length} apps=${apps ? 'on' : 'off'}`);
     const context = await expectOk(session, check, 'get_account_context', {});
     check('granted-scopes', sameSet(context?.granted_scopes ?? [], [READ_SCOPE]));
-    const list = await expectOk(session, check, 'list_behaviors', {});
-    check('list-has-behavior', (list?.behaviors ?? []).some((b) => b.id === behaviorId));
+    const list = await listAllBehaviors(session, check, {}, 'list_behaviors');
+    check('list-has-behavior', (list ?? []).some((b) => b.id === behaviorId));
     await expectOk(session, check, 'get_behavior', { behavior_id: behaviorId });
     await expectOk(session, check, 'list_categories', {});
-    const timeline = await expectOk(session, check, 'get_timeline', { start_local_date: today, days: 1 });
+    const timeline = await readToday(session, check);
     check('timeline-has-occurrence', (timeline?.days ?? []).some((d) => (d.occurrences ?? []).some((o) => o.id === occurrenceId)));
     const occurrences = await expectOk(session, check, 'list_occurrences', { start_local_date: today, end_local_date: today });
     check('occurrences-have-occurrence', (occurrences?.occurrences ?? []).some((o) => o.id === occurrenceId));
@@ -419,11 +451,11 @@ export async function runProtocolSuite({
       const { check } = ctx;
       const context = await expectOk(session, check, 'get_account_context', {});
       check('account-ref-differs', Boolean(read.accountRefHash) && Boolean(context?.account_ref) && sha(context.account_ref) !== read.accountRefHash);
-      const list = await expectOk(session, check, 'list_behaviors', { state: 'all' });
-      check('list-excludes-a', list !== null && !(list.behaviors ?? []).some((b) => b.id === behaviorId));
+      const list = await listAllBehaviors(session, check, { state: 'all' }, 'list_behaviors');
+      check('list-excludes-a', list !== null && !list.some((b) => b.id === behaviorId));
       const occurrences = await expectOk(session, check, 'list_occurrences', { start_local_date: today, end_local_date: today });
       check('occurrences-exclude-a', occurrences !== null && !(occurrences.occurrences ?? []).some((o) => o.id === occurrenceId));
-      const timeline = await expectOk(session, check, 'get_timeline', { start_local_date: today, days: 1 });
+      const timeline = await readToday(session, check);
       check('timeline-excludes-a', timeline !== null && !(timeline.days ?? []).some((d) => (d.occurrences ?? []).some((o) => o.id === occurrenceId)));
       const found = await expectOk(session, check, 'search', { query: behaviorTitle });
       check('search-excludes-a', found !== null && !(found.results ?? []).some((r) => [`behavior:${behaviorId}`, `occurrence:${occurrenceId}`].includes(r.id)));
