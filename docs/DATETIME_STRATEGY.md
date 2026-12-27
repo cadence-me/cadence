@@ -11,6 +11,7 @@ This app is recurrence-heavy. Date/time drift is one of the highest-risk areas f
   configuration history, and one stale sync marker in one owner-scoped
   transaction. Occurrence sync runs afterward and remains safe to retry.
 - Browser timezone detection uses `Intl.DateTimeFormat().resolvedOptions().timeZone`; it does not use geolocation or request location permission.
+- Travel stops use `plannedRangeEnd` for Behavior ranges. An end at or before the start in wall time falls on the next local date, including an evening range ending at midnight (Ticket 438).
 - Day boundary is local midnight in the behavior/user timezone.
 - Needs decision is derived from `status === "unresolved"` and `local_date` before today's local date.
 - The system does not auto-mark unresolved occurrences as missed.

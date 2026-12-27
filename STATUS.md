@@ -106,6 +106,12 @@ Check the cited entry before acting on a row.
 
 ## Recent entries
 
+## Ticket 438: Overnight travel stops — December 27, 2026
+
+Complete in source. Reproduced the invalid travel commitment for an evening range
+ending at midnight. Shared departure-stops now uses plannedRangeEnd. The same
+read-only replay passed with simulated providers. `npm run verify` passed, including web and desktop builds.
+
 ## Ticket 365: Alongside acceptance on Production web, Mac 0.1.21 and MCP — December 25, 2026
 
 Every check that ran passes, after one fix. Defect D2 (allowed same-place overlaps showed "Possible overlap" with Travel estimates on) is fixed in PR #589 and confirmed on Production web; Macs keep it until the next release.
