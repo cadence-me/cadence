@@ -1,10 +1,11 @@
+import { Temporal } from "@js-temporal/polyfill";
 import type { SchedulePairingYes } from "@cadence/core/resolvers/alongside-schedule-pairing.resolver";
 import { ALONGSIDE_PAIRING_REASON_CODE } from "@cadence/core/resolvers/alongside-pairing.resolver";
 
 import type { AppSupabaseClient } from "@/lib/db/behaviors.repo";
 
 // Ticket 362 (D33, "Pairing the schedule"): the coach's reads for a pairing proposal, on
-// the coach agent's client, as the person, under RLS. Ids and dates only.
+// the coach agent's client, as the person, under RLS. Ids, dates and local times only.
 
 export class SchedulePairingReadError extends Error {
   constructor(public readonly code: string) {
@@ -28,10 +29,16 @@ export async function readAcceptedBriefPairings(client: AppSupabaseClient, userI
     .order("local_date", { ascending: false }).limit(500);
   if (error) throw new SchedulePairingReadError("read_brief_pairings_failed");
   return (data ?? []).flatMap((row) => {
-    const line = row.line as { pairing?: { hostBehaviorId?: unknown } } | null;
+    const line = row.line as { timezone?: string; to?: { startAt?: string }; pairing?: { hostBehaviorId?: unknown } } | null;
     const host = line && typeof line === "object" ? line.pairing?.hostBehaviorId : undefined;
-    return typeof host === "string" && host.length > 0
-      ? [{ guestBehaviorId: row.behavior_id, hostBehaviorId: host, localDate: row.local_date }] : [];
+    if (typeof host !== "string" || !host || !line?.timezone || !line.to?.startAt) return [];
+    try {
+      const start = Temporal.Instant.from(line.to.startAt).toZonedDateTimeISO(line.timezone);
+      const time = start.toPlainTime().toString({ smallestUnit: "minute" });
+      return [{ guestBehaviorId: row.behavior_id, hostBehaviorId: host, localDate: row.local_date, time }];
+    } catch {
+      return []; // A malformed historical line cannot establish a local time.
+    }
   });
 }
 

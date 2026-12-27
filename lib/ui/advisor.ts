@@ -181,9 +181,9 @@ export function audienceLabel(audience: string): string {
 export function proposalShortLine(view: Extract<ScheduleProposalView, { kind: "proposal" }>): string {
   // A question that came from a tip already is one short line: "Set Gym to 6:30 PM every day?"
   if (view.tip?.question) return view.tip.question;
-  // "Change your schedule: Gym at 6:30 PM every Tuesday from Tuesday, Nov 24 (now 7:00 AM)."
+  // "Change your schedule: Gym at 6:30 PM every Tuesday from Tuesday, Nov 24 (currently scheduled at 7:00 AM)."
   // becomes "Try Gym at 6:30 PM every Tuesday?"
-  const match = /^Change your schedule:\s*(.+?)\s+from\s+[^()]+\(now [^)]*\)\.?$/i.exec(view.line);
+  const match = /^Change your schedule:\s*(.+?)(?:\s+from\s+[^()]+|, starting today )\(currently scheduled at [^)]*\)\.?$/i.exec(view.line);
   return match ? `Try ${match[1]}?` : view.line;
 }
 

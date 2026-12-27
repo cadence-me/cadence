@@ -106,6 +106,16 @@ Check the cited entry before acting on a row.
 
 ## Recent entries
 
+## Ticket 438 — December 27, 2026
+
+Complete in source. The schedule pairing resolver now requires four accepted Brief
+pairings at the proposed local time in 28 days (D46). The proposal service rechecks
+pending questions before display and application. The advisor labels the current
+time, explains the pairing and spells out assumptions. No account edits or migration.
+`npm run verify` passed lint, typecheck and web and desktop builds. After removing
+an iOS plan edit, `npm run changes:check` passed. Five-second test timeouts cleared
+on `npm run test -- --testTimeout=30000 --maxWorkers=5` (9,655 passed, 157 skipped).
+
 ## Ticket 365: Alongside acceptance on Production web, Mac 0.1.21 and MCP — December 25, 2026
 
 Every check that ran passes, after one fix. Defect D2 (allowed same-place overlaps showed "Possible overlap" with Travel estimates on) is fixed in PR #589 and confirmed on Production web; Macs keep it until the next release.

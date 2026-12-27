@@ -93,10 +93,10 @@ describe("pairing lines and guesses (audit fix 11)", () => {
   const { guesses: _guesses, ...stored } = BRIEF_MOVE_PAIRING_LINE.pairing!;
 
   it.each([
-    [{ alongside: true, guestWhere: false, hostWhere: false }, "Alongside is a guess"],
-    [{ alongside: false, guestWhere: true, hostWhere: false }, "Where is a guess"],
-    [{ alongside: false, guestWhere: false, hostWhere: true }, "Where is a guess"],
-    [{ alongside: true, guestWhere: false, hostWhere: true }, "Alongside and Where are guesses"],
+    [{ alongside: true, guestWhere: false, hostWhere: false }, "Cadence assumes you can do both activities at once."],
+    [{ alongside: false, guestWhere: true, hostWhere: false }, "Cadence assumes you can do both activities in the same place."],
+    [{ alongside: false, guestWhere: false, hostWhere: true }, "Cadence assumes you can do both activities in the same place."],
+    [{ alongside: true, guestWhere: false, hostWhere: true }, "Cadence assumes you can do both activities together in the same place."],
   ])("labels a pairing that rests on %o", async (guesses, text) => {
     await render(fixtureBriefMoveClient({ lines: [] }), pairingMoves({ ...stored, guesses }));
     expect(line("helmet").querySelector("[data-brief-pairing-guess]")?.textContent).toBe(text);

@@ -367,7 +367,7 @@ function KPanel({ onClose, showBrief = true }: Readonly<{ onClose: () => void; s
       ) : null}
       <div className={section}>
         <p className={heading}>Needs your answer</p>
-        <p>Change your schedule: Gym at 6:30 PM every Tuesday from Tuesday, Nov 24 (now 7:00 AM).</p>
+        <p>Change your schedule: Gym at 6:30 PM every Tuesday from Tuesday, Nov 24 (currently scheduled at 7:00 AM).</p>
         <p><button type="button" className={linkClass}>Try for two weeks</button><span aria-hidden="true"> · </span>
           <button type="button" className={linkClass}>Change for good</button><span aria-hidden="true"> · </span>
           <button type="button" className={linkClass}>No</button></p>

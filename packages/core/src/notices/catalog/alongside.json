@@ -38,7 +38,7 @@
     },
     "alongside.pairing-guess": {
       "meaning": "A quiet note on a Daily Brief pairing line or an advisor schedule pairing proposal when the guest's alongside value or either side's Where is Cadence's guess, not the person's setting.",
-      "text": "{kind, select, alongside {Alongside is a guess} where {Where is a guess} other {Alongside and Where are guesses}}",
+      "text": "{kind, select, alongside {Cadence assumes you can do both activities at once.} where {Cadence assumes you can do both activities in the same place.} other {Cadence assumes you can do both activities together in the same place.}}",
       "style": "note",
       "platforms": ["web"],
       "interactions": ["INT-BRIEF-006", "INT-ADVISOR-004"]

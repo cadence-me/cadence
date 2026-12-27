@@ -22612,3 +22612,11 @@ Rules: no numeric product-data threshold added.
 
 Verification: `npm run core:check` and `npm run verify` passed, including regression tests in `tests/occurrence-command-contract.test.ts`, `tests/user-read-cache.test.ts`, and `tests/desktop-updater.test.ts`.
 
+
+## Ticket 438: Ground advisor schedule pairings in accepted times
+
+Require four distinct Daily Brief acceptances at the proposed local time within 28 days.
+Recheck queued proposals before display and application. Explain the time and the
+pairing, label the current schedule and spell out assumptions. Web advisor changes.
+Desktop and future mobile share the core rule and wording when used. Marketing unchanged.
+Messaging impact is in-app copy only. No outbound messages.

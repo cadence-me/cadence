@@ -38,7 +38,7 @@ export type ScheduleProposalView =
    * still checks for it compiles; treat it as nothing to show.
    */
   | Readonly<{ kind: "hold"; proposalId: string; reason: "affected_weekday_today" }>
-  /** "Change your schedule: Gym at 6:30 PM every Tuesday from Tuesday, Nov 24 (now 7:00 AM)." */
+  /** "Change your schedule: Gym at 6:30 PM every Tuesday from Tuesday, Nov 24 (currently scheduled at 7:00 AM)." */
   | Readonly<{
       kind: "proposal";
       proposalId: string;

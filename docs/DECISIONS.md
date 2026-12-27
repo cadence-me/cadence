@@ -3754,3 +3754,13 @@ The owner confirmed the three open decisions for Ticket 387 on December 25, 2026
 3. **Window alignment:** Align the coach `session_length` signal (`packages/core/src/resolvers/coach-signals-v2.resolver.ts`) with the Timeline's 10 most recent tracked completions and floor of 3 (LEN-01–LEN-04), reading Completed Occurrences before today within the 56-day coach visit history (`lib/services/coach-signals-job.service.ts`) and keeping TIP-03's 0.8 and 1.2 ratios so the coach tip and the Timeline row never disagree.
 
 Platform impact: web (`packages/core/src/resolvers/coach-signals-v2.resolver.ts`, `lib/services/coach-signals-job.service.ts`, `docs/RULES_REGISTER.md`); desktop receives the same hosted coach tips with no Mac change; marketing not applicable; future mobile inherits `@cadence/core`. Messaging impact: none (no model input or user-facing wording change).
+
+## 2026-12-27: Evidence for schedule pairings (D46)
+
+Ticket 438.
+
+Supersedes D33 for recurring schedule proposals. Completing two items on the same day
+says nothing about the time they belong together. Require accepted Daily Brief pairings
+of the same items in the same roles at the proposed local time on four distinct dates
+in the last 28 days including today. Recheck on display and before applying. Expire
+unsupported pending proposals without changing a schedule. Today's moves are unchanged.
