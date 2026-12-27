@@ -3915,8 +3915,8 @@ Behavior (the host), as an ordinary time proposal. Rules:
   `basis` and names a host in uuid form that is not the guest. No foreign key: the host is
   checked when the proposal is shown and before a Yes applies it, and a missing or moved
   host closes the proposal as `schedule_changed`.
-- No new table, function or grant. The coach reads its evidence on its own channel:
-  `coach_read_signals` for `done_together`, and the person's `move_proposals` rows and
+- D46 keeps historical rows readable. New proposals use only `brief_yes` with empty
+  `signal_ids`. The coach reads accepted `move_proposals` rows and
   `behavior_move_preferences` under RLS. The view (`GET /api/advisor/coach/schedule-proposal`)
   adds `pairing: {hostBehaviorId, hostTitle}` to such a question; Macs ignore it.
 

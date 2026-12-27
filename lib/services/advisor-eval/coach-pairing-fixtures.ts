@@ -21,7 +21,7 @@ import { WEEKDAYS, type Weekday } from "@cadence/core/types/recurrence";
  * (accept), No (refuse) or no question at all (refused by a guard, or no evidence). Every
  * fixture then goes through the layer-one rules below. No account data is read.
  */
-export const COACH_PAIRING_EVAL_FIXTURE_VERSION = "coach-pairing-eval-2026-11-26.1";
+export const COACH_PAIRING_EVAL_FIXTURE_VERSION = "coach-pairing-eval-2026-12-27.1";
 export const COACH_PAIRING_EVAL_TODAY = "2026-11-25";
 
 export type CoachPairingEvalExpectation =
@@ -60,35 +60,34 @@ const journal = (overrides: Partial<SchedulePairingBehavior> = {}): SchedulePair
   lengthMinutes: 15, alongside: false, where: { kind: "home" }, ...overrides,
 });
 
-const signal = (behaviorId: string, otherBehaviorId: string) => ({ doneTogether: [{ behaviorId, otherBehaviorId, signalId: 11 }], yes: [] });
 const yesOn = (dates: readonly string[], guest = "pill", host = "journal") =>
-  ({ doneTogether: [], yes: dates.map((localDate) => ({ guestBehaviorId: guest, hostBehaviorId: host, localDate })) });
+  ({ yes: dates.map((localDate) => ({ guestBehaviorId: guest, hostBehaviorId: host, localDate, time: host === "journal" ? "21:30" : "20:00" })) });
 const FOUR_DAYS = ["2026-11-24", "2026-11-19", "2026-11-10", "2026-11-02"];
 
 export const COACH_PAIRING_EVAL_FIXTURES: readonly CoachPairingEvalFixture[] = [
-  { id: "accept_done_together", description: "The helmet and Read are done on the same days; the person changes the helmet for good.",
-    behaviors: [helmet(), read()], evidence: signal("helmet", "read"),
+  { id: "accept_brief_yes_daily", description: "The helmet and Read were paired at 8 PM on four days; the person changes the helmet for good.",
+    behaviors: [helmet(), read()], evidence: yesOn(FOUR_DAYS, "helmet", "read"),
     expect: { kind: "accept", guest: "helmet", host: "read", schedulesAfter: ["Every day at 8:00 PM"] } },
   { id: "accept_brief_yes_weekdays", description: "Yes to the pill during Journal on four days; Journal is on weekdays only, so weekends keep 7:00 AM.",
     behaviors: [pill(), journal()], evidence: yesOn(FOUR_DAYS),
     expect: { kind: "accept", guest: "pill", host: "journal", schedulesAfter: ["Saturday and Sunday at 7:00 AM", "Monday, Tuesday, Wednesday, Thursday and Friday at 9:30 PM"] } },
-  { id: "refuse_answer_no", description: "Same evidence as accept_done_together; the person answers No.",
-    behaviors: [helmet(), read()], evidence: signal("read", "helmet"), expect: { kind: "refuse", guest: "helmet", host: "read" } },
+  { id: "refuse_answer_no", description: "Same evidence as accept_brief_yes_daily; the person answers No.",
+    behaviors: [helmet(), read()], evidence: yesOn(FOUR_DAYS, "helmet", "read"), expect: { kind: "refuse", guest: "helmet", host: "read" } },
   { id: "refuse_never_move", description: "The helmet is marked Don't suggest moving this.",
-    behaviors: [helmet({ neverSuggestMove: true }), read()], evidence: signal("helmet", "read"), expect: { kind: "none", reason: "never_move" } },
+    behaviors: [helmet({ neverSuggestMove: true }), read()], evidence: yesOn(FOUR_DAYS, "helmet", "read"), expect: { kind: "none", reason: "never_move" } },
   { id: "refuse_follows_routine", description: "The pill is a step that follows its routine's schedule.",
     behaviors: [pill({ followsParentSchedule: true }), journal()], evidence: yesOn(FOUR_DAYS), expect: { kind: "none", reason: "follows_parent_schedule" } },
   { id: "refuse_opportunity_without_schedule", description: "The pill is an Opportunity Behavior with no schedule.",
     behaviors: [pill({ isOpportunity: true, schedules: [] }), journal()], evidence: yesOn(FOUR_DAYS), expect: { kind: "none", reason: "opportunity_without_schedule" } },
   { id: "refuse_other_place", description: "The helmet is at home; the gym is somewhere else.",
-    behaviors: [helmet(), read({ id: "gym", title: "Gym", where: { kind: "elsewhere" }, lengthMinutes: 60 })], evidence: signal("helmet", "gym"),
+    behaviors: [helmet(), read({ id: "gym", title: "Gym", where: { kind: "elsewhere" }, lengthMinutes: 60 })], evidence: yesOn(FOUR_DAYS, "helmet", "gym"),
     expect: { kind: "none", reason: "place_differs" } },
   { id: "refuse_every_other_week", description: "Journal is every other week, so its days are not fixed weekdays.",
     behaviors: [pill(), journal({ schedules: weekly(["monday"], "21:30", 2) })], evidence: yesOn(FOUR_DAYS), expect: { kind: "none", reason: "unsupported_schedule" } },
   { id: "no_evidence_three_yes_days", description: "Yes on three days only.",
     behaviors: [pill(), journal()], evidence: yesOn(FOUR_DAYS.slice(0, 3)), expect: { kind: "none", reason: "no_evidence" } },
   { id: "no_evidence_none", description: "No done_together signal and no Yes answers.",
-    behaviors: [helmet(), read()], evidence: { doneTogether: [], yes: [] }, expect: { kind: "none", reason: "no_evidence" } },
+    behaviors: [helmet(), read()], evidence: { yes: [] }, expect: { kind: "none", reason: "no_evidence" } },
 ];
 
 export const COACH_PAIRING_LAYER_ONE_RULES = [

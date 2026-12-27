@@ -154,7 +154,7 @@ describe("showing a proposal", () => {
   it("shows the fixed line with before and after", async () => {
     expect(await readScheduleProposal(caller(THURSDAY))).toEqual({
       kind: "proposal", proposalId: PROPOSAL, behaviorId: GYM, changeKind: "time",
-      line: "Change your schedule: Gym at 6:30 PM every Tuesday from Tuesday, Nov 24 (now 7:00 AM).",
+      line: "Change your schedule: Gym at 6:30 PM every Tuesday from Tuesday, Nov 24 (currently scheduled at 7:00 AM).",
       reason: row.reason,
       before: ["Monday, Tuesday and Thursday at 7:00 AM"],
       after: ["Monday and Thursday at 7:00 AM", "Tuesday at 6:30 PM"],
@@ -174,7 +174,7 @@ describe("showing a proposal", () => {
   it("on the weekday it changes, the line starts today", async () => {
     expect(await readScheduleProposal(caller("2026-11-24T15:00:00Z"))).toMatchObject({
       kind: "proposal", firstAffectedDate: "2026-11-24",
-      line: "Change your schedule: Gym at 6:30 PM every Tuesday, starting today (now 7:00 AM).",
+      line: "Change your schedule: Gym at 6:30 PM every Tuesday, starting today (currently scheduled at 7:00 AM).",
     });
   });
 

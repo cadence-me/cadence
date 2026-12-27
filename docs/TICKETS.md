@@ -22627,3 +22627,11 @@ initial request, manual refresh and daylight saving transitions.
 | Future mobile | Reuse the core departure-stops service and hosted route. |
 
 Messaging impact: none. Existing schedule rules apply.
+
+## Ticket 439: Ground advisor schedule pairings in accepted times
+
+Require four distinct Daily Brief acceptances at the proposed local time within 28 days.
+Recheck queued proposals before display and application. Explain the time and the
+pairing, label the current schedule and spell out assumptions. Web advisor changes.
+Desktop and future mobile share the core rule and wording when used. Marketing unchanged.
+Messaging impact is in-app copy only. No outbound messages.

@@ -153,6 +153,7 @@ Every counting period ends yesterday. The session-length values are rows TIP-01 
 | SIG-12 | Misses cluster on bad days | 10 marked days; 6 misses; a bad day holds 20% of them; clustered at 60%, spread at 35% | `dayShape` | Advisor plan, Phase 4 | Days with 3 or more Not Completed |
 | SIG-13 | Unmarked items | 5 unmarked; the oldest 3 days old | `unmarked` | Advisor plan, Phase 4 | Whether this and ANA-05 agree |
 | SIG-14 | When marks are made | the account: 10 decisions; one Behavior: 6; on 5 dates | `markingTime` | Advisor plan, Phase 4 | Hours of status events |
+| PAIR-01 | Propose a recurring pairing only after accepted Brief moves for this pair at this local time | 4 distinct days in 28 including today | `schedulePairingEvidence` | D46, 2026-12-27 | Suggestions after a host changes time |
 | SIG-15 | Two Behaviors are done together | 8 shared days; together 85% of them; 2 missed days; "only with": 10% at most without, 60% at least with, 3 missed days | `doneTogether` | Advisor plan, Phase 4 | Pairs that share a schedule and so always match |
 | SIG-16 | An hour is crowded | 3 items a day in the hour; 6 and 10 resolved; gap of 15 points | `crowdedHour` | Advisor plan, Phase 4; alongside items left out by D33 | Hours with 3 or more items |
 | SIG-17 | Reminder response | quick is within 30 minutes; one Behavior: 6 marked; the account: 10 | `reminderResponse` | Advisor plan, Phase 4 | Minutes from reminder to mark |

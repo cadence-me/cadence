@@ -224,7 +224,7 @@ describe("wording and dates (T1)", () => {
     const first = firstAffectedDate(TODAY, ["tuesday"]);
     expect(first).toBe("2026-11-24");
     expect(formatBehaviorChangeLine({ title: "Gym", change: tuesdayToEvening, firstAffectedDate: first, today: TODAY }))
-      .toBe("Change your schedule: Gym at 6:30 PM every Tuesday from Tuesday, Nov 24 (now 7:00 AM).");
+      .toBe("Change your schedule: Gym at 6:30 PM every Tuesday from Tuesday, Nov 24 (currently scheduled at 7:00 AM).");
     expect(formatCheckInQuestion({ title: "Gym", change: tuesdayToEvening })).toBe("Keep Gym at 6:30 PM every Tuesday?");
     expect(formatTipQuestion({ title: "Gym", change: tuesdayToEvening })).toBe("Set Gym to 6:30 PM every Tuesday?");
   });
@@ -233,7 +233,7 @@ describe("wording and dates (T1)", () => {
     expect(firstAffectedDate("2026-11-24", ["tuesday"])).toBe("2026-11-24");
     expect(firstAffectedDate("2026-11-24", ["tuesday"], { afterToday: true })).toBe("2026-12-01");
     expect(formatBehaviorChangeLine({ title: "Gym", change: tuesdayToEvening, firstAffectedDate: "2026-11-24", today: "2026-11-24" }))
-      .toBe("Change your schedule: Gym at 6:30 PM every Tuesday, starting today (now 7:00 AM).");
+      .toBe("Change your schedule: Gym at 6:30 PM every Tuesday, starting today (currently scheduled at 7:00 AM).");
   });
 
   it("asks fourteen calendar days later, across a clock change", () => {
@@ -287,7 +287,7 @@ describe("layer-1 rules", () => {
     expect(input.first_affected_date).toBe("2026-11-24");
     const line = formatBehaviorChangeLine({ title: "Gym", change: result.plan.change, firstAffectedDate: input.first_affected_date, today: TODAY });
     expect(line).toContain("from Tuesday, Nov 24");
-    expect(line).toContain("(now 7:00 AM)");
+    expect(line).toContain("(currently scheduled at 7:00 AM)");
   });
 
   it("stores a tip-backed question with the tip's sentence as its reason", () => {
@@ -312,7 +312,7 @@ describe("layer-1 rules", () => {
         const first = firstAffectedDate(base.today, result.plan.weekdays);
         expect(first >= base.today).toBe(true);
         const line = formatBehaviorChangeLine({ title: "Gym", change: result.plan.change, firstAffectedDate: first, today: base.today });
-        expect(line).toMatch(/^Change your schedule: Gym at .+ every .+( from \w+day, \w{3} \d{1,2}|, starting today) \(now 7:00 AM\)\.$/);
+        expect(line).toMatch(/^Change your schedule: Gym at .+ every .+( from \w+day, \w{3} \d{1,2}|, starting today) \(currently scheduled at 7:00 AM\)\.$/);
         expect(result.plan.schedulesAfter.length).toBeLessThanOrEqual(BEHAVIOR_CHANGE_RULES.maxSchedules);
       }
     }

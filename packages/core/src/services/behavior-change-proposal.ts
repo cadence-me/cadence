@@ -61,6 +61,13 @@ export const BEHAVIOR_CHANGE_RULES = Object.freeze({
   maxReasonLength: 200,
 });
 
+export const SCHEDULE_PAIRING_RULES = Object.freeze({
+  /** Yes answers to the same pairing, on this many different local dates... */
+  minYesDays: 4,
+  /** ...inside this many days, today included. */
+  windowDays: 28,
+});
+
 const R = BEHAVIOR_CHANGE_RULES;
 
 export const BEHAVIOR_CHANGE_STATUSES = [
@@ -142,13 +149,13 @@ export type BehaviorChangeEvidence =
     }>
   /**
    * Ticket 362 (D33, "Pairing the schedule"): the guest Behavior moves to its host's set
-   * time. `basis` says what backs it: the coach's done_together signal names the pair, or
+   * time. D46 requires that
    * the person said Yes to the same pairing in the Daily Brief on `yesDays` different days
    * in the last `windowDays`. The rule lives in alongside-schedule-pairing.resolver.ts.
    */
   | Readonly<{
       source: "alongside_pairing";
-      basis: "done_together" | "brief_yes";
+      basis: "brief_yes";
       hostBehaviorId: string;
       signalIds: readonly number[];
       yesDays: number;
@@ -757,8 +764,9 @@ function evidenceMatchesChange(evidence: BehaviorChangeEvidence, change: Behavio
   }
   // The pairing rule itself is checked by the pairing resolver; here only the shape.
   if (evidence.source === "alongside_pairing") {
-    return evidence.hostBehaviorId.length > 0 && Number.isInteger(evidence.yesDays) && evidence.yesDays >= 0
-      && (evidence.basis === "done_together" || evidence.yesDays > 0);
+    return evidence.hostBehaviorId.length > 0 && evidence.basis === "brief_yes"
+      && evidence.windowDays === SCHEDULE_PAIRING_RULES.windowDays && Number.isInteger(evidence.yesDays)
+      && evidence.yesDays >= SCHEDULE_PAIRING_RULES.minYesDays && evidence.yesDays <= evidence.windowDays;
   }
   if (evidence.source === "completion_time") {
     return evidence.weightedScore >= R.completionTimeMinScore
@@ -808,12 +816,12 @@ export function evaluateBehaviorLengthCandidate(input: Readonly<{
 
 /**
  * The fixed proposal line. The model writes only the reason, shown under it.
- * "Change your schedule: Gym at 6:30 PM every Tuesday from Tuesday, Nov 24 (now 7:00 AM)."
- * When the first day is today: "... every day, starting today (now 7:00 AM)."
+ * "Change your schedule: Gym at 6:30 PM every Tuesday from Tuesday, Nov 24 (currently scheduled at 7:00 AM)."
+ * When the first day is today: "... every day, starting today (currently scheduled at 7:00 AM)."
  */
 export function formatBehaviorChangeLine(input: Readonly<{ title: string; change: BehaviorChange; firstAffectedDate: string; today?: string }>): string {
   return `Change your schedule: ${input.title} at ${formatClockTimeLabel(input.change.toTime)} ${everyDays(input.change.weekdays)}`
-    + `${fromDay(input.firstAffectedDate, input.today)} (now ${formatClockTimeLabel(input.change.fromTime)}).`;
+    + `${fromDay(input.firstAffectedDate, input.today)} (currently scheduled at ${formatClockTimeLabel(input.change.fromTime)}).`;
 }
 
 /** "Change the length: Gym to 45 minutes (now 30 minutes)." */
@@ -972,10 +980,10 @@ export const PROPOSE_BEHAVIOR_CHANGE_OPERATION = Object.freeze({
       // Ticket 362: ids and counts only, never titles.
       object({
         source: literal("alongside_pairing"),
-        basis: enumOf(["done_together", "brief_yes"] as const),
+        basis: literal("brief_yes"),
         host_behavior_id: uuid("The host Behavior whose set time the guest moves to."),
         signal_ids: array(integer({ minimum: 1 }), { maxItems: 20 }),
-        yes_days: integer({ minimum: 0, maximum: 60 }),
+        yes_days: integer({ minimum: SCHEDULE_PAIRING_RULES.minYesDays, maximum: SCHEDULE_PAIRING_RULES.windowDays }),
         window_days: integer({ minimum: 1, maximum: 60 }),
       }),
     ]),

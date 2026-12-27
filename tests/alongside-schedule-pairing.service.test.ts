@@ -87,6 +87,9 @@ function caller() {
   return { supabase: { from: () => query } as never, userId: USER, now: Temporal.Instant.from("2026-11-25T15:00:00Z") };
 }
 
+const accepted = ["2026-11-24", "2026-11-20", "2026-11-12", "2026-11-01"]
+  .map(localDate => ({ guestBehaviorId: PILL, hostBehaviorId: READ, localDate, time: "20:00" }));
+
 beforeEach(() => {
   vi.clearAllMocks();
   behaviors = new Map([[PILL, row(PILL, "Magnesium", "07:00")], [READ, row(READ, "Read", "20:00")]]);
@@ -96,7 +99,7 @@ beforeEach(() => {
   mocks.coachState.mockResolvedValue({ hasOpen: false, declined: [] });
   mocks.coachPropose.mockResolvedValue({ id: PROPOSAL });
   mocks.signals.mockResolvedValue([]);
-  mocks.accepted.mockResolvedValue([]);
+  mocks.accepted.mockResolvedValue(accepted);
   mocks.neverMove.mockResolvedValue(new Set());
   mocks.planning.mockResolvedValue(planningFacts({ [PILL]: true, [READ]: false }));
   const before = proposalSchedules(behaviors.get(PILL)!);
@@ -123,32 +126,30 @@ beforeEach(() => {
 const visit = () => proposeSchedulePairingsForVisit({} as never, { userId: USER, runId: RUN, today: TODAY, env: { CADENCE_ALONGSIDE: "on" } });
 
 describe("the coach's visit", () => {
-  it("stores one pairing proposal from the done_together signal, with ids and counts only", async () => {
+  it("ignores same-day completions even on 24 of 28 days", async () => {
+    mocks.accepted.mockResolvedValue([]);
     mocks.signals.mockResolvedValue([{ id: "41", kind: "done_together", behaviorId: PILL,
-      facts: { other_behavior_id: READ, together_days: 18, window_days: 28, alongside: true, other_alongside: false } }]);
+      facts: { other_behavior_id: READ, together_days: 24, window_days: 28 } }]);
+    expect(await visit()).toEqual({ proposed: false, reason: "no_evidence" });
+    expect(mocks.coachPropose).not.toHaveBeenCalled();
+  });
+
+  it("stores the accepted pairing with ids and counts only", async () => {
     expect(await visit()).toEqual({ proposed: true, proposalId: PROPOSAL, behaviorId: PILL });
     expect(mocks.coachPropose).toHaveBeenCalledTimes(1);
     const stored = mocks.coachPropose.mock.calls[0]![2] as Record<string, unknown>;
     expect(stored).toMatchObject({
       behavior_id: PILL, change_kind: "time", weekdays: ALL, from_time: "07:00", to_time: "20:00", first_affected_date: TODAY,
-      reason: "You did Magnesium and Read on the same day on 18 of the last 28 days.",
-      evidence: { source: "alongside_pairing", basis: "done_together", host_behavior_id: READ, signal_ids: [41], yes_days: 0, window_days: 28 },
+      reason: "On 4 of the last 28 days, you chose to pair this with Read at 8:00 PM.",
+      evidence: { source: "alongside_pairing", basis: "brief_yes", host_behavior_id: READ, signal_ids: [], yes_days: 4, window_days: 28 },
     });
     expect(JSON.stringify(stored.evidence)).not.toMatch(/Read|Magnesium/);
     expect(mocks.update).not.toHaveBeenCalled();
     expect(mocks.accepted).toHaveBeenCalledWith(expect.anything(), USER, { since: "2026-10-29", until: TODAY });
   });
 
-  it("stores one from four Yes days in the Daily Brief", async () => {
-    mocks.accepted.mockResolvedValue(["2026-11-24", "2026-11-20", "2026-11-12", "2026-11-01"]
-      .map((localDate) => ({ guestBehaviorId: PILL, hostBehaviorId: READ, localDate })));
-    expect(await visit()).toMatchObject({ proposed: true });
-    expect(mocks.coachPropose.mock.calls[0]![2]).toMatchObject({
-      evidence: { basis: "brief_yes", yes_days: 4 }, reason: "You said Yes to Magnesium during Read on 4 days in the last 28.",
-    });
-  });
-
   it("no evidence: reads nothing more and stores nothing", async () => {
+    mocks.accepted.mockResolvedValue([]);
     expect(await visit()).toEqual({ proposed: false, reason: "no_evidence" });
     expect(mocks.listBehaviors).not.toHaveBeenCalled();
     expect(mocks.planning).not.toHaveBeenCalled();
@@ -156,9 +157,8 @@ describe("the coach's visit", () => {
   });
 
   it("three Yes days, a guest marked Don't suggest moving this, or a guest that is not alongside: nothing stored", async () => {
-    mocks.accepted.mockResolvedValue(["2026-11-24", "2026-11-20", "2026-11-12"].map((localDate) => ({ guestBehaviorId: PILL, hostBehaviorId: READ, localDate })));
+    mocks.accepted.mockResolvedValueOnce(accepted.slice(0, 3));
     expect(await visit()).toEqual({ proposed: false, reason: "no_evidence" });
-    mocks.signals.mockResolvedValue([{ id: "41", kind: "done_together", behaviorId: PILL, facts: { other_behavior_id: READ } }]);
     mocks.neverMove.mockResolvedValue(new Set([PILL]));
     expect(await visit()).toEqual({ proposed: false, reason: "never_move" });
     mocks.neverMove.mockResolvedValue(new Set());
@@ -169,12 +169,10 @@ describe("the coach's visit", () => {
 
   it("a routine step that follows its routine's schedule is never a guest", async () => {
     behaviors.set(PILL, row(PILL, "Magnesium", "07:00", { parent_behavior_id: READ, inherit_parent_schedule: true }));
-    mocks.signals.mockResolvedValue([{ id: "41", kind: "done_together", behaviorId: PILL, facts: { other_behavior_id: READ } }]);
     expect(await visit()).toEqual({ proposed: false, reason: "follows_parent_schedule" });
   });
 
   it("reports the database's refusal (one open proposal per Behavior)", async () => {
-    mocks.signals.mockResolvedValue([{ id: "41", kind: "done_together", behaviorId: PILL, facts: { other_behavior_id: READ } }]);
     mocks.coachPropose.mockResolvedValue({ refused: "open_proposal", openId: "x" });
     expect(await visit()).toEqual({ proposed: false, reason: "open_proposal" });
   });
@@ -185,8 +183,8 @@ describe("the person", () => {
     const view = await readScheduleProposal(caller());
     expect(view).toMatchObject({
       kind: "proposal", proposalId: PROPOSAL, behaviorId: PILL, changeKind: "time",
-      line: "Change your schedule: Magnesium at 8:00 PM every day, starting today (now 7:00 AM).",
-      reason: "You did Magnesium and Read on the same day on 18 of the last 28 days.",
+      line: "Change your schedule: Magnesium at 8:00 PM every day, starting today (currently scheduled at 7:00 AM).",
+      reason: "On 4 of the last 28 days, you chose to pair this with Read at 8:00 PM.",
       before: ["Every day at 7:00 AM"], after: ["Every day at 8:00 PM"], answers: ["try", "for_good", "no"],
       pairing: { hostBehaviorId: READ, hostTitle: "Read" },
     });
@@ -208,8 +206,9 @@ describe("the person", () => {
     expect(mocks.update).not.toHaveBeenCalled();
   });
 
-  it("a host that moved closes the proposal, on reading and on answering", async () => {
-    behaviors.set(READ, row(READ, "Read", "21:00"));
+  it.each(["host moved", "only same-day evidence"])("expires before display and application when %s", async (reason) => {
+    if (reason === "host moved") behaviors.set(READ, row(READ, "Read", "21:00"));
+    else mocks.accepted.mockResolvedValue([]);
     expect(await readScheduleProposal(caller())).toEqual({ kind: "none" });
     expect(proposal).toMatchObject({ status: "expired", closeReason: "schedule_changed" });
 

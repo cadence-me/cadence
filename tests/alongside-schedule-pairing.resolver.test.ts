@@ -8,7 +8,6 @@ import {
   planSchedulePairings,
   schedulePairingEvidence,
   schedulePairingHostHolds,
-  schedulePairingReason,
   type SchedulePairingBehavior,
   type SchedulePairingEvidenceInput,
   type SchedulePairingYes,
@@ -55,29 +54,30 @@ function behavior(id: string, overrides: Partial<SchedulePairingBehavior> = {}):
 const pill = (overrides: Partial<SchedulePairingBehavior> = {}) => behavior(PILL, { alongside: true, schedules: daily("07:00"), lengthMinutes: 5, ...overrides });
 const read = (overrides: Partial<SchedulePairingBehavior> = {}) => behavior(READ, { schedules: daily("20:00"), lengthMinutes: 30, ...overrides });
 
-const doneTogether: SchedulePairingEvidenceInput = { doneTogether: [{ behaviorId: PILL, otherBehaviorId: READ, signalId: 41 }], yes: [] };
+const dates = ["2026-11-24", "2026-11-23", "2026-11-22", "2026-11-21"];
+const accepted = { yes: yes(dates) };
 
 function yes(dates: readonly string[], guest = PILL, host = READ): SchedulePairingYes[] {
-  return dates.map((localDate) => ({ guestBehaviorId: guest, hostBehaviorId: host, localDate }));
+  return dates.map((localDate) => ({ guestBehaviorId: guest, hostBehaviorId: host, time: "20:00", localDate }));
 }
 
-function decide(guest: SchedulePairingBehavior, host: SchedulePairingBehavior, evidence: SchedulePairingEvidenceInput = doneTogether, declined = []) {
+function decide(guest: SchedulePairingBehavior, host: SchedulePairingBehavior, evidence: SchedulePairingEvidenceInput = accepted, declined = []) {
   return evaluateSchedulePairing({ today: TODAY, guest, host, evidence, declined });
 }
 
 describe("evidence", () => {
-  it("the done_together signal names the pair in either direction", () => {
-    expect(schedulePairingEvidence({ today: TODAY, guestId: PILL, hostId: READ, evidence: doneTogether })).toMatchObject({ basis: "done_together", signalIds: [41] });
-    const reversed = { doneTogether: [{ behaviorId: READ, otherBehaviorId: PILL, signalId: null }], yes: [] };
-    expect(schedulePairingEvidence({ today: TODAY, guestId: PILL, hostId: READ, evidence: reversed })).toMatchObject({ basis: "done_together", signalIds: [] });
+  it("does not transfer morning choices to a late-night host time", () => {
+    const morning = accepted.yes.map(answer => ({ ...answer, time: "10:15" }));
+    expect(decide(pill({ schedules: daily("10:15") }), read({ schedules: daily("23:50") }), { yes: morning }))
+      .toEqual({ ok: false, reason: "no_evidence" });
   });
 
   it("four different days of Yes in the last 28 days count; three do not", () => {
     expect(SCHEDULE_PAIRING_RULES).toEqual({ minYesDays: 4, windowDays: 28 });
-    const four = { doneTogether: [], yes: yes(["2026-11-25", "2026-11-20", "2026-11-10", "2026-10-29"]) };
-    expect(schedulePairingEvidence({ today: TODAY, guestId: PILL, hostId: READ, evidence: four })).toMatchObject({ basis: "brief_yes", yesDays: 4 });
-    const three = { doneTogether: [], yes: yes(["2026-11-25", "2026-11-20", "2026-11-10"]) };
-    expect(schedulePairingEvidence({ today: TODAY, guestId: PILL, hostId: READ, evidence: three })).toBeNull();
+    const four = { yes: yes(["2026-11-25", "2026-11-20", "2026-11-10", "2026-10-29"]) };
+    expect(schedulePairingEvidence({ today: TODAY, guestId: PILL, hostId: READ, time: "20:00", evidence: four })).toMatchObject({ basis: "brief_yes", yesDays: 4 });
+    const three = { yes: yes(["2026-11-25", "2026-11-20", "2026-11-10"]) };
+    expect(schedulePairingEvidence({ today: TODAY, guestId: PILL, hostId: READ, time: "20:00", evidence: three })).toBeNull();
   });
 
   it("the same day twice, a day outside the window, a later day and a Yes for another host do not count", () => {
@@ -89,7 +89,7 @@ describe("evidence", () => {
       ...yes(["2026-11-03"], READ, PILL), // the other way round
     ];
     expect(pairingYesDays(TODAY, answers).get(`${PILL}|${READ}`)).toBe(3);
-    expect(schedulePairingEvidence({ today: TODAY, guestId: PILL, hostId: READ, evidence: { doneTogether: [], yes: answers } })).toBeNull();
+    expect(schedulePairingEvidence({ today: TODAY, guestId: PILL, hostId: READ, time: "20:00", evidence: { yes: answers } })).toBeNull();
   });
 
   it("no evidence: nothing proposed", () => {
@@ -104,8 +104,8 @@ describe("the change", () => {
     if (!decision.ok) return;
     expect(decision.plan.change).toEqual({ weekdays: ALL, fromTime: "07:00", toTime: "20:00" });
     expect(describeSchedules(decision.plan.schedulesAfter)).toEqual(["Every day at 8:00 PM"]);
-    expect(decision.plan.evidence).toEqual({ source: "alongside_pairing", basis: "done_together", hostBehaviorId: READ, signalIds: [41], yesDays: 0, windowDays: 28 });
-    expect(decision.plan.reason).toBe("You usually do Magnesium on the same days as Read.");
+    expect(decision.plan.evidence).toEqual({ source: "alongside_pairing", basis: "brief_yes", hostBehaviorId: READ, signalIds: [], yesDays: 4, windowDays: 28 });
+    expect(decision.plan.reason).toBe("On 4 of the last 28 days, you chose to pair this with Read at 8:00 PM.");
   });
 
   it("keeps the guest's time on days the host is not scheduled", () => {
@@ -148,7 +148,7 @@ describe("the change", () => {
   });
 
   it("keeps the existing rules: a No in the last 30 days and a time collision", () => {
-    expect(evaluateSchedulePairing({ today: TODAY, guest: pill(), host: read(), evidence: doneTogether,
+    expect(evaluateSchedulePairing({ today: TODAY, guest: pill(), host: read(), evidence: accepted,
       declined: [{ behaviorId: PILL, direction: "later", declinedOn: "2026-11-10" }] })).toEqual({ ok: false, reason: "declined_recently" });
     const twice = pill({ schedules: [...weekly(["monday"], "07:00"), ...weekly(["monday"], "20:00")] });
     expect(decide(twice, read())).toEqual({ ok: false, reason: "guest_time_unclear" });
@@ -181,31 +181,22 @@ describe("never proposed", () => {
 });
 
 describe("planSchedulePairings", () => {
-  it("takes the alongside side as guest when the signal names the host first", () => {
-    const outcomes = planSchedulePairings({ today: TODAY, behaviors: [pill(), read()],
-      evidence: { doneTogether: [{ behaviorId: READ, otherBehaviorId: PILL, signalId: 7 }], yes: [] }, declined: [] });
-    expect(outcomes).toHaveLength(1);
-    expect(outcomes[0]).toMatchObject({ guestId: PILL, hostId: READ, decision: { ok: true } });
-  });
-
   it("decides each named pair, more Yes days first, and plans at most one per guest", () => {
     const gym = behavior(GYM, { schedules: daily("18:00"), lengthMinutes: 60 });
     const outcomes = planSchedulePairings({
       today: TODAY, behaviors: [pill(), read(), gym, behavior(HELMET, { alongside: true, schedules: daily("21:00"), lengthMinutes: 10 })],
       evidence: {
-        doneTogether: [{ behaviorId: PILL, otherBehaviorId: GYM, signalId: 3 }, { behaviorId: HELMET, otherBehaviorId: READ, signalId: 4 }],
-        yes: yes(["2026-11-24", "2026-11-23", "2026-11-22", "2026-11-21", "2026-11-20"]),
+        yes: [...yes([...dates, "2026-11-20"]), ...yes(dates, PILL, GYM).map(answer => ({ ...answer, time: "18:00" })), ...yes(dates, HELMET)],
       },
       declined: [],
-      togetherDays: new Map([[`${HELMET}|${READ}`, { days: 18, windowDays: 28 }]]),
     });
     expect(outcomes.map((item) => [item.guestId, item.hostId, item.decision.ok ? "ok" : item.decision.reason])).toEqual([
       [PILL, READ, "ok"], [PILL, GYM, "open_proposal"], [HELMET, READ, "ok"],
     ]);
     const helmet = outcomes[2]!.decision;
-    expect(helmet.ok && helmet.plan.reason).toBe("You did Red light helmet and Read on the same day on 18 of the last 28 days.");
+    expect(helmet.ok && helmet.plan.reason).toBe("On 4 of the last 28 days, you chose to pair this with Read at 8:00 PM.");
     const first = outcomes[0]!.decision;
-    expect(first.ok && first.plan.reason).toBe("You said Yes to Magnesium during Read on 5 days in the last 28.");
+    expect(first.ok && first.plan.reason).toBe("On 5 of the last 28 days, you chose to pair this with Read at 8:00 PM.");
   });
 });
 
@@ -214,9 +205,12 @@ describe("storage and the host check", () => {
     const decision = decide(pill(), read());
     if (!decision.ok) throw new Error(decision.reason);
     const input = toProposeBehaviorChangeInput(decision.plan, TODAY, null);
-    expect(input.evidence).toEqual({ source: "alongside_pairing", basis: "done_together", host_behavior_id: READ, signal_ids: [41], yes_days: 0, window_days: 28 });
+    expect(input.evidence).toEqual({ source: "alongside_pairing", basis: "brief_yes", host_behavior_id: READ, signal_ids: [], yes_days: 4, window_days: 28 });
     expect(input.first_affected_date).toBe(TODAY);
     expect(validateProposeBehaviorChangeInput(input).ok).toBe(true);
+    for (const invalid of [{ basis: "done_together" }, { yes_days: 3 }]) {
+      expect(validateProposeBehaviorChangeInput({ ...input, evidence: { ...input.evidence, ...invalid } }).ok).toBe(false);
+    }
     expect(JSON.stringify(input.evidence)).not.toContain("Read");
   });
 
@@ -228,11 +222,5 @@ describe("storage and the host check", () => {
     expect(schedulePairingHostHolds({ active: false, schedules: daily("20:00") }, change)).toBe(false);
     expect(schedulePairingHostHolds(null, change)).toBe(false);
     expect(weekdaysWithSetTime(daily("20:00"), "20:00")).toEqual(ALL);
-  });
-
-  it("writes a plain reason without counts when the signal gave none", () => {
-    expect(schedulePairingReason({ guestTitle: "Magnesium", hostTitle: "Read",
-      evidence: { source: "alongside_pairing", basis: "done_together", hostBehaviorId: READ, signalIds: [], yesDays: 0, windowDays: 28 },
-      togetherDays: { days: 40, windowDays: 28 } })).toBe("You usually do Magnesium on the same days as Read.");
   });
 });

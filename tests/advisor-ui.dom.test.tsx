@@ -84,6 +84,7 @@ describe("advisor priority order and speech pill teasers", () => {
   });
 
   it("shortens a schedule question and builds concise speech pill teasers", () => {
+    expect(proposalShortLine(ADVISOR_FIXTURE_PAIRING_PROPOSAL)).toBe("Try Red light helmet at 8:00 PM every day?");
     expect(proposalShortLine(ADVISOR_FIXTURE_PROPOSAL)).toBe("Try Gym at 6:30 PM every Tuesday?");
     expect(advisorBubbleTeaser({ kind: "brief", openMoves: 2 })).toBe("2 moves suggested for today");
     expect(advisorBubbleTeaser({ kind: "brief", openMoves: 0 })).toBe("Today’s brief is ready");
@@ -218,7 +219,7 @@ describe("advisor speech pill and panel", () => {
   it("labels a schedule pairing that rests on a guess, and only that one (audit fix 11)", async () => {
     await render(fixtureAdvisorClient({ proposal: ADVISOR_FIXTURE_PAIRING_PROPOSAL }));
     await openAdvisor();
-    expect(panel()!.querySelector("[data-advisor-pairing-guess]")?.textContent).toBe("Alongside is a guess");
+    expect(panel()!.querySelector("[data-advisor-pairing-guess]")?.textContent).toBe("Cadence assumes you can do both activities at once.");
     await act(() => root.unmount());
     root = createRoot(container);
     await render(fixtureAdvisorClient({ proposal: ADVISOR_FIXTURE_PROPOSAL }));

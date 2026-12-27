@@ -299,7 +299,7 @@ describe("Yes and Accept all on a pairing line (audit fix 2)", () => {
     const accepted = { ...pairingRow(items), id: "66666666-6666-4666-8666-666666666666", local_date: "2026-11-24", status: "accepted" };
     const client = fakeSupabase({ move_proposals: [refused, accepted] }) as never;
     expect(await readAcceptedBriefPairings(client, USER, { since: "2026-10-29", until: DAY }))
-      .toEqual([{ guestBehaviorId: "b-helmet", hostBehaviorId: "b-reading", localDate: "2026-11-24" }]);
+      .toEqual([{ guestBehaviorId: "b-helmet", hostBehaviorId: "b-reading", localDate: "2026-11-24", time: "20:00" }]);
   });
 });
 

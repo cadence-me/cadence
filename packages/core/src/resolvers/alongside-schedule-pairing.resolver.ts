@@ -1,4 +1,6 @@
+import { formatClockTimeLabel } from "../services/schedule";
 import {
+  SCHEDULE_PAIRING_RULES,
   addLocalDays,
   evaluateBehaviorChangeCandidate,
   scheduleWeekdays,
@@ -21,11 +23,8 @@ import { compareCodePoints } from "../text-order";
  * an ordinary base schedule proposal (Advisor Phase 4C): Try for two weeks, Change for
  * good or No, applied only through the person's own Behavior edit.
  *
- * Evidence (either one):
- *   - the coach's stored `done_together` signal names the pair (either direction), or
- *   - the person said Yes to the same guest-and-host pairing line in the Daily Brief
- *     (`move_proposals`, source daily_brief, reason alongside_pairing, status accepted)
- *     on at least 4 different local dates in the last 28 days, today included.
+ * D46: count accepted Daily Brief pairings at the proposed local time only.
+ * Same-day completions do not establish a time.
  * Roles: the guest is effectively alongside (`resolveAlongside`) and the host is not.
  * Place: both effective Wheres are known or guessed (not unknown) and compatible under
  * `alongsideMayOverlap`, the same rule as pairing for today.
@@ -38,8 +37,7 @@ import { compareCodePoints } from "../text-order";
  * guest's set time to the host's on the shared weekdays only (`buildChangedSchedules`
  * splits a schedule when the guest also occurs on other days, which keep their time).
  * Every N days, every N weeks and monthly schedules, ranges, several times on one day
- * and times that differ by weekday are refused, not guessed. A pair named by a
- * done_together signal takes the alongside side as guest.
+ * and times that differ by weekday are refused, not guessed.
  *
  * Never proposed for: a step that follows its routine's schedule (either side), an
  * Opportunity Behavior without a schedule (either side), a guest marked "Don't suggest
@@ -50,12 +48,7 @@ import { compareCodePoints } from "../text-order";
  * Pure: no database, environment or clock. `today` is the person's local date.
  */
 
-export const SCHEDULE_PAIRING_RULES = Object.freeze({
-  /** Yes answers to the same pairing, on this many different local dates... */
-  minYesDays: 4,
-  /** ...inside this many days, today included. */
-  windowDays: 28,
-});
+export { SCHEDULE_PAIRING_RULES };
 
 export type SchedulePairingBehavior = Readonly<{
   id: string;
@@ -75,18 +68,14 @@ export type SchedulePairingBehavior = Readonly<{
   neverSuggestMove: boolean;
 }>;
 
-/** One stored done_together signal, as ids. */
-export type SchedulePairingDoneTogether = Readonly<{ behaviorId: string; otherBehaviorId: string; signalId: number | null }>;
-
 /** One accepted Daily Brief pairing line. */
-export type SchedulePairingYes = Readonly<{ guestBehaviorId: string; hostBehaviorId: string; localDate: string }>;
+export type SchedulePairingYes = Readonly<{ guestBehaviorId: string; hostBehaviorId: string; localDate: string; time: string }>;
 
 export type SchedulePairingEvidenceInput = Readonly<{
-  doneTogether: readonly SchedulePairingDoneTogether[];
   yes: readonly SchedulePairingYes[];
 }>;
 
-export const NO_SCHEDULE_PAIRING_EVIDENCE: SchedulePairingEvidenceInput = Object.freeze({ doneTogether: [], yes: [] });
+export const NO_SCHEDULE_PAIRING_EVIDENCE: SchedulePairingEvidenceInput = Object.freeze({ yes: [] });
 
 export type SchedulePairingSkipReason =
   | BehaviorChangeSkipReason
@@ -121,26 +110,16 @@ export function pairingYesDays(today: string, yes: readonly SchedulePairingYes[]
   return new Map([...dates].map(([key, set]) => [key, set.size]));
 }
 
-/**
- * What backs a guest-and-host pair, or null. The done_together signal counts in either
- * direction (the roles come from the alongside values); Yes answers count only for the
- * same guest and host.
- */
 export function schedulePairingEvidence(input: Readonly<{
   today: string;
   guestId: string;
   hostId: string;
+  time: string;
   evidence: SchedulePairingEvidenceInput;
 }>): Extract<BehaviorChangeEvidence, { source: "alongside_pairing" }> | null {
-  const signals = input.evidence.doneTogether.filter((pair) =>
-    (pair.behaviorId === input.guestId && pair.otherBehaviorId === input.hostId)
-    || (pair.behaviorId === input.hostId && pair.otherBehaviorId === input.guestId));
-  const yesDays = pairingYesDays(input.today, input.evidence.yes).get(pairKey(input.guestId, input.hostId)) ?? 0;
+  const matching = input.evidence.yes.filter(answer => answer.time === input.time);
+  const yesDays = pairingYesDays(input.today, matching).get(pairKey(input.guestId, input.hostId)) ?? 0;
   const base = { source: "alongside_pairing" as const, hostBehaviorId: input.hostId, yesDays, windowDays: SCHEDULE_PAIRING_RULES.windowDays };
-  if (signals.length) {
-    const ids = [...new Set(signals.flatMap((pair) => pair.signalId !== null && Number.isSafeInteger(pair.signalId) && pair.signalId > 0 ? [pair.signalId] : []))];
-    return { ...base, basis: "done_together", signalIds: ids.sort((a, b) => a - b).slice(0, 20) };
-  }
   if (yesDays >= SCHEDULE_PAIRING_RULES.minYesDays) return { ...base, basis: "brief_yes", signalIds: [] };
   return null;
 }
@@ -152,13 +131,9 @@ export function evaluateSchedulePairing(input: Readonly<{
   host: SchedulePairingBehavior;
   evidence: SchedulePairingEvidenceInput;
   declined: readonly DeclinedBehaviorChange[];
-  /** Counted facts for the reason line (done_together's together_days and window_days). */
-  togetherDays?: Readonly<{ days: number; windowDays: number }> | null;
 }>): SchedulePairingDecision {
   const { guest, host } = input;
   if (guest.id === host.id) return { ok: false, reason: "same_behavior" };
-  const evidence = schedulePairingEvidence({ today: input.today, guestId: guest.id, hostId: host.id, evidence: input.evidence });
-  if (!evidence) return { ok: false, reason: "no_evidence" };
   if (!guest.active || !host.active) return { ok: false, reason: "inactive_behavior" };
   if (guest.followsParentSchedule || host.followsParentSchedule) return { ok: false, reason: "follows_parent_schedule" };
   if ((guest.isOpportunity && guest.schedules.length === 0) || (host.isOpportunity && host.schedules.length === 0)) {
@@ -173,6 +148,8 @@ export function evaluateSchedulePairing(input: Readonly<{
 
   const timed = sharedChange(guest.schedules, host.schedules);
   if (!timed.ok) return timed;
+  const evidence = schedulePairingEvidence({ today: input.today, guestId: guest.id, hostId: host.id, time: timed.change.toTime, evidence: input.evidence });
+  if (!evidence) return { ok: false, reason: "no_evidence" };
   const decision = evaluateBehaviorChangeCandidate({
     today: input.today,
     behavior: { id: guest.id, title: guest.title, active: guest.active, schedules: guest.schedules, lengthMinutes: guest.lengthMinutes },
@@ -180,7 +157,7 @@ export function evaluateSchedulePairing(input: Readonly<{
     evidence,
     hasOpenProposal: false,
     declined: input.declined,
-    reason: schedulePairingReason({ guestTitle: guest.title, hostTitle: host.title, evidence, togetherDays: input.togetherDays ?? null }),
+    reason: schedulePairingReason({ hostTitle: host.title, time: timed.change.toTime, evidence }),
   });
   if (!decision.ok) return decision;
   return { ok: true, plan: { ...decision.plan, evidence } };
@@ -194,57 +171,40 @@ export type SchedulePairingOutcome = Readonly<{
   decision: SchedulePairingDecision;
 }>;
 
-/**
- * Every pair the evidence names, decided. Pairs come from done_together signals (the
- * alongside side is the guest; a pair where neither or both sides are alongside is
- * decided with the signal's own Behavior as guest and refused on the roles) and from Yes
- * answers (as answered). Ordered: pairs backed by both kinds of evidence, then more Yes
- * days, then by guest and host id. At most one accepted plan per guest.
- */
+/** Prefer the most accepted matching time, then stable ids. */
 export function planSchedulePairings(input: Readonly<{
   today: string;
   behaviors: readonly SchedulePairingBehavior[];
   evidence: SchedulePairingEvidenceInput;
   declined: readonly DeclinedBehaviorChange[];
-  /** done_together counts per signal Behavior and partner, for the reason line. */
-  togetherDays?: ReadonlyMap<string, Readonly<{ days: number; windowDays: number }>>;
 }>): SchedulePairingOutcome[] {
   const byId = new Map(input.behaviors.map((behavior) => [behavior.id, behavior]));
   const pairs = new Map<string, SchedulePairingCandidate>();
-  for (const pair of input.evidence.doneTogether) {
-    const flip = byId.get(pair.behaviorId)?.alongside !== true && byId.get(pair.otherBehaviorId)?.alongside === true;
-    const [guestId, hostId] = flip ? [pair.otherBehaviorId, pair.behaviorId] : [pair.behaviorId, pair.otherBehaviorId];
-    pairs.set(pairKey(guestId, hostId), { guestId, hostId });
-  }
   for (const [key, days] of pairingYesDays(input.today, input.evidence.yes)) {
     if (days < 1) continue;
     const [guestId, hostId] = key.split("|") as [string, string];
     pairs.set(key, { guestId, hostId });
   }
-  const yesDays = pairingYesDays(input.today, input.evidence.yes);
-  const named = (pair: SchedulePairingCandidate) => input.evidence.doneTogether.some((item) =>
-    (item.behaviorId === pair.guestId && item.otherBehaviorId === pair.hostId) || (item.behaviorId === pair.hostId && item.otherBehaviorId === pair.guestId));
-  const days = (pair: SchedulePairingCandidate) => yesDays.get(pairKey(pair.guestId, pair.hostId)) ?? 0;
-  const both = (pair: SchedulePairingCandidate) => Number(named(pair) && days(pair) >= SCHEDULE_PAIRING_RULES.minYesDays);
-  const ordered = [...pairs.values()].sort((left, right) => both(right) - both(left) || days(right) - days(left)
+  const ordered = [...pairs.values()].map(pair => {
+    const guest = byId.get(pair.guestId), host = byId.get(pair.hostId);
+    const decision: SchedulePairingDecision = guest && host
+      ? evaluateSchedulePairing({ today: input.today, guest, host, evidence: input.evidence, declined: input.declined })
+      : { ok: false, reason: "inactive_behavior" };
+    return { ...pair, decision };
+  });
+  const days = ({ decision }: SchedulePairingOutcome) => decision.ok ? decision.plan.evidence.yesDays : 0;
+  ordered.sort((left, right) => days(right) - days(left)
     || compareCodePoints(left.guestId, right.guestId) || compareCodePoints(left.hostId, right.hostId));
 
   const planned = new Set<string>();
   const outcomes: SchedulePairingOutcome[] = [];
   for (const pair of ordered) {
-    const guest = byId.get(pair.guestId), host = byId.get(pair.hostId);
-    if (!guest || !host) {
-      outcomes.push({ ...pair, decision: { ok: false, reason: "inactive_behavior" } });
-      continue;
-    }
     if (planned.has(pair.guestId)) {
       outcomes.push({ ...pair, decision: { ok: false, reason: "open_proposal" } });
       continue;
     }
-    const together = input.togetherDays?.get(pairKey(pair.guestId, pair.hostId)) ?? input.togetherDays?.get(pairKey(pair.hostId, pair.guestId)) ?? null;
-    const decision = evaluateSchedulePairing({ today: input.today, guest, host, evidence: input.evidence, declined: input.declined, togetherDays: together });
-    if (decision.ok) planned.add(pair.guestId);
-    outcomes.push({ ...pair, decision });
+    if (pair.decision.ok) planned.add(pair.guestId);
+    outcomes.push(pair);
   }
   return outcomes;
 }
@@ -261,25 +221,12 @@ export function schedulePairingHostHolds(host: Readonly<{ active: boolean; sched
   return change.weekdays.every((day) => days.has(day));
 }
 
-/**
- * The reason under the proposal line, from counted facts:
- * "You did Magnesium and Read on the same day on 18 of the last 28 days." or
- * "You said Yes to Magnesium during Read on 4 days in the last 28."
- */
 export function schedulePairingReason(input: Readonly<{
-  guestTitle: string;
   hostTitle: string;
+  time: string;
   evidence: Extract<BehaviorChangeEvidence, { source: "alongside_pairing" }>;
-  togetherDays?: Readonly<{ days: number; windowDays: number }> | null;
 }>): string {
-  if (input.evidence.basis === "brief_yes") {
-    return `You said Yes to ${input.guestTitle} during ${input.hostTitle} on ${input.evidence.yesDays} days in the last ${input.evidence.windowDays}.`;
-  }
-  const counted = input.togetherDays;
-  if (counted && Number.isInteger(counted.days) && counted.days > 0 && Number.isInteger(counted.windowDays) && counted.windowDays >= counted.days) {
-    return `You did ${input.guestTitle} and ${input.hostTitle} on the same day on ${counted.days} of the last ${counted.windowDays} days.`;
-  }
-  return `You usually do ${input.guestTitle} on the same days as ${input.hostTitle}.`;
+  return `On ${input.evidence.yesDays} of the last ${input.evidence.windowDays} days, you chose to pair this with ${input.hostTitle} at ${formatClockTimeLabel(input.time)}.`;
 }
 
 // ------------------------------------------------------------------ helpers
