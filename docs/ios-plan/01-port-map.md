@@ -4,7 +4,7 @@
 > implementation. No iOS code, real ticket or ticket number exists. `docs/PRODUCT_SPEC.md`
 > lists the native mobile app under "Out of scope" until the owner activates the track.
 >
-> **Synced through:** `bcc1a5ce` (`origin/main`, December 24, 2026).
+> **Synced through:** `9dba91b9` (`origin/main`, December 26, 2026).
 >
 > **Not a source of truth.** Product behavior is owned by `docs/UI_SPEC.md`,
 > `docs/USER_FLOWS.md`, `docs/ROUTE_MAP.md`, `interaction-registry.json` and
@@ -289,6 +289,10 @@ no copy makes it read as a pause. Reference: `components/periods/PeriodControl.t
   from description" with **Set intended duration**; from 3 tracked completions "Usually
   22m · Based on 10 tracked completions · Intended 30m" with no action. The tracked figure
   is the median of the 10 most recent tracked completions, from the shared resolver.
+  Since D45 (Ticket 387, December 25, 2026) the coach `session_length` tip reads the same
+  window (10 most recent tracked completions before today, floor of 3, TIP-03's 0.8 and
+  1.2 ratios), so the coach tip and this line never disagree; a Behavior shorter than
+  intended gets no tip. Shared core, no iPhone rule.
   Possible-overlap cues stay separate from running timers and from status.
 
 ### 6.5 Places and travel
@@ -360,7 +364,11 @@ no copy makes it read as a pause. Reference: `components/periods/PeriodControl.t
   title: "Alongside", or "Alongside · a guess" for Cadence's guess (`alongside.row-label`).
 - Allowed same-place overlaps show no Possible overlap line or Calendar highlight: a
   Calendar event at the same place or with an unknown place (Ticket 384). An event at
-  another known place still shows them, and travel still shows.
+  another known place still shows them, and travel still shows. Since Ticket 365's
+  defect D2 fix (PR #589, #591; live on web, Mac with its next release) the same rule
+  decides an overlap with another Cadence item that travel evidence lists, on both rows,
+  when either item is alongside; the row reads each item's own effective Where through
+  `alongsideOverlapWheres`. Two items that are not alongside still cue each other.
 - Right after a Completed mark with no Done at line, when the question is open (not
   answered, guessed yes), the row may show "Done alongside other things? Yes · No" on the
   fixed share in `MARK_DETAIL_PROMPTS.alongside` (0.5 per item and day). Done at keeps
@@ -405,7 +413,9 @@ no copy makes it read as a pause. Reference: `components/periods/PeriodControl.t
     `completion_time`, rows SIG-21 and PROP-09): confirmed done-at times count fully,
     unconfirmed taps 60+ minutes early count half, unconfirmed late taps not at all.
     The server writes the reason line ("You finished it around 7:00 AM on 4 of the last
-    28 days."), so the card needs no client change.
+    28 days."), so the card needs no client change. D45 aligns the length tip with the
+    Timeline duration line (Section 6.4); the Daily Brief model input still carries no
+    intended duration.
   - The brief and tips also read day notes and Period labels and dates (D35). Hosted;
     no client change.
 - The banner never blocks tracking or steals focus.
@@ -561,7 +571,7 @@ iPhone parity; desktop storage and updater controls; the Mac's local-mode contro
 | Daily Brief on ChatGPT plan (D27) | Mac-only by decision. |
 | `/design-system` bench, development login | Not shipped. |
 | Desktop updater, local-only mode | App Store updates; sign-in required. |
-| Cadence MCP Apps views (D36, D44; `INT-DAYVIEW-001`–`012`) | AI client mobile apps render them from Cadence's MCP server (Claude on iPhone did on November 28, 2026, Ticket 378; D44 adds ChatGPT Mobile and Gemini Mobile to Ticket 378's matrix); the Cadence iPhone app has no counterpart. D44 (December 21, 2026) approved four views before directory submission, all built behind `CADENCE_MCP_APPS`: Needs decision (Ticket 434), Behavior preview with create and edit (Ticket 435), adherence (Ticket 436) and Day view v2 with day-note editing, Move and Undo, and opportunity add and remove (Ticket 437). Each is host-rendered the same way, at 375 px. The registry lists these 12 intents as mobile `deferred` on four `mcp_*` surfaces; settle that wording at activation (`IOS-188`). |
+| Cadence MCP Apps views (D36, D44; `INT-DAYVIEW-001`–`012`) | AI client mobile apps render them from Cadence's MCP server (Claude on iPhone did on November 28, 2026, Ticket 378; D44 adds ChatGPT Mobile and Gemini Mobile to Ticket 378's matrix); the Cadence iPhone app has no counterpart. D44 (December 21, 2026) approved four views before directory submission, all built behind `CADENCE_MCP_APPS`: Needs decision (Ticket 434), Behavior preview with create and edit (Ticket 435), adherence (Ticket 436) and Day view v2 with day-note editing, Move and Undo, and opportunity add and remove (Ticket 437). Each is host-rendered the same way, at 375 px. On December 25, 2026 all four views rendered and accepted writes in Claude web and ChatGPT web (Ticket 378, `docs/qa/2026-12-25-mcp-apps-host-run.md`); the phone hosts are not yet run. The registry lists these 12 intents as mobile `deferred` on four `mcp_*` surfaces; settle that wording at activation (`IOS-188`). |
 
 ---
 

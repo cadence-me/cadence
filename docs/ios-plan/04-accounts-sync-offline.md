@@ -638,6 +638,12 @@ build machine without JIT the one-day round took 1.4 s and the first link 47.4 s
 (Section 11.2), so the second row is at risk. D42 item 6 accepts rare slow full rounds,
 first link included, for v1.0.
 
+Web contrast (Ticket 365 observation O1, December 25, 2026): on hosted web a Behavior
+write shows only after an account-wide sync, 25.1 s on a 98-Behavior test account. The
+iPhone commits Behavior writes to the local store and rewrites the read model first, so
+the "Status commit plus read-model rewrite" row covers them; a sync round never gates
+what the person sees.
+
 Fallbacks: tracking misses → D-lite (policy change). Portability misses →
 heavy-job `WKWebView` evaluation or algorithm work. Sync misses → owner
 decision between a streaming first link and the `WKWebView` fallback.

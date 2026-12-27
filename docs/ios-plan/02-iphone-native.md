@@ -4,7 +4,7 @@
 > implementation. No iOS code, real ticket or ticket number exists. Mobile work stays out
 > of scope in `docs/PRODUCT_SPEC.md` until the owner activates the track.
 >
-> **Synced through:** `bcc1a5ce` (`origin/main`, December 24, 2026).
+> **Synced through:** `9dba91b9` (`origin/main`, December 26, 2026).
 >
 > **Scope of this file:** surfaces that exist only on iPhone. Everything that mirrors web
 > lives in `01-port-map.md`. Product choices here were made by the owner on November 25,
