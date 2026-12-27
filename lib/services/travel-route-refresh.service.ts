@@ -641,7 +641,7 @@ function behaviorEndAt(
   timezone: string,
 ): string | null {
   return coreBehaviorEndAt({ localDate: occurrence.local_date, scheduledFor: effectiveStartAt(occurrence),
-    scheduleKind: occurrence.schedule_kind, scheduleEndTime: occurrence.schedule_end_time }, estimate, timezone);
+    scheduleKind: occurrence.schedule_kind, scheduleStartTime: occurrence.schedule_start_time, scheduleEndTime: occurrence.schedule_end_time }, estimate, timezone);
 }
 
 function endpointForDevice(device: NonNullable<TravelRouteRefreshRequest["device"]>, grantRevision: string): TravelEndpoint {

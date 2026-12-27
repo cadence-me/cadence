@@ -30,6 +30,7 @@ export type TimelineOccurrenceInput = {
   revision?: string;
   /** Ticket 261: schedule facts for the Behavior's end. Optional so older views stay valid. */
   scheduleKind?: "exact" | "range";
+  scheduleStartTime?: string;
   scheduleEndTime?: string | null;
   /**
    * Ticket 271: the Behavior's own place text when Where is A place, for a Directions link.
@@ -94,6 +95,7 @@ export type TimelineOccurrenceView = {
   revision?: string;
   /** Ticket 261: schedule facts for the Behavior's end. Optional so older views stay valid. */
   scheduleKind?: "exact" | "range";
+  scheduleStartTime?: string;
   scheduleEndTime?: string | null;
   /** Ticket 271: see `TimelineOccurrenceInput.placeText`. */
   placeText?: string;

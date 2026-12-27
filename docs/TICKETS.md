@@ -22613,7 +22613,22 @@ Rules: no numeric product-data threshold added.
 Verification: `npm run core:check` and `npm run verify` passed, including regression tests in `tests/occurrence-command-contract.test.ts`, `tests/user-read-cache.test.ts`, and `tests/desktop-updater.test.ts`.
 
 
-## Ticket 438: Ground advisor schedule pairings in accepted times
+## Ticket 438: Keep travel working for ranges ending at midnight
+
+A located evening Behavior could invalidate the whole day's travel plan on every
+refresh. Use plannedRangeEnd for overnight ranges in behaviorEndAt. Cover the
+initial request, manual refresh and daylight saving transitions.
+
+| Platform | Impact |
+| --- | --- |
+| Web | Hosted travel refresh and Timeline use the shared departure-stops service. |
+| Desktop | Mac Timeline shares departure-stops and calls the hosted route. |
+| Marketing | Not applicable. No travel planning. |
+| Future mobile | Reuse the core departure-stops service and hosted route. |
+
+Messaging impact: none. Existing schedule rules apply.
+
+## Ticket 439: Ground advisor schedule pairings in accepted times
 
 Require four distinct Daily Brief acceptances at the proposed local time within 28 days.
 Recheck queued proposals before display and application. Explain the time and the

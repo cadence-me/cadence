@@ -106,7 +106,7 @@ Check the cited entry before acting on a row.
 
 ## Recent entries
 
-## Ticket 438 — December 27, 2026
+## Ticket 439: Advisor schedule pairings — December 27, 2026
 
 Complete in source. The schedule pairing resolver now requires four accepted Brief
 pairings at the proposed local time in 28 days (D46). The proposal service rechecks
@@ -115,6 +115,12 @@ time, explains the pairing and spells out assumptions. No account edits or migra
 `npm run verify` passed lint, typecheck and web and desktop builds. After removing
 an iOS plan edit, `npm run changes:check` passed. Five-second test timeouts cleared
 on `npm run test -- --testTimeout=30000 --maxWorkers=5` (9,655 passed, 157 skipped).
+
+## Ticket 438: Overnight travel stops — December 27, 2026
+
+Complete in source. Reproduced the invalid travel commitment for an evening range
+ending at midnight. Shared departure-stops now uses plannedRangeEnd. The same
+read-only replay passed with simulated providers. `npm run verify` passed, including web and desktop builds.
 
 ## Ticket 365: Alongside acceptance on Production web, Mac 0.1.21 and MCP — December 25, 2026
 

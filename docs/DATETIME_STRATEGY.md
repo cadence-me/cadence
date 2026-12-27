@@ -11,6 +11,7 @@ This app is recurrence-heavy. Date/time drift is one of the highest-risk areas f
   configuration history, and one stale sync marker in one owner-scoped
   transaction. Occurrence sync runs afterward and remains safe to retry.
 - Browser timezone detection uses `Intl.DateTimeFormat().resolvedOptions().timeZone`; it does not use geolocation or request location permission.
+- Travel stops use `plannedRangeEnd` for Behavior ranges. An end at or before the start in wall time falls on the next local date, including an evening range ending at midnight (Ticket 438).
 - Day boundary is local midnight in the behavior/user timezone.
 - Needs decision is derived from `status === "unresolved"` and `local_date` before today's local date.
 - The system does not auto-mark unresolved occurrences as missed.
@@ -384,7 +385,7 @@ The Daily Brief proposes moves as lines and applies one when the person answers 
   - The coach's signals are read through the coach agent's read-only channel
     (`coach_read_signals`), today's or else yesterday's, ids and hours only. Without them
     only a crowded hour or a conflict makes a pairing help.
-- **Pairing the schedule (Tickets 362 and 438, D46).** With `CADENCE_ALONGSIDE` on, the
+- **Pairing the schedule (Tickets 362 and 439, D46).** With `CADENCE_ALONGSIDE` on, the
   nightly tip run may propose moving an alongside Behavior to its host's set time.
   - Count accepted Daily Brief pairings for that guest and host at that time on at least
     four distinct local dates in the 28 dates ending today. Read `move_proposals` with

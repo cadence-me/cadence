@@ -150,6 +150,7 @@ function toTimelineOccurrenceInput(
     ...occurrenceTimeLabels(occurrence, behavior.timezone),
     revision: occurrence.updated_at,
     scheduleKind: normalizeScheduleKind(occurrence.schedule_kind),
+    ...(occurrence.schedule_kind === "range" ? { scheduleStartTime: normalizeScheduledTime(occurrence.schedule_start_time) } : {}),
     scheduleEndTime: occurrence.schedule_end_time ? normalizeScheduledTime(occurrence.schedule_end_time) : null,
     ...behaviorPlaceText(behavior),
     localDate: occurrence.local_date,

@@ -3757,7 +3757,7 @@ Platform impact: web (`packages/core/src/resolvers/coach-signals-v2.resolver.ts`
 
 ## 2026-12-27: Evidence for schedule pairings (D46)
 
-Ticket 438.
+Ticket 439.
 
 Supersedes D33 for recurring schedule proposals. Completing two items on the same day
 says nothing about the time they belong together. Require accepted Daily Brief pairings
