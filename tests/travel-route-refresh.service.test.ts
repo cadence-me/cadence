@@ -157,6 +157,18 @@ const located = (scheduledFor = "2026-09-22T10:00:00Z") => {
 };
 
 describe("refreshTravelRoutes", () => {
+  it("routes an evening Home range ending at midnight on initial load and manual refresh", async () => {
+    located();
+    mocks.source.mockResolvedValue({ ...source, behaviors: [homeBehavior] });
+    occurrencesOn([{ ...occurrence("evening", "behavior-1", "2026-09-22T22:00:00Z"),
+      schedule_kind: "range", schedule_start_time: "18:00:00", schedule_end_time: "00:00:00" }]);
+    for (const at of [now, now.add({ minutes: 1 })]) {
+      const result = await refresh({ ...wholeDay, device: { ...device, sampledAt: at.toString() } }, at);
+      expect(result.evidence?.legs[0]?.leg.destinationCommitmentRef).toBe("evening");
+      expect(result.evidence?.legs[0]?.estimate).toBeTruthy();
+    }
+  });
+
   it("looks up only the bounded commitments and the base, behind one reservation", async () => {
     const behaviors = Array.from({ length: 9 }, (_, index) => ({ id: `b${index}`, whereKind: "place" as const, locationText: `${index} Test St`, updatedAt: "revision" }));
     mocks.source.mockResolvedValue({ ...source, behaviors });

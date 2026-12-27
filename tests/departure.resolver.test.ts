@@ -696,6 +696,16 @@ describe("Ticket 261: departure stops", () => {
     expect(behaviorEndAt({ localDate: "2026-09-16", scheduledFor: local("09:00"), scheduleKind: "range", scheduleEndTime: "not a time" }, undefined, NY)).toBeNull();
   });
 
+  it("ends overnight stops on the next local day, including across daylight saving changes", () => {
+    const range = { scheduleKind: "range", scheduleStartTime: "18:00", scheduleEndTime: "00:00",
+      localDate: "2026-09-16", scheduledFor: local("18:00") };
+    expect(behaviorEndAt(range, undefined, NY)).toBe(local("00:00", "2026-09-17"));
+    expect(behaviorEndAt({ ...range, localDate: "2026-10-31", scheduledFor: local("18:00", "2026-10-31"),
+      scheduleEndTime: "03:00" }, undefined, NY)).toBe(local("03:00", "2026-11-01", "-05:00"));
+    expect(behaviorEndAt({ ...range, localDate: "2026-03-08", scheduledFor: "2026-03-08T07:30:00Z",
+      scheduleStartTime: "02:30", scheduleEndTime: "03:15" }, undefined, NY)).toBeNull();
+  });
+
   it("is the one rule the hosted route refresh uses", () => {
     const service = readFileSync("lib/services/travel-route-refresh.service.ts", "utf8");
     expect(service).toContain("@cadence/core/services/departure-stops");

@@ -1,5 +1,6 @@
 import { Temporal } from "@js-temporal/polyfill";
 
+import { plannedRangeEnd } from "../resolvers/behavior-run.resolver";
 import type { BehaviorDurationEstimate, NormalizedExternalEvent } from "../types/day-progress";
 import type { DepartureStop } from "../types/departure";
 
@@ -8,22 +9,26 @@ export type BehaviorEndInput = Readonly<{
   localDate: string;
   scheduledFor: string;
   scheduleKind?: string | null;
+  scheduleStartTime?: string | null;
   /** Local wall time, "HH:MM" or "HH:MM:SS", for a range schedule. */
   scheduleEndTime?: string | null;
 }>;
 
 /**
- * When a Behavior Occurrence ends: the range's end time on its local date, or for an exact
+ * When a Behavior Occurrence ends: the range's end time on its local date or the next, or for an exact
  * time the start plus a known duration estimate. Null when neither is known.
  */
 export function behaviorEndAt(occurrence: BehaviorEndInput, estimate: BehaviorDurationEstimate | undefined, timezone: string): string | null {
   try {
+    const start = Temporal.Instant.from(occurrence.scheduledFor);
     if (occurrence.scheduleKind === "range" && occurrence.scheduleEndTime) {
-      return Temporal.PlainDate.from(occurrence.localDate).toZonedDateTime({ timeZone: timezone,
-        plainTime: Temporal.PlainTime.from(occurrence.scheduleEndTime) }).toInstant().toString();
+      const wallStart = occurrence.scheduleStartTime ?? start.toZonedDateTimeISO(timezone).toPlainTime().toString();
+      const end = plannedRangeEnd(occurrence.localDate, wallStart, occurrence.scheduleEndTime, timezone);
+      // A skipped spring-forward start can resolve past the scheduled end.
+      return Temporal.Instant.compare(end, start) < 0 ? null : end.toString();
     }
     if (occurrence.scheduleKind !== "range" && estimate?.kind === "known") {
-      return Temporal.Instant.from(occurrence.scheduledFor).add({ seconds: estimate.seconds }).toString();
+      return start.add({ seconds: estimate.seconds }).toString();
     }
   } catch { return null; }
   return null;
