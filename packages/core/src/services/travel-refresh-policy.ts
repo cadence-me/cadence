@@ -348,7 +348,8 @@ export function recordTravelRefresh(
 }
 
 /** The route request fields for a planned request. Both kinds use the whole-day scope. */
-export function travelRefreshRequestFields(request: TravelRefreshRequest): Readonly<{ scope: "day"; trips?: readonly TravelTripRef[] }> {
+export function travelRefreshRequestFields(request: TravelRefreshRequest): Readonly<{ scope: "day"; manualRefresh?: true; trips?: readonly TravelTripRef[] }> {
+  if (request.trigger === "refresh_travel") return { scope: "day", manualRefresh: true };
   return request.kind === "trip" ? { scope: "day", trips: request.trips } : { scope: "day" };
 }
 

@@ -22,6 +22,7 @@ import { getSessionStorage } from "./browser-storage";
 export type TravelCorrection = Readonly<{ eventId: string; revision: string; locationText: string }>;
 export type TravelRoutesInput = Readonly<{
   startLocalDate: string; endLocalDate: string;
+  manualRefresh?: true;
   /** Ticket 282: `first_trip` asks for tomorrow's first trip alone. */
   scope?: "timeline" | "day" | "first_trip";
   /** Ticket 267: route only these trips. Ticket 268 clients send it for trip refreshes. */
@@ -292,6 +293,7 @@ function forgetTravelAccount(accountId: string): void {
   for (const key of [...travelViewCache.keys()]) if ((JSON.parse(key) as unknown[])[0] === accountId) travelViewCache.delete(key);
   for (const key of [...travelInFlight.keys()]) if ((JSON.parse((JSON.parse(key) as string[])[0]!) as unknown[])[0] === accountId) travelInFlight.delete(key);
   for (const key of [...travelConclusionTokens.keys()]) if ((JSON.parse(key) as unknown[])[0] === accountId) travelConclusionTokens.delete(key);
+  for (const key of [...travelTimesTokens.keys()]) if ((JSON.parse(key) as unknown[])[0] === accountId) travelTimesTokens.delete(key);
   travelRefreshStates.delete(accountId); travelBudgets.delete(accountId); travelFailures.delete(accountId); travelDeviceUnknown.delete(accountId);
   travelTomorrowTrips.delete(accountId); travelHomeTexts.delete(accountId);
   if (readTravelSession()?.accountId === accountId) removeTravelSession();
@@ -328,7 +330,7 @@ export function resetTravelViewCacheForTest(options: Readonly<{ keepSession?: bo
 /**
  * Ticket 268: the browser-session copy of today's travel display, so a reload keeps last
  * estimates. One account and one local date. It holds the route view the page already shows,
- * minus the Daily Brief token, plus the refresh record minus its device sample. Source keys are
+ * minus both signed tokens, plus the refresh record minus its device sample. Source keys are
  * kept only as a digest, so no event title, place text or device position is stored. The Mac
  * webview keeps sessionStorage in memory for the app session; it never reaches SQLite.
  */
@@ -344,6 +346,7 @@ type TravelSessionRecord = Readonly<{
   refresh: Omit<TravelRefreshState, "device"> | null; budget: TravelBudgetState | null;
   /** Ticket 282: tomorrow's first trip, by stop digest. Absent from older records. */
   tomorrow?: TravelTomorrowEntry | null;
+  resumesAt?: string | null;
 }>;
 function travelSessionStorage(): Storage | null {
   return getSessionStorage();
@@ -356,8 +359,17 @@ function readTravelSession(): TravelSessionRecord | null {
     // An older version or a damaged record is removed, so nothing else reads it either.
     if (value.version !== TRAVEL_SESSION_VERSION || typeof value.accountId !== "string" || typeof value.localDate !== "string" ||
       typeof value.stateDigest !== "string" || typeof value.at !== "number") { removeTravelSession(); return null; }
+    // Older clients persisted the signed times alongside the display.
+    if (value.view?.travelTimesToken || value.view?.conclusionsToken) {
+      const cleaned = { ...value, view: displayOnly(value.view) } as TravelSessionRecord;
+      writeTravelSession(cleaned);
+      return cleaned;
+    }
     return value as TravelSessionRecord;
   } catch { removeTravelSession(); return null; }
+}
+function displayOnly(view: TravelRoutesView): TravelRoutesView {
+  return { ...view, conclusionsToken: undefined, travelTimesToken: undefined };
 }
 function writeTravelSession(record: TravelSessionRecord): void {
   try { travelSessionStorage()?.setItem(TRAVEL_SESSION_KEY, JSON.stringify(record)); } catch { /* A full or blocked store keeps memory only. */ }
@@ -515,6 +527,9 @@ export function useTravelContext(input: Readonly<{
     let generation = 0;
     let active = true;
     let inFlight = false;
+    let tomorrowPending = false;
+    let manualQueued = false;
+    let dueWhileBusy = false;
     let committed = false; // A routes call has started; the server may already have admitted quota.
     let controller: AbortController | null = null;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -532,7 +547,14 @@ export function useTravelContext(input: Readonly<{
     const sourcesSettled = () => sourceReady || Date.now() - (travelSourceWaits.get(waitKey) ?? 0) >= TRAVEL_SOURCE_WAIT_MS;
     let permission: PermissionStatus | null = null;
     const foreground = () => !document.hidden && document.hasFocus() && navigator.onLine;
-    const stop = () => { generation++; committed = false; controller?.abort(); clearTimeout(timer); if (inFlight) { inFlight = false; patch({ pending: false }); } };
+    const stop = () => {
+      manualQueued = tomorrowPending = dueWhileBusy = false;
+      generation++;
+      committed = false;
+      controller?.abort();
+      clearTimeout(timer);
+      if (inFlight) { inFlight = false; patch({ pending: false }); }
+    };
 
     // Day change and account change: the browser-session copy belongs to one account and one date.
     const restore = () => {
@@ -540,6 +562,7 @@ export function useTravelContext(input: Readonly<{
       if (!record) return;
       if (record.accountId !== accountId) { forgetTravelAccount(record.accountId); return; }
       if (record.localDate !== localDate) { removeTravelSession(); travelRefreshStates.delete(accountId); travelBudgets.delete(accountId); return; }
+      if (record.resumesAt && Date.parse(record.resumesAt) > Date.now()) travelBudgetResets.set(accountId, record.resumesAt);
       if (record.refresh && !travelRefreshStates.has(accountId)) {
         travelRefreshStates.set(accountId, { ...record.refresh, device: null });
         travelDeviceUnknown.add(accountId);
@@ -557,12 +580,11 @@ export function useTravelContext(input: Readonly<{
     const persist = () => {
       const cached = travelViewCache.get(stateKey);
       const refreshState = travelRefreshStates.get(accountId) ?? null;
-      // The Daily Brief token stays in page memory; JSON omits the undefined field.
-      const view = cached?.view ? { ...cached.view, conclusionsToken: undefined } : null;
+      const view = cached?.view ? displayOnly(cached.view) : null;
       writeTravelSession({ version: TRAVEL_SESSION_VERSION, accountId, localDate, stateDigest, view, at: cached?.at ?? Date.now(), stops: cached?.stops ?? null,
         refresh: refreshState ? { localDate: refreshState.localDate, sourceKey: refreshState.sourceKey, tripAttempts: refreshState.tripAttempts,
           ...(refreshState.deviceRoutedAt ? { deviceRoutedAt: refreshState.deviceRoutedAt } : {}) } : null,
-        budget: travelBudgets.get(accountId) ?? null, tomorrow: travelTomorrowTrips.get(accountId) ?? null });
+        resumesAt: travelBudgetResets.get(accountId) ?? null, budget: travelBudgets.get(accountId) ?? null, tomorrow: travelTomorrowTrips.get(accountId) ?? null });
     };
     restore();
     /**
@@ -592,6 +614,7 @@ export function useTravelContext(input: Readonly<{
       const entry = travelTomorrowTrips.get(accountId);
       const stopDigest = tomorrowDigest();
       if (entry?.view && stopDigest && entry.localDate === tomorrowLocalDate && entry.stopDigest === stopDigest) patch({ tomorrow: { localDate: entry.localDate, view: entry.view } });
+      else if (current().tomorrow) patch({ tomorrow: null });
     };
     /** Ticket 282: reads Home once when tomorrow has stops and no request this page has read it yet, such as after a reload. */
     const learnHome = () => {
@@ -627,38 +650,52 @@ export function useTravelContext(input: Readonly<{
     const requestTomorrow = (dueLocalDate: string, today: TravelRoutesView) => {
       const stopDigest = tomorrowDigest();
       if (!active || inFlight || !foreground() || !stopDigest) return;
-      inFlight = true; committed = true; generation++;
+      tomorrowPending = true; inFlight = true; committed = true; generation++;
       const run = generation;
       const epoch = travelEpoch;
       const previous = travelTomorrowTrips.get(accountId);
       const retried = !!previous?.retryAt && previous.localDate === dueLocalDate && previous.stopDigest === stopDigest;
       // Recorded when sent: one request per first stop and revision, plus one retry after a failure.
-      travelTomorrowTrips.set(accountId, { localDate: dueLocalDate, stopDigest, view: null });
+      const attempt = { localDate: dueLocalDate, stopDigest, view: null };
+      travelTomorrowTrips.set(accountId, attempt);
       persist();
       controller = new AbortController();
       const signal = controller.signal;
+      const stillCurrent = () => !signal.aborted && epoch === travelEpoch && travelTomorrowTrips.get(accountId) === attempt;
       void (async () => {
         let view: TravelRoutesView | null = null;
         try {
           const response = await client.routes({ scope: "first_trip", startLocalDate: dueLocalDate, endLocalDate: dueLocalDate, device: null, corrections: [] }, signal);
-          if (epoch === travelEpoch && response.accountId === accountId && response.settingsRevision === today.settingsRevision
+          if (stillCurrent() && response.accountId === accountId && response.settingsRevision === today.settingsRevision
             && (response.habitsRevision ?? null) === (today.habitsRevision ?? null)) {
-            view = { ...response, conclusionsToken: undefined };
+            view = displayOnly(response);
             travelTomorrowTrips.set(accountId, { localDate: dueLocalDate, stopDigest, view });
             noteBudget(response.budget);
             persist();
           }
         } catch (error) {
+          const reset = !signal.aborted && epoch === travelEpoch ? resumesAtOf(error) : null;
+          if (reset) {
+            travelBudgetResets.set(accountId, reset);
+            persist();
+          }
           // No line for tomorrow. A first failure worth retrying is tried once more after the failure wait.
-          if (!retried && !signal.aborted && epoch === travelEpoch && error instanceof TravelClientError && TOMORROW_RETRY_CODES.has(error.code)) {
+          if (stillCurrent() && !retried && error instanceof TravelClientError && TOMORROW_RETRY_CODES.has(error.code)) {
             travelTomorrowTrips.set(accountId, { localDate: dueLocalDate, stopDigest, view: null, retryAt: new Date(Date.now() + FAILURE_REUSE_MS).toISOString() });
             persist();
           }
         }
         if (run !== generation) return;
-        inFlight = false; committed = false;
-        if (active && !view) planTomorrow();
-        if (active && view && dueLocalDate === tomorrowLocalDate) patch({ tomorrow: { localDate: dueLocalDate, view } });
+        inFlight = false; committed = false; tomorrowPending = false;
+        if (!active) return;
+        const manual = manualQueued;
+        manualQueued = false;
+        if (manual) patch({ pending: false });
+        if (view) showTomorrow();
+        const reset = budgetReset();
+        if (reset) pauseBudget(reset);
+        else if (manual || dueWhileBusy) evaluate({ refreshTravel: manual });
+        else if (!view) planTomorrow();
       })();
     };
 
@@ -726,10 +763,17 @@ export function useTravelContext(input: Readonly<{
       const plan = resolveTravelRefreshPlan({ now, timezone, refreshTravel: options.refreshTravel, timelineFocused: foreground(),
         sourceKey: planKey, device: options.device === undefined ? last?.device ?? null : options.device,
         trips: evidence ? travelRefreshTripsFromEvidence(evidence) : [], budget: travelBudgets.get(accountId) ?? null, last });
-      clearTimeout(planTimer);
+      // A manual attempt has no nextDueAt. Keep the existing timer until a successful replan.
+      if (!options.refreshTravel) {
+        dueWhileBusy = false;
+        clearTimeout(planTimer);
+      }
       if (plan.nextDueAt) {
         const wait = Math.min(Math.max(0, Date.parse(plan.nextDueAt) - Date.now()), 2_147_483_647);
-        planTimer = setTimeout(() => evaluate(), wait);
+        planTimer = setTimeout(() => {
+          if (inFlight) dueWhileBusy = true;
+          else evaluate();
+        }, wait);
       }
       let planned: TravelRefreshRequest | null = plan.request;
       // A generated brief asks for the whole day once, for its signed conclusions.
@@ -862,7 +906,7 @@ export function useTravelContext(input: Readonly<{
             if (resumesAt) travelBudgetResets.set(accountId, resumesAt);
             if (sameEpoch()) cacheTravel(stateKey, { view: previous.view, message: travelErrorMessage(error), at: Date.now(), resumesAt });
             settle({ view: previous.view, message: travelErrorMessage(error), resumesAt, stale: !!previous.view?.evidence, observedAt: previous.observedAt });
-            if (resumesAt && active) pauseBudget(resumesAt);
+            if (resumesAt && active) { persist(); pauseBudget(resumesAt); }
             return;
           }
           const message = travelErrorMessage(error);
@@ -876,10 +920,22 @@ export function useTravelContext(input: Readonly<{
         }
       };
       // Ticket 272: whatever happens to a whole-day request, a first brief waiting for it stops waiting.
-      timer = setTimeout(() => { void routeOnce().finally(() => { if (planned.kind === "day") settleBriefTravelWait(briefKey); }); }, 350);
+      timer = setTimeout(() => {
+        void routeOnce().finally(() => {
+          if (planned.kind === "day") settleBriefTravelWait(briefKey);
+          if (active && !inFlight && dueWhileBusy && !budgetReset()) evaluate();
+        });
+      }, 350);
     };
     manual.current = () => {
-      if (!active || inFlight || budgetReset()) return;
+      if (!active || budgetReset()) return;
+      if (tomorrowPending) {
+        // Wait for the shared budget result before spending on today's explicit request.
+        manualQueued = true;
+        patch({ pending: true });
+        return;
+      }
+      if (inFlight) return;
       if (!navigator.onLine) { patch({ message: UNAVAILABLE_MESSAGE }); return; }
       if (document.hidden || !document.hasFocus()) return;
       evaluate({ refreshTravel: true });
@@ -892,11 +948,24 @@ export function useTravelContext(input: Readonly<{
     const channel = typeof window.BroadcastChannel === "function" ? new BroadcastChannel("cadence-travel") : null;
     if (channel) channel.onmessage = () => setStored((value) => ({ ...value }));
     const visibility = () => { if (document.hidden) suspend(); else resume(); };
-    const revoked = () => { if (permission?.state !== "granted") { stop(); clearTimeout(expiry); setState({ ...empty }); } };
+    const discardDeviceRoutes = () => {
+      stop();
+      clearTimeout(expiry);
+      const budget = travelBudgets.get(accountId);
+      clearTravelCacheForAccount(accountId);
+      if (budget) travelBudgets.set(accountId, budget);
+      if (budgetReset()) persist();
+      clearTravelLeaveMemory();
+      setState({ ...empty });
+      evaluate();
+    };
+    const revoked = () => { if (permission?.state !== "granted") discardDeviceRoutes(); };
     if (typeof navigator.permissions?.query === "function") {
       void navigator.permissions.query({ name: "geolocation" }).then((value) => {
         if (!active) return;
         permission = value; permission.addEventListener("change", revoked);
+        // Permission may have changed while the Timeline was unmounted.
+        if (client === webTravelClient && current().view?.evidence?.legs.some(({ leg }) => leg.provenance.originSource === "device")) revoked();
       }).catch(() => undefined);
     }
     // Settings changes on this window always replace the view.
@@ -920,6 +989,12 @@ export function useTravelContext(input: Readonly<{
         const sample = position.state === "available" ? sampleOf(position) : null;
         if (!active || !foreground() || epoch !== travelEpoch) return;
         const last = travelRefreshStates.get(accountId);
+        if ((position.state === "denied" || position.state === "revoked" || position.state === "prompt") &&
+          (last?.device || travelDeviceUnknown.has(accountId)) &&
+          cached.view.evidence.legs.some(({ leg }) => leg.provenance.originSource === "device")) {
+          discardDeviceRoutes();
+          return;
+        }
         if (last && sample && travelDeviceUnknown.has(accountId)) {
           // Restored after a reload without its sample: this one becomes the baseline.
           travelDeviceUnknown.delete(accountId);
@@ -931,6 +1006,8 @@ export function useTravelContext(input: Readonly<{
       finally { checkingPosition = false; }
     };
     const movement = setInterval(() => { void checkMovement(); }, 60_000);
+    // A new effect owns its own request and queue, even when only tomorrow changed.
+    if (current().pending) patch({ pending: false });
     showTomorrow();
     const cached = travelViewCache.get(stateKey);
     const resumesAt = budgetReset();

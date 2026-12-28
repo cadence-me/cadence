@@ -173,6 +173,44 @@ const model = () => resolveDepartureModel({ evidence: current().view?.evidence ?
   stops: world.events.map((e) => ({ ref: e.id, label: e.id, startAt: e.start, endAt: e.end })),
   now: new Date().toISOString(), timezone: "America/New_York", arrivalBufferSeconds: 0, preparationSeconds: 0, pausedUntil: null });
 
+it("recalculates the exact arrival target when an event moves within the same five minutes", async () => {
+  world.events = [{ ...TYPICAL[0]!, start: et("9:04") }];
+  const d = await start(et("7:00"));
+  expect(model().next?.leaveAt).toBe("2026-09-21T12:39:00Z");
+  world.events = [{ ...TYPICAL[0]!, start: et("9:01"), etag: "moved" }];
+  await d.render();
+  await advance(400);
+  expect(model().next?.leaveAt).toBe("2026-09-21T12:36:00Z");
+  await d.done();
+});
+
+it("refreshes all routes manually even with a warm cache, keeping signed times out of storage", async () => {
+  world.events = [...TYPICAL];
+  const d = await start(et("7:00"));
+  const before = current().observedAt;
+  expect(current().view?.travelTimesToken).toBeTruthy();
+  expect(sessionStorage.getItem("cadence:travel-session")).not.toMatch(/travelTimesToken|conclusionsToken/);
+  await advance(60_000);
+  await act(async () => { current().refresh(); await vi.advanceTimersByTimeAsync(400); });
+  expect(world.log.map((entry) => entry.providerCalls)).toEqual([3, 3]);
+  expect(current().observedAt).not.toBe(before);
+  await d.done();
+});
+
+it("keeps the 30-minute check after a failed manual refresh without waiting for focus", async () => {
+  world.events = [...TYPICAL];
+  const d = await start(et("7:00"));
+  await advanceTo(et("7:20"));
+  world.fail = true;
+  await act(async () => { current().refresh(); await vi.advanceTimersByTimeAsync(400); });
+  expect(current().message).toBeTruthy();
+  world.fail = false;
+  await advanceTo(et("8:06"));
+  expect(world.log.map((entry) => entry.roles)).toEqual(["day", "outbound"]);
+  expect(current().message).toBeNull();
+  await d.done();
+});
+
 it("typical day: one whole-day pass and one or two refreshes per trip, through the real service", async () => {
   world.events = [...TYPICAL];
   const d = await start(et("7:00"));

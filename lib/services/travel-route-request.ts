@@ -6,6 +6,7 @@ export type TravelRouteRefreshRequest = Readonly<{
    * device position, trips or signed conclusions.
    */
   scope: "timeline" | "day" | "first_trip";
+  manualRefresh?: true;
   startLocalDate: string;
   endLocalDate: string;
   device: Readonly<{
@@ -35,7 +36,10 @@ export function parseTravelRouteRefreshRequest(value: unknown): TravelRouteRefre
   const corrections = value.corrections === undefined ? [] : correctionArray(value.corrections);
   const trips = value.trips === undefined ? undefined : tripArray(value.trips);
   if (scope === "first_trip" && (startLocalDate !== endLocalDate || trips || corrections.length)) throw new TypeError("Travel first-trip request is invalid.");
-  return { scope, startLocalDate, endLocalDate, device: scope === "first_trip" ? null : device(value.device), corrections, ...(trips ? { trips } : {}) };
+  if (value.manualRefresh !== undefined && (value.manualRefresh !== true || scope !== "day" || trips || startLocalDate !== endLocalDate)) {
+    throw new TypeError("Manual travel refresh requires one whole day.");
+  }
+  return { scope, ...(value.manualRefresh ? { manualRefresh: true } : {}), startLocalDate, endLocalDate, device: scope === "first_trip" ? null : device(value.device), corrections, ...(trips ? { trips } : {}) };
 }
 
 function device(value: unknown): TravelRouteRefreshRequest["device"] {

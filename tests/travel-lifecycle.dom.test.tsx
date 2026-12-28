@@ -166,6 +166,32 @@ it("requests when the sourceKey changes after a successful view", async () => {
   expect(routes).toHaveBeenCalledTimes(2);
 });
 
+it("forgets device routes on revocation and remounts with the saved-place fallback", async () => {
+  stage();
+  const permission = Object.assign(new EventTarget(), { state: "granted" });
+  const original = Object.getOwnPropertyDescriptor(navigator, "permissions");
+  Object.defineProperty(navigator, "permissions", { configurable: true, value: { query: async () => permission } });
+  try {
+    const routes = vi.fn(async (input: TravelRoutesInput) => input.device ? movingView("account-a") : view("account-a"));
+    const client = makeClient(routes, { readLocation: async () => permission.state === "granted"
+      ? { state: "available", latitude: 40, longitude: -74, accuracyMeters: 10, sampledAt: Date.now() } : { state: "denied" } });
+    const ui = surface(() => <Probe client={client} />);
+    await ui.render(); await tick();
+    expect(latest().view?.evidence?.legs).toHaveLength(1);
+    permission.state = "denied";
+    await act(async () => { permission.dispatchEvent(new Event("change")); });
+    expect(storedTravel()).toBeNull();
+    await tick();
+    await ui.close(); await ui.open();
+    expect(routes).toHaveBeenCalledTimes(2);
+    expect(routes.mock.calls[1]![0].device).toBeNull();
+    expect(latest().view?.evidence?.legs).toHaveLength(0);
+  } finally {
+    if (original) Object.defineProperty(navigator, "permissions", original);
+    else Reflect.deleteProperty(navigator, "permissions");
+  }
+});
+
 it("refreshes manually once and ignores calls while pending", async () => {
   const routes = vi.fn(async () => view("account-a"));
   await mount(routes);
@@ -596,6 +622,30 @@ it("follows the plan's timers, waits while the window is unfocused, and requests
   expect(routes.mock.calls[2]![0].trips).toEqual([{ role: "onward", originRef: "dentist", destinationRef: "gym" }]);
 });
 
+it("runs a scheduled check that fell due during a failed manual refresh", async () => {
+  const { routes } = dayServer();
+  await openDay(routes);
+  await advanceTo("2026-09-21T11:59:59Z");
+  routes.mockImplementationOnce(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    throw new TravelClientError("provider_unavailable");
+  });
+  await act(async () => { latest().refresh(); await vi.advanceTimersByTimeAsync(2000); });
+  expect(routes.mock.calls.map(([input]) => input.trips?.[0]?.role ?? "day")).toEqual(["day", "day", "outbound"]);
+});
+
+it("cleans signed times from a legacy session without discarding the estimate", async () => {
+  const { routes } = dayServer();
+  const day = await openDay(routes);
+  const record = JSON.parse(storedTravel()!);
+  record.view.travelTimesToken = "old.times";
+  sessionStorage.setItem("cadence:travel-session", JSON.stringify(record));
+  await day.reload();
+  expect(storedTravel()).not.toContain("old.times");
+  expect(latest().view?.travelTimesToken).toBeUndefined();
+  expect(routes).toHaveBeenCalledTimes(1);
+});
+
 it("keeps nothing after sign-out, account change, day change, travel off or a settings change", async () => {
   const { routes } = dayServer();
   const day = await openDay(routes);
@@ -767,7 +817,10 @@ describe("tomorrow's first trip (Ticket 282)", () => {
     const routes = vi.fn(async (input: TravelRoutesInput) => input.scope === "first_trip" ? tomorrowView()
       // The token outlives the hour this test waits, so a change to it would show.
       : { ...movingView("account-a"), conclusionsToken: "signed.token", expiresAt: new Date(Date.now() + 3 * 60 * 60_000).toISOString() });
-    const client = makeClient(routes, {}, { ...settings, baseLocationText: homeText });
+    // movingView starts at the device. Keep its grant across the simulated reload.
+    const client = makeClient(routes, { readLocation: async () => ({
+      state: "available", latitude: 40, longitude: -74, accuracyMeters: 10, sampledAt: Date.now(),
+    }) }, { ...settings, baseLocationText: homeText });
     let key = stopKey;
     const ui = surface(() => <TomorrowProbe client={client} stopKey={key} />);
     const render = (next: string | null = stopKey) => { key = next; return ui.render(); };
@@ -777,6 +830,45 @@ describe("tomorrow's first trip (Ticket 282)", () => {
     const remount = async () => { key = stopKey; await ui.close(); await ui.open(); };
     return { routes, firstTripCalls, render, remount, unmount: ui.done };
   }
+
+  it("queues one manual refresh behind tomorrow's request", async () => {
+    const { routes } = await mountTomorrow();
+    const delayed = deferredRoutes();
+    routes.mockImplementationOnce(delayed.routes);
+    await advance(60 * 60_000);
+    await act(async () => { latest().refresh(); latest().refresh(); });
+    expect(latest().pending).toBe(true);
+    await delayed.resolve(tomorrowView());
+    await tick();
+    expect(routes.mock.calls.map(([input]) => input.scope)).toEqual(["day", "first_trip", "day"]);
+    expect(routes.mock.calls[2]![0].manualRefresh).toBe(true);
+    expect(latest().pending).toBe(false);
+  });
+
+  it("keeps tomorrow's quota refusal across reload and releases today's refresh at renewal", async () => {
+    const { routes, remount } = await mountTomorrow();
+    const reset = "2026-09-21T21:01:00Z";
+    routes.mockRejectedValueOnce(new TravelClientError("quota_exceeded", 60, reset));
+    await advance(60 * 60_000);
+    resetTravelViewCacheForTest({ keepSession: true });
+    await remount();
+    expect(latest().resumesAt).toBe(reset);
+    await advance(60_000);
+    expect(latest().resumesAt).toBeNull();
+    await act(async () => { latest().refresh(); });
+    await tick();
+    expect(routes.mock.lastCall?.[0].manualRefresh).toBe(true);
+  });
+
+  it("withdraws tomorrow's previous stop when its replacement fails", async () => {
+    const { routes, render } = await mountTomorrow();
+    await advance(60 * 60_000);
+    expect(latest().tomorrow).toBeTruthy();
+    routes.mockRejectedValueOnce(new TravelClientError("provider_unavailable"));
+    await render(dentistKey("r2"));
+    await tick();
+    expect(latest().tomorrow).toBeNull();
+  });
 
   it("asks once at 5 PM in a request of its own, and keeps today's view and signed conclusions", async () => {
     const { routes, firstTripCalls, remount } = await mountTomorrow();
@@ -857,6 +949,11 @@ describe("tomorrow's first trip (Ticket 282)", () => {
       ? Promise.reject(new TravelClientError("quota_exceeded", null, "2026-10-01T04:00:00Z")) : secondToday(input));
     await advance(2 * 60 * 60_000);
     expect(second.firstTripCalls()).toHaveLength(1);
+    expect(latest().resumesAt).toBe("2026-10-01T04:00:00Z");
+    const count = second.routes.mock.calls.length;
+    await act(async () => { latest().refresh(); });
+    await tick();
+    expect(second.routes).toHaveBeenCalledTimes(count);
   });
 
   it("shows tomorrow's first trip from the retry when the first request failed", async () => {
