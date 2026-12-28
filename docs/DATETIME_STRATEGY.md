@@ -389,6 +389,9 @@ The Daily Brief proposes moves as lines and applies one when the person answers 
   Each changed weekday needs at least three dates and two thirds of scheduled dates
   supporting one direction from one source. Apply PROP-02 through PROP-04, combine
   only identical changes from the same source and check again on display and answer.
+  Compare the weekdays actually changed by the current schedules and the resulting
+  schedules. A failed validation that leaves no tips to deliver allows a later retry
+  that day (Ticket 443).
 - **Pairing the schedule (Tickets 362 and 439, D46).** With `CADENCE_ALONGSIDE` on, the
   nightly tip run may propose moving an alongside Behavior to its host's set time.
   - Count accepted Daily Brief pairings for that guest and host at that time on at least

@@ -22673,3 +22673,10 @@ Implement the approved eight-case advisor evidence plan. Web and shared Mac
 proposal logic restrict timing offers and retire unsupported advice. Marketing
 unchanged. Future mobile follows the same eligibility and wording. Messaging
 impact is in-app explanations only, no outbound messages.
+
+## Ticket 443: Revalidate advisor weekdays and retry failed offers
+
+After Ticket 442, compare the effective schedule on display and acceptance.
+A transient time-offer failure with no deliverable tips leaves the visit retryable.
+Web and Mac share proposal validation. Marketing unchanged. Future mobile follows
+the same validation. Messaging impact is limited to when existing questions appear.

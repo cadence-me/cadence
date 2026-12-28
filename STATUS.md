@@ -106,6 +106,12 @@ Check the cited entry before acting on a row.
 
 ## Recent entries
 
+## Ticket 443: Advisor validation and retries — December 28, 2026
+
+Complete in source. Rechecked the effective weekday set and schedule, preserved
+retries after failed validation and supplied manual history in the one-tap database
+fixtures. Both service suites passed all 54 tests.
+
 ## Ticket 442: Advisor schedule evidence — December 28, 2026
 
 Implemented D47. Shared schedule evidence now limits changes to supported weekdays.
