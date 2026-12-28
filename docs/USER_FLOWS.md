@@ -1056,6 +1056,15 @@ Ticket 268 ships; until then they request as described above.
 6. No trip home is routed after a last stop at Home; the day is still complete. A trip that
    could leave only after its stop ends is not routed and says no route was found.
 
+Ticket 440 applies to web and Mac. Refresh travel requests fresh routes for
+the day, even when automatic requests can reuse estimates. Reuse requires
+the same exact arrival or departure target. A failed manual check leaves the
+next scheduled check in place. A click during tomorrow’s lookup waits for its
+budget result. Either day can pause both until renewal. Changing tomorrow’s
+first destination withdraws its former estimate immediately. Revoking location
+permission clears device routes and returns to saved places. Signed conclusions
+and travel times stay in page memory only.
+
 ### Travel Settings and Behavior Where (Ticket 215)
 
 Travel Settings supersedes steps 1–2 above with three inputs:

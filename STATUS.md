@@ -106,9 +106,15 @@ Check the cited entry before acting on a row.
 
 ## Recent entries
 
-## Ticket 440: Advisor evidence plan — December 27, 2026
+## Ticket 442: Advisor evidence plan — December 27, 2026
 
-Drafted the eight-case plan for owner review. No runtime changes. `npm run verify` passed except one desktop parity timeout. `npm run test -- tests/desktop-parity.test.ts` passed on rerun.
+In progress. Implementing the approved advisor evidence plan and regression cases (D47).
+ 
+## Ticket 440: Travel refresh reliability — December 27, 2026
+
+Complete in source. Web and Mac share the refresh and permission fixes in lib/ui/travel.ts.
+The hosted route distinguishes manual requests and exact arrival targets.
+Regression coverage in travel-refresh-day and travel-lifecycle. `npm run verify` passed, including web and Mac frontend builds. The six focused suites passed all 293 tests with simulated providers.
 
 ## Ticket 439: Advisor schedule pairings — December 27, 2026
 

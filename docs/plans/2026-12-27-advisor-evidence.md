@@ -1,6 +1,6 @@
 # Advisor evidence implementation plan
 
-**Execution** — Draft for owner review, Ticket 440. Implement in order after review. Each numbered task is a proposed small PR with its regression tests. No changes to live accounts in this plan.
+**Execution** — Approved December 28, Ticket 442. Implement in order after review. Each numbered task is a proposed small PR with its regression tests. No changes to live accounts in this plan.
 
 **Goal** — Make the advisor explain and recommend only what a person's history supports, including when the best response is silence.
 
