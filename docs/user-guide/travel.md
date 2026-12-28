@@ -50,6 +50,9 @@ Saved places and Calendar trips keep working without device location.
 
 ## Set Where for a Behavior
 
+Expand a Behavior on the Timeline to see **Where**. Choose **Change** to edit it.
+When you’re away, a trip to a Home Behavior says **Head home**.
+
 Create or edit a Behavior and choose Where:
 
 - **Not set** (the default): no travel estimate.

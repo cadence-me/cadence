@@ -73,6 +73,10 @@ describe("shared Timeline travel occupancy", () => {
       now: Temporal.Instant.from("2026-09-21T12:00:00Z"), travel: { ...travel, legs }, travelLabels: new Map([["event", "Dentist"]]), timezone: "UTC", ...extra });
     expect(resolve("2026-09-21T13:45:00Z").overlapLabel).toBe("Overlaps your trip to Dentist (1:30 PM–2:30 PM)");
     expect(resolve("2026-09-21T17:00:00Z").overlapLabel).toBe("Overlaps your trip home (4:30 PM–6:30 PM)");
+    const home = [{ leg: { id: "out", role: "outbound", destinationCommitmentRef: "event",
+      provenance: { destinationSource: "saved_base" } }, state: "current", estimate: null }] as never;
+    expect(resolve("2026-09-21T13:45:00Z", { travel: { ...travel, legs: home } }).overlapLabel)
+      .toBe("Overlaps your trip home (1:30 PM–2:30 PM)");
     // The shown times include a weather margin when the leg has an estimate.
     const estimated = [{ leg: { id: "out", role: "outbound", destinationCommitmentRef: "event" }, state: "current",
       estimate: { departureAt: "2026-09-21T13:30:00Z", arrivalAt: "2026-09-21T14:30:00Z" },

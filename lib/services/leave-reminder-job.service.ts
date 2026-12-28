@@ -524,7 +524,8 @@ export function createHostedLeaveReminderAccountPort(
     const titleById = new Map((behaviors ?? []).map((behavior) => [behavior.id, behavior.title]));
     for (const occurrence of occurrences) {
       if (occurrence.status !== "unresolved" || !routes(whereById.get(occurrence.behavior_id), source.settings.baseLocationText)) continue;
-      destinations.set(occurrence.id, { kind: "behavior", startAt: effectiveStartAt(occurrence), title: withTitles ? titleById.get(occurrence.behavior_id) ?? null : null });
+      const title = whereById.get(occurrence.behavior_id)?.whereKind === "home" ? "Home" : titleById.get(occurrence.behavior_id);
+      destinations.set(occurrence.id, { kind: "behavior", startAt: effectiveStartAt(occurrence), title: withTitles ? title ?? null : null });
     }
     return { destinations, calendarsLeftOut: calendarEvents.unavailable.length > 0 };
   }

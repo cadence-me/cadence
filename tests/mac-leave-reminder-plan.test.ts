@@ -37,6 +37,12 @@ describe("Mac leave reminder planner (Ticket 280)", () => {
     expect(result.removeAll).toBe(false);
   });
 
+  it("names Home instead of a scheduled Behavior in a homebound reminder", () => {
+    const result = plan({ now: at("12:45"), departure: { localDate: "2026-11-10", stops: [GYM],
+      trips: [trip({ destinationRef: GYM.ref, headingHome: true, fromHome: false })] } });
+    expect(result.schedule[0]?.title).toBe("Leave by 1:15 PM for Home");
+  });
+
   it("names the previous stop or the Mac's position as the start", () => {
     expect(plan({ now: at("12:45"), departure: { localDate: "2026-11-10", stops: [DENTIST],
       trips: [trip({ fromHome: false, originRef: "event-lunch", role: "onward", mode: "transit" })] } }).schedule[0]?.body)
