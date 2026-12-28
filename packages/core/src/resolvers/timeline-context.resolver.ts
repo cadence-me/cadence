@@ -447,7 +447,7 @@ function travelOverlapLabel(
   const endAt = span.map((segment) => Temporal.Instant.from(segment.endAt)).sort(Temporal.Instant.compare).at(-1)!;
   const destinationRef = leg?.destinationCommitmentRef ?? null;
   const timezone = input.timezone ?? "America/New_York";
-  return departureOverlapPhrase({ home: leg?.role === "return" || leg?.provenance.destinationSource === "saved_base",
+  return departureOverlapPhrase({ home: leg?.role === "return" || leg?.provenance?.destinationSource === "saved_base",
     destinationLabel: destinationRef ? input.travelLabels?.get(destinationRef) ?? null : null,
     startAt: startAt.toString(), endAt: endAt.toString() }, departurePhraseContext(input.now.toString(), timezone));
 }
