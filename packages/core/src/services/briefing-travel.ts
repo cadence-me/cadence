@@ -1,3 +1,4 @@
+import { behaviorTravelPlace } from "../resolvers/travel.resolver";
 import type { Temporal } from "@js-temporal/polyfill";
 import { CURRENT_WHERE_SUGGESTION_RULES, placeLabelRetentionCutoff, placeRefForWhere } from "../resolvers/place-label.resolver";
 import {
@@ -65,10 +66,10 @@ export function advisorTravelHabits(habits: TravelHabits | null | undefined, beh
   whereKind: BehaviorWhereKind | null;
   /** A place's own text, used only to derive its key. */
   locationText: string | null;
-}>[], homeText: string | null): AdvisorTravelHabits {
+}>[]): AdvisorTravelHabits {
   const resolved = resolveTravelHabits(habits);
   const placeModes = behaviors.flatMap((behavior) => {
-    const text = behavior.whereKind === "home" ? homeText : behavior.whereKind === "place" ? behavior.locationText : null;
+    const text = behaviorTravelPlace(behavior);
     const mode = rememberedTravelMode(habits, travelHabitPlaceKey(text));
     return mode ? [{ behaviorRef: behavior.behaviorRef, mode }] : [];
   });

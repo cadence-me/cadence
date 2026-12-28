@@ -131,9 +131,9 @@ function travelFixture(context: AdvisorDayContextV1, id: "travel_day" | "travel_
   const commitments: TravelCommitment[] = [
     { ref: dentist.ref, revision: "synthetic", kind: "calendar", startAt: at("14:00"), endAt: at("15:00"), attendance: "physical",
       endpoint: place(dentist.ref, "synthetic_dentist", "calendar"), mode: null },
-    // A Home Behavior is a stop only when Home is set, as in the travel refresh.
+    // The explicit place shares the saved base address, so no extra return leg is needed.
     ...(homeSet ? [{ ref: "occurrence_travel_stretch", revision: "synthetic", kind: "behavior" as const, ...span("occurrence_travel_stretch"),
-      attendance: "physical" as const, endpoint: place("occurrence_travel_stretch", "synthetic_home", "saved_base"),
+      attendance: "physical" as const, endpoint: place("occurrence_travel_stretch", "synthetic_home", "behavior"),
       placeKey: homeKey, mode: rememberedTravelMode(habits, homeKey) }] : []),
   ];
   const plan = resolveTravelPlan({
@@ -160,8 +160,8 @@ function travelFixture(context: AdvisorDayContextV1, id: "travel_day" | "travel_
   const evidence = resolveTravelEvidence({ plan, results, collisionCandidates: candidates, buffers, now,
     weather: homeSet ? travelFixtureForecast(now, at("14:00")) : { state: "unavailable" },
     expectedJourneyRevision: "synthetic", expectedGrantRevision: "synthetic", modelProjection: "enabled" });
-  const behaviors = TRAVEL_FIXTURE_BEHAVIORS.map((item) => ({ id: item.behaviorRef, behaviorRef: item.behaviorRef, whereKind: item.where,
-    locationText: null }));
+  const behaviors = TRAVEL_FIXTURE_BEHAVIORS.map((item) => ({ id: item.behaviorRef, behaviorRef: item.behaviorRef, whereKind: homeSet && item.where === "home" ? "place" as const : item.where,
+    locationText: homeSet && item.where === "home" ? TRAVEL_FIXTURE_HOME_TEXT : null }));
   const counts = { completedCount: 12, notCompletedCount: 2, unresolvedCount: 1 };
   return validateAdvisorDayContext({ ...context,
     cadence: { ...context.cadence, occurrences, history: { ...context.cadence.history, behaviors: [
@@ -172,7 +172,7 @@ function travelFixture(context: AdvisorDayContextV1, id: "travel_day" | "travel_
     connectors: [{ ...connector, events: [dentist] }],
     travel: buildAdvisorTravelContext({ routing: true, usualMode: "cycling", conclusions: evidence.modelProjection,
       behaviors: behaviors.map(({ behaviorRef, whereKind }) => ({ behaviorRef, whereKind })),
-      habits: advisorTravelHabits(habits, behaviors, homeSet ? TRAVEL_FIXTURE_HOME_TEXT : null),
+      habits: advisorTravelHabits(habits, behaviors),
       weather: advisorWeatherOutlook(evidence),
       placeLabels: advisorPlaceLabelCounts({ enabled: true, retention: "1_year", behaviors, today: day, labels: travelFixtureLabels(day) }) }),
   });

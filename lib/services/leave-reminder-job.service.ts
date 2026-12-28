@@ -42,7 +42,8 @@ import type { TravelProviderConfig } from "@/lib/services/travel-provider";
 import { readTravelCalendarConnections, readTravelCalendarEvents } from "@/lib/services/travel-calendar-sources";
 import { refreshTravelRoutes, refreshTravelRoutesReportingCalendars } from "@/lib/services/travel-route-refresh.service";
 import { TravelRoutingError } from "@/lib/services/travel-routing.service";
-import { readTravelRouteSource, type TravelRouteBehavior } from "@/lib/services/travel-settings.service";
+import { behaviorTravelPlace } from "@cadence/core/resolvers/travel.resolver";
+import { readTravelRouteSource } from "@/lib/services/travel-settings.service";
 
 /**
  * Ticket 277 (decisions D3, D12, D15, D16): the hosted leave reminder job. The one
@@ -523,16 +524,11 @@ export function createHostedLeaveReminderAccountPort(
     const whereById = new Map(source.behaviors.map((behavior) => [behavior.id, behavior]));
     const titleById = new Map((behaviors ?? []).map((behavior) => [behavior.id, behavior.title]));
     for (const occurrence of occurrences) {
-      if (occurrence.status !== "unresolved" || !routes(whereById.get(occurrence.behavior_id), source.settings.baseLocationText)) continue;
+      if (occurrence.status !== "unresolved" || !behaviorTravelPlace(whereById.get(occurrence.behavior_id))) continue;
       destinations.set(occurrence.id, { kind: "behavior", startAt: effectiveStartAt(occurrence), title: withTitles ? titleById.get(occurrence.behavior_id) ?? null : null });
     }
     return { destinations, calendarsLeftOut: calendarEvents.unavailable.length > 0 };
   }
-}
-
-/** Ticket 215: a place routes to its text and Home to the saved Home. */
-function routes(behavior: TravelRouteBehavior | undefined, homeText: string | null): boolean {
-  return (behavior?.whereKind === "place" && !!behavior.locationText) || (behavior?.whereKind === "home" && !!homeText);
 }
 
 /** The route's due-account selection, on the service role, as Ticket 276 states. */

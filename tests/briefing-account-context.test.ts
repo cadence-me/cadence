@@ -133,7 +133,8 @@ describe("stored travel facts (Ticket 219)", () => {
       { ...label(2, "home"), id: "gym-o", behavior_id: "gym" }]);
     const prepared = await prepareCtx();
     expect(prepared.contexts[0].travel).toMatchObject({
-      habits: { getReadyMinutes: 20, getReadySource: "learned", placeModes: [{ behaviorRef: "behavior_fixture", mode: "walking" }] },
+      // Home retains its completion labels without a travel mode for the Behavior.
+      habits: { getReadyMinutes: 20, getReadySource: "learned", placeModes: [] },
       // Only Behaviors in this context; the label older than the 60-day window is not counted.
       placeLabels: { rulesVersion: "where-suggestion-rules@1", periodDays: 60,
         behaviors: [{ behaviorRef: "behavior_fixture", total: 10, home: 9, wherePlace: 0, otherSavedPlace: 0, elsewhere: 1 }],

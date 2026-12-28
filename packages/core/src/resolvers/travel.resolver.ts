@@ -32,6 +32,11 @@ import { TRAVEL_EVIDENCE_VERSION, TRAVEL_MODEL_PROJECTION_VERSION } from "../typ
 import { resolveTravelWeather } from "./weather-margin.resolver";
 import { compareCodePoints } from "../text-order";
 
+/** A Behavior must name a destination explicitly. Home remains a route origin and return point. */
+export function behaviorTravelPlace(behavior: Readonly<{ whereKind: string | null; locationText: string | null }> | undefined): string | null {
+  return behavior?.whereKind === "place" && behavior.locationText?.trim() ? behavior.locationText : null;
+}
+
 const DEFAULT_MAX_DEVICE_AGE_SECONDS = 60;
 const DEFAULT_MAX_DEVICE_ACCURACY_METERS = 100;
 const DEFAULT_MAX_LEGS = 8;

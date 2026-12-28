@@ -582,7 +582,7 @@ it("discards a session record saved before decision D12 instead of restoring its
   expect(() => departureAt(latest().view)).not.toThrow();
   expect(departureAt(latest().view).next).toMatchObject({ freshness: "current" });
   expect(storedTravel()).not.toContain("attendance_unknown");
-  expect(JSON.parse(storedTravel()!)).toMatchObject({ version: 2 });
+  expect(JSON.parse(storedTravel()!)).toMatchObject({ version: 3 });
 });
 
 it("merges a trip response per trip, so other trips keep their times (Ticket 268)", async () => {

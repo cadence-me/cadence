@@ -609,7 +609,7 @@ export function Product() {
     travelSettingsClient,
     // Ticket 273: steps open Settings or Behaviors. Estimates need a linked account, so local mode offers no Travel estimates.
     openTravelSettings: accountUserId ? () => navigate("settings", "travel") : undefined,
-    openBehavior: () => navigate("behaviors"),
+    openBehavior: (behaviorId: string) => { navigate("behaviors"); setBehaviorEditTarget({ behaviorId, field: "where" }); },
     events: travelEvents,
     // Ticket 280: native leave reminders follow the departure model; activation opens the event's drawer.
     onDeparture: accountUserId ? leaveReminders.onDeparture : undefined,

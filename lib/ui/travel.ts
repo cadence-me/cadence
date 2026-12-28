@@ -339,7 +339,8 @@ const TRAVEL_SESSION_KEY = "cadence:travel-session";
  * Raise this when the stored view's shape or meaning changes. Version 2: decision D12 removed the
  * `attendance_unknown` trip reason, so a record from before it is discarded, not restored.
  */
-const TRAVEL_SESSION_VERSION = 2;
+// Version 3 drops routes that treated a Home Behavior as a destination.
+const TRAVEL_SESSION_VERSION = 3;
 type TravelSessionRecord = Readonly<{
   version: typeof TRAVEL_SESSION_VERSION; accountId: string; localDate: string; stateDigest: string;
   view: TravelRoutesView | null; at: number; stops?: Readonly<Record<string, string>> | null;

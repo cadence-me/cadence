@@ -1114,6 +1114,8 @@
     "components/timeline/OccurrenceNoteForm.tsx details[onToggle]",
     "components/timeline/OccurrenceNoteForm.tsx summary[onClick]",
 
+    "components/timeline/OccurrenceRow.tsx a",
+    "components/timeline/OccurrenceRow.tsx button[onClick]",
     "components/timeline/OccurrenceRow.tsx summary",
 
     "components/timeline/OpportunityBasket.tsx OpportunityPlacementForm[onSubmit]",

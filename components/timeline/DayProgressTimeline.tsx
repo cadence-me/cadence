@@ -50,6 +50,7 @@ import { SemanticZoomToggle } from "./SemanticZoomToggle";
 import { useSemanticZoom } from "./use-semantic-zoom";
 import { calendarBusyFromEvents, calendarEventPlacesById, MoveCalendarEventsContext, MovePlanningPlacesContext } from "./OccurrenceMoves";
 import { useDayProgressClock } from "./day-progress-clock";
+import { behaviorEditHref } from "@/lib/ui/advisor";
 import { leaveReminderLinkTarget } from "@/lib/ui/leave-reminder-link";
 import styles from "./day-progress-timeline.module.css";
 import { useWebGoogleCalendarTimeline } from "@/lib/ui/google-calendar";
@@ -373,7 +374,8 @@ export function DayProgressTimeline({
       const event = travelEvents.find((item) => item.id === ref);
       return travelCorrection && event?.kind === "timed" && (event.revision.providerEtag || event.revision.providerUpdatedAt) ? event : null;
     };
-    const occurrences = timeline.daySections.flatMap((section) => section.occurrences);
+    const behaviorIds = new Map(timeline.daySections.flatMap((section) =>
+      section.occurrences.map((occurrence) => [occurrence.id, occurrence.behaviorId] as const)));
     return {
       correction: (ref) => {
         const event = correctable(ref);
@@ -385,9 +387,9 @@ export function DayProgressTimeline({
         } : null;
       },
       behavior: (ref) => {
-        const behaviorId = occurrences.find((occurrence) => occurrence.id === ref)?.behaviorId;
+        const behaviorId = behaviorIds.get(ref);
         if (!behaviorId) return null;
-        if (!context) return { href: `/behaviors?behavior=${encodeURIComponent(behaviorId)}` };
+        if (!context) return { href: behaviorEditHref({ behaviorId, field: "where" }) };
         const open = context.openBehavior;
         return open ? { onOpen: () => open(behaviorId) } : null;
       },
@@ -876,6 +878,7 @@ function DayProgressDay({
         occurrence={occurrence}
         parentTitle={parentTitle}
         context={context}
+        whereTarget={steps.behavior(occurrence.id)}
         travelDetails={travelDetails({ occurrenceId: occurrence.id, placeText: occurrence.placeText, travel, departure, now, timezone, habits: travelHabits, usualMode: usualTravelMode, navigationPreference, onOpenExternal, refresh, steps })}
         statusAction={statusAction}
         noteAction={noteAction}

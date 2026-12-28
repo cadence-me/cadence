@@ -1081,9 +1081,9 @@ Travel Settings supersedes steps 1–2 above with three inputs:
    the user opens Location Services from Settings, turns on Cadence and chooses
    Check again. Saved places and Calendar trips keep working meanwhile.
 3. In the Behavior form the user chooses Where: Not set (default), Anywhere, Home
-   or A place. A place needs typed text. Not set and Anywhere request no route.
-   Home routes home when the user is elsewhere and needs a saved Home. A place
-   routes to that text, looked up once on the next refresh.
+   or A place. Only A place routes to the typed destination. Home, Anywhere and
+   Not set request no route. Expanded Timeline rows show Where and a Change
+   action that opens the Behavior’s Where field, including for sub-behaviors.
 4. Navigation links open Apple Maps on Apple devices and Google Maps elsewhere.
    There is no map-app setting.
 

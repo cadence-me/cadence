@@ -106,6 +106,11 @@ Check the cited entry before acting on a row.
 
 ## Recent entries
 
+## Ticket 441: Behavior locations and travel — December 28, 2026
+
+Complete in source. Only an explicit place creates a Behavior trip. Expanded Timeline
+rows open the Where field on web and Mac. `npm run verify` passed all steps except a coach evaluation timeout. The full suite passed with `npm run test -- --testTimeout=30000 --maxWorkers=5` (9,672 passed, 157 skipped).
+
 ## Ticket 440: Travel refresh reliability — December 27, 2026
 
 Complete in source. Web and Mac share the refresh and permission fixes in lib/ui/travel.ts.

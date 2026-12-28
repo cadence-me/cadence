@@ -14,6 +14,7 @@ import { useOccurrenceMarkDetailParts, type JustMarked } from "@/components/time
 import { OccurrenceMovedLine, OccurrenceMoveMenu, OccurrenceMoveNotice } from "@/components/timeline/OccurrenceMoveMenu";
 import { useOccurrenceMoves } from "@/components/timeline/OccurrenceMoves";
 import { OpportunityRemoveControl } from "@/components/timeline/OpportunityBasket";
+import type { TravelLinkTarget } from "./TravelNextStep";
 import { InlineDurationControl } from "@/components/timeline/InlineDurationControl";
 import { OccurrenceNoteForm } from "@/components/timeline/OccurrenceNoteForm";
 import { StatusButtons } from "@/components/timeline/StatusButtons";
@@ -47,6 +48,7 @@ type OccurrenceRowProps = Readonly<{
   shortcuts?: readonly NoteShortcut[];
   statusIconsOnly?: boolean;
   context?: TimelineOccurrenceContext;
+  whereTarget?: TravelLinkTarget | null;
   travelDetails?: ReactNode;
   /** Ticket 270: one muted line while collapsed, when the next trip crowds this Behavior. */
   crowdedLine?: string | null;
@@ -110,6 +112,7 @@ export function OccurrenceRow({
   shortcuts,
   statusIconsOnly = false,
   context,
+  whereTarget,
   travelDetails,
   crowdedLine = null,
   countableWorkouts = [],
@@ -301,6 +304,15 @@ export function OccurrenceRow({
               value={visibleOccurrence.scheduleSummary}
             /> : null}
 
+            {whereTarget ? <div className="grid gap-1">
+              <h4 className="font-bold text-foreground">Where</h4>
+              <p className="break-words">{visibleOccurrence.placeText || (visibleOccurrence.whereKind === "home" ? "Home"
+                : visibleOccurrence.whereKind === "anywhere" ? "Anywhere" : "Not set")}{" "}
+                {"href" in whereTarget
+                  ? <a className="text-link" href={whereTarget.href} aria-label="Change Where">Change</a>
+                  : <button type="button" className="text-link" onClick={whereTarget.onOpen} aria-label="Change Where">Change</button>}
+              </p>
+            </div> : null}
             {effectiveDurationEstimate ? <div
               id={context ? `${detailsId}-context` : `${detailsId}-duration`}
               className="grid gap-1"
