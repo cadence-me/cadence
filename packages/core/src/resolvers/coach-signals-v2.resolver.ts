@@ -32,11 +32,8 @@ import { compareCodePoints } from "../text-order";
  *   (behaviorId null): the table keeps one row per (day, kind, Behavior).
  * - Sample-size floors follow the analysis lanes (`BRIEFING_ANALYSIS_THRESHOLDS`).
  * - Routines (version 3): steps of one routine that follow its time are one item at
- *   that time, so they never make an hour look crowded, and steps of one routine are
- *   not reported as done together (they are meant to be).
- * - Alongside (version 4, Ticket 359): when Behaviors carry `alongside`, an alongside
- *   item never makes an hour look crowded (it happens during other things), and a
- *   done-together pair says which side is alongside (`alongside`, `other_alongside`).
+ *   that time, so they never make an hour look crowded. Alongside items
+ *   also stay out of the count when CADENCE_ALONGSIDE is on.
  *   Ticket 360: `setup_gaps` also reports an open alongside question
  *   (`alongside_unanswered`, `without_alongside_answer`).
  *   Without the fields (flag off) these signals are exactly version 3.

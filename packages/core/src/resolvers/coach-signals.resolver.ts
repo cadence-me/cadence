@@ -31,8 +31,7 @@ export const COACH_SIGNAL_VERSION = "coach-signals-7";
 
 /**
  * Version 4 (Ticket 359, D33), only while `CADENCE_ALONGSIDE` is on: each Behavior carries
- * its effective alongside value. `crowded_hour` does not count alongside items, and
- * `done_together` facts say whether each side is alongside. Ticket 360 adds the
+ * its effective alongside value. `crowded_hour` does not count alongside items. Ticket 360 adds the
  * unanswered alongside question to `setup_gaps` (`alongside_unanswered`,
  * `without_alongside_answer`). No new kind. With the flag off the visit stays on the base
  * version and its output is unchanged. Version 6 (Ticket 372) is version 4 plus the Period
@@ -309,7 +308,14 @@ function completionDrops(input: ResolveCoachSignalsInput, active: ReadonlyMap<st
 function repeatedMoves(input: ResolveCoachSignalsInput, active: ReadonlyMap<string, CoachSignalBehavior>): CoachSignal[] {
   const items = input.occurrences.filter(row => active.has(row.behaviorId))
     .map(row => ({ ...row, timezone: active.get(row.behaviorId)?.timezone }));
-  return schedulePatterns({ ...input, items }).filter(p => p.source === "manual").map(p => ({
+  // The signal store accepts one row per behavior and kind. Patterns are
+  // strongest first. Never combine different targets into one offer.
+  const seen = new Set<string>();
+  return schedulePatterns({ ...input, items }).filter(pattern => {
+    if (pattern.source !== "manual" || seen.has(pattern.behaviorId)) return false;
+    seen.add(pattern.behaviorId);
+    return true;
+  }).map(p => ({
     kind: "repeated_move", behaviorId: p.behaviorId, facts: {
       evidence_version: 47, window_days: 28, moved_days: p.supporting, same_direction_days: p.supporting,
       scheduled_days: p.scheduled, direction: p.change.toTime > p.change.fromTime ? "later" : "earlier",

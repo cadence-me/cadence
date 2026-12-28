@@ -157,6 +157,17 @@ describe("repeated_move", () => {
     };
   }
 
+  it("stores only one target when different weekdays qualify independently", () => {
+    const moves = [-16, -9, -2, -15, -8, -1].map(d => move(String(d), d, d % 7 === -2 ? "23:30" : "15:00"));
+    const occurrences = moves.map(m => ({
+      id: m.occurrenceId, behaviorId: GYM.id, localDate: m.localDate, status: "completed" as const,
+      scheduleKind: "exact" as const, startTime: "07:00",
+    }));
+    const signals = resolveCoachSignals(input({ occurrences, moves })).filter(s => s.kind === "repeated_move");
+    expect(signals).toHaveLength(1);
+    expect(signals[0]?.facts).toMatchObject({ supported_weekdays: "wednesday", median_target_time: "10:00" });
+  });
+
   it("counts only matching manual Tuesdays and ignores advisor placements", () => {
     const moves = [-16,-9,-2].map(d => move(String(d),d,"23:30"));
     const occurrences = moves.map(m => ({id:m.occurrenceId,behaviorId:GYM.id,localDate:m.localDate,status:"completed" as const,scheduleKind:"exact" as const,startTime:"07:00"}));

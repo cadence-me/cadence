@@ -22651,6 +22651,7 @@ device routes on permission loss and keep signed times out of session storage.
 | Future mobile | Follow the shared refresh policy and hosted manual request contract. |
 
 Messaging impact: none. Reuses existing pending, failure and budget states.
+
 ## Ticket 441: Behavior locations and travel
 
 Label trips to Home Behaviors as heading home. Preserve the scheduled stop,
