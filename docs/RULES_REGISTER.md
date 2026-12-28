@@ -141,7 +141,7 @@ Every counting period ends yesterday. The session-length values are rows TIP-01 
 |---|---|---|---|---|---|
 | SIG-01 | Days of Occurrences the visit reads | 56 | `historyDays` | Advisor plan, Phases 3D and 4 | Accounts with under 56 days of records |
 | SIG-02 | Completion dropped | last 14 days against the 28 before; 5 and 8 resolved; drop of 25 points | `completionDrop` | Advisor plan, Phase 3D | Drops that a Period or a trip explains |
-| SIG-03 | The same move repeats | 28 days; 3 days the same way, and two thirds of moves; per weekday, 4 of the last 5 matching weekdays in 35 days | `repeatedMove`, `repeatedMoveWeekday` | Advisor plan, Phases 3D and 4C | Moves per Behavior in 28 days; whether PROP-01 fires on the same Behaviors |
+| SIG-03 | Repeated manual move | Same weekday and original time, 3 dates and at least two thirds of scheduled dates in 28 completed local days | `schedulePatterns` | D47 | Unsupported moves |
 | SIG-04 | Marks are recorded late | 14 days; one Behavior: 5 decisions, half late; the account: 10 decisions, 40% late | `lateMarking` | Advisor plan, Phase 3D | Whether this and ANA-06 agree for one account |
 | SIG-05 | A Behavior is new | settled after 14 days; reported for 7 | `newBehavior` | Advisor plan, Phase 3D | Rates in a Behavior's first 14 days against its next 14 |
 | SIG-06 | Window for Daily Brief answers, decisions and reminders | 28 days each | `briefAnswers.windowDays`, `reminderDecisionDays`, `V.windowDays` | Advisor plan, Phases 3D and 4 | Whether 28 days holds enough records for weekly Behaviors |
@@ -153,8 +153,8 @@ Every counting period ends yesterday. The session-length values are rows TIP-01 
 | SIG-12 | Misses cluster on bad days | 10 marked days; 6 misses; a bad day holds 20% of them; clustered at 60%, spread at 35% | `dayShape` | Advisor plan, Phase 4 | Days with 3 or more Not Completed |
 | SIG-13 | Unmarked items | 5 unmarked; the oldest 3 days old | `unmarked` | Advisor plan, Phase 4 | Whether this and ANA-05 agree |
 | SIG-14 | When marks are made | the account: 10 decisions; one Behavior: 6; on 5 dates | `markingTime` | Advisor plan, Phase 4 | Hours of status events |
-| PAIR-01 | Propose a recurring pairing only after accepted Brief moves for this pair at this local time | 4 distinct days in 28 including today | `schedulePairingEvidence` | D46, 2026-12-27 | Suggestions after a host changes time |
-| SIG-15 | Two Behaviors are done together | 8 shared days; together 85% of them; 2 missed days; "only with": 10% at most without, 60% at least with, 3 missed days | `doneTogether` | Advisor plan, Phase 4 | Pairs that share a schedule and so always match |
+| PAIR-01 | Recurring pair at the same time | 4 distinct accepted dates in 28 including today, at least 3 for each weekday changed | `schedulePairingEvidence`, `pairingWeekdays` | D46, D47 | Unsupported weekdays |
+| SIG-15 | Retired same-day association | No shared-date or shared-miss count establishes timing or order | Signal reader | D47 | Legacy tips suppressed |
 | SIG-16 | An hour is crowded | 3 items a day in the hour; 6 and 10 resolved; gap of 15 points | `crowdedHour` | Advisor plan, Phase 4; alongside items left out by D33 | Hours with 3 or more items |
 | SIG-17 | Reminder response | quick is within 30 minutes; one Behavior: 6 marked; the account: 10 | `reminderResponse` | Advisor plan, Phase 4 | Minutes from reminder to mark |
 | SIG-18 | Moved against unmoved | one Behavior: 5 of each; the account: 8 of each; gap of 15 points | `movedVsUnmoved` | Advisor plan, Phase 4 | Rates for moved Occurrences |
@@ -179,7 +179,7 @@ The offered length is row TIP-05.
 
 | ID | Rule | Value | Where | Decided | What to look at |
 |---|---|---|---|---|---|
-| PROP-01 | Moves that qualify | 3 the same way from the same set time, in 28 days | `windowDays`, `minSameDirectionMoves` | Advisor plan, Phase 4C | Proposals shown against proposals accepted |
+| PROP-01 | Move or timer start | At least 3 distinct dates and two thirds of scheduled dates for each weekday and set time over 28 completed days, one source | `supportedDay` | D47 | Proposals accepted |
 | PROP-02 | Moves count as the same way | targets within 60 minutes of the median | `maxTargetSpreadMinutes` | Advisor plan, Phase 4C | Spread of move targets for one Behavior |
 | PROP-03 | Smallest shift worth proposing | 30 minutes | `minShiftMinutes` | Advisor plan, Phase 4C | Repeated moves of under 30 minutes |
 | PROP-04 | The proposed time | the median target rounded to 15 minutes | `roundToMinutes` | Advisor plan, Phase 4C | Accepted proposals the person later edits by hand |
@@ -187,7 +187,7 @@ The offered length is row TIP-05.
 | PROP-06 | An unanswered proposal closes | after 7 days | `proposalOpenDays` | Advisor plan, Phase 4C | Proposals that closed with no answer |
 | PROP-07 | The trial, and its check-in | 14 days; no answer within 7 days keeps the change | `trialDays`, `checkInAnswerDays` | Advisor plan, Phase 4C | Check-ins answered; rate during the trial against the 14 days before |
 | PROP-08 | Limits on one proposal | 6 schedules; a reason of 200 characters | `maxSchedules`, `maxReasonLength` | Implementation default | Behaviors with more than 6 schedules |
-| PROP-09 | Completion-time evidence toward the 3-day bar | score >= 3.0 distinct days in 28 days: confirmed `done_at` (early or late) = 1.0, unconfirmed early tap (>= 60 min early) = 0.5, unconfirmed late tap = 0; 2/3 of shifted weight the same way; PROP-02 spread guard (<= 60 min); confirmed times preferred (>= 2 confirmed uses confirmed median, else weighted median) | `completionTimeConfirmedWeight`, `completionTimeUnconfirmedEarlyWeight`, `completionTimeMinScore`, `completionTimeMinDirectionShare`, `completionTimeEarlyMinutes`, `summarizeCompletionTimes` | Owner, 2026-11-30 | Proposals from confirmed vs mixed vs unconfirmed early patterns and acceptance rates |
+| PROP-09 | Timer support | First valid stopped session start per completed, unmoved occurrence. Finishes and taps carry zero weight | `resolveScheduleEvidence` | D47 | Mistaken starts |
 
 ## Free time for a move
 

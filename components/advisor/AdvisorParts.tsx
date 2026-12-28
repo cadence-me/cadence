@@ -271,7 +271,7 @@ function TipQuestion({ view }: Readonly<{ view: Extract<ScheduleProposalView, { 
   return (
     <div className="min-w-0" data-advisor-tip-question={view.proposalId}>
       <p className="break-words text-foreground [overflow-wrap:anywhere]">{tip.text}</p>
-      <p className="break-words [overflow-wrap:anywhere]">{tip.question}</p>
+      <p className="break-words [overflow-wrap:anywhere]">{view.changeKind === "time" ? view.line : tip.question}</p>
       {answered ? <ProposalOutcome /> : <ProposalAnswers answers={PROPOSAL_ANSWERS} trailing={why} />}
       {researchOpen && tip.research ? <ResearchCard research={tip.research} full /> : null}
     </div>

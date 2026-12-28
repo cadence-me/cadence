@@ -26,7 +26,7 @@
     { "id": "low-other-time", "lane": "low_behavior", "text": "Would {behavior} work better at another time?", "advice_card": "plan-when-and-where-after-a-drop" },
 
     { "id": "steady-why", "lane": "steady_behavior", "text": "What makes {behavior} so steady?", "advice_card": "leave-steady-items-alone" },
-    { "id": "steady-pair", "lane": "steady_behavior", "text": "What could I pair with {behavior}?", "advice_card": "stack-after-a-routine" },
+    { "id": "steady-pair", "lane": "steady_behavior", "text": "What could I pair with {behavior}?" },
 
     { "id": "week-what-changed", "lane": "week_down", "text": "What changed this week?", "advice_card": "plan-for-the-dip" },
     { "id": "week-focus", "lane": "week_down", "text": "What should I focus on for the rest of the week?", "advice_card": "one-miss-is-fine" },
@@ -41,7 +41,6 @@
     { "id": "weekday-hardest", "lane": "weekday_gap", "text": "Which day of the week is hardest for me?", "advice_card": "same-cue-every-day" },
     { "id": "time-of-day", "lane": "time_of_day_gap", "text": "When in the day do I do best?" },
     { "id": "crowded-hour", "lane": "crowded_hour", "text": "Are too many Behaviors crowded into one hour?", "advice_card": "one-slot-one-item" },
-    { "id": "done-together", "lane": "done_together", "text": "Which Behaviors do I tend to do together?", "advice_card": "stack-after-a-routine" },
     { "id": "setup-gaps", "lane": "setup_gaps", "text": "Which Behaviors are missing a duration or a place?", "advice_card": "give-it-a-length" }
   ]
 }

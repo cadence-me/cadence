@@ -3764,3 +3764,9 @@ says nothing about the time they belong together. Require accepted Daily Brief p
 of the same items in the same roles at the proposed local time on four distinct dates
 in the last 28 days including today. Recheck on display and before applying. Expire
 unsupported pending proposals without changing a schedule. Today's moves are unchanged.
+
+## 2026-12-28: Advisor evidence (D47)
+
+Ticket 442. The approved rules in `docs/plans/2026-12-27-advisor-evidence.md`
+supersede D33's same-day trigger, narrow D46 to supported weekdays, and replace
+PROP-01/09 and SIG-15. An accepted proposal still requires the person's answer.

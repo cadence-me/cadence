@@ -110,7 +110,7 @@ export const ADVICE_COMMON_FACTS = ["window_days"] as const;
 export const ADVICE_SIGNAL_FACTS: Readonly<Record<AdviceSignalKind, readonly string[]>> = Object.freeze({
   // `recent_period_days` and `baseline_period_days` (counts of days a Period covers) appear from coach-signals-5 and -6 (Ticket 372).
   completion_drop: ["recent_days", "recent_completed", "recent_resolved", "recent_rate", "baseline_days", "baseline_completed", "baseline_resolved", "baseline_rate", "drop", "recent_period_days", "baseline_period_days"],
-  repeated_move: ["window_days", "moved_days", "same_direction_days", "direction", "median_shift_minutes", "median_target_time", "target_spread_minutes", "weekdays", "last_moved_date", "weekday_matching", "weekday_later", "weekday_earlier"],
+  repeated_move: ["evidence_version", "window_days", "moved_days", "same_direction_days", "scheduled_days", "direction", "median_target_time", "from_time", "supported_weekdays"],
   late_marking: ["window_days", "decisions", "later_day", "late_share", "median_lag_days"],
   new_behavior_settled: ["age_days", "first_days", "completed", "not_completed", "completion_rate"],
   brief_answers: ["window_days", "answers", "answered_days", "declined_days", "last_answer_date"],

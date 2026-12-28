@@ -22666,3 +22666,10 @@ field for editing, including sub-behaviors. INT-TRAVEL-011.
 | Future mobile | Use the shared routing rule and expose Where on the expanded row. |
 
 Messaging impact: P-113. No new numerical rule.
+
+## Ticket 442: Advisor schedule evidence overhaul
+
+Implement the approved eight-case advisor evidence plan. Web and shared Mac
+proposal logic restrict timing offers and retire unsupported advice. Marketing
+unchanged. Future mobile follows the same eligibility and wording. Messaging
+impact is in-app explanations only, no outbound messages.

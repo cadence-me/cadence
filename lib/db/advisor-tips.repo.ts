@@ -33,8 +33,10 @@ export async function readStoredSignals(client: AppSupabaseClient, localDate: st
   return data.flatMap((row) => {
     if (!row || typeof row !== "object" || Array.isArray(row)) return [];
     const item = row as Record<string, Json>;
+    if (item.kind === "done_together" || item.kind === "completion_time_shift") return [];
     const facts = item.facts;
     if (typeof item.kind !== "string" || !facts || typeof facts !== "object" || Array.isArray(facts)) return [];
+    if (item.kind === "repeated_move" && facts.evidence_version !== 47) return [];
     return [{
       id: item.id === null || item.id === undefined ? null : String(item.id),
       kind: item.kind as AdviceSignalKind,
@@ -134,6 +136,11 @@ export type NextTipResult =
   | Readonly<{ state: "tip"; tip: TipRow; fresh: boolean; nextAt: string | null }>
   | Readonly<{ state: "none"; reason: "no_tips_today" | "all_shown" | "later"; nextAt: string | null }>;
 
+function retiredTimingTip(tip: TipRow) {
+  return ["stack-after-a-routine", "set-it-when-you-actually-do-it", "set-it-where-you-mark-it-early"].includes(tip.cardId)
+    || (tip.cardId === "set-it-where-you-keep-moving-it" && tip.cardRevision < 4);
+}
+
 /** The person: the next tip for today (marks a new one shown). */
 export async function nextTip(client: AppSupabaseClient, spacingMinutes: number): Promise<NextTipResult> {
   const { data, error } = await client.rpc("advisor_next_tip", { p_spacing_minutes: spacingMinutes });
@@ -143,6 +150,8 @@ export async function nextTip(client: AppSupabaseClient, spacingMinutes: number)
   if (body.state === "tip") {
     const tip = parseTipRow(body.tip);
     if (!tip) throw new AdvisorTipsError("next_malformed");
+    // Time questions are shown only through the revalidated proposal.
+    if (retiredTimingTip(tip) || tip.cardId === "set-it-where-you-keep-moving-it") return { state: "none", reason: "all_shown", nextAt };
     return { state: "tip", tip, fresh: body.fresh === true, nextAt };
   }
   const reason = body.reason === "all_shown" || body.reason === "later" ? body.reason : "no_tips_today";
@@ -165,7 +174,7 @@ export async function reactToTip(client: AppSupabaseClient, tipId: string, react
 export async function recentTips(client: AppSupabaseClient, days: number, limit: number): Promise<TipRow[]> {
   const { data, error } = await client.rpc("advisor_recent_tips", { p_days: days, p_limit: limit });
   if (error || !Array.isArray(data)) throw new AdvisorTipsError("recent_failed");
-  return data.map(parseTipRow).filter((row): row is TipRow => row !== null);
+  return data.map(parseTipRow).filter((row): row is TipRow => row !== null && !retiredTimingTip(row));
 }
 
 function parseTipRow(value: unknown): TipRow | null {

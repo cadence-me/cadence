@@ -270,12 +270,12 @@ export async function visitAdvisorTips(port: TipVisitPort, options: TipVisitOpti
       failure = called.failure;
       const tips = await withOffers(port, { runId: run.runId, localDate: today, tips: outcome.tips, matches: chosen, setup, cards: options.cards ?? ADVICE_CARDS });
       const written = await port.write(run.runId, tips);
-      if (modelCalls > 0 && !failure) await port.storeContent(run.runId, { prompt, output: outcome.tips.map((tip) => tip.text) }).catch(() => undefined);
+      if (modelCalls > 0 && !failure) await port.storeContent(run.runId, { prompt, output: tips.map((tip) => tip.text) }).catch(() => undefined);
       if (options.afterTips) await options.afterTips({ runId: run.runId, localDate: today, signals, matches }).catch(() => undefined);
       // Once the day's tips are written, the day is done: a failed model call that fell back to
       // the cards' wording counts as delivered, so the hourly job does not call again and replace
       // them. With nothing written, the failure is recorded and a later hour tries again.
-      const delivered = written > 0 || outcome.tips.length === 0 && failure === null;
+      const delivered = written > 0 || tips.length === 0 && failure === null;
       await port.finishRun(run.runId, delivered
         ? { outcome: "success", errorCode: null, errorReason: null, modelCalls, usage }
         : { outcome: failure?.outcome ?? "error", errorCode: failure?.code ?? "nothing_written", errorReason: failure?.reason ?? null, modelCalls, usage });
@@ -371,10 +371,15 @@ export async function withOffers(port: Pick<TipVisitPort, "offers">, input: Read
     const offer = cardOf.get(tip.cardId)?.offer ?? null;
     if (!offer) return tip;
     const proposalId = outcomes.get(String(index))?.proposalId ?? null;
+    if (offer.kind === "set_time") {
+      const text = outcomes.get(String(index))?.text;
+      if (!proposalId || !text) return null;
+      return { ...tip, source: "seed" as const, text, proposalId, linkTarget: null, linkBehaviorId: null };
+    }
     if (proposalId) return { ...tip, proposalId, linkTarget: null, linkBehaviorId: null };
-    const target: AdviceOfferLinkTarget = offer.kind === "set_time" ? "time" : offer.kind === "set_length" ? "length" : offer.target;
+    const target: AdviceOfferLinkTarget = offer.kind === "set_length" ? "length" : offer.target;
     return { ...tip, proposalId: null, linkTarget: target, linkBehaviorId: tip.behaviorId ?? linkBehaviorFor(target, input.setup) };
-  });
+  }).filter(tip => tip !== null);
 }
 
 /** For a tip about the whole account: the first active Behavior missing the field the link opens. */
@@ -423,8 +428,8 @@ export function createHostedTipVisitPort(userId: string, options: Readonly<{ cli
       schemaName: TIP_SCHEMA_NAME, schema: TIP_SCHEMA, signal: AbortSignal.timeout(input.timeoutMs), onUsage: input.onUsage,
     }),
     async offers(runId, localDate, offers) {
-      const { occurrences, moves, doneAtEvents } = await readProposalInputs(reads, localDate);
-      return proposeTipOffers(client, { userId, runId, today: localDate, occurrences, moves, doneAtEvents, offers });
+      const { occurrences, moves, sessions } = await readProposalInputs(reads, localDate);
+      return proposeTipOffers(client, { userId, runId, today: localDate, occurrences, moves, sessions, offers });
     },
     write: (runId, tips) => writeTips(client, runId, tips),
     async storeContent(runId, input) {
@@ -491,8 +496,8 @@ export function hostedScheduleProposalHook(client: AppSupabaseClient, userId: st
   const reads = createCoachSignalReads(client, userId);
   return async ({ runId, localDate }) => {
     const moved = (async () => {
-      const { occurrences, moves, doneAtEvents } = await readProposalInputs(reads, localDate);
-      await proposeBehaviorChangesForVisit(client, { userId, runId, today: localDate, occurrences, moves, doneAtEvents });
+      const { occurrences, moves, sessions } = await readProposalInputs(reads, localDate);
+      await proposeBehaviorChangesForVisit(client, { userId, runId, today: localDate, occurrences, moves, sessions });
     })();
     if (!alongsideEnabled(env)) return await moved;
     const first = await moved.then(() => null, (error: unknown) => error);
@@ -503,31 +508,23 @@ export function hostedScheduleProposalHook(client: AppSupabaseClient, userId: st
 
 async function readProposalInputs(reads: ReturnType<typeof createCoachSignalReads>, localDate: string) {
   const since = addDays(localDate, -PROPOSAL_LOOKBACK_DAYS);
-  const [rows, moves, completionDetails] = await Promise.all([
-    reads.occurrences(since, localDate),
-    reads.moves(since),
-    reads.completionDetails ? reads.completionDetails(since, localDate) : Promise.resolve(null),
+  const [rows, moves, sessions] = await Promise.all([
+    reads.occurrences(since, localDate), reads.moves(since), reads.sessions(since, localDate),
   ]);
-  const connectorByOccurrence = new Map<string, string>();
-  for (const item of completionDetails?.connectorCompletions ?? []) {
-    const prev = connectorByOccurrence.get(item.occurrenceId);
-    if (!prev || item.recordedAt > prev) connectorByOccurrence.set(item.occurrenceId, item.recordedAt);
-  }
   const occurrences: CoachVisitOccurrence[] = rows.flatMap((row) => {
     if (!row.id || !row.startTime || !row.scheduleKind) return [];
-    const connectorAt = connectorByOccurrence.get(row.id);
-    const connectorCompleted = Boolean(connectorAt && row.statusMarkedAt && connectorAt >= row.statusMarkedAt);
     return [{
       id: row.id,
       behaviorId: row.behaviorId,
       localDate: row.localDate,
       scheduleKind: row.scheduleKind,
+      origin: row.origin,
       startTime: row.startTime,
+      plannedStartAt: row.plannedStartAt,
       status: row.status,
       completedAt: row.completedAt ?? null,
       statusMarkedAt: row.statusMarkedAt ?? null,
-      ...(connectorCompleted ? { connectorCompleted: true } : {}),
     }];
   });
-  return { occurrences, moves, doneAtEvents: completionDetails?.doneAtEvents ?? [] };
+  return { occurrences, moves, sessions };
 }

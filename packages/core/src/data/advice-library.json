@@ -180,9 +180,9 @@
     },
     {
       "id": "set-it-where-you-keep-moving-it",
-      "revision": 3,
+      "revision": 4,
       "status": "active",
-      "advice": "A routine sticks when it is repeated at the same cue, so set the time where you actually do it.",
+      "advice": "A repeated manual move can suggest a more convenient time for those days.",
       "applies_when": [
         {
           "signal": "repeated_move",
@@ -522,7 +522,7 @@
     {
       "id": "stack-after-a-routine",
       "revision": 2,
-      "status": "active",
+      "status": "withdrawn",
       "advice": "Doing a newer routine right after an established one, rather than before it, can help it stick.",
       "applies_when": [
         {
@@ -972,7 +972,7 @@
     {
       "id": "set-it-when-you-actually-do-it",
       "revision": 1,
-      "status": "active",
+      "status": "withdrawn",
       "advice": "A routine sticks when it is repeated at the same cue, so set the time where you actually finish it.",
       "applies_when": [
         {
@@ -1015,7 +1015,7 @@
     {
       "id": "set-it-where-you-mark-it-early",
       "revision": 1,
-      "status": "active",
+      "status": "withdrawn",
       "advice": "A routine sticks when it is repeated at the same cue, so moving a Behavior closer to when you already mark it early can keep your plan realistic.",
       "applies_when": [
         {

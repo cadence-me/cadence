@@ -104,7 +104,7 @@ function pairingRow(items: readonly BriefMoveDayItem[], extra: Row = {}): Row {
     to: { startAt: local("20:00").toString(), endAt: local("20:10").toString() }, length: guest.length, reasonCode: "alongside_pairing",
     reason: "Do Red light helmet during reading at 8:00 PM.", anchor: { kind: "item", title: "reading" }, otherTimes: [], travel: "not_needed",
     late: false, offerNeverMove: false, calendarDerived: false,
-    pairing: { hostOccurrenceId: "reading", hostBehaviorId: "b-reading", hostTitle: "reading", hostStartAt: local("20:00").toString(), needs: ["done_together"] },
+    pairing: { hostOccurrenceId: "reading", hostBehaviorId: "b-reading", hostTitle: "reading", hostStartAt: local("20:00").toString(), needs: ["crowded_hour"] },
   };
   return {
     id: PROPOSAL, user_id: USER, occurrence_id: "helmet", behavior_id: "b-helmet", local_date: DAY, source: "daily_brief", agent_run_id: "run-1",
@@ -122,11 +122,12 @@ function callers(tables: Record<string, Row[]>, rpc = agentRpc()): Readonly<{ ca
 beforeEach(() => {
   vi.resetAllMocks();
   mocks.readPrefs.mockRejectedValue(new Error("no preferences in this test"));
-  mocks.evidence.mockResolvedValue({ doneTogether: [{ behaviorId: "b-helmet", otherBehaviorId: "b-reading" }], crowdedHours: [] });
+  mocks.evidence.mockResolvedValue({ doneTogether: [{ behaviorId: "b-helmet", otherBehaviorId: "b-reading" }], crowdedHours: [14] });
 });
 afterEach(() => { vi.unstubAllEnvs(); });
 
-const PAIRABLE = () => [helmet(), item("reading", "20:00", 45, { title: "reading" }), item("tv", "21:30", 60, { title: "tv" })];
+const PAIRABLE = () => [helmet(), item("reading", "20:00", 45, { title: "reading" }), item("tv", "21:30", 60, { title: "tv" }),
+  ...["14:15", "14:30", "14:45"].map(time => item("busy-" + time, time, 1))];
 
 describe("planBriefMoveDay pairing lines", () => {
   const agentClient = { channel: "daily_brief" } as never;
@@ -141,18 +142,18 @@ describe("planBriefMoveDay pairing lines", () => {
     expect(mocks.evidence).not.toHaveBeenCalled();
   });
 
-  it("flag on: a pairing line after the move lines, from the coach's evidence", async () => {
+  it("flag on: a pairing line after the move lines, from today's crowded hour", async () => {
     vi.stubEnv("CADENCE_ALONGSIDE", "on");
     const plan = await run(PAIRABLE());
     // The Daily Brief agent's own client, never a coach client.
-    expect(mocks.evidence).toHaveBeenCalledWith(agentClient, DAY);
+    expect(mocks.evidence).not.toHaveBeenCalled();
     expect(plan.candidates.map((line) => [line.occurrenceId, line.reasonCode, line.pairing?.hostOccurrenceId])).toEqual([["helmet", "alongside_pairing", "reading"]]);
   });
 
   it("flag on: no evidence, nothing helps, nothing offered", async () => {
     vi.stubEnv("CADENCE_ALONGSIDE", "on");
     mocks.evidence.mockResolvedValue({ doneTogether: [], crowdedHours: [] });
-    expect((await run(PAIRABLE())).candidates).toEqual([]);
+    expect((await run(PAIRABLE().slice(0, 3))).candidates).toEqual([]);
   });
 });
 
@@ -177,7 +178,7 @@ describe("Re-check and Re-plan of a pairing line", () => {
     const { replaced } = await recheckBriefMoves(c, request);
     const line = replaced[0]!.line as BriefMoveLine;
     expect(line).toMatchObject({ reasonCode: "alongside_pairing", to: { startAt: local("20:30").toString() },
-      pairing: { hostOccurrenceId: "reading", hostStartAt: local("20:30").toString(), needs: ["done_together"] } });
+      pairing: { hostOccurrenceId: "reading", hostStartAt: local("20:30").toString(), needs: ["crowded_hour"] } });
     expect(line.reason.replace(/\s/gu, " ")).toBe("Do Red light helmet during reading at 8:30 PM.");
   });
 
@@ -190,13 +191,13 @@ describe("Re-check and Re-plan of a pairing line", () => {
     expect(rpc).toHaveBeenCalledWith("withdraw_brief_move_proposal", { p_proposal_id: PROPOSAL });
   });
 
-  it("flag off: a stored pairing line is checked like any other line", async () => {
+  it("flag off: a stored pairing line is withdrawn", async () => {
     vi.stubEnv("CADENCE_ALONGSIDE", "");
     const items = PAIRABLE();
     const row = pairingRow(items);
     mocks.readDay.mockResolvedValue(day(items.map((entry) => entry.occurrenceId === "reading" ? { ...entry, start: local("20:30"), end: local("21:15") } : entry)));
     const { callers: c } = callers({ move_proposals: [row] });
-    expect(await recheckBriefMoves(c, request)).toEqual({ replaced: [] });
+    expect(await recheckBriefMoves(c, request)).toEqual({ replaced: [{ proposalId: PROPOSAL, line: null }] });
   });
 
   it("Re-plan pairs the guest with another host, or offers nothing", async () => {
@@ -217,32 +218,32 @@ describe("Re-check and Re-plan keep the coach's evidence (audit fix 6)", () => {
   beforeEach(() => { vi.stubEnv("CADENCE_ALONGSIDE", "on"); });
   const withBath = () => [...PAIRABLE(), item("bath", "19:00", 45, { title: "bath" })];
 
-  it("Re-plan prefers the host the done_together signal names over a nearer one", async () => {
-    mocks.evidence.mockResolvedValue({ doneTogether: [{ behaviorId: "b-helmet", otherBehaviorId: "b-tv" }], crowdedHours: [] });
+  it("Re-plan uses the nearest compatible host", async () => {
+    mocks.evidence.mockResolvedValue({ doneTogether: [{ behaviorId: "b-helmet", otherBehaviorId: "b-tv" }], crowdedHours: [14] });
     const items = withBath();
     mocks.readDay.mockResolvedValue(day(items));
     const { callers: c } = callers({ move_proposals: [pairingRow(items)] });
     const result = await replanBriefMove(c, { proposalId: PROPOSAL, context: { calendarBusy: [] } });
-    expect(result.line).toMatchObject({ pairing: { hostOccurrenceId: "tv" } });
-    expect(mocks.evidence).toHaveBeenCalledWith(expect.anything(), DAY);
+    expect(result.line).toMatchObject({ pairing: { hostOccurrenceId: "bath" } });
+    expect(mocks.evidence).not.toHaveBeenCalled();
   });
 
-  it("Re-check pairs again with the named host when the offered one left", async () => {
-    mocks.evidence.mockResolvedValue({ doneTogether: [{ behaviorId: "b-helmet", otherBehaviorId: "b-tv" }], crowdedHours: [] });
+  it("Re-check pairs again with the nearest host when the offered one left", async () => {
+    mocks.evidence.mockResolvedValue({ doneTogether: [{ behaviorId: "b-helmet", otherBehaviorId: "b-tv" }], crowdedHours: [14] });
     const items = withBath();
     const row = pairingRow(items);
     mocks.readDay.mockResolvedValue(day(items.map((entry) => entry.occurrenceId === "reading" ? { ...entry, status: "completed" as const } : entry)));
     const { callers: c } = callers({ move_proposals: [row] });
     const { replaced } = await recheckBriefMoves(c, { localDate: DAY, context: { calendarBusy: [] }, proposalIds: [PROPOSAL] });
-    expect(replaced[0]!.line).toMatchObject({ pairing: { hostOccurrenceId: "tv" } });
+    expect(replaced[0]!.line).toMatchObject({ pairing: { hostOccurrenceId: "bath" } });
   });
 
-  it("Re-check reads no evidence when no pairing line needs repair", async () => {
-    const items = PAIRABLE();
+  it("withdraws a pairing when its need disappears even though the host still stands", async () => {
+    const items = PAIRABLE().slice(0, 3);
     mocks.readDay.mockResolvedValue(day(items));
+    mocks.evidence.mockResolvedValue({ doneTogether: [], crowdedHours: [] });
     const { callers: c } = callers({ move_proposals: [pairingRow(items)] });
-    await recheckBriefMoves(c, { localDate: DAY, context: { calendarBusy: [] }, proposalIds: [PROPOSAL] });
-    expect(mocks.evidence).not.toHaveBeenCalled();
+    expect(await recheckBriefMoves(c, { localDate: DAY, context: { calendarBusy: [] }, proposalIds: [PROPOSAL] })).toEqual({ replaced: [{ proposalId: PROPOSAL, line: null }] });
   });
 });
 

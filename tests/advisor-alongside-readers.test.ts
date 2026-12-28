@@ -85,23 +85,23 @@ describe("Daily Brief consumer reads the day context's planning", () => {
 });
 
 describe("Chat", () => {
-  /** sha256 of the chat-1.7 static text and of one full prompt, computed from origin/main at 088558ca (before the alongside rule). */
-  const CHAT_1_7_STATIC_SHA256 = "6bb105248e97a3b6a74ddb2edc444559af7e8a7b3ca6d13ff1df7d39a2011954";
-  const CHAT_1_7_PROMPT_SHA256 = "592a534d63258ea0213a0daf4c9304873178c27ddeeb31daf055acfbfb95d36c";
+  /** sha256 of the chat-1.9 static text and of one full prompt, pinned for D47. */
+  const CHAT_1_9_STATIC_SHA256 = "6b716c348179dd4a84745d973f508e204c55fd5924176b79464b9569ffe84f3f";
+  const CHAT_1_9_PROMPT_SHA256 = "61bc5964bf1beaf5069fc7284dfb295097b5950312bb298ac85ae8a2a25d004e";
   const promptContext = { timezone: "America/New_York", today: "2026-11-25", localTime: "08:40", weekday: "Wednesday", sourcesOff: [] };
 
-  it("flag off: chat-1.7 and its prompt, unchanged", () => {
+  it("flag off: chat-1.9 and its prompt, unchanged", () => {
     expect(chatPromptVersion(false)).toBe(CHAT_PROMPT_VERSION);
-    expect(CHAT_PROMPT_VERSION).toBe("chat-1.7");
+    expect(CHAT_PROMPT_VERSION).toBe("chat-1.9");
     expect(buildChatSystemPrompt(promptContext)).toBe(buildChatSystemPrompt({ ...promptContext, alongside: false }));
     expect(buildChatSystemPrompt(promptContext).startsWith(`${CHAT_STATIC_INSTRUCTIONS}\n\nThe person's timezone:`)).toBe(true);
     expect(buildChatSystemPrompt(promptContext)).not.toContain("alongside");
-    expect(sha(CHAT_STATIC_INSTRUCTIONS)).toBe(CHAT_1_7_STATIC_SHA256);
-    expect(sha(buildChatSystemPrompt(promptContext))).toBe(CHAT_1_7_PROMPT_SHA256);
+    expect(sha(CHAT_STATIC_INSTRUCTIONS)).toBe(CHAT_1_9_STATIC_SHA256);
+    expect(sha(buildChatSystemPrompt(promptContext))).toBe(CHAT_1_9_PROMPT_SHA256);
   });
 
-  it("flag on: chat-1.8 adds the alongside rule and the asking rule to the cached part", () => {
-    expect(chatPromptVersion(true)).toBe("chat-1.8");
+  it("flag on: chat-1.10 adds the alongside rule and the asking rule to the cached part", () => {
+    expect(chatPromptVersion(true)).toBe("chat-1.10");
     const prompt = buildChatSystemPrompt({ ...promptContext, alongside: true });
     expect(prompt.startsWith(`${CHAT_STATIC_INSTRUCTIONS}\n\n${CHAT_ALONGSIDE_INSTRUCTIONS}\n\n${CHAT_ALONGSIDE_QUESTION_INSTRUCTIONS}\n\nThe person's timezone:`)).toBe(true);
     // Asking is its own block (Ticket 360). Ticket 361 adds the pairing rule, and only it names the pairing tool.
@@ -183,18 +183,12 @@ describe("coach signals version 4", () => {
   it("versions only with the flag", () => {
     expect([coachSignalVersion(false), coachSignalVersion(true)]).toEqual([COACH_SIGNAL_VERSION, COACH_SIGNAL_VERSION_ALONGSIDE]);
     // Ticket 372 moved the pair from 3 and 4 to 5 and 6 (Period day counts).
-    expect([COACH_SIGNAL_VERSION, COACH_SIGNAL_VERSION_ALONGSIDE]).toEqual(["coach-signals-5", "coach-signals-6"]);
+    expect([COACH_SIGNAL_VERSION, COACH_SIGNAL_VERSION_ALONGSIDE]).toEqual(["coach-signals-7", "coach-signals-8"]);
     expect(ADVICE_SIGNAL_FACTS.done_together).toEqual(expect.arrayContaining(["alongside", "other_alongside"]));
   });
 
-  it("done_together says which side is alongside, and version 3 facts are unchanged", () => {
-    const v3 = resolveCoachSignals(input(undefined)).filter((item) => item.kind === "done_together");
-    const v4 = resolveCoachSignals(input(true)).filter((item) => item.kind === "done_together");
-    expect(v3.length).toBeGreaterThan(0);
-    for (const item of v3) expect(item.facts).not.toHaveProperty("alongside");
-    expect(v4.map((item) => ({ ...item, facts: { ...item.facts } }))).toEqual(v3.map((item) => ({ ...item, facts: {
-      ...item.facts, alongside: item.behaviorId === "helmet", other_alongside: item.behaviorId !== "helmet",
-    } })));
+  it("never infers pairing from same dates with either flag", () => {
+    for (const flag of [undefined, true]) expect(resolveCoachSignals(input(flag)).some(s => s.kind === "done_together")).toBe(false);
   });
 
   it("setup_gaps reports an open alongside question only in version 4 (Ticket 360)", () => {

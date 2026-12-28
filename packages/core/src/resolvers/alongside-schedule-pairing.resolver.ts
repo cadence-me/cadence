@@ -1,3 +1,5 @@
+import { supportedDay } from "./schedule-evidence.resolver";
+import { weekdayOf } from "../services/behavior-change-proposal";
 import { formatClockTimeLabel } from "../services/schedule";
 import {
   SCHEDULE_PAIRING_RULES,
@@ -124,6 +126,14 @@ export function schedulePairingEvidence(input: Readonly<{
   return null;
 }
 
+/** Pairings keep their four-date floor and may change only independently supported weekdays. */
+export function pairingWeekdays(today: string, yes: readonly SchedulePairingYes[], guestId: string, hostId: string, change: BehaviorChange) {
+  const since = addLocalDays(today, 1 - SCHEDULE_PAIRING_RULES.windowDays);
+  const dates = new Set(yes.filter(y => y.guestBehaviorId === guestId && y.hostBehaviorId === hostId
+    && y.time === change.toTime.slice(0,5) && y.localDate >= since && y.localDate <= today).map(y => y.localDate));
+  return change.weekdays.filter(day => supportedDay([...dates].filter(date => weekdayOf(date) === day).length, 4));
+}
+
 /** The decision for one guest and host. */
 export function evaluateSchedulePairing(input: Readonly<{
   today: string;
@@ -150,10 +160,12 @@ export function evaluateSchedulePairing(input: Readonly<{
   if (!timed.ok) return timed;
   const evidence = schedulePairingEvidence({ today: input.today, guestId: guest.id, hostId: host.id, time: timed.change.toTime, evidence: input.evidence });
   if (!evidence) return { ok: false, reason: "no_evidence" };
+  const weekdays = pairingWeekdays(input.today, input.evidence.yes, guest.id, host.id, timed.change);
+  if (!weekdays.length) return { ok: false, reason: "no_evidence" };
   const decision = evaluateBehaviorChangeCandidate({
     today: input.today,
     behavior: { id: guest.id, title: guest.title, active: guest.active, schedules: guest.schedules, lengthMinutes: guest.lengthMinutes },
-    change: timed.change,
+    change: { ...timed.change, weekdays },
     evidence,
     hasOpenProposal: false,
     declined: input.declined,

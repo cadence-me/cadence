@@ -217,33 +217,11 @@ describe("marking_time", () => {
   });
 });
 
-describe("done_together", () => {
-  it("finds two Behaviors done on the same days", () => {
-    // 10 shared days. A and B both done on 7, both missed on 3.
-    const pattern: Status[] = [c, c, n, c, c, n, c, c, n, c];
-    const rows = [...run(A.id, -10, pattern), ...run(B.id, -10, pattern), ...run(C.id, -10, [c, n, c, n, c, n, c, n, c, n])];
-    const signals = only("done_together", input({ occurrences: rows }));
-    expect(signals).toContainEqual({
-      kind: "done_together",
-      behaviorId: A.id,
-      facts: { window_days: 28, other_behavior_id: B.id, together_days: 7, either_days: 7, shared_days: 10, pattern: "together", agreement: 1 },
-    });
-  });
-
-  it("finds a Behavior done only when another is", () => {
-    // A: done on 6 days, missed on 4. B: done on 5 of A's done days, never on A's missed days.
-    const a: Status[] = [c, c, c, c, c, c, n, n, n, n];
-    const b: Status[] = [c, c, c, c, c, n, n, n, n, n];
-    const signals = only("done_together", input({ behaviors: [A, B], occurrences: [...run(A.id, -10, a), ...run(B.id, -10, b)] }));
-    expect(signals).toContainEqual({
-      kind: "done_together",
-      behaviorId: B.id,
-      facts: {
-        window_days: 28, other_behavior_id: A.id, together_days: 5, either_days: 6, shared_days: 10,
-        pattern: "only_with", rate_with: 0.83, rate_without: 0,
-      },
-    });
-  });
+it("shared misses and same-day completions cannot establish timing or order", () => {
+  for (const count of [1,24,28]) {
+    const statuses = [...repeat(c,count), ...repeat(n,28-count)];
+    expect(only("done_together", input({occurrences: [...run(A.id,-28,statuses), ...run(B.id,-28,statuses,{startTime:"23:50"})]}))).toEqual([]);
+  }
 });
 
 describe("crowded_hour", () => {

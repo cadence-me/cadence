@@ -114,12 +114,11 @@ describe("Phase 3 brief eval (no model)", () => {
     const [line, ...rest] = planBriefPairingLines({ ...fixture.plan, evidence: fixture.pairing! }, moves);
     expect(rest).toEqual([]);
     const local = (at: string) => Temporal.Instant.from(at).toZonedDateTimeISO(fixture.context.timezone).toPlainTime().toString({ smallestUnit: "minute" });
-    expect(line).toMatchObject({ occurrenceId: "occurrence_fixture_5", reasonCode: "alongside_pairing", anchor: { kind: "item", title: "Read" },
-      pairing: { hostOccurrenceId: "occurrence_fixture_10", needs: ["done_together"] } });
+    expect(line).toMatchObject({ occurrenceId: "occurrence_fixture_1", reasonCode: "alongside_pairing", anchor: { kind: "item", title: "Read" },
+      pairing: { hostOccurrenceId: "occurrence_fixture_10", needs: ["conflict"] } });
     expect(local(line!.to.startAt)).toBe("18:00");
     expect(line!.reason.replace(/\s/gu, " ")).toBe("Do Red light helmet during Read at 6:00 PM.");
-    // Without the coach's evidence nothing about the helmet helps, so it stays.
-    expect(planBriefPairingLines({ ...fixture.plan, evidence: { doneTogether: [], crowdedHours: [] } }, moves)).toEqual([]);
+    expect(planBriefPairingLines({ ...fixture.plan, evidence: { doneTogether: [], crowdedHours: [] } }, moves)).toEqual([line]);
     // A pairing line placed anywhere but its host's start breaks the pairing rule.
     const off = { ...line!, to: { startAt: Temporal.Instant.from(line!.to.startAt).add({ minutes: 30 }).toString(), endAt: Temporal.Instant.from(line!.to.endAt).add({ minutes: 30 }).toString() } };
     expect(checkBriefLayerOne(fixture.plan, [off]).map((item) => item.rule)).toEqual(["pairing_off_host"]);

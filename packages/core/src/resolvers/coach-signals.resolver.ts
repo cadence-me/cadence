@@ -1,6 +1,7 @@
 import { Temporal } from "@js-temporal/polyfill";
 
-import { resolveCoachSignalsV2, weekdayMoveCounts } from "./coach-signals-v2.resolver";
+import { schedulePatterns } from "./schedule-evidence.resolver";
+import { resolveCoachSignalsV2 } from "./coach-signals-v2.resolver";
 
 /**
  * Coach signals (advisor plan, Phase 3 workstream 3D; "Persistent coach", "How it runs").
@@ -26,18 +27,17 @@ import { resolveCoachSignalsV2, weekdayMoveCounts } from "./coach-signals-v2.res
  * Period is annotation only, so the counts change no rate, no threshold and no decision
  * about which signals fire.
  */
-export const COACH_SIGNAL_VERSION = "coach-signals-5";
+export const COACH_SIGNAL_VERSION = "coach-signals-7";
 
 /**
  * Version 4 (Ticket 359, D33), only while `CADENCE_ALONGSIDE` is on: each Behavior carries
- * its effective alongside value. `crowded_hour` does not count alongside items, and
- * `done_together` facts say whether each side is alongside. Ticket 360 adds the
+ * its effective alongside value. `crowded_hour` does not count alongside items. Ticket 360 adds the
  * unanswered alongside question to `setup_gaps` (`alongside_unanswered`,
  * `without_alongside_answer`). No new kind. With the flag off the visit stays on the base
  * version and its output is unchanged. Version 6 (Ticket 372) is version 4 plus the Period
  * day counts of version 5.
  */
-export const COACH_SIGNAL_VERSION_ALONGSIDE = "coach-signals-6";
+export const COACH_SIGNAL_VERSION_ALONGSIDE = "coach-signals-8";
 
 export function coachSignalVersion(alongside: boolean): string {
   return alongside ? COACH_SIGNAL_VERSION_ALONGSIDE : COACH_SIGNAL_VERSION;
@@ -47,12 +47,7 @@ export const COACH_SIGNAL_THRESHOLDS = Object.freeze({
   /** Read this many days of Occurrences before today (version 2: eight weeks for dip and recovery). */
   historyDays: 56,
   completionDrop: { recentDays: 14, baselineDays: 28, minRecentResolved: 5, minBaselineResolved: 8, minDrop: 0.25 },
-  /**
-   * `windowDays` drives the version 1 rule. Version 2 also reads moves over
-   * `weekdayLookbackDays` for the per-weekday counts that workstream 4C uses
-   * ("4 of the last 5 matching weekdays"), and fires on `weekdayMinSameDirection`.
-   */
-  repeatedMove: { windowDays: 28, minSameDirectionDays: 3, minShare: 2 / 3, weekdayLookbackDays: 35, weekdayMinSameDirection: 4 },
+  repeatedMove: { windowDays: 28 },
   lateMarking: {
     windowDays: 14,
     behavior: { minDecisions: 5, minLateShare: 0.5 },
@@ -310,102 +305,24 @@ function completionDrops(input: ResolveCoachSignalsInput, active: ReadonlyMap<st
 
 // ---------------------------------------------------------------------------
 
-type NetMove = Readonly<{ localDate: string; weekday: number; shiftMinutes: number; targetMinute: number; source: string }>;
-
-/**
- * A Behavior moved the same way on several days. Each Occurrence counts once, by its
- * net move that day: from its planned time to where its latest record left it. An
- * Occurrence that is back at its planned time (Undo of its only move, or a superseded
- * move) counts as not moved. Undoing a second move leaves the first one standing.
- */
 function repeatedMoves(input: ResolveCoachSignalsInput, active: ReadonlyMap<string, CoachSignalBehavior>): CoachSignal[] {
-  const windowStart = addDays(input.today, -T.repeatedMove.windowDays);
-  const lookbackStart = addDays(input.today, -T.repeatedMove.weekdayLookbackDays);
-  const chains = new Map<string, CoachSignalMove[]>();
-  for (const move of input.moves) {
-    if (!active.has(move.behaviorId) || move.localDate < lookbackStart || move.localDate > input.today) continue;
-    const chain = chains.get(move.occurrenceId) ?? [];
-    chain.push(move);
-    chains.set(move.occurrenceId, chain);
-  }
-  const byBehavior = new Map<string, NetMove[]>();
-  for (const chain of chains.values()) {
-    chain.sort((a, b) => a.chainPosition - b.chainPosition);
-    const first = chain[0]!;
-    const latest = chain[chain.length - 1]!;
-    if (first.chainPosition !== 1 || latest.kind === "supersede" || latest.toPlanned) continue;
-    // The move that put the Occurrence where it is now: the latest record, or, after an
-    // Undo, the earlier move it restored.
-    const placedBy = [...chain].reverse().find((move) => move.kind === "move" && move.toStartAt === latest.toStartAt) ?? latest;
-    const planned = Temporal.Instant.from(first.fromStartAt);
-    const target = Temporal.Instant.from(latest.toStartAt);
-    const shiftMinutes = Math.round(target.since(planned).total({ unit: "minutes" }));
-    if (shiftMinutes === 0) continue;
-    const local = target.toZonedDateTimeISO(latest.timezone);
-    const moves = byBehavior.get(latest.behaviorId) ?? [];
-    moves.push({
-      localDate: latest.localDate,
-      weekday: Temporal.PlainDate.from(latest.localDate).dayOfWeek,
-      shiftMinutes,
-      targetMinute: local.hour * 60 + local.minute,
-      source: placedBy.source,
-    });
-    byBehavior.set(latest.behaviorId, moves);
-  }
-  const signals: CoachSignal[] = [];
-  for (const [behaviorId, moves] of byBehavior) {
-    // One net move per day: a Behavior with two Occurrences on one day counts that day once,
-    // by its larger shift.
-    const perDay = new Map<string, NetMove>();
-    for (const move of moves) {
-      const current = perDay.get(move.localDate);
-      if (!current || Math.abs(move.shiftMinutes) > Math.abs(current.shiftMinutes)) perDay.set(move.localDate, move);
-    }
-    // Version 2: per-weekday counts over the last five matching weekdays (workstream 4C).
-    const scheduledDates = input.occurrences.filter((row) => row.behaviorId === behaviorId).map((row) => row.localDate);
-    const weekdays = weekdayMoveCounts(input.today, scheduledDates,
-      new Map([...perDay].map(([date, move]) => [date, move.shiftMinutes])));
-    const weekdayRule = Object.keys(weekdays.weekday_matching).some((day) =>
-      Math.max(weekdays.weekday_later[day] ?? 0, weekdays.weekday_earlier[day] ?? 0) >= T.repeatedMove.weekdayMinSameDirection);
-
-    const recent = [...perDay.values()].filter((move) => move.localDate >= windowStart);
-    const pick = (days: readonly NetMove[]) => {
-      const later = days.filter((move) => move.shiftMinutes > 0);
-      const earlier = days.filter((move) => move.shiftMinutes < 0);
-      return { days, same: later.length >= earlier.length ? later : earlier, direction: later.length >= earlier.length ? "later" : "earlier" };
-    };
-    const inPeriod = pick(recent);
-    const windowRule = inPeriod.same.length >= T.repeatedMove.minSameDirectionDays
-      && inPeriod.same.length / inPeriod.days.length >= T.repeatedMove.minShare;
-    if (!windowRule && !weekdayRule) continue;
-    // The weekday rule can fire on moves older than 28 days; then the facts
-    // describe the whole lookback.
-    const basis = windowRule ? inPeriod : pick([...perDay.values()]);
-    const windowDays = windowRule ? T.repeatedMove.windowDays : T.repeatedMove.weekdayLookbackDays;
-    const { same, days, direction } = basis;
-    const targetMedian = median(same.map((move) => move.targetMinute));
-    signals.push({
-      kind: "repeated_move",
-      behaviorId,
-      facts: {
-        window_days: windowDays,
-        moved_days: days.length,
-        same_direction_days: same.length,
-        direction,
-        median_shift_minutes: Math.round(median(same.map((move) => move.shiftMinutes))),
-        median_target_time: clockTime(targetMedian),
-        target_spread_minutes: Math.max(...same.map((move) => Math.abs(move.targetMinute - targetMedian))),
-        weekdays: [...new Set(same.map((move) => move.weekday))].sort((a, b) => a - b),
-        by_source: tallyBy(same.map((move) => move.source)),
-        last_moved_date: same.map((move) => move.localDate).sort().at(-1)!,
-        ...weekdays,
-      },
-    });
-  }
-  return signals;
+  const items = input.occurrences.filter(row => active.has(row.behaviorId))
+    .map(row => ({ ...row, timezone: active.get(row.behaviorId)?.timezone }));
+  // The signal store accepts one row per behavior and kind. Patterns are
+  // strongest first. Never combine different targets into one offer.
+  const seen = new Set<string>();
+  return schedulePatterns({ ...input, items }).filter(pattern => {
+    if (pattern.source !== "manual" || seen.has(pattern.behaviorId)) return false;
+    seen.add(pattern.behaviorId);
+    return true;
+  }).map(p => ({
+    kind: "repeated_move", behaviorId: p.behaviorId, facts: {
+      evidence_version: 47, window_days: 28, moved_days: p.supporting, same_direction_days: p.supporting,
+      scheduled_days: p.scheduled, direction: p.change.toTime > p.change.fromTime ? "later" : "earlier",
+      median_target_time: p.change.toTime, from_time: p.change.fromTime, supported_weekdays: p.change.weekdays.join(","),
+    },
+  }));
 }
-
-// ---------------------------------------------------------------------------
 
 /** Decisions usually recorded on a later local day than the Occurrence's own day. */
 function lateMarking(input: ResolveCoachSignalsInput, active: ReadonlyMap<string, CoachSignalBehavior>): CoachSignal[] {
@@ -536,9 +453,4 @@ function median(values: readonly number[]): number {
 
 function round(value: number): number {
   return Math.round(value * 100) / 100;
-}
-
-function clockTime(minuteOfDay: number): string {
-  const minute = Math.round(minuteOfDay);
-  return `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`;
 }

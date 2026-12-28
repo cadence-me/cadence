@@ -1,10 +1,11 @@
+import { schedulePatterns, type SchedulePattern } from "@cadence/core/resolvers/schedule-evidence.resolver";
+import type { CoachSignalSession } from "@cadence/core/resolvers/coach-signals.resolver";
+import { createCoachSignalReads } from "@/lib/db/coach-signals.repo";
 import { Temporal } from "@js-temporal/polyfill";
 import {
   addLocalDays,
   BEHAVIOR_CHANGE_RULES,
   buildChangedSchedules,
-  changeFromCompletionTimePattern,
-  changeFromMovePattern,
   describeSchedules,
   evaluateBehaviorChangeCandidate,
   evaluateBehaviorLengthCandidate,
@@ -22,8 +23,6 @@ import {
   minutesLabel,
   restoreSchedules,
   schedulesEqual,
-  summarizeCompletionTimes,
-  summarizeMoves,
   toProposeBehaviorChangeInput,
   trialCheckInDate,
   validateProposeBehaviorChangeInput,
@@ -31,20 +30,15 @@ import {
   type BehaviorChangeEvidence,
   type BehaviorChangePlan,
   type BehaviorLengthPlan,
-  type CompletionTimeDoneAtEvent,
-  type CompletionTimeItem,
   type DeclinedBehaviorChange,
-  type PlannedItem,
   type PlannedItemMove,
   type ProposalSchedule,
 } from "@cadence/core/services/behavior-change-proposal";
 import {
   SCHEDULE_PAIRING_RULES,
+  evaluateSchedulePairing,
   planSchedulePairings,
-  schedulePairingHostHolds,
   type SchedulePairingBehavior,
-  schedulePairingEvidence,
-  schedulePairingReason,
 } from "@cadence/core/resolvers/alongside-schedule-pairing.resolver";
 import { ADVICE_CARDS } from "@cadence/core/services/advice-library";
 import type { AdviceCard } from "@cadence/core/types/advice-cards";
@@ -120,26 +114,12 @@ export type CoachVisitOccurrence = Readonly<{
   localDate: string;
   scheduleKind: "exact" | "range";
   startTime: string;
+  plannedStartAt?: string;
+  origin?: "scheduled" | "opportunity";
   status?: "unresolved" | "completed" | "not_completed";
   completedAt?: string | null;
   statusMarkedAt?: string | null;
   connectorCompleted?: boolean;
-}>;
-
-/**
- * A card-backed candidate from 4B's matcher (a Time-of-day gap or Never done signal
- * backed by an advice card), with the change it suggests.
- */
-export type CardBackedChangeCandidate = Readonly<{
-  behaviorId: string;
-  signalKind: "time_of_day_gap" | "never_done";
-  cardId: string;
-  weekdays: readonly Weekday[];
-  fromTime: string;
-  toTime: string;
-  counts: Readonly<Record<string, number>>;
-  signalIds?: readonly number[];
-  reason?: string | null;
 }>;
 
 export type VisitProposalOutcome =
@@ -153,47 +133,19 @@ type VisitInput = Readonly<{
   today: string;
   occurrences: readonly CoachVisitOccurrence[];
   moves: readonly PlannedItemMove[];
-  doneAtEvents?: readonly CompletionTimeDoneAtEvent[];
+  sessions?: readonly CoachSignalSession[];
 }>;
 
-export async function proposeBehaviorChangesForVisit(client: AppSupabaseClient, input: VisitInput & Readonly<{
-  cardCandidates?: readonly CardBackedChangeCandidate[];
-  /** Model-written reasons by Behavior id, when 4B has them; the code writes its own otherwise. */
-  reasons?: Readonly<Record<string, string>>;
-}>): Promise<VisitProposalOutcome> {
+export async function proposeBehaviorChangesForVisit(client: AppSupabaseClient, input: VisitInput): Promise<VisitProposalOutcome> {
   // No early return on state.hasOpen: that read does not settle proposals past their dates,
   // so a stale one would block every visit. coach_propose_behavior_change settles first and
   // refuses with open_proposal when the Behavior really has one open.
   const state = await readCoachBehaviorChangeState(client);
   const behaviors = new Map((await listUserBehaviors(client, input.userId)).map((row) => [row.id, row]));
 
-  const candidates: Array<Readonly<{ behaviorId: string; change: BehaviorChange; evidence: BehaviorChangeEvidence; reason?: string | null }>> = [];
-  for (const pattern of summarizeMoves({ today: input.today, items: plannedItems(input.occurrences), moves: input.moves })) {
-    const behavior = behaviors.get(pattern.behaviorId);
-    const found = changeFromMovePattern(pattern, { schedules: behavior ? proposalSchedules(behavior) : undefined });
-    if (found) candidates.push({ behaviorId: pattern.behaviorId, ...found, reason: input.reasons?.[pattern.behaviorId] });
-  }
-  const completionItems = completionTimeItems(input.occurrences, behaviors);
-  if (completionItems.length > 0) {
-    for (const pattern of summarizeCompletionTimes({
-      today: input.today,
-      items: completionItems,
-      moves: input.moves,
-      doneAtEvents: input.doneAtEvents,
-    })) {
-      const behavior = behaviors.get(pattern.behaviorId);
-      const found = changeFromCompletionTimePattern(pattern, { schedules: behavior ? proposalSchedules(behavior) : undefined });
-      if (found) candidates.push({ behaviorId: pattern.behaviorId, ...found, reason: input.reasons?.[pattern.behaviorId] });
-    }
-  }
-  for (const card of input.cardCandidates ?? []) {
-    candidates.push({
-      behaviorId: card.behaviorId,
-      change: { weekdays: card.weekdays, fromTime: card.fromTime, toTime: card.toTime },
-      evidence: { source: "card", signalKind: card.signalKind, cardId: card.cardId, counts: card.counts, signalIds: card.signalIds ?? [] },
-      reason: card.reason,
-    });
-  }
+  const candidates = (await eligiblePatterns(client, input, behaviors)).map(pattern => ({
+    ...pattern, evidence: timingEvidence(pattern),
+  }));
   if (candidates.length === 0) return { proposed: false, reason: "no_candidate" };
 
   const declined = declinedOf(state);
@@ -234,14 +186,12 @@ export type TipOffer = Readonly<{
   facts: Readonly<Record<string, unknown>>;
 }>;
 
-export type TipOfferOutcome = Readonly<{ key: string; proposalId: string | null; reason: string | null }>;
+export type TipOfferOutcome = Readonly<{ text?: string; key: string; proposalId: string | null; reason: string | null }>;
 
 /**
  * Proposals for the day's tips that carry an offer, before the tips are written. The
- * change is computed here, by the same rule as the repeated-move / completion-time
- * questions (the tip's bar), or the usual session length rounded to 5 minutes. A tip
- * whose Behavior already has the same tip's question open links to it (a re-run of the
- * day's tips). Any refusal leaves the tip with its link instead.
+ * same schedule resolver supplies the target, supported weekdays and text.
+ * If a time offer fails validation, omit it. Length offers can still link to the editor.
  */
 export async function proposeTipOffers(client: AppSupabaseClient, input: VisitInput & Readonly<{ offers: readonly TipOffer[] }>):
   Promise<TipOfferOutcome[]> {
@@ -249,13 +199,7 @@ export async function proposeTipOffers(client: AppSupabaseClient, input: VisitIn
   const state = await readCoachBehaviorChangeState(client);
   const declined = declinedOf(state);
   const behaviors = new Map((await listUserBehaviors(client, input.userId)).map((row) => [row.id, row]));
-  const patterns = summarizeMoves({ today: input.today, items: plannedItems(input.occurrences), moves: input.moves });
-  const completionPatterns = summarizeCompletionTimes({
-    today: input.today,
-    items: completionTimeItems(input.occurrences, behaviors),
-    moves: input.moves,
-    doneAtEvents: input.doneAtEvents,
-  });
+  const patterns = input.offers.some(o => o.kind === "set_time") ? await eligiblePatterns(client, input, behaviors) : [];
   const outcomes: TipOfferOutcome[] = [];
   for (const offer of input.offers) {
     const behavior = behaviors.get(offer.behaviorId);
@@ -264,43 +208,17 @@ export async function proposeTipOffers(client: AppSupabaseClient, input: VisitIn
     let plan: BehaviorChangePlan | BehaviorLengthPlan | null = null;
     let reason = "no_change";
     if (offer.kind === "set_time") {
-      if (offer.signalKind === "completion_time_shift") {
-        const found = completionPatterns.filter((pattern) => pattern.behaviorId === offer.behaviorId)
-          .map((pattern) => changeFromCompletionTimePattern(pattern, { schedules: proposalSchedules(behavior) }))
-          .find((item) => item !== null);
-        if (found) {
-          const decision = evaluateBehaviorChangeCandidate({
-            today: input.today,
-            behavior: candidateBehavior(behavior),
-            change: found.change,
-            evidence: {
-              ...evidenceBase,
-              signalKind: "completion_time_shift",
-              counts: {
-                confirmed_days: found.evidence.confirmedDays,
-                unconfirmed_early_days: found.evidence.unconfirmedEarlyDays,
-                window_days: found.evidence.windowDays,
-              },
-            },
-            hasOpenProposal: false,
-            declined,
-          });
-          if (decision.ok) plan = decision.plan; else reason = decision.reason;
-        } else reason = "below_bar";
-      } else {
-        // The strongest pattern of this Behavior (most moves, then tightest spread).
-        const found = patterns.filter((pattern) => pattern.behaviorId === offer.behaviorId)
-          .map((pattern) => changeFromMovePattern(pattern, { schedules: proposalSchedules(behavior) }))
-          .find((item) => item !== null);
-        if (found && found.evidence.source === "repeated_move") {
-          const decision = evaluateBehaviorChangeCandidate({
-            today: input.today, behavior: candidateBehavior(behavior), change: found.change,
-            evidence: { ...evidenceBase, signalKind: "repeated_move", counts: { moved_days: found.evidence.movedDays, window_days: found.evidence.windowDays } },
-            hasOpenProposal: false, declined,
-          });
-          if (decision.ok) plan = decision.plan; else reason = decision.reason;
-        } else reason = "below_bar";
-      }
+      const pattern = patterns.find(p => p.behaviorId === offer.behaviorId && p.source === "manual"
+        && offer.cardId === "set-it-where-you-keep-moving-it"
+        && offer.facts.from_time === p.change.fromTime && offer.facts.median_target_time === p.change.toTime
+        && offer.facts.supported_weekdays === p.change.weekdays.join(","));
+      if (pattern) {
+        const result = evaluateBehaviorChangeCandidate({
+          today: input.today, behavior: candidateBehavior(behavior), change: pattern.change,
+          evidence: timingEvidence(pattern, offer.signalIds), reason: pattern.reason, hasOpenProposal: false, declined,
+        });
+        if (result.ok) plan = result.plan; else reason = result.reason;
+      } else reason = "below_bar";
     } else {
       const median = Number(offer.facts.median_minutes);
       const change = lengthChangeFrom({ currentMinutes: behavior.default_duration_minutes ?? null, medianMinutes: median });
@@ -319,8 +237,8 @@ export async function proposeTipOffers(client: AppSupabaseClient, input: VisitIn
     }
     if (!plan) { outcomes.push({ key: offer.key, proposalId: null, reason }); continue; }
     const stored = await store(client, input, plan);
-    if ("id" in stored) outcomes.push({ key: offer.key, proposalId: stored.id, reason: null });
-    else if (stored.refused === "open_proposal" && stored.openId && stored.openCardId === offer.cardId) {
+    if ("id" in stored) outcomes.push({ key: offer.key, proposalId: stored.id, reason: null, ...(offer.kind === "set_time" ? { text: plan.reason } : {}) });
+    else if (offer.kind === "set_length" && stored.refused === "open_proposal" && stored.openId && stored.openCardId === offer.cardId) {
       outcomes.push({ key: offer.key, proposalId: stored.openId, reason: null });
     } else outcomes.push({ key: offer.key, proposalId: null, reason: stored.refused });
   }
@@ -349,14 +267,7 @@ export async function proposeSchedulePairingsForVisit(client: AppSupabaseClient,
     readCoachBehaviorChangeState(client),
   ]);
   const wanted = new Set(ids);
-  const behaviors: SchedulePairingBehavior[] = rows.filter((row) => wanted.has(row.id)).map((row) => ({
-    id: row.id, title: row.title, active: row.active && row.archived_at === null, schedules: proposalSchedules(row),
-    lengthMinutes: row.default_duration_minutes ?? null,
-    alongside: facts.get(row.id)?.alongside.value ?? false, where: facts.get(row.id)?.where ?? null,
-    isOpportunity: row.is_opportunity === true,
-    followsParentSchedule: row.parent_behavior_id !== null && row.parent_behavior_id !== undefined && row.inherit_parent_schedule === true,
-    neverSuggestMove: neverMove.has(row.id),
-  }));
+  const behaviors = rows.filter(row => wanted.has(row.id)).map(row => pairingBehavior(row, facts, neverMove));
   let lastReason = "no_candidate";
   for (const outcome of planSchedulePairings({ today: input.today, behaviors, evidence: { yes }, declined: declinedOf(state) })) {
     if (!outcome.decision.ok) { lastReason = outcome.decision.reason; continue; }
@@ -367,6 +278,18 @@ export async function proposeSchedulePairingsForVisit(client: AppSupabaseClient,
   return { proposed: false, reason: lastReason };
 }
 
+function pairingBehavior(row: BehaviorWithCategory, facts: Awaited<ReturnType<typeof readBehaviorPlanningFacts>>,
+  neverMove: ReadonlySet<string>): SchedulePairingBehavior {
+  return {
+    id: row.id, title: row.title, active: row.active && row.archived_at === null, schedules: proposalSchedules(row),
+    lengthMinutes: row.default_duration_minutes ?? null,
+    alongside: facts.get(row.id)?.alongside.value ?? false, where: facts.get(row.id)?.where ?? null,
+    isOpportunity: row.is_opportunity === true,
+    followsParentSchedule: row.parent_behavior_id !== null && row.parent_behavior_id !== undefined && row.inherit_parent_schedule === true,
+    neverSuggestMove: neverMove.has(row.id),
+  };
+}
+
 async function store(client: AppSupabaseClient, input: Pick<VisitInput, "today" | "runId">, plan: BehaviorChangePlan | BehaviorLengthPlan) {
   const proposal = toProposeBehaviorChangeInput(plan, input.today, input.runId);
   const valid = validateProposeBehaviorChangeInput(proposal);
@@ -374,35 +297,35 @@ async function store(client: AppSupabaseClient, input: Pick<VisitInput, "today" 
   return await coachProposeBehaviorChange(client, input.runId, proposal);
 }
 
-function plannedItems(occurrences: readonly CoachVisitOccurrence[]): PlannedItem[] {
-  return occurrences.map((row) => ({
-    occurrenceId: row.id, behaviorId: row.behaviorId, localDate: row.localDate,
-    startTime: row.startTime.slice(0, 5), kind: row.scheduleKind,
+async function eligiblePatterns(client: AppSupabaseClient, input: VisitInput, behaviors: Map<string, BehaviorWithCategory>) {
+  const never = await readNeverMoveBehaviorIds(client, input.userId);
+  const items = input.occurrences.filter(row => !never.has(row.behaviorId)).map(row => ({
+    ...row, timezone: behaviors.get(row.behaviorId)?.timezone,
   }));
+  return schedulePatterns({ ...input, items });
 }
 
-function completionTimeItems(
-  occurrences: readonly CoachVisitOccurrence[],
-  behaviors: ReadonlyMap<string, BehaviorWithCategory>,
-): CompletionTimeItem[] {
-  const items: CompletionTimeItem[] = [];
-  for (const row of occurrences) {
-    if (row.status !== "completed") continue;
-    const behavior = behaviors.get(row.behaviorId);
-    items.push({
-      occurrenceId: row.id,
-      behaviorId: row.behaviorId,
-      localDate: row.localDate,
-      startTime: row.startTime.slice(0, 5),
-      kind: row.scheduleKind,
-      status: row.status,
-      completedAt: row.completedAt ?? null,
-      statusMarkedAt: row.statusMarkedAt ?? null,
-      timezone: behavior?.timezone ?? DEFAULT_TIMEZONE,
-      connectorCompleted: row.connectorCompleted === true,
-    });
-  }
-  return items;
+// Keep the existing tip transport. The card id distinguishes timer starts from retired finish-time tips.
+function timingEvidence(p: SchedulePattern, signalIds: readonly number[] = []): BehaviorChangeEvidence {
+  return { source: "tip", signalKind: p.source === "timer" ? "timer_start" : "repeated_move",
+    cardId: p.source === "timer" ? "timer-start" : "set-it-where-you-keep-moving-it",
+    tipText: p.reason, signalIds, counts: { supporting: p.supporting, scheduled: p.scheduled } };
+}
+
+async function currentTiming(caller: ScheduleProposalCaller, row: Extract<BehaviorChangeProposalRow, { changeKind: "time" }>,
+  today: string, behavior: BehaviorWithCategory) {
+  const reads = createCoachSignalReads(caller.supabase, caller.userId);
+  const since = addLocalDays(today, -BEHAVIOR_CHANGE_RULES.windowDays);
+  const [items, moves, sessions, never] = await Promise.all([
+    reads.occurrences(since, today), reads.moves(since), reads.sessions(since,today),
+    readNeverMoveBehaviorIds(caller.supabase, caller.userId),
+  ]);
+  if (never.has(row.behaviorId)) return null;
+  const patterns = schedulePatterns({ today, moves, sessions, items: items.filter(r => r.behaviorId === row.behaviorId)
+    .map(r => ({ ...r, timezone: behavior.timezone })) });
+  return patterns.find(p => p.change.fromTime === row.fromTime.slice(0,5) && p.change.toTime === row.toTime.slice(0,5)
+    && p.change.weekdays.length === row.weekdays.length && p.change.weekdays.every(d => row.weekdays.includes(d))
+    && p.reason === row.reason && (!row.tip || row.tip.text === p.reason)) ?? null;
 }
 
 function declinedOf(state: Awaited<ReturnType<typeof readCoachBehaviorChangeState>>): DeclinedBehaviorChange[] {
@@ -486,7 +409,7 @@ export async function answerScheduleProposal(caller: ScheduleProposalCaller, inp
           throw new ScheduleProposalError("schedule_changed");
         }
         // Ticket 362: a pairing still needs its host at the new time.
-        if (row.pairing && !(await pairingView(caller, row, today))) {
+        if (!(row.pairing ? await pairingView(caller, row, today) : await currentTiming(caller, row, today, active))) {
           await call(() => answerBehaviorChangeProposal(caller.supabase, { proposalId: row.id, answer: "schedule_changed", today }));
           throw new ScheduleProposalError("schedule_changed");
         }
@@ -633,16 +556,14 @@ async function settleAndView(caller: ScheduleProposalCaller, row: BehaviorChange
       };
     }
     // Ticket 362: a pairing whose host moved, dropped a weekday or was archived is stale too.
-    const checked = row.pairing ? await pairingView(caller, row, today) : null;
+    const checked = row.pairing && state === "before" ? await pairingView(caller, row, today) : null;
     const pairing = checked?.pairing;
-    if (row.pairing && state === "before" && !pairing) {
+    if (state === "before" && !(row.pairing ? pairing : active && await currentTiming(caller, row, today, active))) {
       await call(() => answerBehaviorChangeProposal(caller.supabase, { proposalId: row.id, answer: "schedule_changed", today }));
       return await viewAfter(caller, today);
     }
     const change = changeOf(row);
     const first = firstAffectedDate(today, row.weekdays);
-    // Audit fix 11: label a pairing that rests on Cadence's guesses.
-    const guesses = pairing ? await pairingGuesses(caller, row.behaviorId, pairing.hostBehaviorId, today) : null;
     return {
       kind: "proposal",
       proposalId: row.id,
@@ -655,7 +576,7 @@ async function settleAndView(caller: ScheduleProposalCaller, row: BehaviorChange
       firstAffectedDate: first,
       answers: ["try", "for_good", "no"],
       tip,
-      ...(pairing ? { pairing: guesses ? { ...pairing, guesses } : pairing } : {}),
+      ...(pairing ? { pairing } : {}),
     };
   }
 
@@ -692,7 +613,7 @@ function changeState(row: BehaviorChangeProposalRow, behavior: BehaviorWithCateg
 }
 
 function tipOf(caller: ScheduleProposalCaller, row: BehaviorChangeProposalRow, title: string): ScheduleProposalTip | null {
-  if (!row.tip) return null;
+  if (!row.tip || row.tip.cardId === "timer-start") return null;
   const question = row.changeKind === "length"
     ? formatTipQuestion({ title, length: { fromMinutes: row.fromMinutes, toMinutes: row.toMinutes } })
     : formatTipQuestion({ title, change: changeOf(row) });
@@ -703,28 +624,22 @@ function tipOf(caller: ScheduleProposalCaller, row: BehaviorChangeProposalRow, t
 async function pairingView(caller: ScheduleProposalCaller, row: Extract<BehaviorChangeProposalRow, { changeKind: "time" }>, today: string):
   Promise<{ pairing: ScheduleProposalPairing; reason: string } | null> {
   if (!row.pairing) return null;
-  const host = await getBehaviorById(caller.supabase, caller.userId, row.pairing.hostBehaviorId);
-  if (!host || !schedulePairingHostHolds({ active: host.active, schedules: proposalSchedules(host) }, changeOf(row))) return null;
-  const yes = await readAcceptedBriefPairings(caller.supabase, caller.userId,
-    { since: addLocalDays(today, -(SCHEDULE_PAIRING_RULES.windowDays - 1)), until: today });
-  const time = row.toTime.slice(0, 5);
-  const evidence = schedulePairingEvidence({ today, guestId: row.behaviorId, hostId: host.id, time, evidence: { yes } });
-  if (!evidence) return null;
-  return { pairing: { hostBehaviorId: host.id, hostTitle: host.title }, reason: schedulePairingReason({ hostTitle: host.title, time, evidence }) };
-}
-
-/**
- * Audit fix 11 (D33): which of the pairing's inputs are model guesses today, by the same
- * planning facts the proposal was built from. A failed read shows no note.
- */
-async function pairingGuesses(caller: ScheduleProposalCaller, guestId: string, hostId: string, today: string) {
-  try {
-    const facts = await readBehaviorPlanningFacts(caller.supabase, caller.userId, [guestId, hostId], today);
-    const guest = facts.get(guestId), host = facts.get(hostId);
-    return guest && host ? alongsidePairingGuesses({ alongsideSource: guest.alongside.source, where: guest.where }, { where: host.where }) : null;
-  } catch {
-    return null;
-  }
+  const ids = [row.behaviorId, row.pairing.hostBehaviorId];
+  const [guest, host, yes, never, facts] = await Promise.all([
+    getBehaviorById(caller.supabase, caller.userId, row.behaviorId),
+    getBehaviorById(caller.supabase, caller.userId, row.pairing.hostBehaviorId),
+    readAcceptedBriefPairings(caller.supabase, caller.userId,
+      { since: addLocalDays(today, 1 - SCHEDULE_PAIRING_RULES.windowDays), until: today }),
+    readNeverMoveBehaviorIds(caller.supabase, caller.userId),
+    readBehaviorPlanningFacts(caller.supabase, caller.userId, ids, today),
+  ]);
+  if (!guest || !host) return null;
+  const decision = evaluateSchedulePairing({ today, guest: pairingBehavior(guest, facts, never),
+    host: pairingBehavior(host, facts, never), evidence: { yes }, declined: [] });
+  if (!decision.ok || !schedulesEqual(decision.plan.schedulesAfter, row.schedulesAfter)) return null;
+  const a = facts.get(guest.id), b = facts.get(host.id);
+  const guesses = a && b ? alongsidePairingGuesses({ alongsideSource: a.alongside.source, where: a.where }, { where: b.where }) : null;
+  return { pairing: { hostBehaviorId: host.id, hostTitle: host.title, ...(guesses ? { guesses } : {}) }, reason: decision.plan.reason };
 }
 
 function changeOf(row: Extract<BehaviorChangeProposalRow, { changeKind: "time" }>): BehaviorChange {

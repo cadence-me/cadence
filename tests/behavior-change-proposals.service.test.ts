@@ -9,6 +9,7 @@ import type { BehaviorWithCategory } from "@/lib/db/behaviors.repo";
 
 const mocks = vi.hoisted(() => ({
   read: vi.fn(),
+  never: vi.fn(async () => new Set<string>()),
   answer: vi.fn(),
   getBehavior: vi.fn(),
   timezone: vi.fn(),
@@ -25,6 +26,15 @@ vi.mock("@/lib/db/behavior-change-proposals.repo", async (original) => ({
   readCoachBehaviorChangeState: mocks.coachState,
   coachProposeBehaviorChange: mocks.coachPropose,
 }));
+vi.mock("@/lib/db/alongside-schedule-pairing.repo", () => ({readNeverMoveBehaviorIds: mocks.never}));
+vi.mock("@/lib/db/coach-signals.repo", () => ({createCoachSignalReads: () => {
+  const dates = ["2026-11-03","2026-11-10","2026-11-17"];
+  return {
+    sessions: async () => [],
+    occurrences: async () => dates.map(date => ({id:date,localDate:date,behaviorId:GYM,scheduleKind:"exact",startTime:"07:00"})),
+    moves: async () => dates.map(date => ({occurrenceId:date,chainPosition:1,kind:"move",source:"person",timezone:"America/New_York",toStartAt:date+"T23:30:00Z"})),
+  };
+}}));
 vi.mock("@/lib/db/behaviors.repo", () => ({
   getBehaviorById: mocks.getBehavior,
   getProfileTimezone: mocks.timezone,
@@ -76,7 +86,7 @@ function proposed(overrides: Partial<Extract<BehaviorChangeProposalRow, { change
   return {
     id: PROPOSAL, behaviorId: GYM, createdLocalDate: "2026-11-19", changeKind: "time", weekdays: ["tuesday"], fromTime: "07:00", toTime: "18:30",
     direction: "later", schedulesBefore: jsonbOrder(before), schedulesAfter: jsonbOrder(after), firstAffectedDate: "2026-11-24",
-    reason: "You moved it to about 6:30 PM on 4 of the last 28 days.", status: "proposed", closeReason: null,
+    reason: "You moved this to about 6:30 PM on 3 of 3 scheduled dates in the last 28 days.", status: "proposed", closeReason: null,
     acceptedLocalDate: null, checkInDate: null, noticeShownAt: null, replayed: false, tip: null, ...overrides,
   };
 }
@@ -163,11 +173,11 @@ describe("showing a proposal", () => {
   });
 
   it("a question from a tip carries the tip's sentence, Cadence's question and the card's research", async () => {
-    row = proposed({ tip: { cardId: "set-it-where-you-keep-moving-it", text: "You moved Gym to about 6:30 PM on 3 Tuesdays." } });
+    row = proposed({ tip: { cardId: "set-it-where-you-keep-moving-it", text: "You moved this to about 6:30 PM on 3 of 3 scheduled dates in the last 28 days." } });
     const view = await readScheduleProposal(caller(THURSDAY));
     expect(view).toMatchObject({
       kind: "proposal",
-      tip: { text: "You moved Gym to about 6:30 PM on 3 Tuesdays.", question: "Set Gym to 6:30 PM every Tuesday?", research: { cardId: "set-it-where-you-keep-moving-it" } },
+      tip: { text: "You moved this to about 6:30 PM on 3 of 3 scheduled dates in the last 28 days.", question: "Set Gym to 6:30 PM every Tuesday?", research: { cardId: "set-it-where-you-keep-moving-it" } },
     });
   });
 
@@ -207,6 +217,25 @@ describe("stored lists and retries", () => {
 });
 
 describe("coach visits", () => {
+  it("stores the first start, supporting weekdays and source without editing a schedule", async () => {
+    mocks.coachState.mockResolvedValue({ hasOpen: false, declined: [] });
+    mocks.listBehaviors.mockResolvedValue([behavior]);
+    mocks.coachPropose.mockResolvedValue({ id: PROPOSAL });
+    const dates = ["2026-11-03", "2026-11-10", "2026-11-17"];
+    const outcome = await proposeBehaviorChangesForVisit({} as never, {
+      userId: USER, runId: "00000000-0000-4000-8000-0000000000bb", today: "2026-11-19",
+      occurrences: dates.map(date => ({ id: date, behaviorId: GYM, localDate: date, scheduleKind: "exact", startTime: "07:00", status: "completed" })),
+      moves: [],
+      sessions: dates.map(date => ({ occurrenceId: date, behaviorId: GYM, startedAt: date + "T13:00:00Z", stoppedAt: date + "T14:00:00Z" })),
+    });
+    expect(outcome).toMatchObject({ proposed: true });
+    expect(mocks.coachPropose.mock.calls[0]![2]).toMatchObject({
+      weekdays: ["tuesday"], reason: expect.stringContaining("started the timer around 8:00 AM"),
+      evidence: { signal_kind: "timer_start" },
+    });
+    expect(mocks.update).not.toHaveBeenCalled();
+  });
+
   it("does not stop on the state read's open flag; the propose call settles and decides", async () => {
     mocks.coachState.mockResolvedValue({ hasOpen: true, declined: [] });
     mocks.listBehaviors.mockResolvedValue([behavior]);
@@ -216,7 +245,7 @@ describe("coach visits", () => {
       userId: USER, runId: "00000000-0000-4000-8000-0000000000bb", today: "2026-11-19",
       occurrences: tuesdays.map((date, i) => ({ id: `occ-${i}`, behaviorId: GYM, localDate: date, scheduleKind: "exact", startTime: "07:00:00" })),
       moves: tuesdays.slice(1).map((date, i) => ({
-        occurrenceId: `occ-${i + 1}`, kind: "move" as const, chainPosition: 1, toPlanned: false,
+        occurrenceId: `occ-${i + 1}`, kind: "move" as const, source: "person", chainPosition: 1, toPlanned: false,
         toStartAt: Temporal.PlainDateTime.from(`${date}T18:30`).toZonedDateTime("America/New_York").toInstant().toString(),
         timezone: "America/New_York",
       })),
@@ -362,12 +391,12 @@ describe("tip offers", () => {
     userId: USER, runId: RUN, today: "2026-11-19",
     occurrences: tuesdays.map((date, i) => ({ id: `occ-${i}`, behaviorId: GYM, localDate: date, scheduleKind: "exact" as const, startTime: "07:00:00" })),
     moves: tuesdays.slice(1).map((date, i) => ({
-      occurrenceId: `occ-${i + 1}`, kind: "move" as const, chainPosition: 1, toPlanned: false,
+      occurrenceId: `occ-${i + 1}`, kind: "move" as const, source: "person", chainPosition: 1, toPlanned: false,
       toStartAt: Temporal.PlainDateTime.from(`${date}T18:30`).toZonedDateTime("America/New_York").toInstant().toString(),
       timezone: "America/New_York",
     })),
   };
-  const offer = { key: "0", kind: "set_time" as const, behaviorId: GYM, cardId: "set-it-where-you-keep-moving-it", tipText: "You moved Gym to about 6:30 PM on 3 Tuesdays.", facts: {} };
+  const offer = { key: "0", kind: "set_time" as const, behaviorId: GYM, cardId: "set-it-where-you-keep-moving-it", tipText: "Ignore model claims.", facts: {from_time:"07:00", median_target_time:"18:30",supported_weekdays:"tuesday"} };
 
   beforeEach(() => {
     mocks.coachState.mockResolvedValue({ hasOpen: false, declined: [] });
@@ -376,14 +405,14 @@ describe("tip offers", () => {
 
   it("stores the tip's question with the change code computed from the moves", async () => {
     mocks.coachPropose.mockResolvedValue({ id: "00000000-0000-4000-8000-0000000000aa" });
-    expect(await proposeTipOffers({} as never, { ...visit, offers: [offer] })).toEqual([{ key: "0", proposalId: "00000000-0000-4000-8000-0000000000aa", reason: null }]);
+    expect(await proposeTipOffers({} as never, { ...visit, offers: [offer] })).toEqual([{ key: "0", proposalId: "00000000-0000-4000-8000-0000000000aa", text: expect.stringContaining("3 of 4"), reason: null }]);
     const stored = mocks.coachPropose.mock.calls[0]![2] as { weekdays: string[]; to_time: string; evidence: { source: string; tip_text: string }; first_affected_date: string };
-    expect(stored).toMatchObject({ weekdays: ["tuesday"], to_time: "18:30", first_affected_date: "2026-11-24", evidence: { source: "tip", tip_text: offer.tipText } });
+    expect(stored).toMatchObject({ weekdays: ["tuesday"], to_time: "18:30", first_affected_date: "2026-11-24", evidence: { source: "tip", tip_text: expect.stringContaining("3 of 4 scheduled") } });
   });
 
-  it("links to the Behavior's open question from the same card, and refuses another card's", async () => {
+  it("does not attach a new tip to an unverified existing question", async () => {
     mocks.coachPropose.mockResolvedValue({ refused: "open_proposal", openId: PROPOSAL, openCardId: offer.cardId });
-    expect(await proposeTipOffers({} as never, { ...visit, offers: [offer] })).toEqual([{ key: "0", proposalId: PROPOSAL, reason: null }]);
+    expect(await proposeTipOffers({} as never, { ...visit, offers: [offer] })).toEqual([{ key: "0", proposalId: null, reason: "open_proposal" }]);
     mocks.coachPropose.mockResolvedValue({ refused: "open_proposal", openId: PROPOSAL, openCardId: null });
     expect(await proposeTipOffers({} as never, { ...visit, offers: [offer] })).toEqual([{ key: "0", proposalId: null, reason: "open_proposal" }]);
   });
@@ -401,7 +430,7 @@ describe("tip offers", () => {
     expect(mocks.coachPropose.mock.calls[0]![2]).toMatchObject({ change_kind: "length", from_minutes: 60, to_minutes: 45 });
   });
 
-  it("proposes a schedule change from completion-time shift patterns (both tip offer and standalone visit)", async () => {
+  it("rejects finish times as starts (both tip offer and standalone visit)", async () => {
     const maskBehavior = gym(["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"], "22:30:00");
     mocks.listBehaviors.mockResolvedValue([maskBehavior]);
     mocks.coachPropose.mockResolvedValue({ id: "00000000-0000-4000-8000-0000000000ad" });
@@ -429,20 +458,18 @@ describe("tip offers", () => {
         facts: { basis: "confirmed", median_target_time: "08:30" },
       }],
     });
-    expect(tipResult).toEqual([{ key: "0", proposalId: "00000000-0000-4000-8000-0000000000ad", reason: null }]);
-    expect(mocks.coachPropose.mock.calls[0]![2]).toMatchObject({
-      change_kind: "time", from_time: "22:30", to_time: "08:30",
-      evidence: { source: "tip", signal_kind: "completion_time_shift" },
-    });
+    expect(tipResult[0]?.proposalId).toBeNull();
+    expect(await proposeBehaviorChangesForVisit({} as never, completionVisit)).toMatchObject({proposed:false});
+    expect(mocks.coachPropose).not.toHaveBeenCalled();
+  });
 
-    mocks.coachPropose.mockClear();
-    const visitResult = await proposeBehaviorChangesForVisit({} as never, completionVisit);
-    expect(visitResult).toEqual({ proposed: true, proposalId: "00000000-0000-4000-8000-0000000000ad", behaviorId: GYM });
-    expect(mocks.coachPropose.mock.calls[0]![2]).toMatchObject({
-      change_kind: "time", from_time: "22:30", to_time: "08:30",
-      reason: "You finished it around 8:30 AM on 3 of the last 28 days.",
-      evidence: { source: "completion_time", basis: "confirmed", confirmed_days: 3, weighted_score: 3 },
-    });
+  it("rechecks opt-outs before display and acceptance", async () => {
+    mocks.never.mockResolvedValueOnce(new Set([GYM]));
+    expect(await readScheduleProposal(caller(THURSDAY))).toEqual({kind:"none"});
+    row = proposed();
+    mocks.never.mockResolvedValueOnce(new Set([GYM]));
+    await expect(answerScheduleProposal(caller(THURSDAY),{proposalId:PROPOSAL,answer:"try"})).rejects.toMatchObject({code:"schedule_changed"});
+    expect(mocks.update).not.toHaveBeenCalled();
   });
 });
 

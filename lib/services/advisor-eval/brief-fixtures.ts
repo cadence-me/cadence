@@ -183,21 +183,19 @@ export function briefEvalFixture(id: BriefEvalFixtureId): BriefEvalFixture {
         eventTitles: BUSY_EVENTS,
       }, { keepsOccurrences: ["occurrence_fixture_1", "occurrence_fixture_5"], movesOccurrences: ["occurrence_fixture_3", "occurrence_fixture_4"] });
     case "alongside_pairing":
-      // Ticket 361 (D33), flag on: the coach found the red-light helmet (a guess: alongside, at
-      // Home) done together with reading (at Home), so the brief pairs the helmet with Read at
-      // 6 PM. Read itself stays; the gym session (elsewhere) is no host for the helmet.
-      return build(id, "busy_professional", "A red-light helmet the coach sees done with reading, a Home reading slot at 6 PM, and a gym session elsewhere.", {
-        behaviorOf: { occurrence_fixture_4: "behavior_gym", occurrence_fixture_5: "behavior_helmet", occurrence_fixture_10: "behavior_reading" },
-        titles: { occurrence_fixture_4: "Gym session", occurrence_fixture_5: "Red light helmet" },
+      return build(id, "busy_professional", "A red-light helmet conflicting with an office meeting, a Home reading slot at 6 PM, and a gym session elsewhere.", {
+        behaviorOf: { occurrence_fixture_4: "behavior_gym", occurrence_fixture_1: "behavior_helmet", occurrence_fixture_10: "behavior_reading" },
+        titles: { occurrence_fixture_4: "Gym session", occurrence_fixture_1: "Red light helmet" },
         planning: {
           behavior_helmet: { alongside: true, alongsideSource: "guess", where: { kind: "home", source: "guess" } },
           behavior_reading: { alongside: false, alongsideSource: "person", where: { kind: "home", source: "person" } },
           behavior_gym: { alongside: false, alongsideSource: "guess", where: { kind: "elsewhere", source: "guess" } },
         },
-        pairingEvidence: { doneTogether: [{ behaviorId: "behavior_helmet", otherBehaviorId: "behavior_reading" }], crowdedHours: [] },
+        eventPlaces: { event_busy_0: { kind: "place", placeKey: OFFICE_PLACE_KEY } },
+        pairingEvidence: { doneTogether: [{ behaviorId: "behavior_helmet", otherBehaviorId: "behavior_reading" }], crowdedHours: [13] },
         eventTitles: BUSY_EVENTS,
-      }, { movesOccurrences: ["occurrence_fixture_5"], keepsOccurrences: ["occurrence_fixture_10"],
-        pairs: [{ guest: "occurrence_fixture_5", host: "occurrence_fixture_10" }] });
+      }, { movesOccurrences: ["occurrence_fixture_1"], keepsOccurrences: ["occurrence_fixture_10"],
+        pairs: [{ guest: "occurrence_fixture_1", host: "occurrence_fixture_10" }] });
     case "alongside_event_place":
       // Ticket 384 (D37), flag on: Vitamins sits inside Team sync. Vitamins is taken at Home
       // (the person's yes) and Team sync is at the office, a saved place, so the overlap is

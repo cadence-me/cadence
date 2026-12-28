@@ -48,12 +48,10 @@ import { compareCodePoints } from "../text-order";
  *     collapse makes it: it may host (titled by the routine, with the steps' summed
  *     length and shared Where), and it is never a guest.
  *   - A pairing helps only when the guest sits in a crowded hour, runs into travel or an
- *     item somewhere else, or the coach's done_together signal names the guest with one
- *     of today's hosts. Otherwise nothing is proposed. "Crowded" reuses the coach's
+ *     item somewhere else. Otherwise nothing is proposed. "Crowded" reuses the coach's
  *     `crowded_hour` threshold (`COACH_SIGNAL_V2_THRESHOLDS.crowdedHour.minItemsPerDay`,
- *     3 items in one hour, alongside items not counted) on today's items, or an hour the
- *     stored `crowded_hour` signal names.
- *   - Host order: a host the done_together signal names first, then the nearest host to
+ *     3 items in one hour, alongside items not counted) on today's items only.
+ *   - Host order: nearest host to
  *     the guest's current start, then the earlier, then by id. At most one pairing per
  *     guest and per host. A guest already inside a compatible host's time is left alone,
  *     including a host that started before `now`.
@@ -168,17 +166,14 @@ export function planAlongsidePairings(input: AlongsidePairingInputs): AlongsideP
     const candidates = compatible.filter((host) => !used.has(host.occurrenceId) && !host.start.equals(guest.start));
     if (!candidates.length) continue;
 
-    const partners = doneTogetherPartners(input.evidence, guest.behaviorId);
     const needs: BriefMovePairingNeed[] = [];
     if (crowded(guest, today, input)) needs.push("crowded_hour");
     if (!checkBriefMoveSlot({ interval: { start: guest.start, end: guest.end }, blocks: blocks(), bufferSeconds: 0,
       travelBeforeSeconds: stop?.beforeSeconds, travelAfterSeconds: stop?.afterSeconds }).ok) needs.push("conflict");
-    if (candidates.some((host) => partners.has(host.behaviorId))) needs.push("done_together");
     if ((input.requireNeed ?? true) && !needs.length) continue;
 
     const distance = (host: BriefMoveDayItem) => Math.abs(host.start.since(guest.start).total("seconds"));
-    const ordered = [...candidates].sort((left, right) => Number(partners.has(right.behaviorId)) - Number(partners.has(left.behaviorId))
-      || distance(left) - distance(right) || byStart(left, right));
+    const ordered = [...candidates].sort((left, right) => distance(left) - distance(right) || byStart(left, right));
     for (const host of ordered) {
       const to = { start: host.start, end: host.start.add({ seconds }) };
       const view = blocks();
@@ -269,20 +264,9 @@ export function pairingHostStands(items: readonly BriefMoveDayItem[], pairing: R
 
 // ------------------------------------------------------------------ helpers
 
-function doneTogetherPartners(evidence: AlongsidePairingEvidence, behaviorId: string): ReadonlySet<string> {
-  const partners = new Set<string>();
-  for (const pair of evidence.doneTogether) {
-    if (pair.behaviorId === behaviorId) partners.add(pair.otherBehaviorId);
-    else if (pair.otherBehaviorId === behaviorId) partners.add(pair.behaviorId);
-  }
-  return partners;
-}
-
-/** The guest's local hour holds the coach's crowded count of items (alongside ones not counted), or a crowded_hour signal names it. */
-function crowded(guest: BriefMoveDayItem, today: readonly BriefMoveDayItem[], input: Pick<AlongsidePairingInputs, "timezone" | "evidence">): boolean {
+function crowded(guest: BriefMoveDayItem, today: readonly BriefMoveDayItem[], input: Pick<AlongsidePairingInputs, "timezone">): boolean {
   const hourOf = (instant: Temporal.Instant) => instant.toZonedDateTimeISO(input.timezone).hour;
   const hour = hourOf(guest.start);
-  if (input.evidence.crowdedHours.includes(hour)) return true;
   const inHour = today.filter((item) => item.scheduleKind === "exact" && !item.alongside && hourOf(item.start) === hour).length;
   return inHour >= ALONGSIDE_PAIRING_CROWDED_ITEMS;
 }

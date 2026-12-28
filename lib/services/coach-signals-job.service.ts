@@ -141,7 +141,7 @@ export async function visitCoachAccount(port: CoachVisitPort): Promise<CoachVisi
       port.reads.occurrences(historyStart, addDays(today, 1)),
       // 28 days: reminder response reads the whole period; late marking keeps its own 14.
       port.reads.decisions(addDays(today, -T.reminderDecisionDays), today),
-      port.reads.moves(addDays(today, -T.repeatedMove.weekdayLookbackDays)),
+      port.reads.moves(addDays(today, -T.repeatedMove.windowDays)),
       port.reads.answers(addDays(today, -T.briefAnswers.windowDays)),
       port.reads.reminders(addDays(today, -T.reminderDecisionDays), today),
       // Ticket 387 (D45): read sessions across the full 56-day Occurrence history so the

@@ -54,11 +54,11 @@ describe("readAlongsidePairingEvidence", () => {
 });
 
 describe("Chat's pairings", () => {
-  it("reads the evidence on Chat's own client", async () => {
+  it("uses the live day without reading cached associations", async () => {
     const chat = client({ data: { done_together: [], crowded_hours: [] }, error: null });
     await planChatPairings({ supabase: chat as never, userId: USER, localDate: DAY, timezone: "America/New_York",
       now: Temporal.Instant.from("2026-11-25T13:00:00Z"), calendarBusy: [] });
-    expect(chat.rpc).toHaveBeenCalledExactlyOnceWith("advisor_read_pairing_evidence", { p_local_date: DAY });
+    expect(chat.rpc).not.toHaveBeenCalled();
     expect(mocks.createAgentClient).not.toHaveBeenCalled();
     expect(mocks.createAgentContext).not.toHaveBeenCalled();
   });
