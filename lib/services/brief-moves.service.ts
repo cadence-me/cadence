@@ -70,9 +70,9 @@ import { isWhereGuess, type WhereGuess } from "@cadence/core/resolvers/effective
 import { alongsideEnabled } from "@/lib/services/alongside-flag";
 // Ticket 361 (D33): pairing lines, behind CADENCE_ALONGSIDE.
 import {
-  briefPairingCandidate, pairingHostStands, planAlongsidePairings, planBriefPairingLines, type AlongsidePairingEvidence,
+  NO_ALONGSIDE_PAIRING_EVIDENCE, briefPairingCandidate, pairingHostStands, planAlongsidePairings, planBriefPairingLines, type AlongsidePairingEvidence,
 } from "@cadence/core/resolvers/alongside-pairing.resolver";
-import { readAlongsidePairingEvidence, type PairingEvidenceReader } from "@/lib/services/alongside-pairing.service";
+import type { PairingEvidenceReader } from "@/lib/services/alongside-pairing.service";
 import { parseDescriptionEstimates, type DescriptionEstimateItem } from "@cadence/core/services/description-duration";
 import { formatBriefingTime } from "@cadence/core/services/daily-brief-presentation";
 import { dailyBriefReadsGoogleCalendar, dailyBriefSourceAllowed } from "@cadence/core/services/daily-brief-sources";
@@ -328,7 +328,7 @@ export async function planBriefMoveDay(input: Readonly<{
   const plan = planBriefMoveLinesFromInputs(inputs);
   // Ticket 361: with CADENCE_ALONGSIDE on, pairing lines follow the move lines under the same cap.
   if (!alongsideEnabled() || plan.calendar === "stale") return { ...plan, day };
-  const evidence: AlongsidePairingEvidence = await (input.readPairingEvidence ?? readAlongsidePairingEvidence)(input.evidenceClient ?? null, input.localDate);
+  const evidence = NO_ALONGSIDE_PAIRING_EVIDENCE;
   return { ...plan, candidates: [...plan.candidates, ...planBriefPairingLines({ ...inputs, evidence }, plan.candidates)], day };
 }
 
@@ -769,18 +769,18 @@ async function answerYes(callers: BriefMoveCallers, request: Readonly<{
   // Audit fix 2: a pairing line stands only while its host is unresolved at the time it
   // had, the check Re-check makes. Otherwise Yes would move the guest into an empty slot
   // and record an accepted pairing that Ticket 362's four-day rule counts.
-  if (line?.pairing && alongsideEnabled()) {
-    const refusal = await pairingHostRefusal(callers.person, proposal, line.pairing);
+  const calendar = await resolveBriefCalendarBusy(callers.person, proposal.local_date, request.context);
+  const travel = briefMoveTravel(request.context.travelTimes, travelInput(callers, proposal.local_date));
+  if (line?.pairing) {
+    const refusal = await pairingHostRefusal(callers, proposal, line, calendar.busy, travel);
     if (refusal) {
       const recorded = await recordAnswer(callers.person, { proposal, kind: request.kind, outcome: "refused", key: request.idempotencyKey,
         refusalReason: refusal.reason, batchId: request.batchId });
       return { result: await lineResult(callers.person, recorded.proposal, "refused", refusal, null), replayed: recorded.replayed };
     }
   }
-  const calendar = await resolveBriefCalendarBusy(callers.person, proposal.local_date, request.context);
   const moved = await moveOccurrenceForDay(await agentCaller(callers), {
-    ...moveRequest, calendarBusy: calendar.busy,
-    travel: briefMoveTravel(request.context.travelTimes, travelInput(callers, proposal.local_date)),
+    ...moveRequest, calendarBusy: calendar.busy, travel,
   }).catch(rethrowKeyReused);
   return settleMove(callers, proposal, moved, { kind: request.kind, key: request.idempotencyKey, batchId: request.batchId,
     asked: { startAt: proposal.proposed_start_at, context: request.context, calendarBusy: calendar.busy } });
@@ -863,10 +863,18 @@ export const PAIRING_HOST_CHANGED_REASON = "pairing_host_changed";
  * named (`pairingHostStands`); otherwise the refusal, with a cause the brief already
  * shows: the host marked ("already marked"), or moved, edited or gone ("changed").
  */
-async function pairingHostRefusal(person: OccurrenceMoveCaller, proposal: ProposalRow,
-  pairing: NonNullable<BriefMoveLine["pairing"]>): Promise<BriefMoveRefusal | null> {
+async function pairingHostRefusal(callers: BriefMoveCallers, proposal: ProposalRow, line: BriefMoveLine,
+  calendar: readonly BriefMoveCalendarBusy[], travel: BriefMoveTravelInput | null): Promise<BriefMoveRefusal | null> {
+  const { person } = callers;
+  const pairing = line.pairing!;
   const day = await readBriefMoveDay(person.supabase, person.userId, proposal.local_date);
-  if (pairingHostStands(day.items, pairing)) return null;
+  if (alongsideEnabled() && !pairing.needs.includes("done_together") && pairingHostStands(day.items, pairing)) {
+    const candidate = repairedPairing(day, proposal, line, {
+      now: person.now, calendar, travel, positions: new Map(),
+      evidence: NO_ALONGSIDE_PAIRING_EVIDENCE,
+    });
+    if (candidate?.pairing?.hostOccurrenceId === pairing.hostOccurrenceId) return null;
+  }
   const host = day.items.find((item) => item.occurrenceId === pairing.hostOccurrenceId);
   const title = pairing.hostTitle;
   const marked = !!host && host.status !== "unresolved";
@@ -1028,11 +1036,6 @@ export async function recheckBriefMoves(callers: BriefMoveCallers, request: Brie
   const travel = briefMoveTravel(request.context.travelTimes, travelInput(callers, request.localDate));
   /** Occurrence id to the line that now stands for it (null: none). */
   const outcome = new Map<string, Readonly<{ proposalId: string; line: BriefMoveLine | null }>>();
-  // Audit fix 6: the coach's evidence, read once and only when a pairing line needs it, on
-  // the Daily Brief agent's own client, so the done_together host still comes first.
-  let evidence: AlongsidePairingEvidence | undefined;
-  const pairingEvidence = async () => evidence ??= await readAlongsidePairingEvidence(await callers.agent(), request.localDate);
-
   for (const row of latest.values()) {
     if (row.status !== "proposed") continue;
     const line = lineFromRow(row);
@@ -1047,14 +1050,17 @@ export async function recheckBriefMoves(callers: BriefMoveCallers, request: Brie
     });
     const sameItem = item.revision === line.expectedRevision && item.start.toString() === Temporal.Instant.from(line.from.startAt).toString();
     // Ticket 361: a pairing line also needs its host where it was.
-    const pairing = line.pairing && alongsideEnabled() ? line.pairing : null;
-    if (check.ok && !passed && sameItem && (!pairing || pairingHostStands(day.items, pairing))) continue;
+    const pairing = line.pairing;
+    const currentPair = pairing && alongsideEnabled()
+      ? repairedPairing(day, row, line, { now: person.now, calendar, travel, positions, evidence: NO_ALONGSIDE_PAIRING_EVIDENCE })
+      : null;
+    if (check.ok && !passed && sameItem && (!pairing || (!pairing.needs.includes("done_together")
+      && pairingHostStands(day.items, pairing) && currentPair?.pairing?.hostOccurrenceId === pairing.hostOccurrenceId))) continue;
 
     const time = formatBriefingTime(start.toString(), line.timezone);
     let candidate: BriefMoveCandidate | null;
     if (pairing) {
-      // The one rule pairs the guest again (the same host at its new time, or another), or the line closes.
-      candidate = repairedPairing(day, row, line, { now: person.now, calendar, travel, positions, evidence: await pairingEvidence() });
+      candidate = currentPair;
     } else if (check.ok && !passed) {
       // The time still fits but the item changed (edited, or moved and back): the same
       // move, rebuilt from the item as it is, so Yes is not refused for a stale revision.
@@ -1114,12 +1120,12 @@ function googleProvenance(proposal: ProposalRow, serverCalendar: BriefServerCale
 /**
  * Ticket 361: a pairing line's guest paired again on the day as it is now, holding the
  * other open lines' times. The need was found when the line was written, so it is not
- * asked again; the evidence still orders the hosts. Null when no host fits.
+ * asked again. Null when no host fits.
  */
 function repairedPairing(day: BriefMoveDay, row: ProposalRow, line: BriefMoveLine, input: Readonly<{
   now: Temporal.Instant; calendar: readonly BriefMoveCalendarBusy[]; travel: BriefMoveTravelInput | null;
   positions: ReadonlyMap<string, BriefMoveInterval>; excludeHosts?: ReadonlySet<string>;
-  /** The coach's evidence, so a host the done_together signal names still comes first. */
+  /** Only crowded hours may contribute to the need for a pairing. */
   evidence: AlongsidePairingEvidence;
 }>): BriefMoveCandidate | null {
   const positions = new Map(input.positions);
@@ -1127,11 +1133,11 @@ function repairedPairing(day: BriefMoveDay, row: ProposalRow, line: BriefMoveLin
   const [next] = planAlongsidePairings({
     localDate: row.local_date, timezone: line.timezone, now: input.now, items: day.items, calendarBusy: input.calendar,
     travel: input.travel, evidence: input.evidence, positions,
-    onlyGuests: new Set([row.occurrence_id]), requireNeed: false, limit: 1,
+    onlyGuests: new Set([row.occurrence_id]), requireNeed: !input.excludeHosts, limit: 1,
     ...(input.excludeHosts ? { excludeHosts: input.excludeHosts } : {}),
   });
   if (!next) return null;
-  const candidate = briefPairingCandidate({ ...next, needs: line.pairing?.needs ?? next.needs }, {
+  const candidate = briefPairingCandidate(next, {
     timezone: line.timezone, now: input.now, travel: input.travel,
     placeBehaviorIds: new Set([...day.behaviors.values()].filter((behavior) => behavior.whereKind === "place").map((behavior) => behavior.id)),
     offerNeverMoveBehaviorIds: line.offerNeverMove ? new Set([line.behaviorId]) : new Set(),
@@ -1257,7 +1263,7 @@ export async function replanBriefMove(callers: BriefMoveCallers, request: BriefM
   if (old.pairing && alongsideEnabled()) {
     const candidate = repairedPairing(day, proposal, old, { now: person.now, calendar: serverCalendar.busy, travel,
       positions: openLinePositions(latest.values()), excludeHosts: new Set([old.pairing.hostOccurrenceId]),
-      evidence: await readAlongsidePairingEvidence(await callers.agent(), proposal.local_date) });
+      evidence: NO_ALONGSIDE_PAIRING_EVIDENCE });
     if (!candidate) return { line: null, replacedProposalId: proposal.id };
     const [line] = await saveBriefProposals(await callers.agent(), {
       runId: proposal.agent_run_id, localDate: proposal.local_date, refresh: false, candidates: [candidate],

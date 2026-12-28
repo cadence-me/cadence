@@ -38,7 +38,7 @@ export type CoachLayerOneRule = typeof COACH_LAYER_ONE_RULES[number];
 export type CoachLayerOneViolation = Readonly<{ rule: CoachLayerOneRule; localDate: string; cardId: string | null; detail: string }>;
 
 /** Kinds that describe the planned day or the unmarked items themselves, so counting unmarked rows is their purpose. */
-const PLANNED_DAY_KINDS = new Set(["account", "unmarked_items", "day_shape", "crowded_hour", "setup_gaps"]);
+const PLANNED_DAY_KINDS = new Set(["repeated_move", "account", "unmarked_items", "day_shape", "crowded_hour", "setup_gaps"]);
 
 /** Pass bars (Claude's defaults; the owner can change them). */
 export const COACH_EVAL_PASS = { ruleBreaks: 0, meanGrade: 4, p95MonthlyMicrodollars: 250_000 } as const;

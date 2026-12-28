@@ -1815,3 +1815,12 @@ Timeline connection's Google Calendar row under **Advanced: choose sources**. It
 statement (`daily-brief-google-disclosure`) names what is sent: today's event times,
 timezone, availability and response for the calendars selected for Timeline, never
 titles, descriptions, locations or attendees.
+
+## Advisor schedule questions (Ticket 442, D47)
+
+Show the proposed time, supported weekdays, effective date and “currently scheduled
+at” time in both tip and standalone questions. Explain what the person moved, when
+they started a timer or which pairing they accepted. Give the count and window.
+Keep any location or overlap assumption specific. Withhold unsupported questions
+without counting a decline. Trial, permanent change, decline and undo keep their
+existing meanings.

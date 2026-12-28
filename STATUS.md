@@ -108,7 +108,9 @@ Check the cited entry before acting on a row.
 
 ## Ticket 442: Advisor evidence plan — December 27, 2026
 
-In progress. Implementing the approved advisor evidence plan and regression cases (D47).
+Implemented D47. Shared schedule evidence now limits changes to supported weekdays.
+Retired same-date and finish-based advice, rechecked pending questions and added
+regression cases. Web and Mac share the rules. No hosted data changes.
  
 ## Ticket 440: Travel refresh reliability — December 27, 2026
 

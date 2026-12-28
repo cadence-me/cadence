@@ -321,20 +321,20 @@ describe("offers on the day's tips (one-tap changes)", () => {
     card("plain", "completion_drop", ["One."]),
   ];
 
-  it("stores the question first and falls back to a link when it is refused", async () => {
-    const offers = vi.fn(async (_run: string, _date: string, list: readonly { key: string }[]) => list.map((item) => ({ key: item.key, proposalId: "p-1", reason: null })));
+  it("stores the question first and hides an unsupported time suggestion", async () => {
+    const offers = vi.fn(async (_run: string, _date: string, list: readonly { key: string }[]) => list.map((item) => ({ key: item.key, proposalId: "p-1", text: "Verified.", reason: null })));
     const tips = await withOffers({ offers }, { runId: "r", localDate: "2026-11-19", tips: [tip("set-it", "b-gym"), tip("plain", "b-gym")], matches: [], setup, cards });
     expect(tips[0]).toMatchObject({ proposalId: "p-1", linkTarget: null });
     expect(tips[1]).not.toHaveProperty("proposalId");
     const refused = await withOffers({ offers: async () => [{ key: "0", proposalId: null, reason: "below_bar" }] },
       { runId: "r", localDate: "2026-11-19", tips: [tip("set-it", "b-gym")], matches: [], setup, cards });
-    expect(refused[0]).toMatchObject({ proposalId: null, linkTarget: "time", linkBehaviorId: "b-gym" });
+    expect(refused).toEqual([]);
   });
 
-  it("a failed proposal step never stops the tips", async () => {
+  it("a failed evidence check suppresses the time tip", async () => {
     const tips = await withOffers({ offers: async () => { throw new Error("db"); } },
       { runId: "r", localDate: "2026-11-19", tips: [tip("set-it", "b-gym")], matches: [], setup, cards });
-    expect(tips[0]).toMatchObject({ proposalId: null, linkTarget: "time" });
+    expect(tips).toEqual([]);
   });
 
   it("an account tip links to the first Behavior missing that field; Needs decision has no Behavior", async () => {

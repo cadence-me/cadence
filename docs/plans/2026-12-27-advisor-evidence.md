@@ -1,10 +1,10 @@
 # Advisor evidence implementation plan
 
-**Execution** — Approved December 28, Ticket 442. Implement in order after review. Each numbered task is a proposed small PR with its regression tests. No changes to live accounts in this plan.
+**Execution** — Approved December 28, Ticket 442. The five steps ship together because the signal, card and proposal readers share one eligibility rule. No changes to live accounts in this plan.
 
 **Goal** — Make the advisor explain and recommend only what a person's history supports, including when the best response is silence.
 
-**Source of truth** — The owner's eight audit findings and requested overhaul, `docs/PRODUCT_SPEC.md`, `docs/DECISIONS.md` (D33, D45, D46), `docs/DATETIME_STRATEGY.md` and `docs/RULES_REGISTER.md`. The choices below are proposals. They change D33's daily pairing rule, SIG-15 and PROP-01/09 and narrow the weekdays covered by D46. Record the approved changes before changing behavior.
+**Source of truth** — The owner's eight audit findings and requested overhaul, `docs/PRODUCT_SPEC.md`, `docs/DECISIONS.md` (D33, D45, D46), `docs/DATETIME_STRATEGY.md` and `docs/RULES_REGISTER.md`. D47 approves the choices below. They change D33's daily pairing rule, SIG-15 and PROP-01/09 and narrow the weekdays covered by D46. Record the approved changes before changing behavior.
 
 **Architecture** — Pure core resolvers decide eligibility from dated observations. Services read history and reconcile pending suggestions. The model and UI may explain an eligible suggestion but cannot supply a time, causal claim or missing evidence.
 

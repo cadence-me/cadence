@@ -1,16 +1,11 @@
 import { Temporal } from "@js-temporal/polyfill";
 
 import {
-  BEHAVIOR_CHANGE_RULES,
-  summarizeCompletionTimes,
-  type CompletionTimeItem,
-} from "../services/behavior-change-proposal";
-import {
   TRACKED_DURATION_RECENT_SAMPLES,
   TRACKED_DURATION_WINS_MIN_SAMPLES,
   recentMedianSeconds,
 } from "./time-tracking.resolver";
-import type { Weekday } from "../types/recurrence";
+
 import type {
   CoachSignal,
   CoachSignalBehavior,
@@ -62,9 +57,7 @@ export const COACH_SIGNAL_V2_THRESHOLDS = Object.freeze({
   dayShape: { minMarkedDays: 10, minMissed: 6, badDayShare: 0.2, clusteredShare: 0.6, spreadShare: 0.35 },
   unmarked: { minUnmarked: 5, minOldestDays: 3 },
   markingTime: { account: { minDecisions: 10 }, behavior: { minDecisions: 6 }, minDistinctDates: 5 },
-  doneTogether: { minSharedDays: 8, together: 0.85, minMissedDays: 2, onlyWithMaxRate: 0.1, onlyWithMinRate: 0.6, onlyWithMinMissedDays: 3 },
   crowdedHour: { minItemsPerDay: 3, minResolved: 6, minOtherResolved: 10, minGap: 0.15 },
-  repeatedMoveWeekday: { matchingDays: 5, lookbackDays: 35 },
   reminderResponse: { quickMinutes: 30, behavior: { minMarked: 6 }, account: { minMarked: 10 } },
   sessionLength: {
     minSessions: TRACKED_DURATION_WINS_MIN_SAMPLES,
@@ -118,7 +111,6 @@ export function resolveCoachSignalsV2(input: ResolveCoachSignalsInput, active: R
     ...dayShape(ctx),
     ...unmarkedItems(ctx),
     ...markingTime(ctx),
-    ...doneTogether(ctx),
     ...crowdedHour(ctx),
     ...setupGaps(ctx),
     ...reminderResponse(ctx),
@@ -126,7 +118,6 @@ export function resolveCoachSignalsV2(input: ResolveCoachSignalsInput, active: R
     ...movedVsUnmoved(ctx),
     ...opportunityReadyToSchedule(ctx),
     ...subBehaviorDropoff(ctx),
-    ...completionTimeShift(ctx),
   ];
 }
 
@@ -503,69 +494,6 @@ function markingTime(ctx: Ctx): CoachSignal[] {
 }
 
 // ---------------------------------------------------------------------------
-// Done together: two Behaviors nearly always done on the same days, or one done
-// only when another is. Keeps the strongest pair per Behavior.
-
-function doneTogether(ctx: Ctx): CoachSignal[] {
-  const T = V.doneTogether;
-  // Per Behavior and day: done if any of that day's items was done, else not done if any was marked.
-  const outcomes = new Map<string, Map<string, boolean>>();
-  for (const row of ctx.recent) {
-    if (row.status === "unresolved") continue;
-    const days = outcomes.get(row.behaviorId) ?? new Map<string, boolean>();
-    days.set(row.localDate, (days.get(row.localDate) ?? false) || row.status === "completed");
-    outcomes.set(row.behaviorId, days);
-  }
-  type Pair = { a: string; b: string; pattern: "together" | "only_with"; strength: number; facts: Record<string, string | number> };
-  const pairs: Pair[] = [];
-  const ids = [...outcomes.keys()].sort();
-  for (let i = 0; i < ids.length; i += 1) {
-    for (let j = 0; j < ids.length; j += 1) {
-      if (i === j) continue;
-      const a = ids[i]!;
-      const b = ids[j]!;
-      if (sameRoutine(ctx, a, b)) continue;
-      const aDays = outcomes.get(a)!;
-      const bDays = outcomes.get(b)!;
-      const shared = [...aDays.keys()].filter((d) => bDays.has(d));
-      if (shared.length < T.minSharedDays) continue;
-      const both = shared.filter((d) => aDays.get(d) && bDays.get(d)).length;
-      const neither = shared.filter((d) => !aDays.get(d) && !bDays.get(d)).length;
-      const either = shared.filter((d) => aDays.get(d) || bDays.get(d)).length;
-      const facts = { window_days: V.windowDays, other_behavior_id: b, together_days: both, either_days: either, shared_days: shared.length,
-        ...alongsideFacts(ctx, a, b) };
-      if (i < j) {
-        const agreement = (both + neither) / shared.length;
-        const missed = shared.length - both;
-        if (agreement >= T.together && missed >= T.minMissedDays && both > 0) {
-          pairs.push({ a, b, pattern: "together", strength: agreement, facts: { ...facts, pattern: "together", agreement: round(agreement) } });
-        }
-      }
-      // b only when a: b is rarely done on days a is missed, and often done on days a is done.
-      const aMissed = shared.filter((d) => !aDays.get(d));
-      const aDone = shared.filter((d) => aDays.get(d));
-      if (aMissed.length >= T.onlyWithMinMissedDays && aDone.length > 0) {
-        const bWhenMissed = aMissed.filter((d) => bDays.get(d)).length / aMissed.length;
-        const bWhenDone = aDone.filter((d) => bDays.get(d)).length / aDone.length;
-        if (bWhenMissed <= T.onlyWithMaxRate && bWhenDone >= T.onlyWithMinRate) {
-          pairs.push({
-            a: b, b: a, pattern: "only_with", strength: bWhenDone - bWhenMissed,
-            facts: { ...facts, ...alongsideFacts(ctx, b, a), other_behavior_id: a, pattern: "only_with", rate_with: round(bWhenDone), rate_without: round(bWhenMissed) },
-          });
-        }
-      }
-    }
-  }
-  const best = new Map<string, Pair>();
-  for (const pair of pairs.sort((x, y) => y.strength - x.strength || compareCodePoints(x.a, y.a) || compareCodePoints(x.b, y.b))) {
-    if (!best.has(pair.a)) best.set(pair.a, pair);
-  }
-  return [...best.values()].map((pair) => ({ kind: "done_together" as const, behaviorId: pair.a, facts: pair.facts }));
-}
-
-// ---------------------------------------------------------------------------
-// Crowded hour: many items set for one hour, with a lower rate there (account-wide).
-
 function crowdedHour(ctx: Ctx): CoachSignal[] {
   const T = V.crowdedHour;
   // Version 4: an alongside item happens during other things, so it never crowds an hour.
@@ -597,22 +525,6 @@ function crowdedHour(ctx: Ctx): CoachSignal[] {
       gap: best.gap,
     },
   }];
-}
-
-/**
- * Version 4: whether each side of a pair is alongside, from the signal's own Behavior's
- * view. Empty when the values were not read (version 3), so the facts stay unchanged.
- */
-function alongsideFacts(ctx: Ctx, self: string, other: string): Record<string, boolean> {
-  const mine = ctx.active.get(self)?.alongside, theirs = ctx.active.get(other)?.alongside;
-  if (mine === undefined && theirs === undefined) return {};
-  return { alongside: mine === true, other_alongside: theirs === true };
-}
-
-/** Both are steps of the same routine. */
-function sameRoutine(ctx: Ctx, a: string, b: string): boolean {
-  const parent = ctx.active.get(a)?.parentBehaviorId;
-  return !!parent && parent === ctx.active.get(b)?.parentBehaviorId;
 }
 
 /** One key per item a person sees at a time: a routine's following steps share the routine's. */
@@ -874,88 +786,6 @@ function opportunityReadyToSchedule(ctx: Ctx): CoachSignal[] {
   return signals;
 }
 
-const WEEKDAY_NUMBERS: Readonly<Record<Weekday, number>> = {
-  monday: 1,
-  tuesday: 2,
-  wednesday: 3,
-  thursday: 4,
-  friday: 5,
-  saturday: 6,
-  sunday: 7,
-};
-
-// ---------------------------------------------------------------------------
-// Completion-time shift: a Behavior consistently finished or marked early at a
-// different clock time than its set time (weighted evidence toward PROP-01).
-
-function completionTimeShift(ctx: Ctx): CoachSignal[] {
-  const items: CompletionTimeItem[] = [];
-  for (const row of ctx.recent) {
-    if (!row.id || !row.startTime || !row.scheduleKind) continue;
-    const behavior = ctx.active.get(row.behaviorId);
-    if (!behavior) continue;
-    items.push({
-      occurrenceId: row.id,
-      behaviorId: row.behaviorId,
-      localDate: row.localDate,
-      startTime: row.startTime,
-      kind: row.scheduleKind,
-      status: row.status,
-      completedAt: row.completedAt ?? null,
-      statusMarkedAt: row.statusMarkedAt ?? null,
-      timezone: behavior.timezone,
-      connectorCompleted: row.connectorCompleted === true,
-    });
-  }
-  if (items.length === 0) return [];
-  const patterns = summarizeCompletionTimes({
-    today: ctx.input.today,
-    items,
-    moves: ctx.input.moves,
-    doneAtEvents: ctx.input.doneAtEvents,
-  });
-  const seen = new Set<string>();
-  const signals: CoachSignal[] = [];
-  for (const pattern of patterns) {
-    if (seen.has(pattern.behaviorId)) continue;
-    if (pattern.weightedScore < BEHAVIOR_CHANGE_RULES.completionTimeMinScore) continue;
-    if (pattern.targetSpreadMinutes > BEHAVIOR_CHANGE_RULES.maxTargetSpreadMinutes) continue;
-    const fromMinute = clockMinute(pattern.fromTime);
-    const targetMinute = clockMinute(pattern.medianTargetTime);
-    const roundedTarget = Math.min(
-      Math.round(targetMinute / BEHAVIOR_CHANGE_RULES.roundToMinutes) * BEHAVIOR_CHANGE_RULES.roundToMinutes,
-      1440 - BEHAVIOR_CHANGE_RULES.roundToMinutes,
-    );
-    if (Math.abs(roundedTarget - fromMinute) < BEHAVIOR_CHANGE_RULES.minShiftMinutes) continue;
-    if ((roundedTarget > fromMinute ? "later" : "earlier") !== pattern.direction) continue;
-    seen.add(pattern.behaviorId);
-    signals.push({
-      kind: "completion_time_shift",
-      behaviorId: pattern.behaviorId,
-      facts: {
-        window_days: pattern.windowDays,
-        confirmed_days: pattern.confirmedDays,
-        unconfirmed_early_days: pattern.unconfirmedEarlyDays,
-        total_days: pattern.totalDays,
-        weighted_score: pattern.weightedScore,
-        basis: pattern.basis,
-        direction: pattern.direction,
-        median_shift_minutes: targetMinute - fromMinute,
-        median_target_time: pattern.medianTargetTime,
-        target_spread_minutes: pattern.targetSpreadMinutes,
-        weekdays: pattern.completedWeekdays.map((day) => WEEKDAY_NUMBERS[day]),
-      },
-    });
-  }
-  return signals;
-}
-
-function clockMinute(value: string): number {
-  const [hour, minute] = value.slice(0, 5).split(":").map(Number);
-  return hour! * 60 + minute!;
-}
-
-/** The largest run of sorted minutes that fits in `width` minutes; the earliest on a tie. */
 function densestWindow(sorted: readonly number[], width: number): number[] {
   let best: number[] = [];
   for (let start = 0; start < sorted.length; start += 1) {
@@ -976,38 +806,6 @@ function netMovedOccurrences(moves: readonly CoachSignalMove[]): Set<string> {
 }
 
 // ---------------------------------------------------------------------------
-// Per-weekday move counts for workstream 4C ("4 of the last 5 matching weekdays").
-
-export type WeekdayMoveCounts = Readonly<{
-  weekday_matching: Readonly<Record<string, number>>;
-  weekday_later: Readonly<Record<string, number>>;
-  weekday_earlier: Readonly<Record<string, number>>;
-}>;
-
-/**
- * For each weekday, the last five dates (up to today) the Behavior was scheduled on that
- * weekday, and on how many of them it ended the day moved later or earlier.
- * `netShiftByDate` maps a local date to that day's net shift in minutes.
- */
-export function weekdayMoveCounts(today: string, scheduledDates: readonly string[], netShiftByDate: ReadonlyMap<string, number>): WeekdayMoveCounts {
-  const matching: Record<string, number> = {};
-  const later: Record<string, number> = {};
-  const earlier: Record<string, number> = {};
-  const lookbackStart = addDays(today, -V.repeatedMoveWeekday.lookbackDays);
-  const dates = [...new Set([...scheduledDates, ...netShiftByDate.keys()])]
-    .filter((date) => date <= today && date > lookbackStart).sort().reverse();
-  for (const [day, list] of groupBy(dates, (date) => weekday(date))) {
-    const last = list.slice(0, V.repeatedMoveWeekday.matchingDays);
-    const key = String(day);
-    matching[key] = last.length;
-    later[key] = last.filter((date) => (netShiftByDate.get(date) ?? 0) > 0).length;
-    earlier[key] = last.filter((date) => (netShiftByDate.get(date) ?? 0) < 0).length;
-  }
-  return { weekday_matching: sortKeys(matching), weekday_later: sortKeys(later), weekday_earlier: sortKeys(earlier) };
-}
-
-// ---------------------------------------------------------------------------
-
 function latestDayItems(rows: readonly CoachSignalOccurrence[], activeIds: ReadonlySet<string>): Map<string, CoachSignalOccurrence[]> {
   const out = new Map<string, CoachSignalOccurrence[]>();
   for (const [behaviorId, list] of groupBy(rows.filter((row) => activeIds.has(row.behaviorId)), (row) => row.behaviorId)) {
@@ -1047,8 +845,4 @@ function round(value: number): number {
 function clockTime(minuteOfDay: number): string {
   const minute = Math.round(minuteOfDay);
   return `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`;
-}
-
-function sortKeys(record: Record<string, number>): Record<string, number> {
-  return Object.fromEntries(Object.entries(record).sort(([a], [b]) => Number(a) - Number(b)));
 }

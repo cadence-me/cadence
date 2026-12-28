@@ -314,7 +314,7 @@ function turn(steps: Step[], account = routineAccount()) {
 
 describe("chat routines (chat-1.6)", () => {
   it("tells the model about routines and steps", () => {
-    expect(CHAT_PROMPT_VERSION).toBe("chat-1.7");
+    expect(CHAT_PROMPT_VERSION).toBe("chat-1.9");
     const prompt = buildChatSystemPrompt({ timezone: "UTC", today: DAY, localTime: "09:00", weekday: "Thursday", sourcesOff: [] });
     expect(prompt).toContain("set_parent_occurrence_status");
     expect(prompt).toContain("sub_behaviors");
@@ -452,7 +452,7 @@ describe("chat eval fake executor", () => {
     const helmet = occurrence(world, "Red light helmet", TODAY);
     const planned = await execute("plan_alongside_pairings", {}, {});
     const pairing = (planned as { result: { pairings: { occurrence_id: string; start_time: string; expected_revision: string; host: { title: string }; helps: string[] }[] } }).result.pairings;
-    expect(pairing).toEqual([expect.objectContaining({ occurrence_id: helmet.id, start_time: "21:30", host: expect.objectContaining({ title: "Read" }), helps: ["done_together"] })]);
+    expect(pairing).toEqual([expect.objectContaining({ occurrence_id: helmet.id, start_time: "21:30", host: expect.objectContaining({ title: "Read" }), helps: ["conflict"] })]);
     const moved = await execute("move_occurrence_for_day", { occurrence_id: helmet.id, start_time: "21:30", expected_revision: pairing[0]!.expected_revision }, {});
     expect((moved as { result: { outcome: string } }).result.outcome).toBe("moved");
     // Without the flag the tool is not there, and an item still refuses a time another item holds.

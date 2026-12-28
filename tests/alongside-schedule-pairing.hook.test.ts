@@ -10,7 +10,7 @@ vi.mock("@/lib/services/behavior-change-proposals.service", () => ({
   proposeSchedulePairingsForVisit: mocks.pairing,
   proposeTipOffers: vi.fn(),
 }));
-vi.mock("@/lib/db/coach-signals.repo", () => ({ createCoachSignalReads: () => ({ occurrences: mocks.occurrences, moves: mocks.moves }) }));
+vi.mock("@/lib/db/coach-signals.repo", () => ({ createCoachSignalReads: () => ({ sessions: async () => [], occurrences: mocks.occurrences, moves: mocks.moves }) }));
 vi.mock("@/lib/integrations/agent-caller", () => ({ createAgentClient: vi.fn() }));
 
 const { hostedScheduleProposalHook } = await import("@/lib/services/advisor-tips-job.service");

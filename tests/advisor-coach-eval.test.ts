@@ -110,7 +110,7 @@ describe("Ticket 362: the coach's pairing proposals, offline", () => {
     expect(byId.get("accept_brief_yes_daily")).toMatchObject({ after: ["Every day at 8:00 PM"], proposed: { guest: "helmet", host: "read" } });
     expect(byId.get("accept_brief_yes_weekdays")).toMatchObject({
       after: ["Saturday and Sunday at 7:00 AM", "Monday, Tuesday, Wednesday, Thursday and Friday at 9:30 PM"],
-      proposed: { reason: "On 4 of the last 28 days, you chose to pair this with Journal at 9:30 PM." },
+      proposed: { reason: "On 20 of the last 28 days, you chose to pair this with Journal at 9:30 PM." },
     });
     expect(byId.get("refuse_answer_no")).toMatchObject({ after: ["Every day at 7:30 AM"], proposed: { guest: "helmet", host: "read" } });
     for (const id of ["refuse_never_move", "refuse_follows_routine", "refuse_opportunity_without_schedule", "refuse_other_place", "refuse_every_other_week", "no_evidence_three_yes_days", "no_evidence_none"]) {

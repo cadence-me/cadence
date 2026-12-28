@@ -87,7 +87,7 @@ function caller() {
   return { supabase: { from: () => query } as never, userId: USER, now: Temporal.Instant.from("2026-11-25T15:00:00Z") };
 }
 
-const accepted = ["2026-11-24", "2026-11-20", "2026-11-12", "2026-11-01"]
+const accepted = Array.from({ length: 28 }, (_, i) => new Date(Date.UTC(2026, 10, 25 - i)).toISOString().slice(0, 10))
   .map(localDate => ({ guestBehaviorId: PILL, hostBehaviorId: READ, localDate, time: "20:00" }));
 
 beforeEach(() => {
@@ -140,8 +140,8 @@ describe("the coach's visit", () => {
     const stored = mocks.coachPropose.mock.calls[0]![2] as Record<string, unknown>;
     expect(stored).toMatchObject({
       behavior_id: PILL, change_kind: "time", weekdays: ALL, from_time: "07:00", to_time: "20:00", first_affected_date: TODAY,
-      reason: "On 4 of the last 28 days, you chose to pair this with Read at 8:00 PM.",
-      evidence: { source: "alongside_pairing", basis: "brief_yes", host_behavior_id: READ, signal_ids: [], yes_days: 4, window_days: 28 },
+      reason: "On 28 of the last 28 days, you chose to pair this with Read at 8:00 PM.",
+      evidence: { source: "alongside_pairing", basis: "brief_yes", host_behavior_id: READ, signal_ids: [], yes_days: 28, window_days: 28 },
     });
     expect(JSON.stringify(stored.evidence)).not.toMatch(/Read|Magnesium/);
     expect(mocks.update).not.toHaveBeenCalled();
@@ -184,7 +184,7 @@ describe("the person", () => {
     expect(view).toMatchObject({
       kind: "proposal", proposalId: PROPOSAL, behaviorId: PILL, changeKind: "time",
       line: "Change your schedule: Magnesium at 8:00 PM every day, starting today (currently scheduled at 7:00 AM).",
-      reason: "On 4 of the last 28 days, you chose to pair this with Read at 8:00 PM.",
+      reason: "On 28 of the last 28 days, you chose to pair this with Read at 8:00 PM.",
       before: ["Every day at 7:00 AM"], after: ["Every day at 8:00 PM"], answers: ["try", "for_good", "no"],
       pairing: { hostBehaviorId: READ, hostTitle: "Read" },
     });

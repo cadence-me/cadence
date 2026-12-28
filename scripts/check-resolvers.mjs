@@ -210,6 +210,12 @@ const resolverRegistry = [
     source: "docs/DATETIME_STRATEGY.md",
   },
   {
+    domain: "schedule evidence",
+    resolver: "packages/core/src/resolvers/schedule-evidence.resolver.ts",
+    test: "tests/schedule-evidence.resolver.test.ts",
+    source: "docs/DATETIME_STRATEGY.md",
+  },
+  {
     domain: "alongside schedule pairing",
     resolver: "packages/core/src/resolvers/alongside-schedule-pairing.resolver.ts",
     compatibility: "lib/resolvers/alongside-schedule-pairing.resolver.ts",

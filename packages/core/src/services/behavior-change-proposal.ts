@@ -1,12 +1,10 @@
 import { Temporal } from "@js-temporal/polyfill";
 
 import { schedulesInput, uuid, localTime, type ScheduleInput } from "../integration/domain";
-import { array, enumOf, integer, nullable, number, object, oneOf, literal, optional, string, type Infer } from "../integration/schema";
+import { array, enumOf, integer, nullable, object, oneOf, literal, optional, string, type Infer } from "../integration/schema";
 import { validateAgainstSchema, type ValidationIssue } from "../integration/validate";
-import { EARLY_MARK_THRESHOLD_MINUTES } from "../resolvers/status.resolver";
 import { WEEKDAYS, type Weekday } from "../types/recurrence";
 import { formatClockTimeLabel } from "./schedule";
-import { compareCodePoints } from "../text-order";
 
 /**
  * Base schedule proposals, "Try for two weeks" (advisor plan Phase 4, workstream 4C, and
@@ -34,12 +32,6 @@ export const BEHAVIOR_CHANGE_RULES = Object.freeze({
   windowDays: 28,
   /** ...at least 3 of them the same way, from the same set time. */
   minSameDirectionMoves: 3,
-  /** Completion-time evidence toward the same 3-day bar: confirmed `done_at` = 1.0, unconfirmed early tap = 0.5. */
-  completionTimeConfirmedWeight: 1,
-  completionTimeUnconfirmedEarlyWeight: 0.5,
-  completionTimeMinScore: 3,
-  completionTimeMinDirectionShare: 2 / 3,
-  completionTimeEarlyMinutes: EARLY_MARK_THRESHOLD_MINUTES,
   /** Moves count as "the same way" when their targets sit within this many minutes of the median. */
   maxTargetSpreadMinutes: 60,
   /** A smaller shift is not worth a schedule change. */
@@ -80,7 +72,6 @@ export const OPEN_BEHAVIOR_CHANGE_STATUSES: readonly BehaviorChangeStatus[] = ["
 
 export type BehaviorChangeDirection = "later" | "earlier";
 export type BehaviorLengthDirection = "longer" | "shorter";
-export type CompletionTimeBasis = "confirmed" | "mixed" | "unconfirmed_early";
 
 /** One schedule as stored on a proposal: the integration contract's schedule input. */
 export type ProposalSchedule = ScheduleInput;
@@ -121,24 +112,11 @@ export type BehaviorChangeEvidence =
     }>
   | Readonly<{
       source: "tip";
-      signalKind: "repeated_move" | "session_length" | "completion_time_shift";
+      signalKind: "repeated_move" | "session_length" | "timer_start";
       signalIds: readonly number[];
       cardId: string;
       tipText: string;
       counts: Readonly<Record<string, number>>;
-    }>
-  | Readonly<{
-      source: "completion_time";
-      signalIds: readonly number[];
-      completedWeekdays: readonly Weekday[];
-      windowDays: number;
-      confirmedDays: number;
-      unconfirmedEarlyDays: number;
-      weightedScore: number;
-      basis: CompletionTimeBasis;
-      direction: BehaviorChangeDirection;
-      medianTargetTime: string;
-      targetSpreadMinutes: number;
     }>
   | Readonly<{
       source: "card";
@@ -164,18 +142,9 @@ export type BehaviorChangeEvidence =
 
 // ------------------------------------------------------------- weekday move patterns
 
-/** One planned exact-time item of a Behavior, as the nightly job reads it. */
-export type PlannedItem = Readonly<{
-  occurrenceId: string;
-  behaviorId: string;
-  localDate: string;
-  /** Planned local start, HH:MM (the schedule snapshot, never the move). */
-  startTime: string;
-  kind: "exact" | "range";
-}>;
-
 /** One `occurrence_moves` record (same fields as the coach signals resolver reads). */
 export type PlannedItemMove = Readonly<{
+  source?: string;
   occurrenceId: string;
   kind: "move" | "revert" | "supersede";
   chainPosition: number;
@@ -183,117 +152,6 @@ export type PlannedItemMove = Readonly<{
   toStartAt: string;
   timezone: string;
 }>;
-
-/** Per Behavior and planned time: how its Occurrences of the last 28 days were moved. */
-export type MovePattern = Readonly<{
-  behaviorId: string;
-  /** The set time the moves came from, HH:MM. */
-  fromTime: string;
-  windowDays: number;
-  /** Days moved in `direction` (one per Occurrence). */
-  movedDays: number;
-  direction: BehaviorChangeDirection;
-  /** Weekdays those moves fell on. */
-  movedWeekdays: readonly Weekday[];
-  /** Median local time they were moved to, HH:MM. */
-  medianTargetTime: string;
-  targetSpreadMinutes: number;
-  movedDates: readonly string[];
-}>;
-
-/**
- * Builds move patterns from planned set-time Occurrences and their moves, grouped by
- * Behavior and the set time they came from. Only days in the 28 days before `today`
- * count. Times of day are the planned time and the moved-to time, never the stored
- * completion time. A move to another day, a move back to the planned time and an Undo
- * of the only move count as not moved.
- */
-export function summarizeMoves(input: Readonly<{
-  today: string;
-  items: readonly PlannedItem[];
-  moves: readonly PlannedItemMove[];
-}>): MovePattern[] {
-  const since = addLocalDays(input.today, -R.windowDays);
-  const latestMove = new Map<string, PlannedItemMove>();
-  for (const move of input.moves) {
-    const current = latestMove.get(move.occurrenceId);
-    if (!current || move.chainPosition > current.chainPosition) latestMove.set(move.occurrenceId, move);
-  }
-  const groups = new Map<string, PlannedItem[]>();
-  for (const item of input.items) {
-    if (item.kind !== "exact" || item.localDate >= input.today || item.localDate < since) continue;
-    const key = `${item.behaviorId}|${item.startTime.slice(0, 5)}`;
-    const list = groups.get(key) ?? [];
-    list.push(item);
-    groups.set(key, list);
-  }
-  const patterns: MovePattern[] = [];
-  for (const [key, items] of groups) {
-    const [behaviorId, fromTime] = key.split("|") as [string, string];
-    const planned = minutesOf(fromTime);
-    const moved = items.flatMap((item) => {
-      const move = latestMove.get(item.occurrenceId);
-      if (!move || move.kind === "revert" || move.toPlanned) return [];
-      const target = Temporal.Instant.from(move.toStartAt).toZonedDateTimeISO(move.timezone);
-      // A move to another day is not a time-of-day pattern.
-      if (target.toPlainDate().toString() !== item.localDate) return [];
-      const minute = target.hour * 60 + target.minute;
-      return minute === planned ? [] : [{ date: item.localDate, minute }];
-    });
-    const later = moved.filter((move) => move.minute > planned);
-    const earlier = moved.filter((move) => move.minute < planned);
-    const same = later.length >= earlier.length ? later : earlier;
-    if (same.length === 0) continue;
-    const median = medianOf(same.map((move) => move.minute));
-    patterns.push({
-      behaviorId, fromTime,
-      windowDays: R.windowDays,
-      movedDays: same.length,
-      direction: same === later ? "later" : "earlier",
-      movedWeekdays: WEEKDAYS.filter((day) => same.some((move) => weekdayOf(move.date) === day)),
-      medianTargetTime: clock(median),
-      targetSpreadMinutes: Math.max(...same.map((move) => Math.abs(move.minute - median))),
-      movedDates: same.map((move) => move.date).sort(),
-    });
-  }
-  return patterns.sort((a, b) => compareCodePoints(a.behaviorId, b.behaviorId)
-    || b.movedDays - a.movedDays || a.targetSpreadMinutes - b.targetSpreadMinutes || compareCodePoints(a.fromTime, b.fromTime));
-}
-
-/**
- * A pattern strong enough to propose (the tip's bar), as a change plus its evidence;
- * otherwise null. Moves on one weekday change that weekday. Moves on two or more weekdays
- * change every weekday whose schedule has that set time: pass `schedules` to expand them
- * (without it the change covers the moved weekdays only).
- */
-export function changeFromMovePattern(pattern: MovePattern, options: Readonly<{
-  schedules?: readonly ProposalSchedule[];
-  signalIds?: readonly number[];
-}> = {}): Readonly<{ change: BehaviorChange; evidence: BehaviorChangeEvidence }> | null {
-  if (pattern.movedDays < R.minSameDirectionMoves) return null;
-  if (pattern.targetSpreadMinutes > R.maxTargetSpreadMinutes) return null;
-  const toMinute = roundMinutes(minutesOf(pattern.medianTargetTime), R.roundToMinutes);
-  const fromMinute = minutesOf(pattern.fromTime);
-  if (Math.abs(toMinute - fromMinute) < R.minShiftMinutes) return null;
-  if ((toMinute > fromMinute ? "later" : "earlier") !== pattern.direction) return null;
-  const weekdays = pattern.movedWeekdays.length >= 2 && options.schedules
-    ? weekdaysWithSetTime(options.schedules, pattern.fromTime)
-    : [...pattern.movedWeekdays];
-  if (weekdays.length === 0) return null;
-  return {
-    change: { weekdays, fromTime: pattern.fromTime, toTime: clock(toMinute) },
-    evidence: {
-      source: "repeated_move",
-      signalIds: options.signalIds ?? [],
-      movedWeekdays: pattern.movedWeekdays,
-      windowDays: pattern.windowDays,
-      movedDays: pattern.movedDays,
-      direction: pattern.direction,
-      medianTargetTime: pattern.medianTargetTime,
-      targetSpreadMinutes: pattern.targetSpreadMinutes,
-    },
-  };
-}
 
 /** Every weekday on which a daily or weekly schedule has the exact set time `time`. */
 export function weekdaysWithSetTime(schedules: readonly ProposalSchedule[], time: string): Weekday[] {
@@ -303,246 +161,6 @@ export function weekdaysWithSetTime(schedules: readonly ProposalSchedule[], time
     for (const day of scheduleWeekdays(schedule) ?? []) days.add(day);
   }
   return WEEKDAYS.filter((day) => days.has(day));
-}
-
-// ------------------------------------------------------------- completion-time patterns
-
-/** One planned item with its completion timestamps, for completion-time pattern checks. */
-export type CompletionTimeItem = Readonly<{
-  occurrenceId: string;
-  behaviorId: string;
-  localDate: string;
-  /** Planned local start, HH:MM or HH:MM:SS (never the moved time). */
-  startTime: string;
-  kind: "exact" | "range";
-  status: "unresolved" | "completed" | "not_completed";
-  completedAt?: string | null;
-  statusMarkedAt?: string | null;
-  timezone: string;
-  /** True when the current Completed status came from a connector (not a manual tap). */
-  connectorCompleted?: boolean;
-}>;
-
-/** One confirmed `done_at` status event on an Occurrence. */
-export type CompletionTimeDoneAtEvent = Readonly<{
-  occurrenceId: string;
-  recordedAt: string;
-  effectiveAt: string;
-}>;
-
-/** Per Behavior and planned set time: consistent early or confirmed completion-time pattern. */
-export type CompletionTimePattern = Readonly<{
-  behaviorId: string;
-  /** The set time the completions shifted from, HH:MM. */
-  fromTime: string;
-  windowDays: number;
-  confirmedDays: number;
-  unconfirmedEarlyDays: number;
-  totalDays: number;
-  weightedScore: number;
-  basis: CompletionTimeBasis;
-  direction: BehaviorChangeDirection;
-  completedWeekdays: readonly Weekday[];
-  /** Preferred median completion time, HH:MM (confirmed times preferred when mixed). */
-  medianTargetTime: string;
-  targetSpreadMinutes: number;
-  completedDates: readonly string[];
-}>;
-
-type CompletionSample = Readonly<{
-  date: string;
-  minute: number;
-  shift: number;
-  confirmed: boolean;
-  weight: number;
-}>;
-
-/**
- * Builds completion-time patterns from exact-time Completed Occurrences in the last 28
- * days, grouped by Behavior and planned set time.
- *
- * Weighted evidence toward the 3.0-day bar (PROP-01):
- * - Confirmed `done_at` (early or late, shifted >= 30 min): weight 1.0.
- * - Unconfirmed manual early tap (>= 60 min early, no `done_at`): weight 0.5.
- * - Unconfirmed late tap: weight 0 (excluded; belongs to the logging-time lane only).
- *
- * Occurrences that were explicitly moved away from their planned time are excluded so
- * `summarizeMoves` remains the single owner of moved items. Connector completions are
- * excluded from unconfirmed taps.
- */
-export function summarizeCompletionTimes(input: Readonly<{
-  today: string;
-  items: readonly CompletionTimeItem[];
-  moves?: readonly PlannedItemMove[];
-  doneAtEvents?: readonly CompletionTimeDoneAtEvent[];
-}>): CompletionTimePattern[] {
-  const since = addLocalDays(input.today, -R.windowDays);
-  const moved = new Set<string>();
-  if (input.moves?.length) {
-    const latestMove = new Map<string, PlannedItemMove>();
-    for (const move of input.moves) {
-      const current = latestMove.get(move.occurrenceId);
-      if (!current || move.chainPosition > current.chainPosition) latestMove.set(move.occurrenceId, move);
-    }
-    for (const [id, move] of latestMove) {
-      if (move.kind !== "supersede" && !move.toPlanned) moved.add(id);
-    }
-  }
-  const latestDoneAt = new Map<string, CompletionTimeDoneAtEvent>();
-  for (const event of input.doneAtEvents ?? []) {
-    const current = latestDoneAt.get(event.occurrenceId);
-    if (!current || event.recordedAt >= current.recordedAt) latestDoneAt.set(event.occurrenceId, event);
-  }
-  const groups = new Map<string, CompletionTimeItem[]>();
-  for (const item of input.items) {
-    if (item.kind !== "exact" || item.status !== "completed" || item.localDate >= input.today || item.localDate < since) continue;
-    if (moved.has(item.occurrenceId)) continue;
-    const key = `${item.behaviorId}|${item.startTime.slice(0, 5)}`;
-    const list = groups.get(key) ?? [];
-    list.push(item);
-    groups.set(key, list);
-  }
-  const patterns: CompletionTimePattern[] = [];
-  for (const [key, items] of groups) {
-    const [behaviorId, fromTime] = key.split("|") as [string, string];
-    const planned = minutesOf(fromTime);
-    const byDate = new Map<string, CompletionSample>();
-    for (const item of items) {
-      const doneEvent = latestDoneAt.get(item.occurrenceId);
-      const hasConfirmed = Boolean(
-        doneEvent
-        && item.statusMarkedAt
-        && doneEvent.recordedAt >= item.statusMarkedAt,
-      );
-      let sample: CompletionSample | null = null;
-      if (hasConfirmed && doneEvent) {
-        const local = safeLocalZoned(doneEvent.effectiveAt, item.timezone);
-        if (local && local.toPlainDate().toString() === item.localDate) {
-          const minute = local.hour * 60 + local.minute;
-          const shift = minute - planned;
-          if (Math.abs(shift) >= R.minShiftMinutes) {
-            sample = { date: item.localDate, minute, shift, confirmed: true, weight: R.completionTimeConfirmedWeight };
-          }
-        }
-      } else if (!item.connectorCompleted && item.statusMarkedAt) {
-        const local = safeLocalZoned(item.statusMarkedAt, item.timezone);
-        if (local && local.toPlainDate().toString() === item.localDate) {
-          const minute = local.hour * 60 + local.minute;
-          const shift = minute - planned;
-          if (shift <= -R.completionTimeEarlyMinutes) {
-            sample = { date: item.localDate, minute, shift, confirmed: false, weight: R.completionTimeUnconfirmedEarlyWeight };
-          }
-        }
-      }
-      if (!sample) continue;
-      const existing = byDate.get(sample.date);
-      if (!existing || (sample.confirmed && !existing.confirmed)
-        || (sample.confirmed === existing.confirmed && Math.abs(sample.shift) > Math.abs(existing.shift))) {
-        byDate.set(sample.date, sample);
-      }
-    }
-    const allSamples = [...byDate.values()];
-    if (allSamples.length === 0) continue;
-    const later = allSamples.filter((sample) => sample.shift > 0);
-    const earlier = allSamples.filter((sample) => sample.shift < 0);
-    const laterScore = sumWeights(later);
-    const earlierScore = sumWeights(earlier);
-    const totalScore = laterScore + earlierScore;
-    if (totalScore <= 0) continue;
-    const same = laterScore >= earlierScore ? later : earlier;
-    const direction: BehaviorChangeDirection = same === later ? "later" : "earlier";
-    const sameScore = sumWeights(same);
-    if (sameScore / totalScore < R.completionTimeMinDirectionShare) continue;
-
-    const confirmed = same.filter((sample) => sample.confirmed);
-    const unconfirmed = same.filter((sample) => !sample.confirmed);
-    let active = same;
-    let basis: CompletionTimeBasis;
-    let targetMedian: number;
-    let spread: number;
-
-    const confirmedScore = sumWeights(confirmed);
-    if (confirmedScore >= R.completionTimeMinScore) {
-      const confirmedMedian = medianOf(confirmed.map((sample) => sample.minute));
-      const confirmedSpread = maxSpread(confirmed, confirmedMedian);
-      if (confirmedSpread <= R.maxTargetSpreadMinutes) {
-        active = confirmed;
-        basis = "confirmed";
-        targetMedian = confirmedMedian;
-        spread = confirmedSpread;
-      } else {
-        basis = unconfirmed.length === 0 ? "confirmed" : "mixed";
-        targetMedian = confirmedMedian;
-        spread = maxSpread(same, targetMedian);
-      }
-    } else {
-      basis = confirmed.length === 0 ? "unconfirmed_early" : unconfirmed.length === 0 ? "confirmed" : "mixed";
-      targetMedian = confirmed.length >= 2
-        ? medianOf(confirmed.map((sample) => sample.minute))
-        : weightedMedianOf(same.map((sample) => ({ value: sample.minute, weight: sample.weight })));
-      spread = maxSpread(same, targetMedian);
-    }
-
-    const confirmedDays = active.filter((sample) => sample.confirmed).length;
-    const unconfirmedEarlyDays = active.filter((sample) => !sample.confirmed).length;
-    const weightedScore = roundScore(sumWeights(active));
-    patterns.push({
-      behaviorId,
-      fromTime,
-      windowDays: R.windowDays,
-      confirmedDays,
-      unconfirmedEarlyDays,
-      totalDays: active.length,
-      weightedScore,
-      basis,
-      direction,
-      completedWeekdays: WEEKDAYS.filter((day) => active.some((sample) => weekdayOf(sample.date) === day)),
-      medianTargetTime: clock(targetMedian),
-      targetSpreadMinutes: Math.round(spread),
-      completedDates: active.map((sample) => sample.date).sort(),
-    });
-  }
-  return patterns.sort((a, b) => compareCodePoints(a.behaviorId, b.behaviorId)
-    || b.weightedScore - a.weightedScore
-    || b.confirmedDays - a.confirmedDays
-    || a.targetSpreadMinutes - b.targetSpreadMinutes
-    || compareCodePoints(a.fromTime, b.fromTime));
-}
-
-/**
- * A completion-time pattern strong enough to propose (weighted score >= 3.0, spread
- * <= 60 min, shift >= 30 min), as a change plus its evidence; otherwise null.
- */
-export function changeFromCompletionTimePattern(pattern: CompletionTimePattern, options: Readonly<{
-  schedules?: readonly ProposalSchedule[];
-  signalIds?: readonly number[];
-}> = {}): Readonly<{ change: BehaviorChange; evidence: Extract<BehaviorChangeEvidence, { source: "completion_time" }> }> | null {
-  if (pattern.weightedScore < R.completionTimeMinScore) return null;
-  if (pattern.targetSpreadMinutes > R.maxTargetSpreadMinutes) return null;
-  const toMinute = roundMinutes(minutesOf(pattern.medianTargetTime), R.roundToMinutes);
-  const fromMinute = minutesOf(pattern.fromTime);
-  if (Math.abs(toMinute - fromMinute) < R.minShiftMinutes) return null;
-  if ((toMinute > fromMinute ? "later" : "earlier") !== pattern.direction) return null;
-  const weekdays = pattern.completedWeekdays.length >= 2 && options.schedules
-    ? weekdaysWithSetTime(options.schedules, pattern.fromTime)
-    : [...pattern.completedWeekdays];
-  if (weekdays.length === 0) return null;
-  return {
-    change: { weekdays, fromTime: pattern.fromTime, toTime: clock(toMinute) },
-    evidence: {
-      source: "completion_time",
-      signalIds: options.signalIds ?? [],
-      completedWeekdays: pattern.completedWeekdays,
-      windowDays: pattern.windowDays,
-      confirmedDays: pattern.confirmedDays,
-      unconfirmedEarlyDays: pattern.unconfirmedEarlyDays,
-      weightedScore: pattern.weightedScore,
-      basis: pattern.basis,
-      direction: pattern.direction,
-      medianTargetTime: pattern.medianTargetTime,
-      targetSpreadMinutes: pattern.targetSpreadMinutes,
-    },
-  };
 }
 
 /**
@@ -759,7 +377,7 @@ function evidenceMatchesChange(evidence: BehaviorChangeEvidence, change: Behavio
   if (evidence.source === "card") return evidence.cardId.length > 0;
   if (evidence.source === "tip") {
     return evidence.cardId.length > 0
-      && (evidence.signalKind === "repeated_move" || evidence.signalKind === "completion_time_shift")
+      && (evidence.signalKind === "repeated_move" || evidence.signalKind === "timer_start")
       && evidence.tipText.length > 0;
   }
   // The pairing rule itself is checked by the pairing resolver; here only the shape.
@@ -767,12 +385,6 @@ function evidenceMatchesChange(evidence: BehaviorChangeEvidence, change: Behavio
     return evidence.hostBehaviorId.length > 0 && evidence.basis === "brief_yes"
       && evidence.windowDays === SCHEDULE_PAIRING_RULES.windowDays && Number.isInteger(evidence.yesDays)
       && evidence.yesDays >= SCHEDULE_PAIRING_RULES.minYesDays && evidence.yesDays <= evidence.windowDays;
-  }
-  if (evidence.source === "completion_time") {
-    return evidence.weightedScore >= R.completionTimeMinScore
-      && evidence.targetSpreadMinutes <= R.maxTargetSpreadMinutes
-      && evidence.completedWeekdays.every((day) => change.weekdays.includes(day))
-      && evidence.direction === directionOf(change);
   }
   return evidence.movedDays >= R.minSameDirectionMoves && evidence.targetSpreadMinutes <= R.maxTargetSpreadMinutes
     && evidence.movedWeekdays.every((day) => change.weekdays.includes(day))
@@ -881,16 +493,6 @@ export function codeReason(evidence: BehaviorChangeEvidence, change: BehaviorCha
   if (evidence.source === "repeated_move") {
     return `You moved it to about ${formatClockTimeLabel(change.toTime)} on ${evidence.movedDays} of the last ${evidence.windowDays} days.`;
   }
-  if (evidence.source === "completion_time") {
-    const label = formatClockTimeLabel(change.toTime);
-    if (evidence.basis === "confirmed") {
-      return `You finished it around ${label} on ${evidence.confirmedDays} of the last ${evidence.windowDays} days.`;
-    }
-    if (evidence.basis === "unconfirmed_early") {
-      return `You marked it Completed around ${label} on ${evidence.unconfirmedEarlyDays} of the last ${evidence.windowDays} days.`;
-    }
-    return `You finished or marked it around ${label} on ${evidence.confirmedDays + evidence.unconfirmedEarlyDays} of the last ${evidence.windowDays} days.`;
-  }
   if (evidence.source === "tip") return acceptReason(evidence.tipText) ?? `You moved it to about ${formatClockTimeLabel(change.toTime)} often lately.`;
   if (evidence.source === "alongside_pairing") return `It can be done during another item at ${formatClockTimeLabel(change.toTime)}.`;
   return evidence.signalKind === "never_done"
@@ -955,7 +557,7 @@ export const PROPOSE_BEHAVIOR_CHANGE_OPERATION = Object.freeze({
       }),
       object({
         source: literal("tip"),
-        signal_kind: enumOf(["repeated_move", "session_length", "completion_time_shift"] as const),
+        signal_kind: enumOf(["repeated_move", "session_length", "timer_start"] as const),
         signal_ids: array(integer({ minimum: 1 }), { maxItems: 20 }),
         card_id: string({ minLength: 1, maxLength: 120, pattern: "^[a-z0-9][a-z0-9._-]*$" }),
         tip_text: string({ minLength: 1, maxLength: 280 }),
@@ -963,19 +565,6 @@ export const PROPOSE_BEHAVIOR_CHANGE_OPERATION = Object.freeze({
           name: string({ pattern: "^[a-z][a-z0-9_]{0,40}$" }),
           value: integer({ minimum: 0, maximum: 100000 }),
         }), { maxItems: 20 }),
-      }),
-      object({
-        source: literal("completion_time"),
-        signal_ids: array(integer({ minimum: 1 }), { maxItems: 20 }),
-        completed_weekdays: array(enumOf(WEEKDAYS), { minItems: 1, maxItems: 7, uniqueItems: true }),
-        window_days: integer({ minimum: 1, maximum: 60 }),
-        confirmed_days: integer({ minimum: 0, maximum: 60 }),
-        unconfirmed_early_days: integer({ minimum: 0, maximum: 60 }),
-        weighted_score: number({ minimum: 0, maximum: 60 }),
-        basis: enumOf(["confirmed", "mixed", "unconfirmed_early"] as const),
-        direction: enumOf(["later", "earlier"] as const),
-        median_target_time: localTime(),
-        target_spread_minutes: integer({ minimum: 0, maximum: 1440 }),
       }),
       // Ticket 362: ids and counts only, never titles.
       object({
@@ -1030,21 +619,6 @@ function evidenceInput(evidence: BehaviorChangeEvidence): ProposeBehaviorChangeI
     return {
       source: "alongside_pairing", basis: evidence.basis, host_behavior_id: evidence.hostBehaviorId,
       signal_ids: [...evidence.signalIds], yes_days: evidence.yesDays, window_days: evidence.windowDays,
-    };
-  }
-  if (evidence.source === "completion_time") {
-    return {
-      source: "completion_time",
-      signal_ids: [...evidence.signalIds],
-      completed_weekdays: [...evidence.completedWeekdays],
-      window_days: evidence.windowDays,
-      confirmed_days: evidence.confirmedDays,
-      unconfirmed_early_days: evidence.unconfirmedEarlyDays,
-      weighted_score: evidence.weightedScore,
-      basis: evidence.basis,
-      direction: evidence.direction,
-      median_target_time: evidence.medianTargetTime,
-      target_spread_minutes: evidence.targetSpreadMinutes,
     };
   }
   const counts = Object.entries(evidence.counts).filter(([, value]) => Number.isInteger(value) && value >= 0)
@@ -1183,53 +757,4 @@ export function weekdayOf(localDate: string): Weekday {
 function minutesOf(time: string): number {
   const [hour, minute] = time.slice(0, 5).split(":").map(Number);
   return hour! * 60 + minute!;
-}
-
-function clock(minutes: number): string {
-  const value = ((minutes % 1440) + 1440) % 1440;
-  return `${String(Math.floor(value / 60)).padStart(2, "0")}:${String(value % 60).padStart(2, "0")}`;
-}
-
-function roundMinutes(minutes: number, step: number): number {
-  return Math.min(Math.round(minutes / step) * step, 1440 - step);
-}
-
-function medianOf(values: readonly number[]): number {
-  const sorted = [...values].sort((a, b) => a - b);
-  const middle = Math.floor(sorted.length / 2);
-  return sorted.length % 2 ? sorted[middle]! : Math.round((sorted[middle - 1]! + sorted[middle]!) / 2);
-}
-
-function weightedMedianOf(entries: readonly Readonly<{ value: number; weight: number }>[]): number {
-  const sorted = [...entries].sort((a, b) => a.value - b.value);
-  const half = sorted.reduce((sum, entry) => sum + entry.weight, 0) / 2;
-  let cumulative = 0;
-  for (let index = 0; index < sorted.length; index += 1) {
-    cumulative += sorted[index]!.weight;
-    if (cumulative > half) return sorted[index]!.value;
-    if (cumulative === half && index + 1 < sorted.length) {
-      return Math.round((sorted[index]!.value + sorted[index + 1]!.value) / 2);
-    }
-  }
-  return sorted[sorted.length - 1]!.value;
-}
-
-function sumWeights(samples: readonly CompletionSample[]): number {
-  return samples.reduce((sum, sample) => sum + sample.weight, 0);
-}
-
-function maxSpread(samples: readonly CompletionSample[], center: number): number {
-  return Math.max(...samples.map((sample) => Math.abs(sample.minute - center)));
-}
-
-function roundScore(value: number): number {
-  return Math.round(value * 100) / 100;
-}
-
-function safeLocalZoned(instant: string, timezone: string): Temporal.ZonedDateTime | null {
-  try {
-    return Temporal.Instant.from(instant).toZonedDateTimeISO(timezone);
-  } catch {
-    return null;
-  }
 }

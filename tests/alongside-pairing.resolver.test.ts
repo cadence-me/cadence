@@ -112,38 +112,37 @@ describe("alongside pairing: the rule", () => {
     expect(plan([guest("helmet", "14:05"), item("reading", "20:00", 45, { where: HOME })], { calendarBusy: calendar })).toEqual([]);
   });
 
-  it("helps and prefers a host the done_together signal names over a nearer one", () => {
-    const evidence: AlongsidePairingEvidence = { doneTogether: [{ behaviorId: "b-tv", otherBehaviorId: "b-helmet" }], crowdedHours: [] };
-    const items = [guest("helmet", "14:00"), item("reading", "15:00", 45, { where: HOME }), item("tv", "21:00", 60, { where: HOME })];
-    const [pairing] = plan(items, { evidence });
-    expect(pairing!.host.occurrenceId).toBe("tv");
-    expect(pairing!.needs).toEqual(["done_together"]);
+  it("same-day history neither initiates a move nor outranks a nearby host", () => {
+    const evidence = { doneTogether: [{ behaviorId: "b-tv", otherBehaviorId: "b-helmet" }], crowdedHours: [14] };
+    const items = [guest("helmet","10:15"), item("reading","10:30",45,{where:HOME}), item("tv","21:00",60,{where:HOME})];
+    expect(plan(items,{evidence})).toEqual([]);
+    expect(plan(items,{evidence,requireNeed:false})[0]?.host.occurrenceId).toBe("reading");
   });
 
-  it("uses an hour the crowded_hour signal names", () => {
+  it("ignores a historically crowded hour when today is clear", () => {
     const items = [guest("helmet", "14:00"), item("reading", "15:00", 45, { where: HOME })];
-    expect(plan(items, { evidence: { doneTogether: [], crowdedHours: [14] } }).map((pairing) => pairing.needs)).toEqual([["crowded_hour"]]);
+    expect(plan(items, { evidence: { doneTogether: [], crowdedHours: [14] } })).toEqual([]);
     expect(plan(items, { evidence: { doneTogether: [], crowdedHours: [9] } })).toEqual([]);
   });
 
   it("needs both places known or guessed, and compatible", () => {
-    const evidence: AlongsidePairingEvidence = { doneTogether: [{ behaviorId: "b-helmet", otherBehaviorId: "b-host" }], crowdedHours: [] };
-    expect(plan([guest("helmet", "14:00"), item("host", "20:00", 45, { where: UNKNOWN })], { evidence })).toEqual([]);
-    expect(plan([guest("helmet", "14:00", 10, UNKNOWN), item("host", "20:00", 45, { where: HOME })], { evidence })).toEqual([]);
-    expect(plan([guest("helmet", "14:00"), item("host", "20:00", 45, { where: ELSEWHERE })], { evidence })).toEqual([]);
+    const evidence: AlongsidePairingEvidence = { doneTogether: [{ behaviorId: "b-helmet", otherBehaviorId: "b-host" }], crowdedHours: [14] };
+    expect(plan([guest("helmet", "14:00"), item("host", "20:00", 45, { where: UNKNOWN })], { evidence, requireNeed: false })).toEqual([]);
+    expect(plan([guest("helmet", "14:00", 10, UNKNOWN), item("host", "20:00", 45, { where: HOME })], { evidence, requireNeed: false })).toEqual([]);
+    expect(plan([guest("helmet", "14:00"), item("host", "20:00", 45, { where: ELSEWHERE })], { evidence, requireNeed: false })).toEqual([]);
     // Anywhere is known and goes with anything that is not travel.
-    expect(plan([guest("pill", "14:00", 1, ANYWHERE, { behaviorId: "b-helmet" }), item("host", "20:00", 45, { where: ELSEWHERE })], { evidence })).toHaveLength(1);
+    expect(plan([guest("pill", "14:00", 1, ANYWHERE, { behaviorId: "b-helmet" }), item("host", "20:00", 45, { where: ELSEWHERE })], { evidence, requireNeed: false })).toHaveLength(1);
   });
 
   it("skips hosts that are shorter, alongside, past, resolved or a range", () => {
-    const evidence: AlongsidePairingEvidence = { doneTogether: ["short", "along", "past", "done", "range"].map((id) => ({ behaviorId: "b-helmet", otherBehaviorId: `b-${id}` })), crowdedHours: [] };
+    const evidence: AlongsidePairingEvidence = { doneTogether: ["short", "along", "past", "done", "range"].map((id) => ({ behaviorId: "b-helmet", otherBehaviorId: `b-${id}` })), crowdedHours: [14] };
     const items = [guest("helmet", "12:00", 20),
       item("short", "13:00", 15, { where: HOME }),
       guest("along", "14:00", 60, HOME),
       item("past", "07:00", 60, { where: HOME }),
       item("done", "15:00", 60, { where: HOME, status: "completed" }),
       item("range", "16:00", 60, { where: HOME, scheduleKind: "range" })];
-    expect(plan(items, { evidence })).toEqual([]);
+    expect(plan(items, { evidence, requireNeed: false })).toEqual([]);
   });
 
   it("refuses a host whose start the guest's own Yes check would refuse", () => {
@@ -159,31 +158,31 @@ describe("alongside pairing: the rule", () => {
   it("gives each host at most one guest and each guest at most one host", () => {
     const evidence: AlongsidePairingEvidence = { doneTogether: [], crowdedHours: [19] };
     const items = [guest("helmet", "19:00"), guest("brace", "19:20", 10, HOME, { behaviorId: "b-brace" }), item("reading", "20:00", 45, { where: HOME })];
-    const pairings = plan(items, { evidence });
+    const pairings = plan(items, { evidence, requireNeed: false });
     expect(pairings.map((pairing) => [pairing.guest.occurrenceId, pairing.host.occurrenceId])).toEqual([["helmet", "reading"]]);
   });
 
   it("leaves a guest already inside a compatible host's time", () => {
-    const evidence: AlongsidePairingEvidence = { doneTogether: [{ behaviorId: "b-helmet", otherBehaviorId: "b-reading" }], crowdedHours: [] };
-    expect(plan([guest("helmet", "20:10"), item("reading", "20:00", 45, { where: HOME }), item("tv", "21:30", 60, { where: HOME })], { evidence })).toEqual([]);
+    const evidence: AlongsidePairingEvidence = { doneTogether: [{ behaviorId: "b-helmet", otherBehaviorId: "b-reading" }], crowdedHours: [14] };
+    expect(plan([guest("helmet", "20:10"), item("reading", "20:00", 45, { where: HOME }), item("tv", "21:30", 60, { where: HOME })], { evidence, requireNeed: false })).toEqual([]);
   });
 
   it("leaves a guest inside a compatible host that started before now (audit fix 5b)", () => {
     // A crowded hour makes pairing help, and tv (later) would otherwise host it.
     const evidence: AlongsidePairingEvidence = { doneTogether: [], crowdedHours: [20] };
     const items = [guest("helmet", "20:10"), item("reading", "20:00", 45, { where: HOME }), item("tv", "21:30", 60, { where: HOME })];
-    expect(plan(items, { evidence, now: local("20:05") })).toEqual([]);
+    expect(plan(items, { evidence, requireNeed: false, now: local("20:05") })).toEqual([]);
     // Before reading starts it is already inside reading too; after reading ends it is not.
-    expect(plan(items, { evidence, now: local("19:00") })).toEqual([]);
+    expect(plan(items, { evidence, requireNeed: false, now: local("19:00") })).toEqual([]);
   });
 
   // Audit finding 5a was not a defect: briefMoveFreeStarts always excludes `near`, the host's start. Pinned here.
   it("never offers the host's start again as another time", () => {
-    const evidence: AlongsidePairingEvidence = { doneTogether: [{ behaviorId: "b-helmet", otherBehaviorId: "b-reading" }], crowdedHours: [] };
+    const evidence: AlongsidePairingEvidence = { doneTogether: [{ behaviorId: "b-helmet", otherBehaviorId: "b-reading" }], crowdedHours: [14] };
     for (const start of ["14:00", "20:00", "20:05", "21:00"]) {
       for (const host of ["20:00", "20:05", "20:20", "20:35"]) {
         const items = [guest("helmet", start), item("reading", host, 45, { where: HOME })];
-        for (const pairing of plan(items, { evidence })) {
+        for (const pairing of plan(items, { evidence, requireNeed: false })) {
           expect(pairing.otherTimes.some((other) => other.equals(pairing.to.start))).toBe(false);
         }
       }
@@ -201,12 +200,12 @@ describe("alongside pairing: the rule", () => {
       where: HOME, routine: { parentBehaviorId: "b-evening", parentTitle: "Evening routine", inheritParentSchedule: true, stepOrder: order }, ...extra });
     const evidence: AlongsidePairingEvidence = { doneTogether: [], crowdedHours: [14] };
     // Two steps at 8 PM: one 40-minute host titled by the routine.
-    const [pairing] = plan([guest("helmet", "14:00", 30), step("floss", 1), step("skincare", 2)], { evidence });
+    const [pairing] = plan([guest("helmet", "14:00", 30), step("floss", 1), step("skincare", 2)], { evidence, requireNeed: false });
     expect(pairing!.host.title).toBe("Evening routine");
     expect(pairing!.host.occurrenceId).toBe("floss");
     // One lone step neither hosts nor is a guest.
-    expect(plan([guest("helmet", "14:00"), step("floss", 1)], { evidence })).toEqual([]);
-    expect(plan([step("pill", 1, { alongside: true, start: local("14:00"), end: local("14:01") }), item("reading", "20:00", 45, { where: HOME })], { evidence })).toEqual([]);
+    expect(plan([guest("helmet", "14:00"), step("floss", 1)], { evidence, requireNeed: false })).toEqual([]);
+    expect(plan([step("pill", 1, { alongside: true, start: local("14:00"), end: local("14:01") }), item("reading", "20:00", 45, { where: HOME })], { evidence, requireNeed: false })).toEqual([]);
   });
 
   it("skips the help rule only when asked for one guest", () => {

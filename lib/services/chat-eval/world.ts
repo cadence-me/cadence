@@ -260,15 +260,15 @@ const BUILDERS: Record<ChatEvalWorldId, () => ChatWorld> = {
   },
 
   alongside_pairing: () => {
-    // Ticket 361 (D33): the helmet sits alone at 7:30 PM, and the coach found it done together
-    // with Read (Home, 9:30 PM). Chat's pairing tool offers it during Read.
     const world = BUILDERS.alongside();
     world.id = "alongside_pairing";
-    world.description = "The alongside account with the red-light helmet at 7:30 PM, which the coach sees done together with Read.";
+    world.description = "The alongside account with the red-light helmet at 7:30 PM, during an away gym session.";
     const helmet = behavior(world, "Red light helmet");
     helmet.time = "19:30";
     occurrence(world, "Red light helmet", TODAY).time = "19:30";
-    world.pairingEvidence = { doneTogether: [{ behaviorId: helmet.id, otherBehaviorId: behavior(world, "Read").id }], crowdedHours: [] };
+    behavior(world, "Gym session").time = "19:30";
+    occurrence(world, "Gym session", TODAY).time = "19:30";
+    world.pairingEvidence = { doneTogether: [{ behaviorId: helmet.id, otherBehaviorId: behavior(world, "Read").id }], crowdedHours: [19] };
     return world;
   },
 

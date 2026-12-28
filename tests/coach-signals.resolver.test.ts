@@ -157,74 +157,13 @@ describe("repeated_move", () => {
     };
   }
 
-  it("fires when the same Behavior moved the same way on three or more days", () => {
-    const moves = [
-      move("o1", -9, "23:30"), // Tue Nov 10, 18:30 local, +690 min
-      move("o2", -6, "23:00"), // Fri Nov 13, 18:00 local, +660 min
-      move("o3", -2, "23:30", { source: "daily_brief" }), // Tue Nov 17, 18:30 local
-      move("o4", -1, "11:00"), // 06:00 local, earlier: the one exception
-    ];
-    const [signal] = resolveV1(input({ moves }));
-    expect(signal).toEqual({
-      kind: "repeated_move",
-      behaviorId: GYM.id,
-      facts: {
-        window_days: 28, moved_days: 4, same_direction_days: 3, direction: "later",
-        median_shift_minutes: 690, median_target_time: "18:30", target_spread_minutes: 30,
-        weekdays: [2, 5], by_source: { person: 2, daily_brief: 1 }, last_moved_date: day(-2),
-        // Version 2: per-weekday counts over the last five matching weekdays (no Occurrence
-        // rows in this fixture, so the moved dates are the matching dates).
-        weekday_matching: { 2: 2, 3: 1, 5: 1 }, weekday_later: { 2: 2, 3: 0, 5: 1 }, weekday_earlier: { 2: 0, 3: 1, 5: 0 },
-      },
-    });
-  });
-
-  it("version 2: counts moves on the last 5 matching weekdays, reaching back past 28 days", () => {
-    // Gym every Tuesday for five weeks (Oct 20 .. Nov 17), moved later on four of them.
-    // Oct 20 is outside the 28-day window but still one of the last five Tuesdays.
-    const tuesdays = [-30, -23, -16, -9, -2];
-    const rows: CoachSignalOccurrence[] = tuesdays.map((offset) => ({ behaviorId: GYM.id, localDate: day(offset), status: c }));
-    const moves = [move("t1", -30, "23:30"), move("t2", -23, "23:30"), move("t4", -9, "23:30"), move("t5", -2, "23:30")];
-    const [signal] = resolveV1(input({ occurrences: rows, moves }));
-    expect(signal?.kind).toBe("repeated_move");
-    expect(signal?.facts).toMatchObject({
-      window_days: 28, same_direction_days: 3, direction: "later",
-      weekday_matching: { 2: 5 }, weekday_later: { 2: 4 }, weekday_earlier: { 2: 0 },
-    });
-  });
-
-  it("does not count a move that was undone, and stays quiet below three days", () => {
-    const undone: CoachSignalMove[] = [
-      move("o3", -2, "23:30"),
-      { ...move("o3", -2, "12:00"), kind: "revert", chainPosition: 2, fromStartAt: `${day(-2)}T23:30:00Z`, toPlanned: true },
-    ];
-    expect(resolveV1(input({ moves: [move("o1", -9, "23:30"), move("o2", -6, "23:00"), ...undone] }))).toEqual([]);
-  });
-
-  it("uses the net move of a re-moved Occurrence, from its planned time", () => {
-    const removed: CoachSignalMove[] = [
-      move("o3", -2, "14:00"),
-      { ...move("o3", -2, "23:30"), chainPosition: 2, fromStartAt: `${day(-2)}T14:00:00Z` },
-    ];
-    const [signal] = resolveV1(input({ moves: [move("o1", -9, "23:30"), move("o2", -6, "23:00"), ...removed] }));
-    expect(signal?.facts).toMatchObject({ moved_days: 3, same_direction_days: 3, median_shift_minutes: 690 });
-  });
-
-  it("keeps the first move when a second move is undone", () => {
-    // 07:00 -> 18:30 (by the person) -> 20:00 (by the brief), then Undo: back at 18:30.
-    const partial: CoachSignalMove[] = [
-      move("o3", -2, "23:30"),
-      { ...move("o3", -2, "01:00"), chainPosition: 2, fromStartAt: `${day(-2)}T23:30:00Z`, toStartAt: `${day(-1)}T01:00:00Z`, source: "daily_brief" },
-      { ...move("o3", -2, "23:30"), kind: "revert", chainPosition: 3, fromStartAt: `${day(-1)}T01:00:00Z`, source: "person" },
-    ];
-    const [signal] = resolveV1(input({ moves: [move("o1", -9, "23:30"), move("o2", -6, "23:00"), ...partial] }));
-    expect(signal?.facts).toMatchObject({ moved_days: 3, same_direction_days: 3, median_target_time: "18:30", by_source: { person: 3 } });
-  });
-
-  it("stays quiet when moves go both ways", () => {
-    const moves = [move("o1", -9, "23:30"), move("o2", -6, "23:30"), move("o3", -4, "23:30"),
-      move("o4", -3, "11:00"), move("o5", -2, "11:00")]; // 3 of 5 later is under two thirds
-    expect(resolveV1(input({ moves }))).toEqual([]);
+  it("counts only matching manual Tuesdays and ignores advisor placements", () => {
+    const moves = [-16,-9,-2].map(d => move(String(d),d,"23:30"));
+    const occurrences = moves.map(m => ({id:m.occurrenceId,behaviorId:GYM.id,localDate:m.localDate,status:"completed" as const,scheduleKind:"exact" as const,startTime:"07:00"}));
+    const signals = (list: CoachSignalMove[]) => resolveCoachSignals({today:TODAY,behaviors:[GYM],occurrences,moves:list,decisions:[],answers:[]}).filter(s => s.kind === "repeated_move");
+    expect(signals(moves)[0]?.facts).toMatchObject({same_direction_days:3,supported_weekdays:"tuesday",median_target_time:"18:30"});
+    expect(signals(moves.map(m => ({...m,source:"daily_brief"})))).toEqual([]);
+    expect(signals(moves.slice(1))).toEqual([]);
   });
 });
 

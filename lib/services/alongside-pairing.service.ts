@@ -66,10 +66,8 @@ export async function planChatPairings(input: Readonly<{
   occurrenceId?: string | null;
   readEvidence?: PairingEvidenceReader;
 }>): Promise<Readonly<{ pairings: ChatPairingProposal[] }>> {
-  const [day, evidence] = await Promise.all([
-    readBriefMoveDay(input.supabase, input.userId, input.localDate),
-    (input.readEvidence ?? readAlongsidePairingEvidence)(input.supabase, input.localDate),
-  ]);
+  const day = await readBriefMoveDay(input.supabase, input.userId, input.localDate);
+  const evidence = NO_ALONGSIDE_PAIRING_EVIDENCE;
   const pairings = planAlongsidePairings({
     localDate: input.localDate, timezone: input.timezone, now: input.now, items: day.items, calendarBusy: input.calendarBusy,
     travel: null, evidence,

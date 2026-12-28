@@ -83,7 +83,7 @@ describe("visitCoachAccount", () => {
     await expect(visitCoachAccount(visit)).resolves.toEqual({ signals: 1, answersSource: "proposals" });
     expect(visit.reads.occurrences).toHaveBeenCalledWith("2026-09-24", "2026-11-20");
     expect(visit.reads.decisions).toHaveBeenCalledWith("2026-10-22", "2026-11-19");
-    expect(visit.reads.moves).toHaveBeenCalledWith("2026-10-15");
+    expect(visit.reads.moves).toHaveBeenCalledWith("2026-10-22");
     expect(visit.reads.answers).toHaveBeenCalledWith("2026-10-22");
     expect(visit.reads.sessions).toHaveBeenCalledWith("2026-09-24", "2026-11-19");
     expect(visit.record).toHaveBeenCalledWith("run-1", [expect.objectContaining({ kind: "new_behavior_settled", behaviorId: "b1" })]);

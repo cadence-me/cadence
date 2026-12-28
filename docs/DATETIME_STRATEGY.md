@@ -358,12 +358,11 @@ The Daily Brief proposes moves as lines and applies one when the person answers 
     follows its routine's time is neither on its own; a routine slot of two or more steps
     may host as one item and is never a guest.
   - Only when it helps: the guest's local hour holds 3 or more items (the coach's
-    `crowded_hour` threshold, alongside items not counted) or the coach's stored
-    `crowded_hour` signal names that hour; the guest runs into travel or an item somewhere
-    else; or the coach's `done_together` signal names the guest with one of today's hosts.
+    `crowded_hour` threshold, alongside items not counted) or the guest runs into travel or an item somewhere
+    else. Shared dates never establish a need, priority or sequence (D47).
     A guest already inside a compatible host's time is left alone, including a host already
     in progress.
-  - The host the `done_together` signal names comes first, then the nearest host. At most
+  - Choose the nearest compatible feasible host. At most
     one pairing per guest and per host. The new time is the host's start for the guest's
     length, and it passes the same slot check Yes runs on the guest's side of the
     same-place rule, so a pairing is not refused at Yes on the same data.
@@ -382,13 +381,19 @@ The Daily Brief proposes moves as lines and applies one when the person answers 
     with today's calendar; Chat offers what it returns and, after the person's yes, applies
     that move with `move_occurrence_for_day` (source `chat`). When the person asks about one
     item, the "helps" rule is skipped for it.
-  - The coach's signals are read through the coach agent's read-only channel
-    (`coach_read_signals`), today's or else yesterday's, ids and hours only. Without them
-    only a crowded hour or a conflict makes a pairing help.
+  - Recheck the current need and host before keeping a saved pairing or applying it.
+- **Set times (Ticket 442, D47).** Group scheduled dates by Behavior, original set
+  time and weekday over the previous 28 completed local days. Count a surviving
+  manual move or the first valid timer start on a completed unmoved item. Keep
+  missing and ambiguous dates in the denominator. Finishes and marks give no start.
+  Each changed weekday needs at least three dates and two thirds of scheduled dates
+  supporting one direction from one source. Apply PROP-02 through PROP-04, combine
+  only identical changes from the same source and check again on display and answer.
 - **Pairing the schedule (Tickets 362 and 439, D46).** With `CADENCE_ALONGSIDE` on, the
   nightly tip run may propose moving an alongside Behavior to its host's set time.
   - Count accepted Daily Brief pairings for that guest and host at that time on at least
-    four distinct local dates in the 28 dates ending today. Read `move_proposals` with
+    four distinct local dates in the 28 dates ending today. Only weekdays with at least
+    three matching accepted dates qualify (D47). Read `move_proposals` with
     source `daily_brief`, reason `alongside_pairing`, status `accepted` and host from
     `line.pairing.hostBehaviorId`. Convert `line.to.startAt` in `line.timezone` to local
     hours and minutes before counting. Exclude missing or invalid times, Other time,
@@ -401,7 +406,7 @@ The Daily Brief proposes moves as lines and applies one when the person answers 
   - "The days both are scheduled": both schedule lists must be daily every day or weekly
     every week, whose days are fixed weekdays. The shared days are the weekdays on which
     both have a time. On each shared day the guest has one set time and the host one set
-    time, the same pair on every shared day. The guest's time moves to the host's on those
+    time, the same pair on every shared day. The guest moves only on qualifying shared
     weekdays only; a schedule that also covers other days is split
     (`buildChangedSchedules`), and those days keep their time. Every N days, every N
     weeks and monthly schedules, ranges, two times on one day and times that differ by
