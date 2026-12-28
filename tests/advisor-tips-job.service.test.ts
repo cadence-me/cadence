@@ -331,10 +331,22 @@ describe("offers on the day's tips (one-tap changes)", () => {
     expect(refused).toEqual([]);
   });
 
-  it("a failed evidence check suppresses the time tip", async () => {
+  it("retries a failed time-only batch but settles a verified refusal", async () => {
+    const s = state({ signals: [DROP] });
+    const port = fakePort(s);
+    const options = { cards: [{ ...CARDS[0]!, offer: { kind: "set_time" as const } }] };
+    await expect(run({ ...port, offers: async () => { throw new Error("db"); } }, options)).rejects.toThrow("db");
+    expect(s.runs[0]).toMatchObject({ outcome: "error" });
+    expect(port.calls.write).toHaveLength(0);
+    await run({ ...port, offers: async () => [{ key: "0", proposalId: null, reason: "below_bar" }] }, options);
+    expect(s.runs[1]).toMatchObject({ outcome: "success" });
+    expect(s.tips).toEqual([]);
+  });
+
+  it("keeps independent tips when time validation fails", async () => {
     const tips = await withOffers({ offers: async () => { throw new Error("db"); } },
-      { runId: "r", localDate: "2026-11-19", tips: [tip("set-it", "b-gym")], matches: [], setup, cards });
-    expect(tips).toEqual([]);
+      { runId: "r", localDate: "2026-11-19", tips: [tip("set-it", "b-gym"), tip("plain", "b-read")], matches: [], setup, cards });
+    expect(tips).toEqual([tip("plain", "b-read")]);
   });
 
   it("an account tip links to the first Behavior missing that field; Needs decision has no Behavior", async () => {

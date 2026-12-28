@@ -4,6 +4,7 @@ import { Temporal } from "@js-temporal/polyfill";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { evaluateBehaviorChangeCandidate, toProposeBehaviorChangeInput } from "@cadence/core/services/behavior-change-proposal";
+import { formatClockTimeLabel } from "@cadence/core/services/schedule";
 import type { Database } from "@/lib/db/database.types";
 import { startAgentRun } from "@/lib/db/agent-runs.repo";
 import { coachProposeBehaviorChange } from "@/lib/db/behavior-change-proposals.repo";
@@ -66,11 +67,37 @@ localDescribe("tip questions applied today on isolated local Supabase", () => {
   async function propose(behaviorId: string, from: string, to: string): Promise<string> {
     const behavior = await getBehaviorById(person, userId, behaviorId);
     if (!behavior) throw new Error("fixture Behavior missing");
+    // Three real manual placements for each weekday, separate from today's move.
+    const history = Array.from({ length: 21 }, (_, index) => {
+      const date = Temporal.PlainDate.from(today).subtract({ days: index + 1 });
+      const start = date.toPlainDateTime(Temporal.PlainTime.from(from)).toZonedDateTime(timezone).toInstant();
+      const target = date.toPlainDateTime(Temporal.PlainTime.from(to)).toZonedDateTime(timezone).toInstant();
+      const duration = { minutes: behavior.default_duration_minutes ?? 30 };
+      const id = randomUUID();
+      const occurrence = {
+        id: randomUUID(), user_id: userId, behavior_id: behaviorId, local_date: date.toString(),
+        schedule_kind: "exact", schedule_start_time: from, scheduled_for: start.toString(),
+        effective_start_at: target.toString(), effective_end_at: target.add(duration).toString(),
+      };
+      const move = {
+        id, chain_root_id: id, chain_position: 1, occurrence_id: occurrence.id, user_id: userId, behavior_id: behaviorId,
+        local_date: date.toString(), weekday: date.dayOfWeek, timezone, source: "person", kind: "move",
+        duration_source: "behavior_duration", from_planned: true, to_planned: false,
+        from_start_at: start.toString(), from_end_at: start.add(duration).toString(),
+        to_start_at: target.toString(), to_end_at: target.add(duration).toString(),
+      };
+      return { occurrence, move };
+    });
+    const items = await admin.from("occurrences").insert(history.map(row => row.occurrence));
+    if (items.error) throw items.error;
+    const moves = await admin.from("occurrence_moves").insert(history.map(row => row.move));
+    if (moves.error) throw moves.error;
     const decision = evaluateBehaviorChangeCandidate({
       today, behavior: { id: behavior.id, title: behavior.title, active: true, schedules: proposalSchedules(behavior) },
       change: { weekdays: ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"], fromTime: from, toTime: to },
       evidence: { source: "tip", signalKind: "repeated_move", signalIds: [], cardId: "set-it-where-you-keep-moving-it",
-        tipText: `You moved ${behavior.title} to about ${to} on 3 days in the last 4 weeks.`, counts: { moved_days: 3 } },
+        tipText: `You moved this to about ${formatClockTimeLabel(to)} on 21 of 21 scheduled dates in the last 28 days.`,
+        counts: { supporting: 21, scheduled: 21 } },
       hasOpenProposal: false, declined: [],
     });
     if (!decision.ok) throw new Error(decision.reason);
