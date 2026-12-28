@@ -22635,3 +22635,19 @@ Recheck queued proposals before display and application. Explain the time and th
 pairing, label the current schedule and spell out assumptions. Web advisor changes.
 Desktop and future mobile share the core rule and wording when used. Marketing unchanged.
 Messaging impact is in-app copy only. No outbound messages.
+
+## Ticket 440: Travel refresh reliability and session cleanup
+
+Keep departure times accurate on small schedule changes. Explicit refresh requests
+fresh routes and preserves scheduled checks after failure. Coordinate tomorrow's
+lookup with manual refresh, destination revisions and monthly limits. Clear
+device routes on permission loss and keep signed times out of session storage.
+
+| Platform | Impact |
+| --- | --- |
+| Web | Shared travel hook, refresh policy and hosted route cache. |
+| Desktop | Mac shares the hook and passes the manual flag to the hosted route. |
+| Marketing | Not applicable. No travel planning. |
+| Future mobile | Follow the shared refresh policy and hosted manual request contract. |
+
+Messaging impact: none. Reuses existing pending, failure and budget states.

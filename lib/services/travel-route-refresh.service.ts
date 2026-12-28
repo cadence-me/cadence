@@ -86,7 +86,8 @@ export function travelRouteEstimateCacheKey(request: TravelRouteRequest, account
     request.mode,
     departureBucket(request.readyAt),
     request.timing.kind,
-    departureBucket(request.timing.at),
+    // The estimate includes absolute times. Even a one-minute target change matters.
+    request.timing.at,
   ]);
 }
 
@@ -356,7 +357,7 @@ export async function refreshTravelRoutesReportingCalendars(
     routed = await measurePerformanceSpan({ span: "travel.route_legs", counts: { routed_legs: due.length, later_legs: later.length } },
       () => routeTravelLegsWithReuseCache({
         accountId: caller.user.id,
-        bypassCache: Boolean(trips),
+        bypassCache: !!request.manualRefresh || Boolean(trips),
         routes: due.map((leg) => ({ id: leg.id, request: leg.request })),
         provider: config,
         reserve,
