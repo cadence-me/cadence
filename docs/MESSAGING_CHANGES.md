@@ -2855,3 +2855,10 @@ cite has not changed.
 - Surfaces: marketing homepage, header, footer, `/contact`, `/cadent`, `/llms.txt`, `docs/user-guide/public-and-sign-in.md`.
 - Change: the homepage states the problem and names the reader before the product sections. The one primary action is Start your record. Download for Mac is a link with its requirement (macOS 14 or later, Apple silicon). The footer drops llms.txt and Trust evidence JSON and gains Contact, Cadent, Docs and Examples. `/cadent` is a short teaser that names the product and says nothing about function.
 - Update needed: none beyond this change. `docs/NARRATIVE.md` lists other company products as outside launch copy; the owner asked for the Cadent teaser and header link on December 22, 2026.
+
+## P-113 — Behavior locations on the Timeline
+
+- Source: Ticket 441, December 28, 2026.
+- Surfaces: Timeline and travel guide.
+- Change: Where and Change appear on expanded Behavior rows. Trips to Home Behaviors say Head home and the rail identifies Home.
+- Update needed: none. The travel guide reflects this change.

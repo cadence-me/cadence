@@ -106,12 +106,17 @@ Check the cited entry before acting on a row.
 
 ## Recent entries
 
-## Ticket 442: Advisor evidence plan — December 27, 2026
+## Ticket 442: Advisor schedule evidence — December 28, 2026
 
 Implemented D47. Shared schedule evidence now limits changes to supported weekdays.
 Retired same-date and finish-based advice, rechecked pending questions and added
 regression cases. Web and Mac share the rules. No hosted data changes.
- 
+
+## Ticket 441: Behavior locations and travel — December 28, 2026
+
+Complete in source. Keep trips to Home Behaviors when away and label them as heading
+home. Expanded Timeline rows open the Where field on web and Mac. All 227 focused tests passed.
+
 ## Ticket 440: Travel refresh reliability — December 27, 2026
 
 Complete in source. Web and Mac share the refresh and permission fixes in lib/ui/travel.ts.

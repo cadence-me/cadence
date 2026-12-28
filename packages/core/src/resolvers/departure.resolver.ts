@@ -69,7 +69,7 @@ export function resolveTomorrowFirstTrip(input: Omit<DepartureModelInput, "pause
   const leaveDay = Temporal.Instant.from(trip.leaveAt).toZonedDateTimeISO(input.timezone).toPlainDate().toString();
   if (leaveDay !== input.tomorrowLocalDate) return null;
   const label = input.stops.find((stop) => stop.ref === trip.destinationRef)?.label ?? null;
-  return { ref: trip.destinationRef, leaveAt: trip.leaveAt, phrase: departureTomorrowPhrase(trip.leaveAt, label, input.timezone), trip };
+  return { ref: trip.destinationRef, leaveAt: trip.leaveAt, phrase: departureTomorrowPhrase(trip.leaveAt, label, input.timezone, trip.headingHome), trip };
 }
 
 type EvidenceTrip = TravelResolvedLegEvidence | TravelUnknownLeg;
@@ -103,7 +103,7 @@ function fromLeg(
 ): Candidate {
   const { leg, estimate } = entry;
   const base = baseDraft(leg.role, leg.originCommitmentRef, leg.destinationCommitmentRef, leg.id);
-  const trip: Draft = { ...base, mode: leg.mode, fromHome: leg.provenance.originSource === "saved_base" };
+  const trip: Draft = { ...base, headingHome: leg.provenance.destinationSource === "saved_base", mode: leg.mode, fromHome: leg.provenance.originSource === "saved_base" };
   const destinationStart = stops.get(leg.destinationCommitmentRef ?? "")?.startAt ?? null;
   const usable = !!estimate && (entry.state === "current" || entry.state === "stale");
   if (!usable) return {

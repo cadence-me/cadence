@@ -208,13 +208,13 @@ function occurrenceTimeLabels(occurrence: OccurrenceRecord, timezone: string) {
 }
 
 /**
- * Ticket 271: A place's text for the row's Directions link. Also the Where kind when it is Home
- * or A place, for the travel source key. An unreadable Where gives neither.
+ * Ticket 271: A place's text for the row's Directions link. Also the Where kind for the expanded row
+ * and travel source key. An unreadable Where gives neither.
  */
-function behaviorPlaceText(behavior: BehaviorGraphRecord): { placeText?: string; whereKind?: "home" | "place" } {
+function behaviorPlaceText(behavior: BehaviorGraphRecord): { placeText?: string; whereKind?: "home" | "place" | "anywhere" } {
   try {
     const where = storedBehaviorWhere(behavior);
-    if (where.where_kind === "home") return { whereKind: "home" };
+    if (where.where_kind === "home" || where.where_kind === "anywhere") return { whereKind: where.where_kind };
     return where.where_kind === "place" && where.location_text ? { placeText: where.location_text, whereKind: "place" } : {};
   } catch {
     return {};

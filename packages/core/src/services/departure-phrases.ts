@@ -522,7 +522,7 @@ export type DeparturePhraseContext = Readonly<{
   currentDate: Temporal.PlainDate;
 }>;
 
-export type DeparturePhraseInput = Pick<DepartureTrip, "state" | "lateBasis" | "role" | "mode" | "fromHome" | "freshness" |
+export type DeparturePhraseInput = Pick<DepartureTrip, "state" | "lateBasis" | "role" | "headingHome" | "mode" | "fromHome" | "freshness" |
   "checkedAt" | "leaveAt" | "arriveAt" | "minutesUntilLeave" | "appearsAt" | "timeUnknownCause" | "blockingLabel"> & Readonly<{
   /** The trip's destination title, when known. */
   destinationLabel: string | null;
@@ -582,8 +582,9 @@ export function departureBriefBackPhrase(at: string, context: DeparturePhraseCon
  * Ticket 282: tomorrow's first trip on the next-departure line, once today has no trip left.
  * The time shows without a date, because the line names the day. Not yet approved (decision D7).
  */
-export function departureTomorrowPhrase(leaveAt: string, destinationLabel: string | null, timezone: string): string {
+export function departureTomorrowPhrase(leaveAt: string, destinationLabel: string | null, timezone: string, headingHome = false): string {
   const day = Temporal.Instant.from(leaveAt).toZonedDateTimeISO(timezone).toPlainDate();
+  if (headingHome) return `Tomorrow: head home by ${departureTimeLabel(leaveAt, { timezone, currentDate: day })}.`;
   return `Tomorrow: leave by ${departureTimeLabel(leaveAt, { timezone, currentDate: day })} for ${destinationLabel ?? NEXT_STOP_FALLBACK}.`;
 }
 
@@ -609,7 +610,7 @@ export function departureStepLead(phrase: string): Readonly<{ lead: string; rest
  * times use the line's own words. The trip home reads "Home {time}" (D14).
  */
 export function departureMarkerRailLines(
-  trip: Pick<DepartureTrip, "state" | "lateBasis" | "role" | "leaveAt" | "arriveAt" | "minutesUntilLeave">,
+  trip: Pick<DepartureTrip, "state" | "lateBasis" | "role" | "headingHome" | "leaveAt" | "arriveAt" | "minutesUntilLeave">,
   timezone: string,
 ): readonly string[] {
   const short = (at: string) => {
@@ -617,8 +618,8 @@ export function departureMarkerRailLines(
     return `${zoned.hour % 12 === 0 ? 12 : zoned.hour % 12}:${String(zoned.minute).padStart(2, "0")}`;
   };
   // Clock only: the user may well have left, so say when they would arrive, not that they are late.
-  if (trip.lateBasis === "clock" && trip.arriveAt) return [trip.role === "return" ? "Home" : "Arrive", "about", short(trip.arriveAt)];
-  if (trip.role === "return") return trip.minutesUntilLeave === null || !trip.leaveAt ? ["Head", "home", "now"] : ["Home", short(trip.leaveAt)];
+  if (trip.lateBasis === "clock" && trip.arriveAt) return [isHomebound(trip) ? "Home" : "Arrive", "about", short(trip.arriveAt)];
+  if (isHomebound(trip)) return trip.minutesUntilLeave === null || !trip.leaveAt ? ["Head", "home", "now"] : ["Home", short(trip.leaveAt)];
   if (trip.state === "late") return ["May", "arrive", "late"];
   if (trip.state === "leave_now" || !trip.leaveAt) return ["Leave", "now"];
   return ["Leave", short(trip.leaveAt)];
@@ -656,8 +657,12 @@ export function departureLinePhrase(input: DeparturePhraseInput, context: Depart
   return build(input, context, true);
 }
 
+function isHomebound(trip: Pick<DepartureTrip, "role" | "headingHome">): boolean {
+  return trip.role === "return" || !!trip.headingHome;
+}
+
 function build(input: DeparturePhraseInput, context: DeparturePhraseContext, named: boolean): string {
-  const destination = input.role === "return" ? TRIP_HOME : input.destinationLabel ?? NEXT_STOP_FALLBACK;
+  const destination = isHomebound(input) ? TRIP_HOME : input.destinationLabel ?? NEXT_STOP_FALLBACK;
   const time = (at: string) => departureTimeLabel(at, context);
   const forStop = named ? ` for ${destination}` : "";
   switch (input.state) {
@@ -686,7 +691,7 @@ function build(input: DeparturePhraseInput, context: DeparturePhraseContext, nam
     case "trip_changed":
       if (!named) return "Trip changed.";
       // Ticket 268: a cancelled stop has no title to name.
-      return input.role === "return" ? "The trip home changed." : input.destinationLabel ? `The trip to ${destination} changed.` : "A planned trip changed.";
+      return isHomebound(input) ? "The trip home changed." : input.destinationLabel ? `The trip to ${destination} changed.` : "A planned trip changed.";
     case "estimate_expired":
       return named ? `The estimate for ${destination} expired.` : "Estimate expired.";
     case "paused":
@@ -696,7 +701,7 @@ function build(input: DeparturePhraseInput, context: DeparturePhraseContext, nam
 
 /** True whether or not the user has left: Cadence cannot tell, and the time is a rough figure. */
 function pastLeaveTime(input: DeparturePhraseInput, time: (at: string) => string, stop: string | null): string {
-  if (input.role === "return") return `If you haven't left yet, you'd be home about ${time(input.arriveAt!)}`;
+  if (isHomebound(input)) return `If you haven't left yet, you'd be home about ${time(input.arriveAt!)}`;
   return `If you haven't left${stop ? ` for ${stop}` : ""} yet, you'd arrive about ${time(input.arriveAt!)}`;
 }
 
@@ -709,7 +714,7 @@ function current(input: DeparturePhraseInput, time: (at: string) => string, forS
   const countdown = input.minutesUntilLeave !== null && input.minutesUntilLeave <= 30
     ? `in ${input.minutesUntilLeave} ${input.minutesUntilLeave === 1 ? "minute" : "minutes"}, by ${time(leaveAt)}`
     : null;
-  if (input.role === "return") {
+  if (isHomebound(input)) {
     const when = input.minutesUntilLeave === null ? "now" : countdown ?? time(leaveAt);
     return `Head home ${when}${mode}, home by ${time(arriveAt)}.`;
   }
@@ -728,7 +733,7 @@ function lastEstimate(input: DeparturePhraseInput, time: (at: string) => string,
   if (input.lateBasis === "clock") return `Last estimate: ${lowerFirst(pastLeaveTime(input, time, stop))}${checked}`;
   const leaveAt = input.leaveAt!;
   const arrived = input.minutesUntilLeave === null;
-  if (input.role === "return") return `Last estimate: head home ${arrived ? "now" : time(leaveAt)}${checked}`;
+  if (isHomebound(input)) return `Last estimate: head home ${arrived ? "now" : time(leaveAt)}${checked}`;
   if (input.state === "late") {
     return arrived
       ? `Last estimate: you may arrive late${atStop}, arrive ${time(input.arriveAt!)}${checked}`

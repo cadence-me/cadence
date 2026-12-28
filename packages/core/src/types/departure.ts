@@ -67,6 +67,8 @@ export type DepartureTrip = Readonly<{
   key: string;
   legId: string | null;
   role: TravelLegRole;
+  /** A scheduled stop can be at Home without being the day's final return leg. */
+  headingHome?: boolean;
   originRef: string | null;
   destinationRef: string | null;
   mode: TravelMode | null;

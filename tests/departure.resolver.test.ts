@@ -13,6 +13,7 @@ import {
   departureBriefFooterPhrase,
   departureCheckedPhrase,
   departureFreeAgainPhrase,
+  departureMarkerRailLines,
   departureOverlapPhrase,
   departurePhraseContext,
   departureTimeLabel,
@@ -60,6 +61,17 @@ const onTime = () => timed(OUTBOUND, local("13:55"), local("14:20"));
 const tripHome = () => timed(HOME, local("15:40"), local("16:10"));
 
 describe("the moving clock", () => {
+  it("labels a late trip to a Home Behavior without losing the scheduled stop", () => {
+    const stop = { ...DENTIST, ref: "evening", label: "Evening Component" };
+    const route = leg("outbound", null, stop.ref, { provenance: { ...OUTBOUND.provenance,
+      originSource: "device", destinationRef: stop.ref, destinationSource: "saved_base" } });
+    const result = model(local("13:58"), [timed(route, local("14:05"), local("14:35"), { late: true })], { stops: [stop] });
+    expect(result.next).toMatchObject({ state: "late", role: "outbound", destinationRef: stop.ref,
+      phrase: "Head home in 7 minutes, by 2:05 PM · walking, home by 2:35 PM." });
+    expect(result.phrase).toBe(result.next!.phrase);
+    expect(departureMarkerRailLines(result.next!, NY)).toEqual(["Home", "2:05"]);
+  });
+
   it("states the right thing at every step from first open until after the event", () => {
     const later = [missing(OUTBOUND, "unavailable", TRAVEL_LEG_OUTSIDE_WINDOW), missing(HOME, "unavailable", TRAVEL_LEG_OUTSIDE_WINDOW)];
     const routed = [onTime(), tripHome()];

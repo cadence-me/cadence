@@ -15111,7 +15111,7 @@
       "journeys": [
         "J26"
       ],
-      "intent": "When a trip has no leave time, or the trip home has no time, because Home or the device position is missing, or because a Behavior's place could not be found, follow the sentence's own first words to where it is fixed.",
+      "intent": "Open a Behavior’s Where field from its expanded row. When a trip has no leave time, or the trip home has no time, because Home or the device position is missing, or because a Behavior's place could not be found, follow the sentence's own first words to where it is fixed.",
       "triggers": [
         {
           "kind": "activate",
@@ -15124,9 +15124,13 @@
         {
           "kind": "activate",
           "control": "Fix {Behavior}'s place"
+        },
+        {
+          "kind": "activate",
+          "control": "Change Where"
         }
       ],
-      "availability": "Ticket 273. The next-departure line, the Calendar drawer and details dialog, and expanded Behavior rows, for a trip that needs a start with no blocking stop, or a trip home with no saved Home (decision D12: \"Add Home in Settings to estimate the return time.\"); Add Home in Settings opens Travel settings, where Home and device location live; or whose place step belongs to a Behavior (opens Behaviors; on the Mac the Behaviors screen). The blocking stop comes from the departure model. Steps for Calendar events use INT-TRAVEL-003. On the Mac the Travel settings link needs a linked account.",
+      "availability": "Ticket 441. Change Where on an expanded Timeline Behavior opens its Where field on web and Mac. Ticket 273. The next-departure line, the Calendar drawer and details dialog, and expanded Behavior rows, for a trip that needs a start with no blocking stop, or a trip home with no saved Home (decision D12: \"Add Home in Settings to estimate the return time.\"); Add Home in Settings opens Travel settings, where Home and device location live; or whose place step belongs to a Behavior (opens Behaviors; on the Mac the Behaviors screen). The blocking stop comes from the departure model. Steps for Calendar events use INT-TRAVEL-003. On the Mac the Travel settings link needs a linked account.",
       "success_result": "Opens Travel settings or Behaviors. Nothing is saved and no estimate is requested.",
       "failure_result": "The sentence shows without an action when no destination is available.",
       "effects": [
@@ -15135,6 +15139,7 @@
       "risk": "low",
       "confirmation": "none",
       "implementation": [
+        "components/timeline/OccurrenceRow.tsx",
         "components/timeline/TravelNextStep.tsx",
         "components/timeline/DayProgressTimeline.tsx",
         "components/timeline/ExternalEventDetails.tsx",
@@ -15143,7 +15148,8 @@
       "test_coverage": {
         "level": "direct",
         "references": [
-          "tests/travel-next-step.dom.test.tsx"
+          "tests/travel-next-step.dom.test.tsx",
+          "tests/day-progress-timeline.dom.test.tsx"
         ],
         "notes": "Provider-free DOM tests on the bench and the shared component. Installed desktop navigation is not yet verified."
       },
@@ -15152,6 +15158,7 @@
           "applicability": "applicable",
           "status": "implemented",
           "implementation": [
+            "components/timeline/OccurrenceRow.tsx",
             "components/timeline/TravelNextStep.tsx",
             "components/timeline/DayProgressTimeline.tsx"
           ],
@@ -15164,6 +15171,7 @@
           "applicability": "applicable",
           "status": "implemented",
           "implementation": [
+            "components/timeline/OccurrenceRow.tsx",
             "components/timeline/TravelNextStep.tsx",
             "apps/desktop/src/product.tsx"
           ],

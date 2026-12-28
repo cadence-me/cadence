@@ -1083,7 +1083,9 @@ Travel Settings supersedes steps 1–2 above with three inputs:
 3. In the Behavior form the user chooses Where: Not set (default), Anywhere, Home
    or A place. A place needs typed text. Not set and Anywhere request no route.
    Home routes home when the user is elsewhere and needs a saved Home. A place
-   routes to that text, looked up once on the next refresh.
+   routes to that text, looked up once on the next refresh. Expanded Timeline rows
+   show Where and Change opens that field. Trips to Home Behaviors say Head home
+   and show Home on the rail while retaining the scheduled stop.
 4. Navigation links open Apple Maps on Apple devices and Google Maps elsewhere.
    There is no map-app setting.
 

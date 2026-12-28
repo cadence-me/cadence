@@ -71,6 +71,46 @@ afterEach(async () => {
   hidden = false;
 });
 
+  it.each([
+    ["home", "Home"], ["anywhere", "Anywhere"], [undefined, "Not set"], ["place", "Studio"],
+  ] as const)("shows the saved Where and opens that Behavior from a %s row", async (whereKind, label) => {
+    const input = props();
+    const section = input.timeline.daySections[0]!;
+    section.occurrences = [{ ...section.occurrences[0]!, whereKind, placeText: whereKind === "place" ? "Studio" : undefined }];
+    const openBehavior = vi.fn();
+    await draw(input, { events: [], openBehavior });
+    await act(() => container.querySelector<HTMLElement>('article[data-occurrence-id="occurrence-1"] summary')!.click());
+    const change = button("Change Where");
+    expect(change.parentElement?.textContent).toContain(label);
+    await act(() => change.click());
+    expect(openBehavior).toHaveBeenCalledWith("behavior-1");
+    expect(container.querySelector('[aria-label="Travel timing"]')).toBeNull();
+  });
+
+  it("links a web sub-behavior to its own Where field without requiring an estimate", async () => {
+    const input = props();
+    const section = input.timeline.daySections[0]!;
+    const id = "00000000-0000-4000-8000-000000000001";
+    section.occurrences = [{ ...section.occurrences[0]!, behaviorId: id, parentBehaviorId: "parent", whereKind: "home" }];
+    await mounted.render(<RefreshProvider onRefresh={() => {}}><DayProgressTimeline {...input} context={undefined} /></RefreshProvider>);
+    await act(() => container.querySelector<HTMLElement>('article[data-occurrence-id="occurrence-1"] summary')!.click());
+    expect(container.querySelector('a[aria-label="Change Where"]')?.getAttribute("href")).toBe(`/behaviors?edit=${id}&field=where`);
+  });
+
+  it("shows Home and the trip home together on the expanded Behavior", async () => {
+    const input = props();
+    const section = input.timeline.daySections[0]!;
+    section.occurrences = [{ ...section.occurrences[0]!, whereKind: "home" }];
+    const routed = travelBenchEvidence("occurrence-1", true);
+    const outward = routed.legs[0]!;
+    const travel = { ...routed, legs: [{ ...outward, leg: { ...outward.leg,
+      provenance: { ...outward.leg.provenance, originSource: "device" as const, destinationSource: "saved_base" as const } } }] };
+    await draw(input, { events: [], travel, openBehavior: vi.fn() });
+    await act(() => container.querySelector<HTMLElement>('article[data-occurrence-id="occurrence-1"] summary')!.click());
+    expect(button("Change Where").parentElement?.textContent).toContain("Home");
+    expect(container.querySelector('[aria-label="Travel timing"]')?.textContent).toContain("Head home Nov 1, 1:30 PM");
+  });
+
   it("shows travel timing when a located Behavior expands without Calendar events", async () => {
     const input = props();
     await draw(input, { events: [], travel: travelBenchEvidence("occurrence-1", true) });
