@@ -363,8 +363,10 @@ export async function withOffers(port: Pick<TipVisitPort, "offers">, input: Read
   if (offers.length > 0 && port.offers) {
     try {
       for (const outcome of await port.offers(input.runId, input.localDate, offers)) outcomes.set(outcome.key, outcome);
-    } catch {
-      // A failed proposal step never stops the day's tips: they get their links instead.
+    } catch (error) {
+      // Other tips can still be delivered. If validation would remove the
+      // entire batch, let the visit record an error so the next hour can retry.
+      if (input.tips.every(tip => cardOf.get(tip.cardId)?.offer?.kind === "set_time")) throw error;
     }
   }
   return input.tips.map((tip, index) => {

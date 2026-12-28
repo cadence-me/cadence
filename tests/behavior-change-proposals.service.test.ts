@@ -9,6 +9,7 @@ import type { BehaviorWithCategory } from "@/lib/db/behaviors.repo";
 
 const mocks = vi.hoisted(() => ({
   read: vi.fn(),
+  extraDates: [] as string[],
   never: vi.fn(async () => new Set<string>()),
   answer: vi.fn(),
   getBehavior: vi.fn(),
@@ -28,7 +29,7 @@ vi.mock("@/lib/db/behavior-change-proposals.repo", async (original) => ({
 }));
 vi.mock("@/lib/db/alongside-schedule-pairing.repo", () => ({readNeverMoveBehaviorIds: mocks.never}));
 vi.mock("@/lib/db/coach-signals.repo", () => ({createCoachSignalReads: () => {
-  const dates = ["2026-11-03","2026-11-10","2026-11-17"];
+  const dates = ["2026-11-03","2026-11-10","2026-11-17", ...mocks.extraDates];
   return {
     sessions: async () => [],
     occurrences: async () => dates.map(date => ({id:date,localDate:date,behaviorId:GYM,scheduleKind:"exact",startTime:"07:00"})),
@@ -161,6 +162,17 @@ beforeEach(() => {
 const THURSDAY = "2026-11-19T15:00:00Z";
 
 describe("showing a proposal", () => {
+  it("keeps Tuesday when history also supports a Wednesday removed from the schedule", async () => {
+    mocks.extraDates.push("2026-11-04", "2026-11-11", "2026-11-18");
+    try {
+      row = proposed({ reason: "You moved this to about 6:30 PM on 6 of 6 scheduled dates in the last 28 days." });
+      expect(await readScheduleProposal(caller(THURSDAY))).toMatchObject({ kind: "proposal", line: expect.stringContaining("every Tuesday") });
+      expect(await answerScheduleProposal(caller(THURSDAY), { proposalId: PROPOSAL, answer: "for_good" })).toMatchObject({ applied: true });
+    } finally {
+      mocks.extraDates.length = 0;
+    }
+  });
+
   it("shows the fixed line with before and after", async () => {
     expect(await readScheduleProposal(caller(THURSDAY))).toEqual({
       kind: "proposal", proposalId: PROPOSAL, behaviorId: GYM, changeKind: "time",

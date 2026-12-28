@@ -323,9 +323,17 @@ async function currentTiming(caller: ScheduleProposalCaller, row: Extract<Behavi
   if (never.has(row.behaviorId)) return null;
   const patterns = schedulePatterns({ today, moves, sessions, items: items.filter(r => r.behaviorId === row.behaviorId)
     .map(r => ({ ...r, timezone: behavior.timezone })) });
-  return patterns.find(p => p.change.fromTime === row.fromTime.slice(0,5) && p.change.toTime === row.toTime.slice(0,5)
-    && p.change.weekdays.length === row.weekdays.length && p.change.weekdays.every(d => row.weekdays.includes(d))
-    && p.reason === row.reason && (!row.tip || row.tip.text === p.reason)) ?? null;
+  const schedules = proposalSchedules(behavior);
+  return patterns.find(p => {
+    if (p.change.fromTime !== row.fromTime.slice(0, 5) || p.change.toTime !== row.toTime.slice(0, 5)
+      || p.reason !== row.reason || (row.tip && row.tip.text !== p.reason)) return false;
+    // Creation stores only weekdays still covered by the current set time.
+    // Historical support can include weekdays removed since those observations.
+    const built = buildChangedSchedules(schedules, p.change);
+    return built.ok && built.weekdays.length === row.weekdays.length
+      && built.weekdays.every(day => row.weekdays.includes(day))
+      && schedulesEqual(built.schedules, row.schedulesAfter);
+  }) ?? null;
 }
 
 function declinedOf(state: Awaited<ReturnType<typeof readCoachBehaviorChangeState>>): DeclinedBehaviorChange[] {
