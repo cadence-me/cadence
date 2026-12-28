@@ -22635,3 +22635,10 @@ Recheck queued proposals before display and application. Explain the time and th
 pairing, label the current schedule and spell out assumptions. Web advisor changes.
 Desktop and future mobile share the core rule and wording when used. Marketing unchanged.
 Messaging impact is in-app copy only. No outbound messages.
+
+## Ticket 440: Plan the advisor evidence overhaul
+
+Review the eight inference failures and propose regression cases and rule changes
+in `docs/plans/2026-12-27-advisor-evidence.md`. Planning only. Web, desktop,
+marketing and future mobile behavior unchanged. Messaging impact is proposed
+in-app wording only. No outbound messages.

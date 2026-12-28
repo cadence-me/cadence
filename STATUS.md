@@ -106,6 +106,10 @@ Check the cited entry before acting on a row.
 
 ## Recent entries
 
+## Ticket 440: Advisor evidence plan — December 27, 2026
+
+Drafted the eight-case plan for owner review. No runtime changes. `npm run verify` passed except one desktop parity timeout. `npm run test -- tests/desktop-parity.test.ts` passed on rerun.
+
 ## Ticket 439: Advisor schedule pairings — December 27, 2026
 
 Complete in source. The schedule pairing resolver now requires four accepted Brief
