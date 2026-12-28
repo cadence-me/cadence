@@ -35,7 +35,7 @@ describe("Daily Brief travel facts", () => {
       behaviors: [
         { behaviorRef: "behavior_fixture", where: "anywhere" },
         { behaviorRef: "behavior_travel_read", where: "not_set" },
-        { behaviorRef: "behavior_travel_stretch", where: "place" },
+        { behaviorRef: "behavior_travel_stretch", where: "home" },
         { behaviorRef: "behavior_travel_journal", where: "anywhere" },
       ],
       route: { state: "available", conclusions: { version: "2.0", travelDay: "yes", calendarEvents: true, trips: [
@@ -237,7 +237,7 @@ describe("Daily Brief travel facts", () => {
             durationSeconds: seconds, warnings: [], fallback: false, attribution: "Synthetic routes", observedAt: DURATION_NOW, expiresAt: "2026-11-01T20:00:00Z" } };
         }) });
       expect(evidence.legs.every((entry) => entry.state === "current")).toBe(true);
-      return { weather: advisorWeatherOutlook(evidence), habits: advisorTravelHabits(null, []), conclusions: evidence.modelProjection };
+      return { weather: advisorWeatherOutlook(evidence), habits: advisorTravelHabits(null, [], null), conclusions: evidence.modelProjection };
     };
     const short = facts(301), long = facts(5_399);
     expect(short.weather).toMatchObject({ state: "applied", trips: [

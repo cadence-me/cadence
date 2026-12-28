@@ -22654,14 +22654,13 @@ Messaging impact: none. Reuses existing pending, failure and budget states.
 
 ## Ticket 441: Behavior locations and travel
 
-Use behaviorTravelPlace for hosted routes, leave reminders and Daily Brief
-travel modes. Keep saved Home as an origin and return destination. Discard old
-session estimates. Expanded Timeline rows show Where and open that Behavior’s
+Label trips to Home Behaviors as heading home. Preserve the scheduled stop,
+routing and leave time. Expanded Timeline rows show Where and open that Behavior’s
 field for editing, including sub-behaviors. INT-TRAVEL-011.
 
 | Platform | Impact |
 | --- | --- |
-| Web | Hosted routing and Timeline Where link in OccurrenceRow. |
+| Web | Home departure wording and Timeline Where link in OccurrenceRow. |
 | Desktop | Shared Timeline and local Behavior edit target in product.tsx. |
 | Marketing | Not applicable. No travel planner. |
 | Future mobile | Use the shared routing rule and expose Where on the expanded row. |

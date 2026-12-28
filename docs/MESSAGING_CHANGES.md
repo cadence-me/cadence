@@ -2860,5 +2860,5 @@ cite has not changed.
 
 - Source: Ticket 441, December 28, 2026.
 - Surfaces: Timeline and travel guide.
-- Change: Where and Change appear on expanded Behavior rows. Only A place creates a trip to a Behavior. Home remains available for return trips.
+- Change: Where and Change appear on expanded Behavior rows. Trips to Home Behaviors say Head home and the rail identifies Home.
 - Update needed: none. The travel guide reflects this change.

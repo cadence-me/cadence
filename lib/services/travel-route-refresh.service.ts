@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { behaviorEndAt as coreBehaviorEndAt } from "@cadence/core/services/departure-stops";
 import { Temporal } from "@js-temporal/polyfill";
 
-import { behaviorTravelPlace, resolveTravelEvidence, resolveTravelPlan } from "@cadence/core/resolvers/travel.resolver";
+import { resolveTravelEvidence, resolveTravelPlan } from "@cadence/core/resolvers/travel.resolver";
 import { buildTravelEventRevisionFingerprint } from "@cadence/core/resolvers/travel-horizon.resolver";
 import { resolveBehaviorDurationEstimate } from "@cadence/core/resolvers/timeline-context.resolver";
 import { rememberedTravelMode, travelHabitBuffers, travelHabitPlaceKey } from "@cadence/core/services/travel-habits";
@@ -293,7 +293,7 @@ export async function refreshTravelRoutesReportingCalendars(
   const stops = calendarStops(events, request, remembered, now);
   const drafts = [
     ...calendarCommitmentDrafts(stops),
-    ...behaviorCommitmentDrafts(behaviorOccurrences, source.behaviors, durationEstimates, timezone, now),
+    ...behaviorCommitmentDrafts(behaviorOccurrences, source.behaviors, source.settings.baseLocationText, durationEstimates, timezone, now),
   ].sort((left, right) => compareInstants(left.commitment.startAt, right.commitment.startAt));
   // Keep one unrouteable boundary commitment when the bounded source window truncates.
   const bounded = firstTrip ? firstTripDrafts(drafts, source.settings.baseLocationText) : drafts.length > 9
@@ -313,7 +313,7 @@ export async function refreshTravelRoutesReportingCalendars(
   });
   const basePoint = baseText ? places.get(baseText) ?? null : null;
   const base: TravelEndpoint | null = basePoint ? { ref: "base", point: basePoint, source: "saved_base", sourceRevision: source.settingsRevision, observedAt: now.toString() } : null;
-  const behaviorOccupancy = behaviorOccupancyCandidates(behaviorOccurrences, source.behaviors, durationEstimates, timezone, now);
+  const behaviorOccupancy = behaviorOccupancyCandidates(behaviorOccurrences, source.behaviors, source.settings.baseLocationText, durationEstimates, timezone, now);
   const device = request.device ? endpointForDevice(request.device, source.settingsRevision) : null;
   const journeyRevision = revision(source.settingsRevision, source.habitsRevision, calendar.generation, calendar.selectionRevision, commitments, request.corrections,
     travelConnectorFence(calendars));
@@ -402,7 +402,7 @@ export async function refreshTravelRoutesReportingCalendars(
   const budget = await readTravelBudget(caller, timezone, now);
   return { calendarsLeftOut: calendarEvents.unavailable, response: response(caller.user.id, source, tokens, budget, { ...projectTravelRouteDisplay(evidence),
     behaviorSources: behaviorOccurrences.filter(occurrence => afterNow(effectiveStartAt(occurrence), now) ||
-      (!!behaviorTravelPlace(source.behaviors.find((behavior) => behavior.id === occurrence.behavior_id)) &&
+      (!!behaviorDestination(source.behaviors.find((behavior) => behavior.id === occurrence.behavior_id), source.settings.baseLocationText) &&
         notEnded(behaviorEndAt(occurrence, durationEstimates.get(occurrence.behavior_id), timezone), now))).map(occurrence => {
       const duration = durationEstimates.get(occurrence.behavior_id);
       return { ref: occurrence.id, behaviorId: occurrence.behavior_id, unresolved: occurrence.status === "unresolved",
@@ -568,22 +568,33 @@ function firstTripDrafts(drafts: readonly CommitmentDraft[], homeText: string | 
   return first ? [first] : [];
 }
 
+/**
+ * Ticket 215: A place routes to its text and Home routes to the saved Home.
+ * Not set, Anywhere, and Home without a saved Home request no route.
+ */
+function behaviorDestination(behavior: TravelRouteBehavior | undefined, homeText: string | null): Readonly<{ text: string; source: TravelEndpoint["source"] }> | null {
+  if (behavior?.whereKind === "place" && behavior.locationText) return { text: behavior.locationText, source: "behavior" };
+  if (behavior?.whereKind === "home" && homeText) return { text: homeText, source: "saved_base" };
+  return null;
+}
+
 function behaviorCommitmentDrafts(
   occurrences: Awaited<ReturnType<typeof listOccurrencesBetweenLocalDates>>,
   behaviors: readonly TravelRouteBehavior[],
+  homeText: string | null,
   durations: ReadonlyMap<string, BehaviorDurationEstimate>,
   timezone: string,
   now: Temporal.Instant,
 ): CommitmentDraft[] {
   const behaviorById = new Map(behaviors.map((behavior) => [behavior.id, behavior]));
   const prospective = occurrences
-    .filter((occurrence) => occurrence.status === "unresolved" && !!behaviorTravelPlace(behaviorById.get(occurrence.behavior_id)) &&
+    .filter((occurrence) => occurrence.status === "unresolved" && !!behaviorDestination(behaviorById.get(occurrence.behavior_id), homeText) &&
       (afterNow(effectiveStartAt(occurrence), now) || notEnded(behaviorEndAt(occurrence, durations.get(occurrence.behavior_id), timezone), now)))
     .sort((left, right) => compareInstants(effectiveStartAt(left), effectiveStartAt(right)));
   const candidates = prospective.length > 9 ? prospective.slice(0, 9) : prospective;
   return candidates.flatMap((occurrence, index) => {
     const behavior = behaviorById.get(occurrence.behavior_id);
-    const destination = behaviorTravelPlace(behavior);
+    const destination = behaviorDestination(behavior, homeText);
     if (!behavior || !destination) return [];
     const overflow = prospective.length > 9 && index === 8;
     return [{
@@ -597,8 +608,8 @@ function behaviorCommitmentDrafts(
         mode: null,
         excluded: false,
       } as Omit<TravelCommitment, "endpoint">,
-      placeText: overflow ? null : destination,
-      endpointSource: "behavior" as const,
+      placeText: overflow ? null : destination.text,
+      endpointSource: destination.source,
     }];
   });
 }
@@ -606,6 +617,7 @@ function behaviorCommitmentDrafts(
 function behaviorOccupancyCandidates(
   occurrences: Awaited<ReturnType<typeof listOccurrencesBetweenLocalDates>>,
   behaviors: readonly TravelRouteBehavior[],
+  homeText: string | null,
   durations: ReadonlyMap<string, BehaviorDurationEstimate>,
   timezone: string,
   now: Temporal.Instant,
@@ -616,8 +628,8 @@ function behaviorOccupancyCandidates(
     .flatMap((occurrence) => {
       const source = sourceById.get(occurrence.behavior_id);
       // Routed Behaviors already enter the travel plan. Not set, Anywhere and
-      // Home still occupy time but never break the route chain.
-      if (!source || behaviorTravelPlace(source)) return [];
+      // Home without a saved Home still occupy time but never break the route chain.
+      if (!source || behaviorDestination(source, homeText)) return [];
       const endAt = behaviorEndAt(occurrence, durations.get(occurrence.behavior_id), timezone);
       return endAt ? [{ ref: occurrence.id, kind: "behavior" as const, startAt: effectiveStartAt(occurrence), endAt }] : [];
     });

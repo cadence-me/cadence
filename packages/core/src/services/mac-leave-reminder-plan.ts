@@ -148,7 +148,7 @@ export function planMacLeaveReminders(input: Readonly<{
   const records: MacLeaveReminderRecord[] = [];
   const planned = new Set<string>();
   const text = (candidate: Candidate, update: boolean) => macLeaveReminderPhrases({ update,
-    destinationLabel: candidate.stop.label, leaveAt: candidate.trip.leaveAt!, arriveAt: candidate.trip.arriveAt!,
+    destinationLabel: candidate.trip.headingHome ? "Home" : candidate.stop.label, leaveAt: candidate.trip.leaveAt!, arriveAt: candidate.trip.arriveAt!,
     checkedAt: candidate.trip.checkedAt!, mode: candidate.trip.mode!, start: start(candidate.trip) }, context);
 
   for (const candidate of candidates(departure.trips, departure.stops, now)) {

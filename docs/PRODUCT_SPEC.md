@@ -820,9 +820,7 @@ with or without a saved base. A saved base supplies a fallback origin and final
 return destination. Without a usable base, only final-return advice is suppressed
 and return time stays unknown; never assume return to the outbound origin.
 
-Only a Behavior set to A place creates a travel stop. Home describes where the
-Behavior happens and never schedules a trip to that Behavior. Saved Home remains
-available as a starting point and for return trips. Calendar events retain their own
+Behaviors gain optional designated locations. Calendar events retain their own
 locations. Explicit journey corrections override the relevant endpoint; future
 legs can start at the preceding planned commitment. Device location never
 overwrites a destination. Support walking, cycling, transit and driving through

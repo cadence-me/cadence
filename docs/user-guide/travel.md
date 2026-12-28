@@ -12,7 +12,7 @@ Settings, Travel has three inputs:
   Turning it on records your routing consent and asks for device location in the
   same click. Turning it off withdraws consent, clears temporary results and keeps
   the places you entered.
-- **Home (optional)**: a full address. Cadence uses it for departures and trips back home.
+- **Home (optional)**: a full address. Trips home and Behaviors set to Home use it.
   Without Home, outbound and event-to-event estimates still work; the trip back stays
   unknown. Cadence never inserts a detour through Home.
 - **Usual travel**: walking, cycling, transit or driving. Choose it before turning
@@ -50,11 +50,15 @@ Saved places and Calendar trips keep working without device location.
 
 ## Set Where for a Behavior
 
-Expand a Behavior on the Timeline to see **Where**. Choose **Change** to open its settings, then select where it happens and save.
+Expand a Behavior on the Timeline to see **Where**. Choose **Change** to edit it.
+When you’re away, a trip to a Home Behavior says **Head home**.
+
+Create or edit a Behavior and choose Where:
 
 - **Not set** (the default): no travel estimate.
 - **Anywhere**: no travel estimate; the Behavior fits wherever you are.
-- **Home**: the Behavior happens at home. It does not create a trip or a leave reminder.
+- **Home**: Cadence estimates the trip home when you are elsewhere. It needs Home
+  in Settings, Travel.
 - **A place**: type a full address. Cadence estimates the trip to it.
 
 Travel estimates and scheduling advice work better when Where is set. With

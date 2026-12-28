@@ -404,7 +404,7 @@ async function readBriefingTravel(caller: CalendarCaller, behaviorIds: readonly 
     routing: !!settings?.enabled && !!settings.routing_consent_at,
     usualMode: settings?.mode ?? null,
     behaviors: visible.map(({ behaviorRef, whereKind }) => ({ behaviorRef, whereKind })),
-    habits: advisorTravelHabits(habits, visible),
+    habits: advisorTravelHabits(habits, visible, settings?.base_location_text ?? null),
     placeLabels: advisorPlaceLabelCounts({ enabled: labelsOn, retention: (PLACE_LABEL_RETENTIONS as readonly string[]).includes(labelSettings?.retention ?? "")
         ? labelSettings!.retention as PlaceLabelRetention : "90_days", behaviors: visible,
       today: Temporal.PlainDate.from(localDate),

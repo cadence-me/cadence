@@ -97,6 +97,20 @@ afterEach(async () => {
     expect(container.querySelector('a[aria-label="Change Where"]')?.getAttribute("href")).toBe(`/behaviors?edit=${id}&field=where`);
   });
 
+  it("shows Home and the trip home together on the expanded Behavior", async () => {
+    const input = props();
+    const section = input.timeline.daySections[0]!;
+    section.occurrences = [{ ...section.occurrences[0]!, whereKind: "home" }];
+    const routed = travelBenchEvidence("occurrence-1", true);
+    const outward = routed.legs[0]!;
+    const travel = { ...routed, legs: [{ ...outward, leg: { ...outward.leg,
+      provenance: { ...outward.leg.provenance, originSource: "device" as const, destinationSource: "saved_base" as const } } }] };
+    await draw(input, { events: [], travel, openBehavior: vi.fn() });
+    await act(() => container.querySelector<HTMLElement>('article[data-occurrence-id="occurrence-1"] summary')!.click());
+    expect(button("Change Where").parentElement?.textContent).toContain("Home");
+    expect(container.querySelector('[aria-label="Travel timing"]')?.textContent).toContain("Head home Nov 1, 1:30 PM");
+  });
+
   it("shows travel timing when a located Behavior expands without Calendar events", async () => {
     const input = props();
     await draw(input, { events: [], travel: travelBenchEvidence("occurrence-1", true) });

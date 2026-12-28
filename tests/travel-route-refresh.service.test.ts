@@ -157,18 +157,9 @@ const located = (scheduledFor = "2026-09-22T10:00:00Z") => {
 };
 
 describe("refreshTravelRoutes", () => {
-  it("never routes to an evening Home sub-behavior even with a fresh device position", async () => {
+  it("routes an evening Home range ending at midnight on initial load and manual refresh", async () => {
     located();
     mocks.source.mockResolvedValue({ ...source, behaviors: [homeBehavior] });
-    occurrencesOn([{ ...occurrence("evening", "behavior-1", "2026-09-22T22:00:00Z"),
-      schedule_kind: "range", schedule_start_time: "18:00:00", schedule_end_time: "00:00:00" }]);
-    const result = await refresh({ ...wholeDay, device, manualRefresh: true });
-    expect(result.evidence).toMatchObject({ legs: [], unknownLegs: [], finalAvailabilityAt: null });
-    expectNoPaidCalls();
-  });
-
-  it("routes an evening range at a saved place ending at midnight on initial load and manual refresh", async () => {
-    located();
     occurrencesOn([{ ...occurrence("evening", "behavior-1", "2026-09-22T22:00:00Z"),
       schedule_kind: "range", schedule_start_time: "18:00:00", schedule_end_time: "00:00:00" }]);
     for (const at of [now, now.add({ minutes: 1 })]) {
@@ -324,8 +315,18 @@ describe("refreshTravelRoutes", () => {
     expect(mocks.events).not.toHaveBeenCalled();
   });
 
+  it("routes a Home Behavior to the saved Home with one shared lookup (Ticket 215)", async () => {
+    located();
+    mocks.source.mockResolvedValue({ ...source, behaviors: [homeBehavior] });
+    const result = await refresh({ ...day, device });
+    if (!result.evidence) throw new Error("Expected travel evidence.");
+    expect(mocks.geocode).toHaveBeenCalledOnce();
+    expect(mocks.geocode.mock.calls[0]![0]).toBe("1 Base St");
+    expect(result.evidence.legs[0]?.leg).toMatchObject({ role: "outbound", destinationCommitmentRef: "occurrence-1" });
+    expect(result.evidence.legs[0]?.leg.provenance.destinationSource).toBe("saved_base");
+  });
+
   it.each([
-    ["Home with a saved Home", { whereKind: "home" as const, baseLocationText: "1 Base St" }],
     ["Anywhere", { whereKind: "anywhere" as const, baseLocationText: "1 Base St" }],
     ["Not set", { whereKind: null, baseLocationText: "1 Base St" }],
     ["Home without a saved Home", { whereKind: "home" as const, baseLocationText: null }],
@@ -982,7 +983,7 @@ describe("trip refresh plan through the service (Ticket 267)", () => {
   });
 
   it("routes no trip home from a stop at Home, and the day is still complete", async () => {
-    const homeStop = () => { located(); mocks.source.mockResolvedValue({ ...source, behaviors: [{ ...homeBehavior, whereKind: "place", locationText: "1 Base St" }] }); cached(["1 Base St"]); };
+    const homeStop = () => { located(); mocks.source.mockResolvedValue({ ...source, behaviors: [homeBehavior] }); cached(["1 Base St"]); };
     homeStop();
     const result = await refresh({ ...wholeDay, device });
     expect(routedLegs()).toBe(1);
