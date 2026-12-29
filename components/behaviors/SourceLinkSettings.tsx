@@ -35,9 +35,7 @@ function useConnectorEntries(
   coordinator: SourceLinkCoordinator,
   connectors: readonly CompletionConnectorDescriptor[],
 ): readonly ConnectorEntry[] {
-  const [entries, setEntries] = useState<readonly ConnectorEntry[]>(() =>
-    connectors.map((connector) => ({ connector, load: { kind: "loading" } })),
-  );
+  const [loaded, setLoaded] = useState<Readonly<{ behaviorId: string; entries: readonly ConnectorEntry[] }> | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -53,13 +51,16 @@ function useConnectorEntries(
           return { connector, load: code === "provider_unavailable" ? { kind: "error" } : { kind: "hidden" } };
         }
       }),
-    ).then((resolved) => {
-      if (active) setEntries(resolved);
+    ).then((entries) => {
+      if (active) setLoaded({ behaviorId, entries });
     });
     return () => { active = false; };
   }, [behaviorId, coordinator, connectors]);
 
-  return entries;
+  if (!loaded || loaded.behaviorId !== behaviorId) {
+    return connectors.map((connector) => ({ connector, load: { kind: "loading" } }));
+  }
+  return loaded.entries;
 }
 
 function ConnectorsSection({ children }: Readonly<{ children: ReactNode }>) {

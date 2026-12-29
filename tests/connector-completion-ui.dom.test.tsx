@@ -120,6 +120,8 @@ describe("Connectors link control (Tickets 317, 444 and 445)", () => {
       coordinator={coordinator(linkState({ mode: "routines", selectorKeys: [LEGS], staleLinkedCount: null, routinesComplete: false }))} />));
     await vi.waitFor(() => expect(container.textContent).toContain("Showing the first 200 routines"));
     expect(container.querySelector("[data-stale-routines]")).toBeNull();
+    expect(container.querySelector("[data-connector-status]")?.textContent).toBe("Legs");
+    expect(container.textContent).not.toContain("saved for a different Hevy account");
   });
 });
 
