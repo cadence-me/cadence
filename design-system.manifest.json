@@ -327,7 +327,7 @@
       "benchAnchor": "design-system#ds-module-source-link-settings",
       "trackUsages": "required",
       "status": "active",
-      "notes": "Ticket 444: Connectors groups Hevy controls in Behavior settings and creation. Routine picker first, Any workout fallback, holder names, stale-routine count and fenced state."
+      "notes": "Tickets 444 and 445: Registry-driven Connectors section with compact collapsible rows (icon, name, status summary) in Behavior settings and creation. Expands to routine picker, Any workout fallback, holder names, stale-routine count and fenced state."
     },
     {
       "id": "module.needs-decision-dialog",

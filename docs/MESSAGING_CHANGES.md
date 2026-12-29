@@ -2869,3 +2869,10 @@ cite has not changed.
 - Surfaces: Behavior settings and creation on web and linked Macs.
 - Change: Connectors groups workout choices under Hevy. The description explains the From Hevy label and manual status precedence.
 - Update needed: none. The Behavior flow reflects the new headings.
+
+## P-115 — Simplified collapsible Behavior Connectors rows
+
+- Source: Ticket 445, December 29, 2026.
+- Surfaces: Behavior settings and creation on web and linked Macs.
+- Change: Each connected completion source under Connectors renders as a compact collapsible row showing icon, name and current status (Off, routine title/count, Any workout, Needs save, or Unavailable) with a shorter one-line description when expanded.
+- Update needed: none. The Behavior flow reflects the simplified rows.

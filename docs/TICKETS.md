@@ -22687,3 +22687,14 @@ Web and linked Macs show Connectors when creating or editing a Behavior.
 Group workout choices and link feedback under Hevy. Keep visibility and saving
 unchanged. Marketing stays unchanged. Future mobile should use the same grouping.
 Messaging impact is in-app copy only (P-114).
+
+## Ticket 445: Simplify Behavior Connectors to registry-driven collapsible rows
+
+Refactor the Behavior Connectors section (`SourceLinkSettings`, `lib/ui/source-links.ts`,
+and the desktop broker) from a Hevy-specific inline form into a general, registry-driven
+list of compact collapsible connector rows (matching Connected sources in Settings).
+Each connected source shows its icon, name and current status while closed, auto-opens
+when it needs attention (fenced or unavailable), and expands to edit and save.
+Web and linked Macs share the component and source-keyed coordinator. Marketing stays
+unchanged. Future mobile should follow the same collapsible connector row pattern.
+Messaging impact is in-app copy only (P-115).

@@ -1,7 +1,7 @@
 import type { ExternalEventSnapshotV1_1 } from "@cadence/core/types/external-event";
 import type { ConnectorConnectionView, ConnectorPreferences, ConnectorRevocationInstruction } from "@/lib/types/connectors";
 import type { ConnectorCalendarEntry, ConnectorDisconnectResult, ConnectorEventRange } from "@/lib/ui/connectors";
-import type { SourceLinkFormState, SourceLinkMode, SourceLinkSaveResult } from "@/lib/ui/source-links";
+import type { RecordedActivitySourceV1_1, SourceLinkFormState, SourceLinkSaveInput, SourceLinkSaveResult } from "@/lib/ui/source-links";
 import type { DesktopCalendarBroker } from "./google-calendar";
 
 // Ticket 238: Outlook and Hevy hosted routes over the existing authenticated
@@ -60,14 +60,14 @@ export class DesktopConnectorBroker {
     return this.transport.request("/api/connectors/completions/reconcile", { method: "POST", body: JSON.stringify({ source }) });
   }
 
-  /** Ticket 330: one Behavior's Hevy link form state; an empty ID is a Behavior being created. */
-  sourceLinkState(behaviorId: string): Promise<SourceLinkFormState> {
-    return this.transport.request(`/api/connectors/links?${new URLSearchParams({ behaviorId, source: "hevy" })}`);
+  /** Tickets 330 and 445: one Behavior's completion connector form state; an empty ID is a Behavior being created. */
+  sourceLinkState(behaviorId: string, source: RecordedActivitySourceV1_1 = "hevy"): Promise<SourceLinkFormState> {
+    return this.transport.request(`/api/connectors/links?${new URLSearchParams({ behaviorId, source })}`);
   }
-  /** Ticket 330: saves one Behavior's Hevy link on the hosted account. */
-  sourceLinkSave(input: Readonly<{ behaviorId: string; mode: SourceLinkMode; selectorKeys: readonly string[] }>): Promise<SourceLinkSaveResult> {
+  /** Tickets 330 and 445: saves one Behavior's completion connector link on the hosted account. */
+  sourceLinkSave(input: SourceLinkSaveInput): Promise<SourceLinkSaveResult> {
     return this.transport.request("/api/connectors/links", { method: "PUT",
-      body: JSON.stringify({ behaviorId: input.behaviorId, source: "hevy", mode: input.mode, selectorKeys: [...input.selectorKeys] }) });
+      body: JSON.stringify({ behaviorId: input.behaviorId, source: input.source, mode: input.mode, selectorKeys: [...input.selectorKeys] }) });
   }
 
   private async disconnect(path: string): Promise<ConnectorDisconnectResult> {
