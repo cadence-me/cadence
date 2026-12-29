@@ -4,7 +4,7 @@
 > implementation. No iOS code, real ticket or ticket number exists. `docs/PRODUCT_SPEC.md`
 > lists the native mobile app under "Out of scope" until the owner activates the track.
 >
-> **Synced through:** `9dba91b9` (`origin/main`, December 26, 2026).
+> **Synced through:** `eff1fac8` (`origin/main`, December 28, 2026).
 >
 > **Not a source of truth.** Product behavior is owned by `docs/UI_SPEC.md`,
 > `docs/USER_FLOWS.md`, `docs/ROUTE_MAP.md`, `interaction-registry.json` and
@@ -197,8 +197,10 @@ Rules for every tier:
 - Collapsed row: scheduled time (or preset label such as Morning), title, and either the
   Completed / Not Completed actions (Unresolved) or the status label (Completed in full
   blue, Not Completed in the red accent). Never "missed" or failure language.
-- Expanded row (tap outside the actions): description, category, schedule, Track Time,
-  Note, change-status option. The open row holds the hover-blue background. No
+- Expanded row (tap outside the actions): description, category, schedule, **Where**
+  with **Change** (opens that Behavior's Where field in the Behavior editor, a
+  sub-behavior's own field included; Ticket 441, `INT-TRAVEL-011`), Track Time, Note,
+  change-status option. The open row holds the hover-blue background. No
   confirmation before a status change.
 - **Needs decision:** a fixed bottom action spanning the safe-area width, showing the
   count of prior unresolved Occurrences in the reserved fixed-action treatment. It opens
@@ -309,10 +311,22 @@ no copy makes it read as a pause. Reference: `components/periods/PeriodControl.t
   for the return); "Leave now", "May arrive late", "Arrive about", "Home about", "Head
   home now" states; place-step sentences whose first words act ("Add a place for
   Dentist"); "Turn on Travel estimates in Settings…" with Not now; tomorrow's first trip
-  once today has none; per-trip **Change for this trip** and remembered places. Only the
+  once today has none; per-trip **Change for this trip** and remembered places. A trip to
+  a Behavior whose Where is Home says **Head home** and the rail shows Home, keeping the
+  scheduled stop, routing and leave time (Ticket 441). Only the
   next trip gets the span without inspection. The leader and label are decorative and not
   accessibility elements; the line is the accessible text, announced only on the changes
   web announces.
+- **Refresh rules** (Ticket 440, shared hook and `travel-refresh-policy.ts`): **Refresh
+  travel** sends `manualRefresh: true` for one whole day and gets fresh routes, even when
+  an automatic check could reuse an estimate (reuse needs the same exact arrival or
+  departure target). A failed manual check keeps the next scheduled check. A tap during
+  tomorrow's lookup waits for its budget result, and a monthly limit on either day pauses
+  both until renewal. Changing tomorrow's first destination withdraws its estimate at
+  once. Losing location permission discards device-origin routes and falls back to saved
+  places. Signed travel times stay in memory; only the display is kept. A Behavior range
+  ending at or before its start (an evening range ending at midnight) ends on the next
+  local date (Ticket 438, shared `departure-stops`).
 - **Calendar context** (Google, Outlook, iCloud; read-only): markers with stems, all-day
   "All day: {title} +N more" with Restore, bottom preview with View details, magenta
   hover span becomes a **tap** span on iPhone. Directions open **Apple Maps**
@@ -380,11 +394,19 @@ no copy makes it read as a pause. Reference: `components/periods/PeriodControl.t
   `POST /api/advisor/brief/alongside` (`INT-BRIEF-011`). The app sends
   `alongside_question_v1`, as web does.
 - Pairing moves ("Do Red light helmet during Reading at 8:00 PM") arrive as ordinary
-  Daily Brief or Chat moves. A coach schedule proposal can pair a guest with its host
-  (Ticket 362, `pairing` on `/api/advisor/coach/schedule-proposal`).
+  Daily Brief or Chat moves. Since D47 (Ticket 442) the brief proposes one only for a
+  live conflict or crowded hour, with the nearest compatible host; shared dates never
+  establish a need or an order. A direct Chat request can still ask for one.
+- A coach schedule proposal can pair a guest with its host (Ticket 362, `pairing` on
+  `/api/advisor/coach/schedule-proposal`). Since D46 and D47 (Tickets 439, 442) it needs
+  accepted Daily Brief pairings of the same items at the same local time on four
+  distinct dates in the 28 ending today, and moves only weekdays with at least three of
+  them (PAIR-01). Same-day completions no longer count. The server rechecks it on
+  display and before applying; the app adds no rule.
 - When the guest's alongside value or either side's Where is Cadence's guess, a pairing
-  line or proposal shows one quiet `alongside.pairing-guess` note ("Alongside is a
-  guess", "Where is a guess" or "Alongside and Where are guesses"), with no action.
+  line or proposal shows one quiet `alongside.pairing-guess` note ("Cadence assumes you
+  can do both activities at once.", "… in the same place." or "… together in the same
+  place."), with no action.
 
 ### 6.10 Advisor banner and panel
 
@@ -408,12 +430,17 @@ no copy makes it read as a pause. Reference: `components/periods/PeriodControl.t
     Unresolved; a step marked in between keeps its time (`docs/DATETIME_STRATEGY.md`,
     "Routine moves", PR #564). The app shows the server's result and adds no rule.
   - **Coach:** daily tips, past tips drilldown, and schedule proposals ("Try for two
-    weeks") that the person confirms. Since `2ed46141` a time proposal can also come
-    from completion times (coach signal `completion_time_shift`, evidence source
-    `completion_time`, rows SIG-21 and PROP-09): confirmed done-at times count fully,
-    unconfirmed taps 60+ minutes early count half, unconfirmed late taps not at all.
-    The server writes the reason line ("You finished it around 7:00 AM on 4 of the last
-    28 days."), so the card needs no client change. D45 aligns the length tip with the
+    weeks") that the person confirms. Since D47 (Tickets 442–443, December 28, 2026) a
+    time proposal comes only from surviving manual moves or the first valid timer start
+    of a completed, unmoved Occurrence; finishes and taps carry no weight (PROP-09). Each
+    changed weekday needs at least three dates and two thirds of its scheduled dates over
+    28 completed days, from one source (PROP-01). Same-day "together" tips are retired
+    (SIG-15). The card shows the proposed time, the supported weekdays, the start date
+    and "currently scheduled at" the old time, and the reason names the source, count
+    and window ("You started the timer around 11:15 AM on 8 of the last 8 scheduled
+    weekend days."). The server rechecks on display and on answer and withholds an
+    unsupported question without counting a decline (`docs/UI_SPEC.md`, "Advisor
+    schedule questions"). Trial, permanent change, decline and undo keep their meaning. D45 aligns the length tip with the
     Timeline duration line (Section 6.4); the Daily Brief model input still carries no
     intended duration.
   - The brief and tips also read day notes and Period labels and dates (D35). Hosted;
