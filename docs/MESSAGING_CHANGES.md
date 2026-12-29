@@ -2862,3 +2862,10 @@ cite has not changed.
 - Surfaces: Timeline and travel guide.
 - Change: Where and Change appear on expanded Behavior rows. Trips to Home Behaviors say Head home and the rail identifies Home.
 - Update needed: none. The travel guide reflects this change.
+
+## P-114 — Behavior connectors
+
+- Source: Ticket 444, December 29, 2026.
+- Surfaces: Behavior settings and creation on web and linked Macs.
+- Change: Connectors groups workout choices under Hevy. The description explains the From Hevy label and manual status precedence.
+- Update needed: none. The Behavior flow reflects the new headings.

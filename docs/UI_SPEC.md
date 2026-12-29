@@ -977,7 +977,7 @@ text for options such as Reminder offset.
 
 Shown only while `CADENCE_CONNECTOR_COMPLETION` is on.
 
-- **Behavior settings (web):** "Complete from Hevy" appears under an active Behavior's
+- **Behavior settings (web):** The Connectors section groups workout choices under Hevy. It appears under an active Behavior's
   settings, beside Note shortcuts, only when Hevy is connected. Off by default. Options in
   order: Off, Chosen routines (routine checkboxes read live from Hevy, titles never
   stored), Any workout. A routine linked to another Behavior is disabled and names it.
@@ -988,8 +988,8 @@ Shown only while `CADENCE_CONNECTOR_COMPLETION` is on.
   Hevy." Past 200 routines it says "Showing the first 200 routines from Hevy." A link
   saved for another Hevy account says to save it again. Save Hevy link saves only the
   link. A linked Mac shows the same control (Ticket 330); a Mac in local mode does not.
-- **Behavior creation (web, Ticket 329):** Create behavior shows the same Complete from
-  Hevy choices after reminders, under the same conditions, with "Saved when you create the
+- **Behavior creation (web, Ticket 329):** Create behavior shows the same Connectors section with Hevy
+  choices after reminders, under the same conditions, with "Saved when you create the
   Behavior." and no separate save button. Save behavior creates the Behavior, then saves the
   link. The confirmation says "Behavior created and linked to Hevy."; a refused or failed
   link keeps the Behavior and says to set the link in its settings. A linked Mac shows it

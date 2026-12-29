@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useState, useTransition } from "react";
+import { useEffect, useId, useState, useTransition, type ReactNode } from "react";
 
 import type { SourceLinkFormState, SourceLinkMode, SourceLinkSaveResult } from "@/lib/services/source-links.service";
 import { webSourceLinkCoordinator, type SourceLinkCoordinator } from "@/lib/ui/source-links";
@@ -41,6 +41,35 @@ function useSourceLinkState(behaviorId: string, coordinator: SourceLinkCoordinat
   return { load, mode, setMode, keys, toggle };
 }
 
+function ConnectorsSection({ children }: Readonly<{ children: ReactNode }>) {
+  const heading = useId();
+  return (
+    <section className="border-t border-line pt-4" aria-labelledby={heading}>
+      <h3 id={heading} className="text-lg leading-tight">Connectors</h3>
+      {children}
+    </section>
+  );
+}
+
+function HevyConnector({ children, creating = false, pending }: Readonly<{
+  children: ReactNode;
+  creating?: boolean;
+  pending?: boolean;
+}>) {
+  const heading = useId();
+  return (
+    <div className="mt-4" role="group" aria-labelledby={heading} aria-busy={pending}
+      data-source-link={creating ? undefined : "hevy"} data-source-link-create={creating ? "hevy" : undefined}>
+      <h4 id={heading} className="text-sm font-bold">Hevy</h4>
+      <p className="mt-1 max-w-2xl text-sm leading-6 text-muted-readable">
+        A matching workout marks this Behavior Completed on the workout&apos;s day. Cadence labels it
+        &ldquo;From Hevy&rdquo; and keeps any status you set.{creating ? " Saved when you create the Behavior." : null}
+      </p>
+      {children}
+    </div>
+  );
+}
+
 export function SourceLinkSettings({
   behaviorId,
   coordinator = webSourceLinkCoordinator,
@@ -52,10 +81,9 @@ export function SourceLinkSettings({
 
   if (load.kind === "hidden" || load.kind === "loading") return null;
   if (load.kind === "error") {
-    return <section className="border-t border-line pt-4" aria-labelledby={`${id}-heading`}>
-      <h3 id={`${id}-heading`} className="text-lg leading-tight">Complete from Hevy</h3>
+    return <ConnectorsSection>
       <p role="status" className="mt-2 text-sm leading-6">Hevy link settings are unavailable. Tracking is unaffected. Refresh to try again.</p>
-    </section>;
+    </ConnectorsSection>;
   }
 
   const state = load.state;
@@ -74,24 +102,21 @@ export function SourceLinkSettings({
   }
 
   return (
-    <section className="border-t border-line pt-4" aria-labelledby={`${id}-heading`} aria-busy={pending} data-source-link="hevy">
-      <h3 id={`${id}-heading`} className="text-lg leading-tight">Complete from Hevy</h3>
-      <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-readable">
-        A matching workout marks this Behavior Completed on the workout&apos;s day. It never changes a status you set, and each
-        completion is labeled &ldquo;From Hevy&rdquo;.
-      </p>
-      {state.fenced ? <p className="mt-2 max-w-2xl text-sm leading-6" role="status">
-        This link was saved for a different Hevy account. Save it again to use the connected account.
-      </p> : null}
-      <SourceLinkFields id={id} state={state} mode={mode} keys={keys} pending={pending} onMode={setMode} onToggle={toggle} />
-      <div className="mt-3 flex flex-col gap-2 text-sm sm:flex-row sm:items-center sm:gap-5">
-        <button type="button" onClick={save} disabled={!canSave}
-          className="product-action product-action-secondary min-h-11 justify-self-start px-3 py-2 text-sm font-bold">
-          {pending ? "Saving Hevy link…" : "Save Hevy link"}
-        </button>
-        <p role={message?.tone === "alert" ? "alert" : "status"} className="leading-6">{message?.text ?? ""}</p>
-      </div>
-    </section>
+    <ConnectorsSection>
+      <HevyConnector pending={pending}>
+        {state.fenced ? <p className="mt-2 max-w-2xl text-sm leading-6" role="status">
+          This link was saved for a different Hevy account. Save it again to use the connected account.
+        </p> : null}
+        <SourceLinkFields id={id} state={state} mode={mode} keys={keys} pending={pending} onMode={setMode} onToggle={toggle} />
+        <div className="mt-3 flex flex-col gap-2 text-sm sm:flex-row sm:items-center sm:gap-5">
+          <button type="button" onClick={save} disabled={!canSave}
+            className="product-action product-action-secondary min-h-11 justify-self-start px-3 py-2 text-sm font-bold">
+            {pending ? "Saving Hevy link…" : "Save Hevy link"}
+          </button>
+          <p role={message?.tone === "alert" ? "alert" : "status"} className="leading-6">{message?.text ?? ""}</p>
+        </div>
+      </HevyConnector>
+    </ConnectorsSection>
   );
 }
 
@@ -168,14 +193,11 @@ export function SourceLinkCreateChoice({
   useEffect(() => { onChange({ mode, selectorKeys: mode === "routines" ? keys : [] }); }, [mode, keys, onChange]);
   if (load.kind !== "ready") return null;
   return (
-    <section className="border-t border-line pt-4" aria-labelledby={`${id}-heading`} data-source-link-create="hevy">
-      <h3 id={`${id}-heading`} className="text-lg leading-tight">Complete from Hevy</h3>
-      <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-readable">
-        A matching workout marks this Behavior Completed on the workout&apos;s day. It never changes a status you set, and each
-        completion is labeled &ldquo;From Hevy&rdquo;. Saved when you create the Behavior.
-      </p>
-      <SourceLinkFields id={id} state={load.state} mode={mode} keys={keys} pending={false} onMode={setMode} onToggle={toggle} />
-    </section>
+    <ConnectorsSection>
+      <HevyConnector creating>
+        <SourceLinkFields id={id} state={load.state} mode={mode} keys={keys} pending={false} onMode={setMode} onToggle={toggle} />
+      </HevyConnector>
+    </ConnectorsSection>
   );
 }
 
