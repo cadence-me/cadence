@@ -106,6 +106,11 @@ Check the cited entry before acting on a row.
 
 ## Recent entries
 
+## Ticket 444: Behavior connectors — December 29, 2026
+
+Complete. Web and linked Macs group Hevy under Connectors in Behavior settings and creation.
+All 45 focused tests and `npm run verify` passed.
+
 ## Ticket 443: Advisor validation and retries — December 28, 2026
 
 Complete in source. Rechecked the effective weekday set and schedule, preserved

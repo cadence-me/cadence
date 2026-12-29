@@ -17389,11 +17389,11 @@
       "triggers": [
         {
           "kind": "activate",
-          "control": "Complete from Hevy: Off, Chosen routines, Any workout, then Save Hevy link"
+          "control": "Connectors → Hevy: Off, Chosen routines, Any workout, then Save Hevy link"
         },
         {
           "kind": "activate",
-          "control": "Complete from Hevy in Create behavior: Off, Chosen routines or Any workout, saved by Save behavior"
+          "control": "Connectors → Hevy in Create behavior: Off, Chosen routines or Any workout, saved by Save behavior"
         }
       ],
       "availability": "Web, and Cadence for Mac while linked to an account (Ticket 330), on an active Behavior's settings and in Create behavior (Ticket 329), only while CADENCE_CONNECTOR_COMPLETION is on and Hevy is connected. Off by default.",

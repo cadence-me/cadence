@@ -22680,3 +22680,10 @@ After Ticket 442, compare the effective schedule on display and acceptance.
 A transient time-offer failure with no deliverable tips leaves the visit retryable.
 Web and Mac share proposal validation. Marketing unchanged. Future mobile follows
 the same validation. Messaging impact is limited to when existing questions appear.
+
+## Ticket 444: Group Behavior completion settings under Connectors
+
+Web and linked Macs show Connectors when creating or editing a Behavior.
+Group workout choices and link feedback under Hevy. Keep visibility and saving
+unchanged. Marketing stays unchanged. Future mobile should use the same grouping.
+Messaging impact is in-app copy only (P-114).

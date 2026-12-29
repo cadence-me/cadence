@@ -666,7 +666,7 @@ V1 does not need a test notification button.
 ## Link a Behavior to Hevy (Tickets 317–319, D28)
 
 1. With Hevy connected in Settings, open a Behavior's settings on /behaviors.
-2. Under "Complete from Hevy", choose Chosen routines and tick routines, or choose Any
+2. Under Connectors → Hevy, choose Chosen routines and tick routines, or choose Any
    workout. Select Save Hevy link.
 3. Cadence checks Hevy when the Timeline or the Mac refreshes Hevy, and in the
    background (Ticket 321). A matching workout of at least 5 minutes marks that day's

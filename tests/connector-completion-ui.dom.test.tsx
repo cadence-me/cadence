@@ -60,10 +60,19 @@ describe("Complete from Hevy link control (Ticket 317)", () => {
     }
   });
 
+  it("keeps the Connectors heading when Hevy cannot load", async () => {
+    const control = { ...coordinator(linkState()), getState: vi.fn().mockRejectedValue({ code: "provider_unavailable" }) };
+    await act(() => root.render(<SourceLinkSettings behaviorId={BEHAVIOR} coordinator={control} />));
+    await vi.waitFor(() => expect(container.querySelector('[role="status"]')?.textContent).toContain("Hevy link settings are unavailable"));
+    expect(container.querySelector("section > h3")?.textContent).toBe("Connectors");
+    expect(container.querySelector("fieldset")).toBeNull();
+  });
+
   it("leads with routines, is off by default, and saves the chosen routine", async () => {
     const control = coordinator(linkState());
     await act(() => root.render(<SourceLinkSettings behaviorId={BEHAVIOR} coordinator={control} />));
-    await vi.waitFor(() => expect(container.textContent).toContain("Complete from Hevy"));
+    await vi.waitFor(() => expect(container.querySelector("section > h3")?.textContent).toBe("Connectors"));
+    expect(container.querySelector('[data-source-link="hevy"] > h4')?.textContent).toBe("Hevy");
     const labels = [...container.querySelectorAll("fieldset > label")].map((node) => node.textContent?.trim().split(" ·")[0]);
     expect(labels).toEqual(["Off", "Chosen routines", "Any workout"]);
     expect(radio("Off").checked).toBe(true);
@@ -111,6 +120,8 @@ describe("Complete from Hevy at creation (Ticket 329)", () => {
     const choices: SourceLinkChoice[] = [];
     await act(() => root.render(<SourceLinkCreateChoice coordinator={coord} onChange={(choice) => choices.push(choice)} />));
     await vi.waitFor(() => expect(container.querySelector("[data-source-link-create]")).not.toBeNull());
+    expect(container.querySelector("section > h3")?.textContent).toBe("Connectors");
+    expect(container.querySelector("[data-source-link-create] > h4")?.textContent).toBe("Hevy");
     expect(coord.getState).toHaveBeenCalledWith("");
     expect(container.textContent).toContain("Saved when you create the Behavior.");
     expect(container.querySelector("button")).toBeNull();
