@@ -4,7 +4,7 @@
 > implementation. No iOS code, real ticket or ticket number exists. Mobile work stays out
 > of scope in `docs/PRODUCT_SPEC.md` until the owner activates the track.
 >
-> **Synced through:** `9dba91b9` (`origin/main`, December 26, 2026).
+> **Synced through:** `eff1fac8` (`origin/main`, December 28, 2026).
 >
 > **Scope of this file:** surfaces that exist only on iPhone. Everything that mirrors web
 > lives in `01-port-map.md`. Product choices here were made by the owner on November 25,
@@ -41,9 +41,8 @@
 7. **No follow-up line off the Timeline.** A Completed mark from a Live Activity,
    widget, Control, notification, Siri, Shortcut or the watch never shows the Timeline's
    mark-details line (`ios-plan/01-port-map.md`, Section 6.2). Its tap time stays
-   unconfirmed. Coach time proposals count an unconfirmed tap 60+ minutes early at half
-   weight and a late one not at all (PROP-09), as they do for web taps that skip the
-   line. Upcoming cards start 15–30 minutes before the set time, so a card tap is never
+   unconfirmed. Since D47 coach time proposals give taps and finishes no weight
+   (PROP-09), so a mark from these surfaces never moves a set time, as on web. Upcoming cards start 15–30 minutes before the set time, so a card tap is never
    "early". Section 5a covers asking on the card after v1.0.
 
 ---
@@ -368,7 +367,8 @@ Mirrors the Mac rules (`docs/DESKTOP_BUILD.md`; `docs/NOTIFICATION_SPEC.md`):
   update only if leave time moves 10 minutes or more earlier. Leave reminders sit outside
   the Behavior reminder coverage count.
 - Travel estimates without location permission keep working from Home or the previous
-  stop, as on web.
+  stop, as on web. When permission is withdrawn in iOS Settings, the app discards
+  device-origin routes and returns to saved places (Ticket 440), as web and Mac do.
 
 ---
 
