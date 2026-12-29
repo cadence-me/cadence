@@ -394,9 +394,9 @@ describe("desktop source link coordinator", () => {
     const request = vi.fn(async (path: string, init?: RequestInit) => path.startsWith("/api/connectors/links?") ? hevyState
       : { saved: true, mode: JSON.parse(String(init?.body)).mode });
     const broker = new DesktopConnectorBroker({ request } as never);
-    await broker.sourceLinkState("");
+    await broker.sourceLinkState("", "hevy");
     expect(request).toHaveBeenLastCalledWith("/api/connectors/links?behaviorId=&source=hevy");
-    await broker.sourceLinkSave({ behaviorId: BEHAVIOR, mode: "routines", selectorKeys: [LEGS] });
+    await broker.sourceLinkSave({ behaviorId: BEHAVIOR, source: "hevy", mode: "routines", selectorKeys: [LEGS] });
     expect(request).toHaveBeenLastCalledWith("/api/connectors/links", { method: "PUT",
       body: JSON.stringify({ behaviorId: BEHAVIOR, source: "hevy", mode: "routines", selectorKeys: [LEGS] }) });
   });
@@ -408,7 +408,7 @@ describe("desktop source link coordinator", () => {
       sourceLinkState: async () => hevyState,
       sourceLinkSave: async () => { order.push("save"); return { saved: true, mode: "any" }; },
     }, sync);
-    await expect(coordinator.save({ behaviorId: BEHAVIOR, mode: "any", selectorKeys: [] })).resolves.toEqual({ saved: true, mode: "any" });
+    await expect(coordinator.save({ behaviorId: BEHAVIOR, source: "hevy", mode: "any", selectorKeys: [] })).resolves.toEqual({ saved: true, mode: "any" });
     await vi.waitFor(() => expect(order).toEqual(["sync", "save", "sync"]));
   });
 
@@ -418,17 +418,17 @@ describe("desktop source link coordinator", () => {
       sourceLinkState: async () => hevyState,
       sourceLinkSave: async () => ({ saved: false, reason: "any_link_exists", holder: null }),
     }, sync);
-    await expect(coordinator.save({ behaviorId: BEHAVIOR, mode: "any", selectorKeys: [] })).resolves.toMatchObject({ saved: false });
+    await expect(coordinator.save({ behaviorId: BEHAVIOR, source: "hevy", mode: "any", selectorKeys: [] })).resolves.toMatchObject({ saved: false });
     expect(sync).toHaveBeenCalledTimes(1);
   });
 });
 
 describe("desktop Behaviors screen source links", () => {
-  it("offers Complete from Hevy in Create behavior only while linked", async () => {
+  it("offers Connectors in Create behavior only while linked", async () => {
     const coordinator = { getState: vi.fn(async () => hevyState), save: vi.fn() } as unknown as SourceLinkCoordinator;
     await render(behaviorScreen(coordinator).node);
     await vi.waitFor(() => expect(container.querySelector("[data-source-link-create]")).not.toBeNull());
-    expect(coordinator.getState).toHaveBeenCalledWith("");
+    expect(coordinator.getState).toHaveBeenCalledWith("", "hevy");
     await render(behaviorScreen(null).node);
     await act(async () => undefined);
     expect(container.querySelector("[data-source-link-create]")).toBeNull();

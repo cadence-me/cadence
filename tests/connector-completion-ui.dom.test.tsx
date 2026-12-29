@@ -51,7 +51,7 @@ function radio(label: string): HTMLInputElement {
   return found.querySelector("input")!;
 }
 
-describe("Complete from Hevy link control (Ticket 317)", () => {
+describe("Connectors link control (Tickets 317, 444 and 445)", () => {
   it("stays hidden while unavailable or not connected", async () => {
     for (const state of [linkState({ available: false }), linkState({ connected: false })]) {
       await act(() => root.render(<SourceLinkSettings behaviorId={BEHAVIOR} coordinator={coordinator(state)} />));
@@ -60,19 +60,25 @@ describe("Complete from Hevy link control (Ticket 317)", () => {
     }
   });
 
-  it("keeps the Connectors heading when Hevy cannot load", async () => {
+  it("keeps the Connectors heading and opens the unavailable row when a connector cannot load", async () => {
     const control = { ...coordinator(linkState()), getState: vi.fn().mockRejectedValue({ code: "provider_unavailable" }) };
     await act(() => root.render(<SourceLinkSettings behaviorId={BEHAVIOR} coordinator={control} />));
     await vi.waitFor(() => expect(container.querySelector('[role="status"]')?.textContent).toContain("Hevy link settings are unavailable"));
     expect(container.querySelector("section > h3")?.textContent).toBe("Connectors");
+    expect(container.querySelector('[data-connector-row="hevy"]')?.hasAttribute("open")).toBe(true);
+    expect(container.querySelector("[data-connector-status]")?.textContent).toBe("Unavailable");
     expect(container.querySelector("fieldset")).toBeNull();
   });
 
-  it("leads with routines, is off by default, and saves the chosen routine", async () => {
+  it("renders a collapsed connector row with status summary, expands to edit, and saves with source", async () => {
     const control = coordinator(linkState());
     await act(() => root.render(<SourceLinkSettings behaviorId={BEHAVIOR} coordinator={control} />));
     await vi.waitFor(() => expect(container.querySelector("section > h3")?.textContent).toBe("Connectors"));
-    expect(container.querySelector('[data-source-link="hevy"] > h4')?.textContent).toBe("Hevy");
+    expect(control.getState).toHaveBeenCalledWith(BEHAVIOR, "hevy");
+    const row = container.querySelector<HTMLDetailsElement>('[data-connector-row="hevy"]')!;
+    expect(row.open).toBe(false);
+    expect(row.querySelector("summary h4")?.textContent).toBe("Hevy");
+    expect(row.querySelector("[data-connector-status]")?.textContent).toBe("Off");
     const labels = [...container.querySelectorAll("fieldset > label")].map((node) => node.textContent?.trim().split(" ·")[0]);
     expect(labels).toEqual(["Off", "Chosen routines", "Any workout"]);
     expect(radio("Off").checked).toBe(true);
@@ -81,8 +87,9 @@ describe("Complete from Hevy link control (Ticket 317)", () => {
     const push = [...container.querySelectorAll<HTMLInputElement>("[data-source-link-routines] input")][1];
     expect(push.disabled).toBe(true);
     await act(() => radio("Legs").click());
+    expect(row.querySelector("[data-connector-status]")?.textContent).toBe("Legs");
     await act(async () => { [...container.querySelectorAll("button")].find((node) => node.textContent === "Save Hevy link")!.click(); });
-    expect(control.save).toHaveBeenCalledWith({ behaviorId: BEHAVIOR, mode: "routines", selectorKeys: [LEGS] });
+    expect(control.save).toHaveBeenCalledWith({ behaviorId: BEHAVIOR, source: "hevy", mode: "routines", selectorKeys: [LEGS] });
     await vi.waitFor(() => expect(container.textContent).toContain("Hevy link saved."));
   });
 
@@ -102,35 +109,44 @@ describe("Complete from Hevy link control (Ticket 317)", () => {
     await vi.waitFor(() => expect(container.querySelector('[role="alert"]')?.textContent).toContain("already linked to Chest day"));
   });
 
-  it("counts stale routines only when the list is complete, and shows the fenced state", async () => {
+  it("counts stale routines only when the list is complete, and auto-opens the fenced state", async () => {
     await act(() => root.render(<SourceLinkSettings behaviorId={BEHAVIOR}
       coordinator={coordinator(linkState({ mode: "routines", selectorKeys: [LEGS, "c".repeat(64)], staleLinkedCount: 1, fenced: true }))} />));
     await vi.waitFor(() => expect(container.querySelector("[data-stale-routines]")?.textContent).toBe("1 linked routine is no longer in Hevy."));
+    expect(container.querySelector<HTMLDetailsElement>('[data-connector-row="hevy"]')?.open).toBe(true);
+    expect(container.querySelector("[data-connector-status]")?.textContent).toBe("Needs save");
     expect(container.textContent).toContain("saved for a different Hevy account");
     await act(() => root.render(<SourceLinkSettings behaviorId={`${BEHAVIOR.slice(0, -1)}2`}
       coordinator={coordinator(linkState({ mode: "routines", selectorKeys: [LEGS], staleLinkedCount: null, routinesComplete: false }))} />));
     await vi.waitFor(() => expect(container.textContent).toContain("Showing the first 200 routines"));
     expect(container.querySelector("[data-stale-routines]")).toBeNull();
+    expect(container.querySelector("[data-connector-status]")?.textContent).toBe("Legs");
+    expect(container.textContent).not.toContain("saved for a different Hevy account");
   });
 });
 
-describe("Complete from Hevy at creation (Ticket 329)", () => {
-  it("loads the state for a new Behavior and reports the choice without saving", async () => {
+describe("Connectors at creation (Tickets 329 and 445)", () => {
+  it("loads the state for a new Behavior and reports choices without saving", async () => {
     const coord = coordinator(linkState());
-    const choices: SourceLinkChoice[] = [];
-    await act(() => root.render(<SourceLinkCreateChoice coordinator={coord} onChange={(choice) => choices.push(choice)} />));
+    const choices: (readonly SourceLinkChoice[])[] = [];
+    await act(() => root.render(<SourceLinkCreateChoice coordinator={coord} onChange={(next) => choices.push(next)} />));
     await vi.waitFor(() => expect(container.querySelector("[data-source-link-create]")).not.toBeNull());
     expect(container.querySelector("section > h3")?.textContent).toBe("Connectors");
-    expect(container.querySelector("[data-source-link-create] > h4")?.textContent).toBe("Hevy");
-    expect(coord.getState).toHaveBeenCalledWith("");
+    const row = container.querySelector<HTMLDetailsElement>('[data-connector-row="hevy"]')!;
+    expect(row.open).toBe(false);
+    expect(row.querySelector("summary h4")?.textContent).toBe("Hevy");
+    expect(row.querySelector("[data-connector-status]")?.textContent).toBe("Off");
+    expect(coord.getState).toHaveBeenCalledWith("", "hevy");
     expect(container.textContent).toContain("Saved when you create the Behavior.");
     expect(container.querySelector("button")).toBeNull();
     await act(async () => { radio("Chosen routines").click(); });
     const legs = [...container.querySelectorAll("label")].find((node) => node.textContent?.includes("Legs"))!.querySelector("input")!;
     await act(async () => { legs.click(); });
-    expect(choices.at(-1)).toEqual({ mode: "routines", selectorKeys: [LEGS] });
+    expect(choices.at(-1)).toEqual([{ source: "hevy", mode: "routines", selectorKeys: [LEGS] }]);
+    expect(row.querySelector("[data-connector-status]")?.textContent).toBe("Legs");
     await act(async () => { radio("Any workout").click(); });
-    expect(choices.at(-1)).toEqual({ mode: "any", selectorKeys: [] });
+    expect(choices.at(-1)).toEqual([{ source: "hevy", mode: "any", selectorKeys: [] }]);
+    expect(row.querySelector("[data-connector-status]")?.textContent).toBe("Any workout");
     expect(coord.save).not.toHaveBeenCalled();
   });
 

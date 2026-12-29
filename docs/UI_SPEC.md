@@ -977,23 +977,30 @@ text for options such as Reminder offset.
 
 Shown only while `CADENCE_CONNECTOR_COMPLETION` is on.
 
-- **Behavior settings (web):** The Connectors section groups workout choices under Hevy. It appears under an active Behavior's
-  settings, beside Note shortcuts, only when Hevy is connected. Off by default. Options in
-  order: Off, Chosen routines (routine checkboxes read live from Hevy, titles never
-  stored), Any workout. A routine linked to another Behavior is disabled and names it.
-  Any workout is disabled while another Behavior holds it, with "One Behavior can use any
-  workout." With routines chosen and another Behavior on any workout, the section says a
-  workout from these routines also counts for that Behavior. When Hevy's list was read
-  completely and a linked routine is missing, it says "1 linked routine is no longer in
-  Hevy." Past 200 routines it says "Showing the first 200 routines from Hevy." A link
-  saved for another Hevy account says to save it again. Save Hevy link saves only the
-  link. A linked Mac shows the same control (Ticket 330); a Mac in local mode does not.
-- **Behavior creation (web, Ticket 329):** Create behavior shows the same Connectors section with Hevy
-  choices after reminders, under the same conditions, with "Saved when you create the
-  Behavior." and no separate save button. Save behavior creates the Behavior, then saves the
-  link. The confirmation says "Behavior created and linked to Hevy."; a refused or failed
-  link keeps the Behavior and says to set the link in its settings. A linked Mac shows it
-  too (Ticket 330): it syncs first, so a Behavior created on the Mac exists on the account.
+- **Behavior settings (web):** The Connectors section lists each connected completion
+  source (starting with Hevy) as a compact collapsible row showing its provider icon,
+  name and current status (Off, the linked routine title or count, Any workout, Needs
+  save, or Unavailable), matching Connected sources in Settings. Rows start closed unless
+  they need attention (fenced or unavailable) and expand to configure and save the link.
+  It appears under an active Behavior's settings, beside Note shortcuts, only when at
+  least one completion connector is connected. Off by default. Options in order: Off,
+  Chosen routines (routine checkboxes read live from Hevy, titles never stored), Any
+  workout. A routine linked to another Behavior is disabled and names it. Any workout is
+  disabled while another Behavior holds it, with "One Behavior can use any workout." With
+  routines chosen and another Behavior on any workout, the section says a workout from
+  these routines also counts for that Behavior. When Hevy's list was read completely and a
+  linked routine is missing, it says "1 linked routine is no longer in Hevy." Past 200
+  routines it says "Showing the first 200 routines from Hevy." A link saved for another
+  Hevy account auto-opens and says to save it again. Save Hevy link saves only that
+  connector's link. A linked Mac shows the same control (Ticket 330); a Mac in local mode
+  does not.
+- **Behavior creation (web, Tickets 329 and 445):** Create behavior shows the same
+  Connectors section with compact collapsible rows after reminders, under the same
+  conditions, with "Saved when you create the Behavior." and no separate save button.
+  Save behavior creates the Behavior, then saves each enabled connector link. The
+  confirmation says "Behavior created and linked to Hevy."; a refused or failed link keeps
+  the Behavior and says to set the link in its settings. A linked Mac shows it too
+  (Ticket 330): it syncs first, so a Behavior created on the Mac exists on the account.
 - **Timeline rows (web and Mac):** a Completed row whose latest status event is the
   connector's shows a muted line under the title: "From Hevy", or "From Hevy · 2
   workouts". Expanded, any row with attached workouts lists each workout's start and end

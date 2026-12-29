@@ -646,6 +646,7 @@
 
     "components/behaviors/SharedTimeChoices.tsx input[onChange]",
 
+    "components/behaviors/SourceLinkSettings.tsx ConnectorCreateRow[onChange]",
     "components/behaviors/SourceLinkSettings.tsx SourceLinkFields[onToggle]",
     "components/behaviors/SourceLinkSettings.tsx SourceLinkFields[onToggle]",
     "components/behaviors/SourceLinkSettings.tsx button[onClick]",
@@ -653,6 +654,7 @@
     "components/behaviors/SourceLinkSettings.tsx input[onChange]",
     "components/behaviors/SourceLinkSettings.tsx input[onChange]",
     "components/behaviors/SourceLinkSettings.tsx input[onChange]",
+    "components/behaviors/SourceLinkSettings.tsx summary",
 
     "components/behaviors/SubBehaviorEditor.tsx ScheduleEditor[onChange]",
     "components/behaviors/SubBehaviorEditor.tsx SharedTimeChoices[onChange]",

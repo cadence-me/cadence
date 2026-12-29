@@ -4,7 +4,7 @@ import { useCallback, useRef, useState } from "react";
 
 import { BehaviorForm } from "@/components/behaviors/BehaviorForm";
 import type { AlongsideFormView } from "@cadence/core/resolvers/alongside.resolver";
-import { createLinkMessage, SourceLinkCreateChoice, type SourceLinkChoice } from "@/components/behaviors/SourceLinkSettings";
+import { createLinksMessage, SourceLinkCreateChoice, type SourceLinkChoice } from "@/components/behaviors/SourceLinkSettings";
 import { webSourceLinkCoordinator, type SourceLinkCoordinator } from "@/lib/ui/source-links";
 import { dispatchBehaviorCreated } from "@/components/behaviors/behavior-events";
 import type { ParentOption } from "@/components/behaviors/behavior-list-state";
@@ -57,25 +57,37 @@ export function BehaviorCreateSection({
   const [successMessage, setSuccessMessage] = useState("");
   const [formKey, setFormKey] = useState(0);
 
-  const linkChoice = useRef<SourceLinkChoice>({ mode: "off", selectorKeys: [] });
-  const handleLinkChoice = useCallback((choice: SourceLinkChoice) => { linkChoice.current = choice; }, []);
+  const linkChoices = useRef<readonly SourceLinkChoice[]>([]);
+  const handleLinkChoice = useCallback((choices: readonly SourceLinkChoice[]) => { linkChoices.current = choices; }, []);
 
   const handleSuccess = useCallback((state: BehaviorActionState) => {
     setSuccessMessage(state.message);
-    const choice = linkChoice.current;
+    const activeChoices = linkChoices.current.filter((choice) => choice.mode !== "off");
 
     if (state.behavior) {
       dispatchBehaviorCreated(state.behavior);
-      // Ticket 329: the link is its own hosted record, saved once the Behavior exists.
-      if (choice.mode !== "off" && linkCoordinator) {
+      // Tickets 329 and 445: connector links are hosted records saved once the Behavior exists.
+      if (activeChoices.length > 0 && linkCoordinator) {
         const behaviorId = state.behavior.id;
-        void linkCoordinator.save({ behaviorId, mode: choice.mode, selectorKeys: choice.selectorKeys })
-          .then((result) => setSuccessMessage(createLinkMessage(result)))
-          .catch(() => setSuccessMessage(createLinkMessage(null)));
+        void Promise.all(
+          activeChoices.map(async (choice) => {
+            try {
+              const result = await linkCoordinator.save({
+                behaviorId,
+                source: choice.source,
+                mode: choice.mode,
+                selectorKeys: choice.selectorKeys,
+              });
+              return { source: choice.source, result };
+            } catch {
+              return { source: choice.source, result: null };
+            }
+          }),
+        ).then((outcomes) => setSuccessMessage(createLinksMessage(outcomes)));
       }
     }
 
-    linkChoice.current = { mode: "off", selectorKeys: [] };
+    linkChoices.current = [];
     setIsOpen(false);
     setFormKey((key) => key + 1);
   }, [linkCoordinator]);

@@ -106,6 +106,11 @@ Check the cited entry before acting on a row.
 
 ## Recent entries
 
+## Ticket 445: Simplified Behavior Connectors — December 29, 2026
+
+Complete. Refactored Behavior Connectors into registry-driven collapsible rows with a
+source-keyed coordinator on web and linked Macs. All focused tests, builds and checks passed.
+
 ## Ticket 444: Behavior connectors — December 29, 2026
 
 Complete. Web and linked Macs group Hevy under Connectors in Behavior settings and creation.

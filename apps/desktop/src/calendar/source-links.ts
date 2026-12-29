@@ -10,7 +10,7 @@ type Sync = () => Promise<unknown>;
 
 export function desktopSourceLinkCoordinator(broker: Pick<DesktopConnectorBroker, "sourceLinkState" | "sourceLinkSave">, sync: Sync): SourceLinkCoordinator {
   return {
-    getState: (behaviorId) => broker.sourceLinkState(behaviorId),
+    getState: (behaviorId, source) => broker.sourceLinkState(behaviorId, source),
     async save(input) {
       await sync().catch(() => undefined);
       const result = await broker.sourceLinkSave(input);

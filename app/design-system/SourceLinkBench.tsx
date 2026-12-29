@@ -3,10 +3,10 @@
 import { SourceLinkCreateChoice, SourceLinkSettings } from "@/components/behaviors/SourceLinkSettings";
 import type { SourceLinkCoordinator } from "@/lib/ui/source-links";
 
-// Ticket 317 bench fixture: synthetic routines only; no network call.
+// Tickets 317 and 445 bench fixture: synthetic routines only; no network call.
 const coordinator: SourceLinkCoordinator = {
-  getState: async () => ({
-    source: "hevy", available: true, connected: true, mode: "routines", selectorKeys: ["a".repeat(64)], fenced: false,
+  getState: async (_behaviorId, source) => ({
+    source, available: true, connected: true, mode: "routines", selectorKeys: ["a".repeat(64)], fenced: false,
     routines: [
       { key: "a".repeat(64), title: "Legs", holder: null },
       { key: "b".repeat(64), title: "Push", holder: { behaviorId: "bench-other", title: "Chest day" } },
@@ -18,7 +18,7 @@ const coordinator: SourceLinkCoordinator = {
 
 // Ticket 329: a Behavior being created has no link of its own.
 const createCoordinator: SourceLinkCoordinator = {
-  getState: async (behaviorId) => ({ ...(await coordinator.getState(behaviorId)), mode: "off", selectorKeys: [], staleLinkedCount: null }),
+  getState: async (behaviorId, source) => ({ ...(await coordinator.getState(behaviorId, source)), mode: "off", selectorKeys: [], staleLinkedCount: null }),
   save: coordinator.save,
 };
 
