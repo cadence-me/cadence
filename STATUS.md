@@ -108,16 +108,19 @@ Check the cited entry before acting on a row.
 
 ## Ticket 447: Unmark source — December 31, 2026
 
-In review; blocked on the hosted push. The web's Timeline and Behaviors status actions
-name their control, and a change to Unresolved stores `unmark:timeline_row` or
-`unmark:behavior_review` in the status event's `reason_code`. Migration
-`20261231120000_unmark_source_reason_code.sql` is additive (a thirteen-argument
-signature of `apply_occurrence_status_transition`; the twelve-argument one unchanged)
-and is **not pushed to the hosted database**: hosted equals git through `20261221160300`.
-Push it before the pull request merges, or Unmark and Clear decision fail on the web
-until it lands. Local stack: migration applied, SQL fixture and the database-backed
-integration test passed; `npm run verify` passed. Mac, MCP and chat unmarks are
-unchanged (null reason).
+Complete on web. The Timeline and Behaviors status actions name their control, and a
+change to Unresolved stores `unmark:timeline_row` or `unmark:behavior_review` in the
+status event's `reason_code`. Mac, MCP and chat unmarks are unchanged (null reason).
+
+Hosted push, December 31, 2026, with the owner's yes in the session: migration
+`20261231120000_unmark_source_reason_code.sql` (additive: a thirteen-argument signature
+of `apply_occurrence_status_transition`; the twelve-argument one keeps its behavior).
+Before: `migration list` showed hosted equal to git except this migration, and the pull
+request's rehearsal (clean reset, every migration, SQL fixtures, database-backed tests)
+passed. After: both signatures are security invoker with execute for `authenticated`
+only (not `anon`, not `service_role`); latest hosted version `20261231120000`.
+`npm run verify` passed. Pushed before the merge of PR #608, so no deploy called a
+missing signature. Not checked: a real Unmark on production after the deploy.
 
 ## Ticket 446: Second tap after a mark — December 31, 2026
 
