@@ -4,7 +4,7 @@
 > implementation. No iOS code, real ticket or ticket number exists. `docs/PRODUCT_SPEC.md`
 > lists the native mobile app under "Out of scope" until the owner activates the track.
 >
-> **Synced through:** `eff1fac8` (`origin/main`, December 28, 2026).
+> **Synced through:** `adbad9bb` (`origin/main`, December 30, 2026).
 >
 > **Not a source of truth.** Product behavior is owned by `docs/UI_SPEC.md`,
 > `docs/USER_FLOWS.md`, `docs/ROUTE_MAP.md`, `interaction-registry.json` and
@@ -532,7 +532,14 @@ Field order follows `components/behaviors/BehaviorForm.tsx`:
 - **Place autocomplete:** instant local saved-place matches first, then Geoapify results
   through the hosted route (never a direct provider call from the app); the safe
   auto-marker with **Undo**.
-- **Hevy source link** for connector completion (D28) when Hevy is connected.
+- **Connectors** (D28, Tickets 444–445) for connector completion, in the editor and in
+  Create behavior, while at least one completion connector is connected: one compact
+  collapsible row per source (Hevy first) with icon, name and status (Off, routine title
+  or count, Any workout, Needs save, Unavailable), matching Settings → Connected sources.
+  Rows start closed and auto-open when they need attention (link saved for another
+  account, or unavailable); expanded, Hevy shows Off · Chosen routines · Any workout and
+  **Save Hevy link** (in Create behavior, saved by Save behavior). Native: `DisclosureGroup`
+  rows with the status as trailing secondary text.
 - iPhone-only per-Behavior toggle: **Show Live Activity before it starts** (default on;
   `02-iphone-native.md`).
 - Every server validation key has a visible error next to its field.
