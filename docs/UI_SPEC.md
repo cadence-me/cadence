@@ -786,6 +786,8 @@ Occurrence rows should read as compact unboxed list rows. Do not draw a perimete
 In collapsed rows, the scheduled time, behavior title, and collapsed status/action text should be vertically centered within the row. Opening a resolved row must keep its Completed or Not Completed label in that same summary row, horizontally parallel to the behavior title. The expanded details panel should span the row below and must not push the resolved status label into the details area.
 On mobile, scheduled time, behavior title, Completed, and Not Completed should share one horizontal row when unresolved status actions are visible. Completed and Not Completed keep at least a 44px tap target and same-line labels while still looking like underlined text actions; the scheduled time and behavior title may compact and truncate before the status targets shrink. Do not add a chevron or separate disclosure icon.
 
+After a mark made with a row's own Completed or Not Completed button is saved, the status label replaces the buttons. For 3 seconds a pointer tap on the area the buttons held leaves the row closed, so a second tap on the same spot does not open the row and put Change status under the finger (Ticket 446). The rest of the row and the keyboard open it at once.
+
 Expanded card details should stay inside the native disclosure element and show:
 - Description if present
 - Category

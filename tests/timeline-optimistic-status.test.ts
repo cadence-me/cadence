@@ -1,9 +1,12 @@
+import { Temporal } from "@js-temporal/polyfill";
 import { describe, expect, it } from "vitest";
 
 import {
   beginOptimisticStatus,
   confirmOptimisticStatus,
   EMPTY_OPTIMISTIC_STATUS_STATE,
+  isRetapOnReplacedStatusActions,
+  STATUS_RETAP_GUARD_MS,
   resolveOptimisticOccurrenceView,
   rollbackOptimisticStatus,
 } from "../lib/resolvers/timeline-optimistic-status.resolver";
@@ -162,3 +165,36 @@ function futureCompletedOccurrence(): TimelineOccurrenceView {
     canShowDecisionActionsWhenUnresolved: false,
   };
 }
+
+describe("Re-tap where the status buttons were (Ticket 446)", () => {
+  const replacedAt = Temporal.Instant.from("2026-12-31T15:00:00Z");
+  const area = { left: 266, top: 0, right: 378, bottom: 48 };
+  const after = (milliseconds: number) => replacedAt.add({ milliseconds });
+  const retap = (overrides: Partial<Parameters<typeof isRetapOnReplacedStatusActions>[0]> = {}) =>
+    isRetapOnReplacedStatusActions({ tap: { x: 288, y: 24 }, fromPointer: true, area, replacedAt, now: after(1_800), ...overrides });
+
+  it("holds a pointer tap on the old buttons inside the guard", () => {
+    expect(retap()).toBe(true);
+    expect(retap({ now: replacedAt })).toBe(true);
+    expect(retap({ now: after(STATUS_RETAP_GUARD_MS - 1) })).toBe(true);
+    expect(retap({ tap: { x: 266, y: 0 } })).toBe(true);
+    expect(retap({ tap: { x: 378, y: 48 } })).toBe(true);
+  });
+
+  it("lets a tap through once the guard has passed, or when the clock ran backwards", () => {
+    expect(retap({ now: after(STATUS_RETAP_GUARD_MS) })).toBe(false);
+    expect(retap({ now: after(-1) })).toBe(false);
+  });
+
+  it("lets a tap through anywhere else on the row", () => {
+    expect(retap({ tap: { x: 120, y: 24 } })).toBe(false);
+    expect(retap({ tap: { x: 379, y: 24 } })).toBe(false);
+    expect(retap({ tap: { x: 288, y: 49 } })).toBe(false);
+  });
+
+  it("never holds a keyboard toggle, a mark made elsewhere, or a mark still saving", () => {
+    expect(retap({ fromPointer: false })).toBe(false);
+    expect(retap({ area: null })).toBe(false);
+    expect(retap({ replacedAt: null })).toBe(false);
+  });
+});

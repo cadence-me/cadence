@@ -1,3 +1,5 @@
+import type { Temporal } from "@js-temporal/polyfill";
+
 import type {
   TimelineOccurrenceView,
   TimelineStatus,
@@ -42,6 +44,39 @@ export function confirmOptimisticStatus(
 
 export function rollbackOptimisticStatus(): OptimisticTimelineStatusState {
   return EMPTY_OPTIMISTIC_STATUS_STATE;
+}
+
+/**
+ * Ticket 446: how long after a mark replaces a row's status buttons a tap on their old
+ * spot is ignored. An implementation default.
+ */
+export const STATUS_RETAP_GUARD_MS = 3_000;
+
+/** A point and an area inside one Timeline row, measured from the row's top-left corner. */
+export type TimelineRowPoint = Readonly<{ x: number; y: number }>;
+export type TimelineRowArea = Readonly<{ left: number; top: number; right: number; bottom: number }>;
+
+/**
+ * Ticket 446: a saved mark replaces the row's status buttons with a label that lets taps
+ * through to the row, so a second tap on the same spot ("did that register?") opened the
+ * row and put "Change status" under the finger. True when a pointer tap lands where the
+ * buttons were, within the guard after the mark saved; the row then stays as it is. A
+ * keyboard toggle has no position and is never held back.
+ */
+export function isRetapOnReplacedStatusActions(input: Readonly<{
+  tap: TimelineRowPoint;
+  fromPointer: boolean;
+  /** Where the status buttons were when the mark was made; null when the mark came from elsewhere. */
+  area: TimelineRowArea | null;
+  /** When the label replaced the buttons; null while the buttons are still shown. */
+  replacedAt: Temporal.Instant | null;
+  now: Temporal.Instant;
+}>): boolean {
+  if (!input.fromPointer || !input.area || !input.replacedAt) return false;
+  const elapsed = input.now.epochMilliseconds - input.replacedAt.epochMilliseconds;
+  if (elapsed < 0 || elapsed >= STATUS_RETAP_GUARD_MS) return false;
+  const { tap, area } = input;
+  return tap.x >= area.left && tap.x <= area.right && tap.y >= area.top && tap.y <= area.bottom;
 }
 
 export function resolveOptimisticOccurrenceView(
