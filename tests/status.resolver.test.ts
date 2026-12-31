@@ -8,6 +8,7 @@ import {
   resolveNoteUpdate,
   resolveStatusEvent,
   resolveStatusTransition,
+  unmarkSourceOf,
   type StatusResolverOccurrence,
 } from "../lib/resolvers/status.resolver";
 
@@ -127,6 +128,33 @@ describe("resolveStatusEvent", () => {
       recordedAt: "2026-06-08T14:35:00Z",
       effectiveAt: null,
     });
+  });
+
+  it("names the control on a change to Unresolved, and only there (Ticket 447)", () => {
+    const completed = occurrence({ status: "completed", completedAt: "2026-06-07T12:00:00Z", statusMarkedAt: "2026-06-07T12:00:00Z" });
+    const unmark = resolveStatusTransition({ occurrence: completed, nextStatus: "unresolved", now: NOW });
+    const event = (unmarkSource?: "timeline_row" | "behavior_review") =>
+      resolveStatusEvent({ occurrence: completed, nextStatus: "unresolved", now: NOW, update: unmark, ...(unmarkSource ? { unmarkSource } : {}) });
+
+    expect(event("timeline_row")).toMatchObject({ status: "unresolved", statusSemantics: "explicit_user_correction", reasonCode: "unmark:timeline_row" });
+    expect(event("behavior_review")?.reasonCode).toBe("unmark:behavior_review");
+    expect(event()).not.toHaveProperty("reasonCode");
+
+    // The same action also serves Completed and Not Completed: a mark never carries the source.
+    const mark = resolveStatusTransition({ occurrence: occurrence(), nextStatus: "completed", now: NOW });
+    expect(resolveStatusEvent({ occurrence: occurrence(), nextStatus: "completed", now: NOW, update: mark, unmarkSource: "timeline_row" }))
+      .not.toHaveProperty("reasonCode");
+    const correction = resolveStatusTransition({ occurrence: completed, nextStatus: "not_completed", now: NOW });
+    expect(resolveStatusEvent({ occurrence: completed, nextStatus: "not_completed", now: NOW, update: correction, unmarkSource: "behavior_review" }))
+      .not.toHaveProperty("reasonCode");
+  });
+
+  it("reads the control back from a reason code, and nothing from any other code", () => {
+    expect(unmarkSourceOf("unmark:timeline_row")).toBe("timeline_row");
+    expect(unmarkSourceOf("unmark:behavior_review")).toBe("behavior_review");
+    for (const other of [null, undefined, "", "unmark:", "unmark:somewhere_else", "done_at", "not_done:forgot", "connector:hevy"]) {
+      expect(unmarkSourceOf(other)).toBeNull();
+    }
   });
 
   it("plans a correction when resolving again after a prior status event", () => {

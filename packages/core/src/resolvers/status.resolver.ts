@@ -9,11 +9,30 @@ export type StatusResolverOccurrence = {
   note: string | null;
 };
 
+/**
+ * Ticket 447: the control that sent a status back to Unresolved. `timeline_row` is
+ * Unmark under Change status in a Timeline row; `behavior_review` is Clear decision in a
+ * Behavior's review list. Stored on the status event as `reason_code` `unmark:<source>`.
+ */
+export const UNMARK_SOURCES = ["timeline_row", "behavior_review"] as const;
+export type UnmarkSource = (typeof UNMARK_SOURCES)[number];
+export const UNMARK_REASON_PREFIX = "unmark:";
+export type UnmarkReasonCode = `unmark:${UnmarkSource}`;
+
+/** The control named by an unmark event's reason code; null for any other event. */
+export function unmarkSourceOf(reasonCode: string | null | undefined): UnmarkSource | null {
+  if (!reasonCode?.startsWith(UNMARK_REASON_PREFIX)) return null;
+  const source = reasonCode.slice(UNMARK_REASON_PREFIX.length);
+  return (UNMARK_SOURCES as readonly string[]).includes(source) ? source as UnmarkSource : null;
+}
+
 export type ResolveStatusTransitionInput = {
   occurrence: StatusResolverOccurrence;
   nextStatus: OccurrenceStatus;
   now: Temporal.Instant;
   hasPriorStatusEvent?: boolean;
+  /** Ticket 447: the control used, when the caller knows it. Kept only on a change to Unresolved. */
+  unmarkSource?: UnmarkSource;
 };
 
 export type OccurrenceStatusUpdatePlan = {
@@ -30,6 +49,8 @@ export type OccurrenceStatusEventPlan = {
   effectiveAt: string | null;
   sourceCaptureMethod: "manual_tap";
   sourceConfidence: "high";
+  /** Ticket 447: present only on a change to Unresolved whose control is known. */
+  reasonCode?: UnmarkReasonCode;
 };
 
 export type ResolveNoteUpdateInput = {
@@ -99,6 +120,9 @@ export function resolveStatusEvent(
         : input.update.statusMarkedAt,
     sourceCaptureMethod: "manual_tap",
     sourceConfidence: "high",
+    ...(input.update.status === "unresolved" && input.unmarkSource
+      ? { reasonCode: `${UNMARK_REASON_PREFIX}${input.unmarkSource}` as const }
+      : {}),
   };
 }
 

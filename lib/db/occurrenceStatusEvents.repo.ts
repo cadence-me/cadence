@@ -4,6 +4,7 @@ import {
   USER_SCOPED_READ_ABSOLUTE_CEILING,
 } from "@/lib/db/paginated-read";
 import { measurePerformanceSpan } from "@/lib/services/performance-timing";
+import type { UnmarkReasonCode } from "@cadence/core/resolvers/status.resolver";
 import type {
   NewOccurrenceStatusEvent,
   Occurrence,
@@ -25,6 +26,8 @@ export type ApplyOccurrenceStatusTransitionRpcInput = {
     effectiveAt: string | null;
     sourceCaptureMethod: "manual_tap" | "manual_text";
     sourceConfidence: "high";
+    /** Ticket 447: `unmark:<source>` on a change to Unresolved whose control is known. */
+    reasonCode?: UnmarkReasonCode;
   } | null;
 };
 
@@ -54,6 +57,7 @@ type OccurrenceStatusTransitionRpcClient = {
       planned_event_source_capture_method: "manual_tap" | "manual_text" | null;
       planned_event_source_confidence: "high" | null;
       planned_cancel_pending_reminders: boolean;
+      planned_event_reason_code?: UnmarkReasonCode;
     },
   ) => Promise<{ data: unknown; error: unknown }>;
 };
@@ -85,6 +89,9 @@ export async function applyOccurrenceStatusTransitionRpc(
       input.event?.sourceCaptureMethod ?? null,
     planned_event_source_confidence: input.event?.sourceConfidence ?? null,
     planned_cancel_pending_reminders: input.cancelPendingReminders,
+    // Ticket 447: only an unmark whose control is known names a reason. The argument selects
+    // the thirteen-argument overload; every other write keeps the twelve-argument call.
+    ...(input.event?.reasonCode ? { planned_event_reason_code: input.event.reasonCode } : {}),
   });
 
   if (error) {

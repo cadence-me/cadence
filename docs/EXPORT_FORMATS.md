@@ -324,6 +324,13 @@ and `recorded_at` is the tap. The Occurrence's `completed_at` takes the stated t
 `reason_code = not_done:<reason>`, one of `no_time`, `forgot`, `low_energy`, `away` or
 `chose_not_to`.
 
+A change back to Unresolved made on the web names its control (Ticket 447):
+`reason_code = unmark:timeline_row` for Unmark in a Timeline row, or
+`reason_code = unmark:behavior_review` for Clear decision in a Behavior's review list.
+The event is otherwise an ordinary `explicit_user_correction` with `status = unresolved`.
+Other changes to Unresolved, and every one written before Ticket 447 shipped, have no
+`reason_code`. Import and restore keep the value as written.
+
 The additive `status_events` root preserves compatibility for existing readers
 of the unchanged category, behavior, and occurrence snapshot arrays. BehaviorLog
 remains the interoperable and restore-oriented export format; its

@@ -106,6 +106,19 @@ Check the cited entry before acting on a row.
 
 ## Recent entries
 
+## Ticket 447: Unmark source — December 31, 2026
+
+In review; blocked on the hosted push. The web's Timeline and Behaviors status actions
+name their control, and a change to Unresolved stores `unmark:timeline_row` or
+`unmark:behavior_review` in the status event's `reason_code`. Migration
+`20261231120000_unmark_source_reason_code.sql` is additive (a thirteen-argument
+signature of `apply_occurrence_status_transition`; the twelve-argument one unchanged)
+and is **not pushed to the hosted database**: hosted equals git through `20261221160300`.
+Push it before the pull request merges, or Unmark and Clear decision fail on the web
+until it lands. Local stack: migration applied, SQL fixture and the database-backed
+integration test passed; `npm run verify` passed. Mac, MCP and chat unmarks are
+unchanged (null reason).
+
 ## Ticket 446: Second tap after a mark — December 31, 2026
 
 Complete on web. For 3 seconds after a mark saves, a tap where the row's Completed and

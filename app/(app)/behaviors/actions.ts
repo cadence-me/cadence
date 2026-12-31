@@ -181,7 +181,8 @@ export async function markBehaviorReviewOccurrenceStatusAction(
   try {
     const nextStatus = getSubmittedStatus(formData);
 
-    await markOccurrenceStatusFromFormData(formData);
+    // Ticket 447: in a Behavior's review list, Clear decision returns a status to Unresolved.
+    await markOccurrenceStatusFromFormData(formData, { unmarkSource: "behavior_review" });
     revalidatePath("/behaviors");
     revalidatePath("/timeline");
 

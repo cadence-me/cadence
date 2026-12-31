@@ -2883,3 +2883,10 @@ cite has not changed.
 - Surfaces: User guide (`docs/user-guide/timeline.md`, "Open or close Occurrence details").
 - Change: For 3 seconds after a row is marked with its own Completed or Not Completed button, a tap on the spot those buttons held does not open the row. The title opens it at once.
 - Update needed: one sentence in that guide section saying so. No in-app copy changed.
+
+## P-117 — Status history records which control cleared a mark
+
+- Source: Ticket 447, December 31, 2026.
+- Surfaces: Privacy and Trust (what a status record holds), export documentation.
+- Change: When a person returns a mark to Unresolved on the web, the status event keeps which control they used (Unmark in a Timeline row, or Clear decision in a Behavior's review list). It is part of the person's own history: it syncs to their linked Mac and appears in their exports as `reason_code`. It is not sent anywhere else and no screen shows it.
+- Update needed: none found. Check that no page says status history holds only the status and its times.

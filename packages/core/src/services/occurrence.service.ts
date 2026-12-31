@@ -15,6 +15,7 @@ import {
   resolveNoteUpdate,
   resolveStatusEvent,
   resolveStatusTransition,
+  type UnmarkSource,
 } from "../resolvers/status.resolver";
 import {
   startOccurrenceTimeTracking, stopOccurrenceTimeTracking, type TimeTrackingActionResult, type TimeTrackingDataStore,
@@ -144,6 +145,8 @@ export async function applyOccurrenceStatusTransition(
     nextStatus: OccurrenceStatus;
     now: Temporal.Instant;
     commandId?: string;
+    /** Ticket 447: the control that sent a change to Unresolved, for the status event. */
+    unmarkSource?: UnmarkSource;
   },
   options: OccurrenceCommandOptions = {},
 ) {
@@ -183,6 +186,7 @@ async function statusTransition(
     now: input.now,
     hasPriorStatusEvent: context.latestStatusEventId !== null,
     update,
+    ...(input.unmarkSource ? { unmarkSource: input.unmarkSource } : {}),
   });
   // The commit compares the stored row with what was read, which the caller's expectations matched.
   const result = await store.applyStatusTransition({

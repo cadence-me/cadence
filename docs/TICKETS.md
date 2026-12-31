@@ -22723,3 +22723,29 @@ a status control.
 | Future mobile | Keep a just-marked row closed when the mark's spot is tapped again. |
 
 Messaging impact: P-116. No in-app copy changes; the user guide needs one sentence.
+
+## Ticket 447: Record which control returned a status to Unresolved
+
+Owner request, December 31, 2026, after the dogfood audit: 44 marks had been returned to
+Unresolved, and the records could not say whether Unmark in a Timeline row or Clear
+decision in a Behavior's review list sent each one.
+
+The web's two status actions now name their control, and the status event stores it in
+the existing `reason_code`: `unmark:timeline_row` or `unmark:behavior_review`
+(`resolveStatusEvent`, `docs/DATA_MODEL.md`, "Unmark source (Ticket 447)"). Hosted
+migration `20261231120000_unmark_source_reason_code.sql` adds a thirteen-argument
+signature of `apply_occurrence_status_transition`; the twelve-argument one keeps its
+behavior. No column, screen or copy changes. Nothing reads the code to decide anything.
+
+Not in scope: Cadence for Mac, MCP and chat unmarks keep a null reason (their capture
+method or the null already tells them apart from the two web controls), and no earlier
+event is backfilled.
+
+| Platform | Impact |
+| --- | --- |
+| Web | Timeline and Behaviors status actions, occurrence service, status RPC. |
+| Desktop | Unchanged. Reads the synced code as data; writes none (`docs/DESKTOP_PARITY.md`). |
+| Marketing | Not applicable. |
+| Future mobile | Name the control on an unmark the same way if it uses the hosted status RPC. |
+
+Messaging impact: P-117. Exports now show the code; no page or in-app copy changes.
