@@ -55,6 +55,37 @@ describe("occurrence-status-events.repo", () => {
       });
     });
 
+    it("names the unmark reason only when the plan has one, which selects the thirteen-argument overload (Ticket 447)", async () => {
+      const occurrence = buildOccurrence({ status: "unresolved", completedAt: null, statusMarkedAt: null });
+      rpc.mockResolvedValue({ data: { status_changed: true, concurrent_duplicate: false, occurrence, status_event: buildStatusEvent() }, error: null });
+      const unmark = (reasonCode?: "unmark:timeline_row") => applyOccurrenceStatusTransitionRpc(SUPABASE, {
+        occurrenceId: "occurrence-1",
+        expectedStatus: "completed",
+        expectedLatestEventId: "status-event-1",
+        status: "unresolved",
+        completedAt: null,
+        statusMarkedAt: null,
+        cancelPendingReminders: false,
+        event: {
+          statusSemantics: "explicit_user_correction",
+          recordedAt: NOW,
+          effectiveAt: null,
+          sourceCaptureMethod: "manual_tap",
+          sourceConfidence: "high",
+          ...(reasonCode ? { reasonCode } : {}),
+        },
+      });
+
+      await unmark("unmark:timeline_row");
+      expect(rpc).toHaveBeenLastCalledWith("apply_occurrence_status_transition", expect.objectContaining({
+        planned_status: "unresolved", planned_event_reason_code: "unmark:timeline_row",
+      }));
+
+      await unmark();
+      expect(rpc.mock.lastCall![1]).not.toHaveProperty("planned_event_reason_code");
+      expect(Object.keys(rpc.mock.lastCall![1])).toHaveLength(12);
+    });
+
     it("passes a concurrent transition plan and returns its serialized duplicate", async () => {
       const occurrence = buildOccurrence({ status: "completed", completedAt: "2026-06-07T12:00:00Z", statusMarkedAt: "2026-06-07T12:00:00Z" });
 

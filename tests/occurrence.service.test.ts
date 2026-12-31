@@ -446,6 +446,18 @@ describe("applyOccurrenceStatusTransition", () => {
     expect(markOccurrenceSyncStale).not.toHaveBeenCalled();
   });
 
+  it("carries the unmark source to the status event, and no reason when the caller names none (Ticket 447)", async () => {
+    const { occurrence } = clearDecision("2026-06-08T18:00:00Z", "14:00:00");
+    await applyOccurrenceStatusTransition(SUPABASE, "user-1", { occurrenceId: occurrence.id, nextStatus: "unresolved", now: NOW, unmarkSource: "behavior_review" });
+    expect(applyOccurrenceStatusTransitionRpc).toHaveBeenLastCalledWith(SUPABASE, expect.objectContaining({
+      status: "unresolved",
+      event: expect.objectContaining({ statusSemantics: "explicit_user_correction", sourceCaptureMethod: "manual_tap", reasonCode: "unmark:behavior_review" }),
+    }));
+
+    await transition(occurrence, "unresolved");
+    expect(vi.mocked(applyOccurrenceStatusTransitionRpc).mock.lastCall![1].event).not.toHaveProperty("reasonCode");
+  });
+
   it("keeps a cleared decision committed and marks retry state when reminder repair fails", async () => {
     const { occurrence, result } = clearDecision("2026-06-08T15:00:00Z", "11:00:00");
     const repairFailure = new Error("reminder repair failed");
@@ -508,6 +520,22 @@ describe("applyOccurrenceStatusTransition", () => {
 });
 
 describe("markOccurrenceStatusFromFormData", () => {
+  it("keeps the action's unmark source for Unmark and drops it for a mark (Ticket 447)", async () => {
+    vi.mocked(createClient).mockResolvedValue(SUPABASE);
+    vi.mocked(requireCurrentUserId).mockResolvedValue("user-1");
+    const completed = { ...marked("completed", EARLIER), id: FORM_OCCURRENCE_ID };
+    storeOccurrence(completed);
+    latestEvent(eventOf("unresolved", "completed", "explicit_user_mark", EARLIER));
+    rpcReturns({ ...completed, status: "unresolved" as const, completed_at: null, status_marked_at: null }, eventOf("completed", "unresolved", "explicit_user_correction", null));
+    await markOccurrenceStatusFromFormData(form({ occurrence_id: FORM_OCCURRENCE_ID, status: "unresolved", expected_status: "completed" }), { unmarkSource: "timeline_row" });
+    expect(vi.mocked(applyOccurrenceStatusTransitionRpc).mock.lastCall![1].event).toMatchObject({ status: "unresolved", reasonCode: "unmark:timeline_row" });
+
+    rpcReturns(marked("not_completed", NOW.toString(), completed), eventOf("completed", "not_completed", "explicit_user_correction", NOW.toString()));
+    await markOccurrenceStatusFromFormData(form({ occurrence_id: FORM_OCCURRENCE_ID, status: "not_completed", expected_status: "completed" }), { unmarkSource: "timeline_row" });
+    expect(vi.mocked(applyOccurrenceStatusTransitionRpc).mock.lastCall![1].event).toMatchObject({ status: "not_completed" });
+    expect(vi.mocked(applyOccurrenceStatusTransitionRpc).mock.lastCall![1].event).not.toHaveProperty("reasonCode");
+  });
+
   it.each([
     ["missing", undefined],
     ["unsupported", "missed"],

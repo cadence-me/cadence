@@ -75,6 +75,9 @@ are implemented. The registry is authoritative.
 - Status writes append history atomically. Repeated resolved choices are
   idempotent. Clear decision belongs in Behavior day review. Notes preserve
   drafts and reject stale saves. Completion audio cannot delay status success.
+- Unmark source (Ticket 447) is web only. The Mac's Unmark and Clear decision write a
+  status event with no `reason_code`, as before; the local store accepts no reason on a
+  status change. A web event's `unmark:<source>` code syncs to the Mac unchanged.
 - Timing supports start, stop, and confirmed reset. Persisted running sessions
   survive restarts and midnight. Start eligibility follows the current
   Timeline and Needs decision rules. Stop remains available afterward.

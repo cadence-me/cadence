@@ -57,6 +57,8 @@ export function createLocalOccurrenceStore(scope: LocalStoreScope): OccurrenceDa
     local_date: read.occurrence.local_date, timezone: read.timezone,
     previous_status: plan.event.previousStatus, status: plan.event.status,
     status_semantics: plan.event.statusSemantics, recorded_at: plan.event.recordedAt,
+    // Ticket 447: only the hosted web records an unmark source. The local store accepts no
+    // reason on a status change, and the Mac's actions name none.
     effective_at: plan.event.effectiveAt, reason_code: null,
     revises_event_id: plan.event.statusSemantics === "explicit_user_correction" ? plan.expectedLatestEventId : null,
     source_capture_method: plan.event.sourceCaptureMethod,

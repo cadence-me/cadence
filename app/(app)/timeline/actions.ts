@@ -40,7 +40,8 @@ export async function markOccurrenceStatusAction(
   try {
     const nextStatus = getSubmittedStatus(formData);
 
-    await markOccurrenceStatusFromFormData(formData);
+    // Ticket 447: on the Timeline, only Unmark in an open row returns a status to Unresolved.
+    await markOccurrenceStatusFromFormData(formData, { unmarkSource: "timeline_row" });
     // StatusButtons refreshes after completion feedback. Revalidating here can
     // unmount the submitting row before the client-side chime effect runs.
 

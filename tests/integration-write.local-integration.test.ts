@@ -236,6 +236,39 @@ localDescribe("integration writes on isolated local Supabase", () => {
     const activity = await listOAuthActivity(a.supabase, { limit: 100 });
     expect(activity.some(event => event.operation === "create_behavior" && event.outcome === "success")).toBe(true);
   });
+  it("stores the unmark source from a web control and none for an integration unmark (Ticket 447)", async () => {
+    const web = await createBehaviorForUser(b.supabase, b.userId, integrationBehaviorInput({ ...createInput, title: "Unmark source walk" }), b.now.toISOString());
+    const { data } = await b.supabase.from("occurrences").select("id").eq("behavior_id", web.id).limit(1);
+    const id = data![0].id;
+    const at = (seconds: number) => Temporal.Instant.from(b.now.toISOString()).add({ seconds });
+    const marked = await applyOccurrenceStatusTransition(b.supabase, b.userId, { occurrenceId: id, nextStatus: "completed", now: at(0), unmarkSource: "timeline_row" });
+    expect(marked.statusEvent?.reason_code).toBeNull();
+    const unmarked = await applyOccurrenceStatusTransition(b.supabase, b.userId, { occurrenceId: id, nextStatus: "unresolved", now: at(5), unmarkSource: "timeline_row" });
+    expect(unmarked.occurrence.status).toBe("unresolved");
+    expect(unmarked.statusEvent).toMatchObject({ previous_status: "completed", status: "unresolved", reason_code: "unmark:timeline_row",
+      status_semantics: "explicit_user_correction", source_capture_method: "manual_tap", revises_event_id: marked.statusEvent!.id });
+    await applyOccurrenceStatusTransition(b.supabase, b.userId, { occurrenceId: id, nextStatus: "not_completed", now: at(10) });
+    const cleared = await applyOccurrenceStatusTransition(b.supabase, b.userId, { occurrenceId: id, nextStatus: "unresolved", now: at(15), unmarkSource: "behavior_review" });
+    expect(cleared.statusEvent?.reason_code).toBe("unmark:behavior_review");
+    await applyOccurrenceStatusTransition(b.supabase, b.userId, { occurrenceId: id, nextStatus: "completed", now: at(20) });
+    const unnamed = await applyOccurrenceStatusTransition(b.supabase, b.userId, { occurrenceId: id, nextStatus: "unresolved", now: at(25) });
+    expect(unnamed.statusEvent?.reason_code).toBeNull();
+    // An unmark that changes nothing appends no event and is not refused for naming a control.
+    const repeated = await applyOccurrenceStatusTransition(b.supabase, b.userId, { occurrenceId: id, nextStatus: "unresolved", now: at(30), unmarkSource: "timeline_row" });
+    expect(repeated).toMatchObject({ statusChanged: false, statusEvent: null });
+
+    // The integration path keeps the twelve-argument call: manual_text and no reason.
+    const created = await writeOperationHandlers.create_behavior(a, { ...createInput, title: "Integration unmark walk" });
+    if (!created.ok) throw new Error("Could not create the integration fixture Behavior.");
+    const own = await a.supabase.from("occurrences").select("id").eq("behavior_id", created.value.behavior.id).limit(1);
+    const ownId = own.data![0].id;
+    expect(await writeOperationHandlers.set_occurrence_status(a, { occurrence_id: ownId, status: "completed" })).toMatchObject({ ok: true });
+    expect(await writeOperationHandlers.set_occurrence_status(a, { occurrence_id: ownId, status: "unresolved" })).toMatchObject({ ok: true });
+    const events = await listOccurrenceStatusEventsByOccurrenceIds(a.supabase, a.userId, [ownId]);
+    expect(events.map((event) => [event.status, event.source_capture_method, event.reason_code]).sort()).toEqual([
+      ["completed", "manual_text", null], ["unresolved", "manual_text", null],
+    ]);
+  });
   async function outputFixture() {
     const created = await writeOperationHandlers.create_behavior(a, createInput);
     if (!created.ok) throw new Error("Output fixture failed");

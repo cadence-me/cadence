@@ -3965,6 +3965,33 @@ Migration `20261119220000_mark_details_and_day_load.sql`. Rules that need no dat
   400 days.
 - Account deletion cascades. Deleting the run leaves the row with a null `run_id`.
 
+## Unmark source (Ticket 447)
+
+Migration `20261231120000_unmark_source_reason_code.sql`. Rule:
+`resolveStatusEvent` in `packages/core/src/resolvers/status.resolver.ts`.
+
+- Two web controls return a resolved Occurrence to Unresolved: **Unmark** under Change
+  status in a Timeline row, and **Clear decision** in a Behavior's review list. Each has
+  its own server action, and the action names its control. The resulting
+  `occurrence_status_events` row (`previous_status` resolved, `status` `unresolved`,
+  `explicit_user_correction`, `manual_tap`) stores it in `reason_code`:
+  `unmark:timeline_row` or `unmark:behavior_review`. No column was added.
+- `reason_code` stays null on an unmark from an integration (`manual_text`: MCP tools,
+  MCP views and chat), from Cadence for Mac, from a routine slot, and on every event
+  written before this migration. A mark never carries an unmark reason, even though the
+  same action serves Completed and Not Completed.
+- `apply_occurrence_status_transition` has a second signature with a thirteenth
+  argument, `planned_event_reason_code`. It accepts null, or one of the two codes on a
+  change to Unresolved, and refuses anything else (`22023`). The twelve-argument
+  signature is unchanged for its callers and calls the new one with null. The web sends
+  the thirteenth argument only when the plan has a reason.
+- The code is the person's own record: it syncs to a linked Mac and exports like any
+  other `reason_code`. Nothing reads it to decide anything; it answers "which control
+  cleared this mark?" when a person asks.
+- Evidence: `tests/sql/ticket-447-unmark-source.sql`,
+  `tests/integration-write.local-integration.test.ts`, `tests/status.resolver.test.ts`,
+  `tests/unmark-source-actions.test.ts`.
+
 ## Agent Calendar grant (Ticket 187, retired by Ticket 307)
 
 Ticket 307 retires this grant. Daily Brief reads Google Calendar timing through the

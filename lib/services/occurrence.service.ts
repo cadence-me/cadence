@@ -2,6 +2,7 @@ import { earliestStoppedLocalDate, runFieldsFromStored } from "@cadence/core/res
 import { Temporal } from "@js-temporal/polyfill";
 import { generationRunFields, inheritedScheduleAnchor, toExistingOccurrenceForGeneration } from "@cadence/core/services/occurrence-generation";
 import type { OccurrenceDataStore } from "@cadence/core/data-store";
+import type { UnmarkSource } from "@cadence/core/resolvers/status.resolver";
 import type { TimeTrackingDataStore } from "@cadence/core/services/time-tracking.service";
 import { syncMoveConflicts } from "@/lib/services/occurrence-move.service";
 
@@ -619,8 +620,13 @@ export async function processOccurrenceSyncHorizons(
   );
 }
 
+/**
+ * `options.unmarkSource` (Ticket 447): the control the calling action serves. It is kept on
+ * the status event only when the form returns the Occurrence to Unresolved.
+ */
 export async function markOccurrenceStatusFromFormData(
   formData: FormData,
+  options: Readonly<{ unmarkSource?: UnmarkSource }> = {},
 ): Promise<void> {
   const supabase = await createClient();
   const userId = await requireUserId(supabase);
@@ -629,6 +635,7 @@ export async function markOccurrenceStatusFromFormData(
     expectedStatus: getExpectedStatusFromFormData(formData),
     nextStatus: getStatusFromFormData(formData),
     now: Temporal.Now.instant(),
+    ...(options.unmarkSource ? { unmarkSource: options.unmarkSource } : {}),
   });
 }
 
@@ -651,6 +658,8 @@ export async function applyOccurrenceStatusTransition(
     now: Temporal.Instant;
     sourceCaptureMethod?: "manual_tap" | "manual_text";
     commandId?: string;
+    /** Ticket 447: the control that sent a change to Unresolved. */
+    unmarkSource?: UnmarkSource;
   },
   options: OccurrenceCommandOptions = {},
 ): Promise<ApplyOccurrenceStatusTransitionRpcResult> {
