@@ -106,6 +106,14 @@ Check the cited entry before acting on a row.
 
 ## Recent entries
 
+## Ticket 446: Second tap after a mark — December 31, 2026
+
+Complete on web. For 3 seconds after a mark saves, a tap where the row's Completed and
+Not Completed buttons were leaves the Timeline row closed (`OccurrenceRow`,
+`isRetapOnReplacedStatusActions`). Found by replaying marks at phone width (390 px): the
+second tap opened the row 3 of 3 times before the change. Resolver and jsdom tests added;
+`npm run verify` passed. The Mac gets it with its next release.
+
 ## Ticket 445: Simplified Behavior Connectors — December 29, 2026
 
 Complete. Refactored Behavior Connectors into registry-driven collapsible rows with a

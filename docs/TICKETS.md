@@ -22698,3 +22698,28 @@ when it needs attention (fenced or unavailable), and expands to edit and save.
 Web and linked Macs share the component and source-keyed coordinator. Marketing stays
 unchanged. Future mobile should follow the same collapsible connector row pattern.
 Messaging impact is in-app copy only (P-115).
+
+## Ticket 446: A second tap after a mark does not open the Timeline row
+
+Found on December 31, 2026 while replaying the owner's marks at phone width. A saved mark
+replaces the row's Completed and Not Completed buttons with a status label that lets taps
+through to the row. A second tap on the same spot about two seconds later opened the row
+and put Change status, with Unmark, under the finger.
+
+For 3 seconds after a mark made with the row's own buttons is saved, a pointer tap on the
+area those buttons held leaves the row closed. A tap anywhere else on the row opens it at
+once, and so does the keyboard. The rule is `isRetapOnReplacedStatusActions` with
+`STATUS_RETAP_GUARD_MS` in `timeline-optimistic-status.resolver.ts`; `OccurrenceRow`
+measures the buttons when the mark is made. The 3 seconds are an implementation default
+for a tap, not a rule about a person's records, so `docs/RULES_REGISTER.md` has no row.
+The routine row (`ParentOccurrenceRow`) is unchanged: its second tap shows the steps, not
+a status control.
+
+| Platform | Impact |
+| --- | --- |
+| Web | `OccurrenceRow` on the Timeline and in Needs decision. |
+| Desktop | Same shared row; ships with the next Mac release. |
+| Marketing | Not applicable. |
+| Future mobile | Keep a just-marked row closed when the mark's spot is tapped again. |
+
+Messaging impact: P-116. No in-app copy changes; the user guide needs one sentence.

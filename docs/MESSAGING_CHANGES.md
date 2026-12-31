@@ -2876,3 +2876,10 @@ cite has not changed.
 - Surfaces: Behavior settings and creation on web and linked Macs.
 - Change: Each connected completion source under Connectors renders as a compact collapsible row showing icon, name and current status (Off, routine title/count, Any workout, Needs save, or Unavailable) with a shorter one-line description when expanded.
 - Update needed: none. The Behavior flow reflects the simplified rows.
+
+## P-116 — A second tap after a mark leaves the Timeline row closed
+
+- Source: Ticket 446, December 31, 2026.
+- Surfaces: User guide (`docs/user-guide/timeline.md`, "Open or close Occurrence details").
+- Change: For 3 seconds after a row is marked with its own Completed or Not Completed button, a tap on the spot those buttons held does not open the row. The title opens it at once.
+- Update needed: one sentence in that guide section saying so. No in-app copy changed.

@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import { Temporal } from "@js-temporal/polyfill";
 import { noticeText } from "@cadence/core/notices";
 import type {
   BehaviorDurationEstimate,
@@ -23,9 +24,11 @@ import {
   beginOptimisticStatus,
   confirmOptimisticStatus,
   EMPTY_OPTIMISTIC_STATUS_STATE,
+  isRetapOnReplacedStatusActions,
   type OptimisticTimelineStatusState,
   resolveOptimisticOccurrenceView,
   rollbackOptimisticStatus,
+  type TimelineRowArea,
   type TimelineStatusActionStatus,
 } from "@/lib/resolvers/timeline-optimistic-status.resolver";
 import type {
@@ -174,8 +177,31 @@ export function OccurrenceRow({
     if (typeof detailsRef.current.scrollIntoView === "function") detailsRef.current.scrollIntoView({ block: "nearest" });
   }, [moveMenuRequest, occurrence.id]);
 
+  // Ticket 446: where the status buttons were when a mark was made in this row, and when
+  // the label replaced them. A tap on that spot just after does not open the row.
+  const summaryRef = useRef<HTMLElement>(null);
+  const statusActionsRef = useRef<HTMLDivElement>(null);
+  const replacedStatusActions = useRef<{ area: TimelineRowArea; at: Temporal.Instant | null } | null>(null);
+  const handleSummaryClick = useCallback((event: MouseEvent<HTMLElement>) => {
+    const replaced = replacedStatusActions.current;
+    if (!replaced) return;
+    const row = event.currentTarget.getBoundingClientRect();
+    if (isRetapOnReplacedStatusActions({
+      tap: { x: event.clientX - row.left, y: event.clientY - row.top },
+      fromPointer: event.detail > 0,
+      area: replaced.area,
+      replacedAt: replaced.at,
+      now: Temporal.Now.instant(),
+    })) event.preventDefault();
+  }, []);
+
   const handleOptimisticStatus = useCallback(
     (nextStatus: TimelineStatusActionStatus) => {
+      const row = summaryRef.current?.getBoundingClientRect();
+      const actions = statusActionsRef.current?.getBoundingClientRect();
+      replacedStatusActions.current = row && actions
+        ? { area: { left: actions.left - row.left, top: actions.top - row.top, right: actions.right - row.left, bottom: actions.bottom - row.top }, at: null }
+        : null;
       setKeyedOptimisticStatus({
         serverStatusKey,
         value: beginOptimisticStatus(nextStatus),
@@ -196,10 +222,16 @@ export function OccurrenceRow({
       setJustMarked(nextStatus === "completed" || nextStatus === "not_completed"
         ? { status: nextStatus, at: new Date().toISOString() }
         : null);
+      if (replacedStatusActions.current) {
+        replacedStatusActions.current = nextStatus === "completed" || nextStatus === "not_completed"
+          ? { area: replacedStatusActions.current.area, at: Temporal.Now.instant() }
+          : null;
+      }
     },
     [serverStatusKey],
   );
   const handleStatusRejected = useCallback(() => {
+    replacedStatusActions.current = null;
     setKeyedOptimisticStatus({
       serverStatusKey,
       value: rollbackOptimisticStatus(),
@@ -230,6 +262,8 @@ export function OccurrenceRow({
           className="group col-start-1 col-end-3 row-start-1 min-w-0"
         >
           <summary
+            ref={summaryRef}
+            onClick={handleSummaryClick}
             aria-controls={detailsId}
             aria-describedby={context ? `${detailsId}-context` : undefined}
             data-label-density={labelDensity}
@@ -398,6 +432,7 @@ export function OccurrenceRow({
 
         {optimisticView.showPrimaryStatusActions ? (
           <div
+            ref={statusActionsRef}
             className="timeline-occurrence-status pointer-events-none col-start-2 row-start-1 z-10 mr-3 flex min-h-12 items-center self-start justify-self-end sm:mr-4"
             data-status-region="actions"
           >

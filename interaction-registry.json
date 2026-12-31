@@ -3,7 +3,7 @@
   "schema_version": "1.5.0",
   "registry_id": "cadence.user-interactions",
   "product": "Cadence",
-  "updated": "2026-12-22",
+  "updated": "2026-12-31",
   "scope": {
     "unit": "One entry per meaningful user intent; equivalent controls with the same effect are represented as variants or multiple triggers.",
     "includes": [
@@ -3549,7 +3549,7 @@
           "control": "Occurrence row summary outside its status actions"
         }
       ],
-      "availability": "Available for every rendered Timeline or Needs decision occurrence row.",
+      "availability": "Available for every rendered Timeline or Needs decision occurrence row. For 3 seconds after a mark made with the row's own Completed or Not Completed button is saved, a pointer tap on the area those buttons held does not toggle the row (Ticket 446); the rest of the row and the keyboard still do.",
       "success_result": "Toggles the native details element without changing occurrence data.",
       "failure_result": "No data side effect occurs if disclosure state cannot change.",
       "effects": [
@@ -3564,9 +3564,10 @@
       "test_coverage": {
         "level": "direct",
         "references": [
-          "tests/timeline-interactions-ui.test.tsx"
+          "tests/timeline-interactions-ui.test.tsx",
+          "tests/timeline-status-retap.dom.test.tsx"
         ],
-        "notes": "The Timeline UI test renders the occurrence details disclosure and its content."
+        "notes": "The Timeline UI test renders the occurrence details disclosure and its content. The re-tap test marks a row, then taps where the buttons were, the title, and the same spot after the guard."
       },
       "platforms": {
         "web": {
