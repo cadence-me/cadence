@@ -37,7 +37,13 @@ All non-AI tracking works immediately offline. Writes persist to the local store
 and an outbox, and sync when connectivity returns.
 
 - Viewing Timeline, Behaviors, Analytics, Routines and the Opportunity Basket.
-- Marking Completed and Not Completed, and changing a resolved status.
+- Marking Completed and Not Completed, and changing a resolved status. Unmark and Clear
+  decision write to the local store like the Mac's, so the status event carries no
+  `reason_code`. Since Ticket 447 (hosted migration `20261231120000`, P-117) the web's
+  two controls store `unmark:timeline_row` or `unmark:behavior_review`; the iPhone keeps
+  a synced code as data, writes none, and nothing reads it to decide anything. Naming
+  the control from the iPhone would need a reason on the local store's status change and
+  a sync contract change; not planned for v1.0 (`docs/DESKTOP_PARITY.md`).
 - Mark details after a mark: Done at, "Done early?", Just now, Other time and the Not
   Completed reason (`INT-TIMELINE-018`). No sync contract or SQLite change (`2ed46141`).
 - Adding and editing auto-saved Notes, including deterministic Note shortcuts.

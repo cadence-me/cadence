@@ -4,7 +4,7 @@
 > implementation. No iOS code, real ticket or ticket number exists. `docs/PRODUCT_SPEC.md`
 > lists the native mobile app under "Out of scope" until the owner activates the track.
 >
-> **Synced through:** `adbad9bb` (`origin/main`, December 30, 2026).
+> **Synced through:** `5229e4e0` (`origin/main`, December 31, 2026).
 >
 > **Not a source of truth.** Product behavior is owned by `docs/UI_SPEC.md`,
 > `docs/USER_FLOWS.md`, `docs/ROUTE_MAP.md`, `interaction-registry.json` and
@@ -202,6 +202,15 @@ Rules for every tier:
   sub-behavior's own field included; Ticket 441, `INT-TRAVEL-011`), Track Time, Note,
   change-status option. The open row holds the hover-blue background. No
   confirmation before a status change.
+- **Re-tap guard (Ticket 446, P-116):** after a mark made with the row's own Completed or
+  Not Completed button is saved, the status label replaces the buttons. For 3 seconds a
+  tap on the area those buttons held leaves the row closed, so a second tap does not put
+  Change status (with Unmark) under the finger; the title and the rest of the row open it
+  at once, and so do VoiceOver activation and a hardware keyboard. Shared rule
+  `isRetapOnReplacedStatusActions` with `STATUS_RETAP_GUARD_MS` in
+  `timeline-optimistic-status.resolver.ts`; SwiftUI keeps the buttons' frame from the
+  mark (`onGeometryChange`) and applies the same window. Swipe actions and the context
+  menu are unaffected. Routine rows are unchanged.
 - **Needs decision:** a fixed bottom action spanning the safe-area width, showing the
   count of prior unresolved Occurrences in the reserved fixed-action treatment. It opens
   a full-height sheet grouped by local day ("2 left to decide" / "None left to decide").
@@ -485,6 +494,8 @@ no copy makes it read as a pause. Reference: `components/periods/PeriodControl.t
   heatmap sized to the row. A non-empty heatmap cell opens **Behavior date review**
   (display-only date and time, status and note behind a per-Occurrence Review
   disclosure).
+  Its **Clear decision** returns a resolved Occurrence to Unresolved, as Unmark under
+  Change status does on a Timeline row.
 - **Details and Settings** disclosure reveals configuration, then **Edit** opens the
   Behavior editor sheet; **Archive behavior** at the end in Rust Signal; **Restore** on
   archived records in an Archived behaviors disclosure at the bottom.
