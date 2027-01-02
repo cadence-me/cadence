@@ -128,15 +128,15 @@
     "git:prune": "node scripts/git-prune.mjs"
   },
   "dependencies": {
-    "@ai-sdk/anthropic": "4.0.122",
-    "@ai-sdk/openai": "4.0.137",
+    "@ai-sdk/anthropic": "4.0.123",
+    "@ai-sdk/openai": "4.0.138",
     "@cadence/core": "*",
     "@cadence/ui": "*",
     "@js-temporal/polyfill": "^0.5.1",
     "@modelcontextprotocol/server": "2.5.0",
     "@supabase/ssr": "^0.12.7",
     "@supabase/supabase-js": "^2.120.1",
-    "ai": "7.1.9",
+    "ai": "7.1.10",
     "lucide-react": "^1.93.0",
     "next": "16.5.2",
     "react": "^19.3.1",
